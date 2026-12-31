@@ -1,8 +1,13 @@
-//! Real Cargo wrapper symlink regression for effective target-root folding.
+//! Unit-level real Cargo wrapper symlink regression for effective target-root
+//! folding.
 
 #[cfg(unix)]
 mod unix {
-    //! Unix-only real Cargo diagnostic regression.
+    //! Unix-only real Cargo diagnostic normalizer unit test.
+
+    // The synthetic crate below exercises `normalize_target_paths` directly
+    // after a real nested Cargo run; the full runner-path regression lives in
+    // `helper_tests/target_dir_effective_runner_unix.rs`.
 
     use std::{fs, path::Path as StdPath, process::Command};
 

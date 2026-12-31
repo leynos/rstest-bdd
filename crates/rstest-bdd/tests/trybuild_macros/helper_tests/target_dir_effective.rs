@@ -347,3 +347,9 @@ proptest! {
 
 #[path = "target_dir_effective_unix.rs"]
 mod target_dir_effective_unix;
+
+#[path = "target_dir_effective_windows.rs"]
+mod target_dir_effective_windows;
+
+#[path = "target_dir_effective_runner_unix.rs"]
+mod target_dir_effective_runner_unix;

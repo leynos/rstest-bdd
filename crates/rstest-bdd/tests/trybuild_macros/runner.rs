@@ -8,7 +8,7 @@
 //! paths and snapshot guards remain in `staging`; individual test groups stay
 //! in the parent module so this boundary is not reused as general test setup.
 
-use std::{env, io};
+use std::{env, ffi::OsString, io};
 
 use camino::Utf8Path;
 
@@ -26,6 +26,50 @@ use super::{
     staging,
     tracking,
 };
+
+/// Resolve the physical target root and run normalized feature-loader
+/// diagnostics against committed snapshots.
+///
+/// Target-path diagnostics fold paths under the resolved root's trybuild
+/// staging tree to the shared token, while parse-error diagnostics also apply
+/// the wider fixture-path normalizer. `target_dir` is the injected
+/// `CARGO_TARGET_DIR` spelling passed to those normalizers.
+///
+/// The redirected-root regression calls this same composition helper so its
+/// wrapper root is resolved and folded by the runner path rather than by a
+/// separate test copy.
+///
+/// # Errors
+///
+/// Returns target-root resolution, snapshot I/O, or diagnostic mismatch errors.
+pub(crate) fn run_normalized_macro_diagnostics(
+    target_directory: &Utf8Path,
+    target_dir: Option<&OsString>,
+) -> io::Result<()> {
+    let effective_root = staging::effective_target_root(target_directory)?;
+    normalized::run_macro_diagnostics(target_dir, Some(effective_root.as_str()))
+}
+
+/// Run selected feature-loader diagnostics with the same target-root path
+/// normalizer composition as [`run_normalized_macro_diagnostics`].
+///
+/// The redirected-root regression passes the missing-file fixture, and each
+/// comparison covers the complete diagnostic against its committed `.stderr`
+/// snapshot.
+///
+/// # Errors
+///
+/// Returns target-root resolution, snapshot I/O, or diagnostic mismatch errors.
+#[cfg(unix)]
+pub(crate) fn run_redirected_root_diagnostics(
+    target_directory: &Utf8Path,
+    target_dir: Option<&OsString>,
+    cases: &[&str],
+) -> io::Result<()> {
+    let _snapshot_guard = staging::stage_target_root_snapshots()?;
+    let effective_root = staging::effective_target_root(target_directory)?;
+    normalized::run_path_only_diagnostics(target_dir, Some(effective_root.as_str()), cases)
+}
 
 #[test]
 #[serial_test::serial(trybuild_target_directory)]
@@ -75,14 +119,13 @@ fn step_macros_compile() -> io::Result<()> {
             // boundary and pass it down; the normalizers themselves never
             // touch the ambient environment.
             let target_dir = env::var_os("CARGO_TARGET_DIR");
-            let effective_root = staging::effective_target_root(&target_directory)?;
             let t = trybuild::TestCases::new();
 
             run_passing_macro_tests(&t);
             #[cfg(windows)]
             let alternate_root = staging::stage_unrelatable_feature_root()?;
             run_failing_macro_tests(&t);
-            normalized::run_macro_diagnostics(target_dir.as_ref(), Some(effective_root.as_str()))?;
+            run_normalized_macro_diagnostics(&target_directory, target_dir.as_ref())?;
             // POSIX absolute paths share `/`. Windows exercises D4 only when
             // the staged C: fixture differs from trybuild's target drive.
             #[cfg(windows)]

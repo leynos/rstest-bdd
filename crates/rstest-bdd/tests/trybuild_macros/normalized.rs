@@ -17,6 +17,40 @@ use super::{
     wrappers::{normalize_caret_underline, normalize_gherkin_expected_tokens},
 };
 
+/// Fixtures whose diagnostics need only target-path normalization.
+const PATH_ONLY_FIXTURES: &[&str] = &[
+    "scenario_missing_file.rs",
+    "scenarios_autodiscovery_invalid_path.rs",
+    "scenarios_missing_dir.rs",
+];
+
+/// Run selected path-only feature-loader diagnostics.
+///
+/// Every comparison covers the complete diagnostic against its committed
+/// snapshot through the same path-only normalizer composition. The runner's
+/// redirected-root regression selects the missing-file fixture here, after
+/// resolving the wrapper root and staging the target-root snapshots.
+///
+/// # Errors
+///
+/// Returns the I/O error from reading an expectation or a work-in-progress
+/// digest, or the mismatch panic propagated by the shared comparison when a
+/// diagnostic differs from its committed snapshot.
+pub(super) fn run_path_only_diagnostics(
+    target_dir: Option<&OsString>,
+    effective_root: Option<&str>,
+    cases: &[&str],
+) -> io::Result<()> {
+    let path_only = [target_path_normalizer(target_dir, effective_root)];
+    for case in cases {
+        compile_fail_with_normalized_output(
+            macros_fixture(MacroFixtureCase::from(*case)),
+            &path_only,
+        )?;
+    }
+    Ok(())
+}
+
 /// Run the feature-loader diagnostics whose output needs normalization.
 ///
 /// `target_dir` is the injected `CARGO_TARGET_DIR` value and `effective_root`
@@ -32,17 +66,7 @@ pub(super) fn run_macro_diagnostics(
     target_dir: Option<&OsString>,
     effective_root: Option<&str>,
 ) -> io::Result<()> {
-    let path_only = [target_path_normalizer(target_dir, effective_root)];
-    for case in [
-        "scenario_missing_file.rs",
-        "scenarios_autodiscovery_invalid_path.rs",
-        "scenarios_missing_dir.rs",
-    ] {
-        compile_fail_with_normalized_output(
-            macros_fixture(MacroFixtureCase::from(case)),
-            &path_only,
-        )?;
-    }
+    run_path_only_diagnostics(target_dir, effective_root, PATH_ONLY_FIXTURES)?;
     for case in ["scenario_parse_error.rs", "scenario_invalid_utf8.rs"] {
         let normalizers = [
             function_normalizer(normalize_gherkin_expected_tokens),
