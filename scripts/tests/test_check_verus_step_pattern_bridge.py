@@ -270,6 +270,32 @@ def test_statement_divergence_is_refused(tmp_path: Path) -> None:
         check_bridge(tmp_path)
 
 
+def test_rustfmt_layout_difference_passes(tmp_path: Path) -> None:
+    """A formatting-only layout difference between shipped and twin passes."""
+    twin = TWIN_BODY.replace(
+        "    HintScan::Unterminated\n",
+        "    match HintScan::Unterminated {\n"
+        "        HintScan::Closed { start: hint_start, close: colon } => HintScan::Unterminated,\n"
+        "        _ => HintScan::Unterminated,\n"
+        "    }\n",
+        1,
+    )
+    kernel = (SHIPPED_BODY + "\n" + SHIPPED_FUNCTIONS + "\n" + EXPORT_BLOCK).replace(
+        "    HintScan::Unterminated\n",
+        "    match HintScan::Unterminated {\n"
+        "        HintScan::Closed {\n"
+        "            start: hint_start,\n"
+        "            close: colon,\n"
+        "        } => HintScan::Unterminated,\n"
+        "        _ => HintScan::Unterminated,\n"
+        "    }\n",
+        1,
+    )
+    write_tree(tmp_path, kernel=kernel, twin=twin)
+
+    check_bridge(tmp_path)
+
+
 def test_parameter_divergence_is_refused(tmp_path: Path) -> None:
     """A changed parameter list between shipped and twin is refused."""
     twin = TWIN_BODY.replace(

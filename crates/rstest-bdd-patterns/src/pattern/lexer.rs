@@ -180,12 +180,18 @@ fn parse_and_consume_placeholder(
     let (
         next,
         PlaceholderSpec {
-            start, end, name, hint,
+            start,
+            end,
+            name,
+            hint,
         },
     ) = parse_placeholder(bytes, index)?;
-    context
-        .tokens
-        .push(Token::Placeholder { start, end, name, hint });
+    context.tokens.push(Token::Placeholder {
+        start,
+        end,
+        name,
+        hint,
+    });
     context.advance_to(next);
     Ok(())
 }

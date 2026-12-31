@@ -6,8 +6,10 @@
 //! assertions that establish its contract. See [`super::verified`] for the
 //! bridge between the shipped definitions and the twins.
 
-use vstd::prelude::{SpecAdd, SpecEq, SpecOrd, SpecSub, int, proof, verus, verus_spec};
-use vstd::view::View;
+use vstd::{
+    prelude::{SpecAdd, SpecEq, SpecOrd, SpecSub, int, proof, verus, verus_spec},
+    view::View,
+};
 
 verus! {
 

@@ -13,8 +13,10 @@
 //! the proof tree (`crate::spec`), which is why they appear only inside the
 //! gated code.
 
-use vstd::prelude::{SpecAdd, SpecEq, SpecOrd, SpecSub, int, proof, verus, verus_spec};
-use vstd::view::View;
+use vstd::{
+    prelude::{SpecAdd, SpecEq, SpecOrd, SpecSub, int, proof, verus, verus_spec},
+    view::View,
+};
 
 verus! {
 

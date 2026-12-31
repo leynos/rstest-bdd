@@ -6,8 +6,8 @@ mod validation {
 
     use std::sync::OnceLock;
 
-    use proc_macro2::Span;
     use proc_macro_error3::abort;
+    use proc_macro2::Span;
     use regex::Regex;
     use rstest_bdd_patterns::{CompiledPattern, extract_captured_values};
 

@@ -185,8 +185,9 @@ mod tests {
             "specificity must reuse the compiled pattern rather than recompiling"
         );
         assert!(
-            score > SpecificityScore::calculate("I have {count} apples")
-                .expect("generic pattern scores"),
+            score
+                > SpecificityScore::calculate("I have {count} apples")
+                    .expect("generic pattern scores"),
             "typed placeholder must outrank an untyped one"
         );
     }
