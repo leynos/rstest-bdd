@@ -139,11 +139,19 @@ the actual callers.
   matches all 11 seeded negative-control regions; `make -B verus-trust-audit`
   reports 0 trusted items for every root and negative control (13 roots); the
   bridge checker `scripts/verus_step_resolution_bridge.py` exits 0.
-- [ ] (2026-12-31) Finish mutation evidence (`cargo-mutants` over
-  `resolution.rs` and `score.rs`; shard 1 first pass missed 4 `cmp_score`
-  comparison-operator mutants, addressed by property tests in `c2c042c2d`; full
-  copy-mode rerun pending), repository gates, CodeRabbit review, draft PR and
-  merge flow.
+- [x] (2026-12-31) Run `cargo-mutants` over
+  `crates/rstest-bdd-patterns/src/{resolution,score}.rs` (35 mutants, copy mode
+  in a detached scratch worktree, offline nextest): 22 caught, 7 unviable, 3
+  missed, 3 timeout. The 3 missed (score.rs 98:35 `<=`, 104:39 `>=`, 110:45
+  `<=`) are equivalent mutants: each sits inside an outer `!=` guard, so the
+  boundary operator cannot change the outcome. Two timeouts (`resolution.rs`
+  227:18 and 286:14, `+=` mutated to `*=`) are non-terminating loop-counter
+  mutants caught by the per-test timeout; the third (185:20 `<=`) hit
+  build-lock starvation during the contended run and is caught when rerun in
+  isolation. First-pass survivors in `cmp_score` prompted the property-test
+  commit `c2c042c2d` and the oracle polarity fix `f97706f1b`.
+- [ ] (2026-12-31) Run repository gates (`make check-fmt`, `make lint`,
+  `make typecheck`, `make test`), CodeRabbit review, draft PR and merge flow.
 
 ## Surprises & discoveries
 
