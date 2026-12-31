@@ -3714,7 +3714,11 @@ through the resolver's own counter instead of being followed by the kernel for
 free; both relative and absolute replacement targets are followed through that
 counter. The input walk binds its classified directory entries the same way
 (`input_hash/walk/entry.rs` opens through `authority::open_dir_nofollow` and
-hashes a discovered link as a link). The requested final directory
+hashes a discovered link as a link), and its classified regular files through
+`authority::open_nofollow` so a replacement link is reclassified and counted;
+the link-target resolver's `open_child` uses the no-follow open for both
+intermediate components and final directories, and stamp-directory creation's
+intermediate open does the same. The requested final directory
 (`resolve_dir_counting`) keeps the operating system's `NotADirectory` on
 Windows, where a non-directory interior component is still reported as absence
 to match `std::fs::canonicalize`. Stamp-directory creation keeps its

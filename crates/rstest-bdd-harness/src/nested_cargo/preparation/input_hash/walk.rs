@@ -80,14 +80,13 @@ pub(in crate::nested_cargo::preparation) struct Walk<'a, H: Hasher> {
     /// the count belongs to the walk of this directory rather than to each
     /// entry's signature.
     traversals: usize,
-    /// A test-only hook run immediately before a classified directory entry is
-    /// opened.
+    /// A test-only hook run immediately before a classified entry is opened.
     ///
     /// The replacement race is scheduled from a test through this hook, so a
-    /// case can substitute a link in the open window. It is compiled out of
-    /// library builds.
+    /// case can substitute a link in the open or read window. It is compiled
+    /// out of library builds.
     #[cfg(test)]
-    before_directory_open: Option<Box<dyn FnMut() -> io::Result<()>>>,
+    before_entry_open: Option<Box<dyn FnMut() -> io::Result<()>>>,
 }
 
 /// One entry, named below the directory capability that holds it.
@@ -123,25 +122,23 @@ impl<'a, H: Hasher> Walk<'a, H> {
             ancestors,
             traversals: 0,
             #[cfg(test)]
-            before_directory_open: None,
+            before_entry_open: None,
         }
     }
 
-    /// Install the test-only hook run before a classified directory is opened.
+    /// Install the test-only hook run before a classified entry is opened.
     ///
     /// The replacement race is scheduled from a test through this hook, so a
-    /// case can substitute a link in the open window.
+    /// case can substitute a link in the open or read window.
     #[cfg(test)]
-    pub(super) fn set_before_directory_open(&mut self, hook: Box<dyn FnMut() -> io::Result<()>>) {
-        self.before_directory_open = Some(hook);
+    pub(super) fn set_before_entry_open(&mut self, hook: Box<dyn FnMut() -> io::Result<()>>) {
+        self.before_entry_open = Some(hook);
     }
 
-    /// Take the test-only directory-open hook, if a test installed one.
+    /// Take the test-only entry-open hook, if a test installed one.
     #[cfg(test)]
-    pub(super) fn take_before_directory_open(
-        &mut self,
-    ) -> Option<Box<dyn FnMut() -> io::Result<()>>> {
-        self.before_directory_open.take()
+    pub(super) fn take_before_entry_open(&mut self) -> Option<Box<dyn FnMut() -> io::Result<()>>> {
+        self.before_entry_open.take()
     }
 
     /// Borrow the same walk for one directory reached after `traversals`
@@ -152,7 +149,7 @@ impl<'a, H: Hasher> Walk<'a, H> {
             ancestors: &mut *self.ancestors,
             traversals,
             #[cfg(test)]
-            before_directory_open: None,
+            before_entry_open: None,
         }
     }
 }

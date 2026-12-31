@@ -130,7 +130,12 @@ impl Creation {
             return self.follow(component, position);
         }
         self.directory = match self.entry(component)? {
-            Some(metadata) if metadata.is_dir() => self.directory.open_dir(component)?,
+            Some(metadata) if metadata.is_dir() => {
+                match open_dir_nofollow(&self.directory, component)? {
+                    Some(child) => child,
+                    None => return self.follow(component, position),
+                }
+            }
             Some(_) if position == Position::Intermediate => return Err(not_a_directory()),
             Some(_) => return Err(exists_error()),
             None => open_or_create(&self.directory, component)?,
@@ -276,6 +281,20 @@ fn open_or_create(directory: &Dir, name: &OsStr) -> io::Result<Dir> {
             directory.open_dir(name)
         }
         Err(error) => Err(error),
+    }
+}
+
+/// Open `name` without following a link, reporting a discovered link as
+/// `None` so the caller can follow it through the shared resolver.
+fn open_dir_nofollow(directory: &Dir, name: &OsStr) -> io::Result<Option<Dir>> {
+    match super::open_dir_nofollow(directory, name) {
+        Ok(child) => Ok(Some(child)),
+        Err(error) => {
+            let is_link = directory
+                .symlink_metadata(name)
+                .is_ok_and(|metadata| metadata.file_type().is_symlink());
+            if is_link { Ok(None) } else { Err(error) }
+        }
     }
 }
 

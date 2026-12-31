@@ -6,7 +6,10 @@
 //! so a link that replaces the classified directory in the open window is
 //! discovered and followed through the walk's own traversal count.
 
-use std::hash::{Hash as _, Hasher};
+use std::{
+    hash::{Hash as _, Hasher},
+    io,
+};
 
 use cap_std::fs::Dir;
 
@@ -30,10 +33,12 @@ pub(super) fn hash_entry<H: Hasher>(
     // The kind is recorded before anything the entry contributes, so the same
     // name cannot mean two different things in two trees.
     if metadata.file_type().is_symlink() {
-        KIND_SYMLINK.hash(walk.hasher);
-        return hash_symlink(entry, walk);
+        return hash_as_link(entry, walk);
     }
     if metadata.is_file() {
+        let Some(contents) = read_classified_file(entry, walk)? else {
+            return hash_as_link(entry, walk);
+        };
         KIND_FILE.hash(walk.hasher);
         entry.name.to_string_lossy().hash(walk.hasher);
         // A *named* root also contributes its full path, because two files
@@ -57,7 +62,6 @@ pub(super) fn hash_entry<H: Hasher>(
             PROVENANCE_KIND.hash(walk.hasher);
             entry.path.to_string_lossy().hash(walk.hasher);
         }
-        let contents = entry.parent.read(&entry.name)?;
         contents.hash(walk.hasher);
         return Ok(());
     }
@@ -75,8 +79,43 @@ pub(super) fn hash_entry<H: Hasher>(
         KIND_DIRECTORY.hash(walk.hasher);
         hash_directory(&directory, entry.path, walk, entry.traversals)
     } else {
-        KIND_SYMLINK.hash(walk.hasher);
-        hash_symlink(entry, walk)
+        hash_as_link(entry, walk)
+    }
+}
+
+/// Hash the entry as the symbolic link it is now known to be.
+fn hash_as_link<H: Hasher>(entry: &Entry<'_>, walk: &mut Walk<'_, H>) -> std::io::Result<()> {
+    KIND_SYMLINK.hash(walk.hasher);
+    hash_symlink(entry, walk)
+}
+
+/// Read a classified regular-file entry without following a link.
+///
+/// The file is opened with the no-follow mode, so a link that replaced the
+/// classified file in the read window is refused rather than followed without
+/// charging the walk's budget. `Ok(None)` means the entry became a link before
+/// the open and the caller must hash it as one; any other failure is the
+/// open's own error.
+///
+/// The test-only hook runs immediately before the open, so a case can replace
+/// the component in the classification-to-open window.
+fn read_classified_file<H: Hasher>(
+    entry: &Entry<'_>,
+    walk: &mut Walk<'_, H>,
+) -> std::io::Result<Option<Vec<u8>>> {
+    #[cfg(test)]
+    if let Some(mut before_open) = walk.take_before_entry_open() {
+        before_open()?;
+    }
+    #[cfg(not(test))]
+    let _ = walk;
+    match authority::open_nofollow(entry.parent, &entry.name) {
+        Ok(mut file) => {
+            let mut contents = Vec::new();
+            io::Read::read_to_end(&mut file, &mut contents)?;
+            Ok(Some(contents))
+        }
+        Err(open_error) => reclassify_refused(entry, open_error),
     }
 }
 
@@ -84,29 +123,34 @@ pub(super) fn hash_entry<H: Hasher>(
 /// the entry became a link before the open.
 ///
 /// The test-only hook runs immediately before the open, so a case can replace
-/// the component in the classification-to-open window. A refused open is
-/// re-examined: a link discovered there is returned as `None` for the caller to
-/// hash as a link, and any other failure is the open's own error.
+/// the component in the classification-to-open window.
 fn open_directory<H: Hasher>(
     entry: &Entry<'_>,
     walk: &mut Walk<'_, H>,
 ) -> std::io::Result<Option<Dir>> {
     #[cfg(test)]
-    if let Some(mut before_open) = walk.take_before_directory_open() {
+    if let Some(mut before_open) = walk.take_before_entry_open() {
         before_open()?;
     }
     #[cfg(not(test))]
     let _ = walk;
     match authority::open_dir_nofollow(entry.parent, &entry.name) {
         Ok(directory) => Ok(Some(directory)),
-        Err(open_error) => {
-            let is_link = entry
-                .parent
-                .symlink_metadata(&entry.name)
-                .is_ok_and(|metadata| metadata.file_type().is_symlink());
-            if is_link { Ok(None) } else { Err(open_error) }
-        }
+        Err(open_error) => reclassify_refused(entry, open_error),
     }
+}
+
+/// Report whether a refused no-follow open found a link that replaced the
+/// classified entry.
+///
+/// A link discovered at the open is returned as `Ok(None)` so the caller
+/// reclassifies the entry; any other refusal propagates unchanged.
+fn reclassify_refused<T>(entry: &Entry<'_>, open_error: io::Error) -> io::Result<Option<T>> {
+    let is_link = entry
+        .parent
+        .symlink_metadata(&entry.name)
+        .is_ok_and(|metadata| metadata.file_type().is_symlink());
+    if is_link { Ok(None) } else { Err(open_error) }
 }
 
 /// Hash a symbolic link as the target Cargo would read through it.

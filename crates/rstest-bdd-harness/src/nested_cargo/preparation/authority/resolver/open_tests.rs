@@ -46,9 +46,9 @@ fn resolver_before<'a>(
 
 /// Install the hook that replaces `original` with a link to `replacement`.
 ///
-/// The replacement is relative so a sandboxed open would follow it inside the
-/// parent directory; an absolute target is refused by cap-std's sandboxing
-/// rather than followed.
+/// `replacement` may be relative to the link's directory or an absolute path;
+/// the resolver follows either form, re-anchoring at the target's volume root
+/// for an absolute one.
 fn replace_with_link(
     resolver: &mut Resolver<'_>,
     original: &Path,
@@ -137,6 +137,51 @@ fn a_replacement_link_past_the_budget_is_refused() -> io::Result<()> {
         error.raw_os_error(),
         loop_error().raw_os_error(),
         "the refusal must be the operating system's loop error: {error}"
+    );
+    Ok(())
+}
+
+/// An absolute replacement link is followed and counted like a relative one.
+///
+/// The open refuses the link substituted in the open window; the resolver
+/// then reads the link and re-anchors at the absolute target's volume root,
+/// charging the link and continuing from that root. The resolved spelling is
+/// the absolute target, a different tree from the original directory.
+#[test]
+fn an_absolute_link_replacing_a_classified_directory_is_followed_and_counted() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = fs::canonicalize(temp.path())?;
+    let original = root.join("component");
+    fs::create_dir(&original)?;
+    fs::write(original.join("entry"), b"original")?;
+    let target = root.join("target");
+    fs::create_dir(&target)?;
+    fs::write(target.join("entry"), b"replacement")?;
+    let moved = root.join("moved");
+
+    let mut traversals = 0;
+    let mut resolver = resolver_before(&root, "component", &mut traversals)?;
+    replace_with_link(&mut resolver, &original, &moved, &target);
+
+    resolver.descend(OsStr::new("component"))?;
+    while let Some(component) = resolver.pending.pop() {
+        resolver.step(&component)?;
+    }
+    let reached = resolver.resolved.clone();
+    let entry = resolver.directory.read_to_string("entry")?;
+    drop(resolver);
+
+    assert_eq!(
+        traversals, 1,
+        "the absolute replacement link must be charged to the walk's budget"
+    );
+    assert_eq!(
+        reached, target,
+        "the walk must re-anchor at the absolute link target's spelling"
+    );
+    assert_eq!(
+        entry, "replacement",
+        "the capability must reach the absolute target tree"
     );
     Ok(())
 }

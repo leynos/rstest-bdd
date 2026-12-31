@@ -3,9 +3,10 @@
 //!
 //! The input walk classifies a directory with `symlink_metadata` and then
 //! opens it. These cases replace the directory between those steps through the
-//! test-only `BeforeDirectoryOpen` hook, so the open window is exercised
+//! test-only `before_entry_open` hook, so the open window is exercised
 //! deterministically at the input-walk boundary rather than only in the
-//! resolver.
+//! resolver. A classified regular file is read through the same no-follow
+//! open, so a file replaced by a link in the read window is covered here too.
 
 use std::{
     collections::hash_map::DefaultHasher,
@@ -34,7 +35,7 @@ fn digest_names_with_hook(
     let mut ancestors = Vec::new();
     let mut walk = Walk::new(&mut hasher, &mut ancestors);
     if let Some(hook) = hook {
-        walk.set_before_directory_open(hook);
+        walk.set_before_entry_open(hook);
     }
     let names: Vec<OsString> = names.iter().map(OsString::from).collect();
     hash_names(directory, logical, names, &mut walk)?;
@@ -148,6 +149,57 @@ fn a_replaced_directory_chain_past_the_lookup_budget_keeps_the_loop_error() -> i
         error.kind(),
         baseline.kind(),
         "a replaced chain past the bound must be classified as a loop: {error}"
+    );
+    Ok(())
+}
+
+/// A regular file replaced by a link in the read window is hashed as a link.
+///
+/// The hook replaces a classified file with a relative link whose target is a
+/// directory holding a different file. The no-follow file open refuses the
+/// link, so the walk reclassifies the entry as a link and hashes the link
+/// target rather than reading through it as if it were still the original
+/// file. The digest must equal a steady tree containing the same link.
+#[test]
+fn a_file_replaced_by_a_link_before_its_read_is_hashed_as_a_link() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = fs::canonicalize(temp.path())?;
+    let original = root.join("entry");
+    fs::write(&original, b"original")?;
+    let target_dir = root.join("target");
+    fs::create_dir(&target_dir)?;
+    fs::write(target_dir.join("entry"), b"replacement")?;
+    let moved = root.join("moved");
+    let capability = Dir::open_ambient_dir(&root, ambient_authority())?;
+
+    let before = digest_names_with_hook(&capability, &root, &["entry"], None)?;
+
+    let original_hook = original.clone();
+    let moved_hook = moved.clone();
+    let hook = Box::new(move || {
+        fs::rename(&original_hook, &moved_hook)?;
+        symlink("target/entry", &original_hook)?;
+        Ok(())
+    });
+    let after = digest_names_with_hook(&capability, &root, &["entry"], Some(hook))?;
+
+    assert_ne!(
+        before, after,
+        "the replacement link must not hash as the original regular file"
+    );
+
+    let control = tempfile::tempdir()?;
+    let control_root = fs::canonicalize(control.path())?;
+    let control_target = control_root.join("target");
+    fs::create_dir(&control_target)?;
+    fs::write(control_target.join("entry"), b"replacement")?;
+    symlink("target/entry", control_root.join("entry"))?;
+    let control_dir = Dir::open_ambient_dir(&control_root, ambient_authority())?;
+    let expected = digest_names_with_hook(&control_dir, &control_root, &["entry"], None)?;
+
+    assert_eq!(
+        after, expected,
+        "a file replaced by a link before its read must hash as the steady link tree"
     );
     Ok(())
 }

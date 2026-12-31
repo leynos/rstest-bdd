@@ -15,14 +15,19 @@ use std::{
 use cap_std::fs::Dir;
 
 #[cfg(unix)]
-use super::RelativeWalk;
+use super::walk::RelativeWalk;
 use super::{
     super::authority,
     Target,
     policy::{DirectoryTarget, FinalPolicy},
 };
 
-/// Open `name` below `directory` as an intermediate path component.
+/// Open `name` below `directory` as an intermediate path component without
+/// following a link.
+///
+/// Returns `Ok(None)` when the component is a symbolic link, so the caller can
+/// follow it and charge its link to the traversal count instead of letting
+/// the kernel follow it for free.
 ///
 /// # Errors
 ///
@@ -30,15 +35,27 @@ use super::{
 /// as a directory. On Windows a missing descendant of a file is reported as
 /// [`io::ErrorKind::NotFound`], matching `std::fs::canonicalize`, exactly as
 /// the authority resolver maps it.
-pub(super) fn open_child(directory: &Dir, name: &OsStr) -> io::Result<Dir> {
-    match directory.open_dir(name) {
-        Ok(child) => Ok(child),
-        #[cfg(windows)]
-        Err(error) if error.kind() == io::ErrorKind::NotADirectory => {
-            Err(io::Error::new(io::ErrorKind::NotFound, error))
+pub(super) fn open_child(directory: &Dir, name: &OsStr) -> io::Result<Option<Dir>> {
+    match authority::open_dir_nofollow(directory, name) {
+        Ok(child) => Ok(Some(child)),
+        Err(error) => {
+            if is_symlink(directory, name) {
+                return Ok(None);
+            }
+            #[cfg(windows)]
+            if error.kind() == io::ErrorKind::NotADirectory {
+                return Err(io::Error::new(io::ErrorKind::NotFound, error));
+            }
+            Err(error)
         }
-        Err(error) => Err(error),
     }
+}
+
+/// Whether `name` below `directory` is now a symbolic link.
+pub(super) fn is_symlink(directory: &Dir, name: &OsStr) -> bool {
+    directory
+        .symlink_metadata(name)
+        .is_ok_and(|metadata| metadata.file_type().is_symlink())
 }
 
 /// Open the volume root a rooted link target names and queue its remainder.
@@ -132,7 +149,7 @@ pub(super) fn resolve_root_relative(
 ) -> io::Result<Target> {
     let policy = FinalPolicy::for_target(target, directory_target);
     let volume = authority::volume_root(listing)?;
-    super::resolve_relative(authority::open_dir(&volume)?, target, traversals, policy)
+    super::walk::resolve_relative(authority::open_dir(&volume)?, target, traversals, policy)
 }
 
 /// Resolve an absolute or prefix-carrying target at the authority boundary.

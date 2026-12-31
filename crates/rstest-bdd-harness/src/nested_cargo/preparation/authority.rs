@@ -127,6 +127,30 @@ pub(super) fn open_dir_nofollow(directory: &Dir, name: &std::ffi::OsStr) -> io::
     directory.open_dir_nofollow(name)
 }
 
+/// Open a file entry below `directory` without following a link.
+///
+/// The open refuses a symbolic link at the final name, so a link that replaced
+/// a classified file before the read is discovered rather than followed for
+/// free. The caller reclassifies the entry as a link and charges it to its
+/// traversal count. `cap_fs_ext::OpenOptionsFollowExt` exposes the follow mode
+/// that cap-std's `Dir::open` leaves at `Yes`; the options stay inside this
+/// boundary.
+///
+/// # Errors
+///
+/// Returns the operating system's error when the entry cannot be opened for
+/// reading, including the error a link at the entry name produces.
+pub(super) fn open_nofollow(
+    directory: &Dir,
+    name: &std::ffi::OsStr,
+) -> io::Result<cap_std::fs::File> {
+    use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt as _};
+
+    let mut options = cap_std::fs::OpenOptions::new();
+    options.read(true).follow(FollowSymlinks::No);
+    directory.open_with(name, &options)
+}
+
 /// Open the parent directory of an open directory capability.
 ///
 /// `..` is resolved by the operating system from the handle the caller already

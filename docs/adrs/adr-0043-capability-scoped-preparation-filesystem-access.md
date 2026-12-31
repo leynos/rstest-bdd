@@ -498,17 +498,28 @@ The same no-follow open now guards the input walk's directory entries:
 `input_hash/walk/entry.rs` opens each classified directory through
 `authority::open_dir_nofollow` and, when the refused open discovers a link,
 hashes the entry as a link so `hash_symlink` charges it to the walk's traversal
-count. The input-walk cases in `input_hash/walk_open_tests.rs` replace a
-directory with a link in the open window through the test-only
-`before_directory_open` hook, one matching a steady link tree and one whose
-replacement chain is refused with the operating system's loop error. On
-Windows, opening the requested final directory through `resolve_dir_counting`
-previously converted its `NotADirectory` to `NotFound`; the conversion remains
-for interior components, where `std::fs::canonicalize` reports a missing
-descendant of a file as absence, and the requested directory keeps the
-operating system's `NotADirectory`, matching the baseline `file/` refusal.
+count. A classified regular file is opened through `authority::open_nofollow`
+(`cap_fs_ext::OpenOptionsFollowExt` with `FollowSymlinks::No`), so a link that
+replaces the file before the read is reclassified as a link and charged the
+same way. The input-walk cases in `input_hash/walk_open_tests.rs` replace a
+directory in the open window through the test-only `before_entry_open` hook
+(one matching a steady link tree, one whose replacement chain is refused with
+the loop error) and replace a file in the read window. The link-target
+resolver's directory opens bind to the count too:
+`link_target/parts.rs::open_child` uses `authority::open_dir_nofollow` and
+returns a discovered link to `RelativeWalk` (or the final-directory path) for
+following and counting, so a link that replaces a target component cannot be
+followed for free; `link_target/open_tests.rs` replaces both an intermediate
+component and a final directory in the open window. Stamp-directory creation's
+intermediate-component open uses the same no-follow open. On Windows, opening
+the requested final directory through `resolve_dir_counting` previously
+converted its `NotADirectory` to `NotFound`; the conversion remains for
+interior components, where `std::fs::canonicalize` reports a missing descendant
+of a file as absence, and the requested directory keeps the operating system's
+`NotADirectory`, matching the baseline `file/` refusal.
 `authority::resolver::windows_tests::a_directory_spelled_file_keeps_not_a_directory`
 covers both kinds (not run locally, as Windows is not available here).
 `authority::resolver::open_tests` installs the resolver's `before_open` hook to
-replace the component in the classification-to-open window and checks the link
-is counted and past-budget links report the loop.
+replace the component in the classification-to-open window and checks the
+relative replacement, an absolute replacement (followed by re-anchoring, not
+refused by the sandbox) and past-budget links report the loop.

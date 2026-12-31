@@ -923,6 +923,31 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
   macOS bounds remain unverified on a macOS host. Locally
   `cargo test -p rstest-bdd-harness --lib --all-features` passed 444 tests.
 
+- [x] 2026-12-31: round 45 (assessment of head `91be94e60`, replies
+  `8264614770` and `8264663338`). The round-44 follow-ups were accepted, with
+  two further link-count races and one missing regression. First, the
+  link-target resolver classified a component with `symlink_metadata` and then
+  opened it with `Dir::open_dir` in `open_child` and in the final-directory
+  path; both now use `authority::open_dir_nofollow`, and a link discovered by
+  the refused open is followed through `RelativeWalk::follow` (or
+  `follow_final_link`) with the shared traversal count. `RelativeWalk` and the
+  final classification moved to `link_target/walk.rs` to stay within the line
+  budget; `link_target/open_tests.rs` drives the open window through a
+  test-only hook and checks an intermediate component, a final directory and
+  the past-budget loop error; a mutation to `Dir::open_dir` failed all three.
+  Second, the input walk's classified regular-file branch read through
+  `Dir::read`, which follows a replacement link without charging it; the file
+  is now opened through `authority::open_nofollow` (`OpenOptionsFollowExt` with
+  `FollowSymlinks::No`), a discovered link is reclassified as a link, and
+  `walk_open_tests.rs` adds a file-replacement case (a mutation to plain read
+  failed it). Stamp-directory creation's intermediate open uses the no-follow
+  open for the same reason. Third, `authority::resolver::open_tests` gained an
+  absolute replacement-link case and the helper comment was corrected to say
+  absolute targets are followed by re-anchoring. ADR 0043 and the developers'
+  guide record the changes. The macOS bounds remain unverified on a macOS host.
+  Locally `cargo test -p rstest-bdd-harness --lib --all-features` passed 449
+  tests.
+
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries
