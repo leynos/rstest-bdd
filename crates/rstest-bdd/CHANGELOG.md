@@ -4,6 +4,14 @@
 
 ### Added (Unreleased)
 
+- `#[scenario]` and `scenarios!` now lower each scenario to a
+  `runner::ScenarioPlan` and execute it through `run_scenario` or
+  `run_scenario_async`; the generated step loop, skip handler, and report guard
+  are gone. Generated tests keep fixture setup, harness selection, outline
+  values, Rust test return handling, and the final panic, and the runner's
+  decision kernel (`engine/fold_kernel.rs`) is proved with Verus in
+  `verus/scenario_fold/` with six seeded negative controls. See
+  [ADR-0018](../../docs/adrs/adr-0018-parser-neutral-scenario-execution.md).
 - Added one production runner-to-report conversion,
   `reporting::conversion::record_from`, and a non-exhaustive
   `reporting::ScenarioStatus::Failed(FailedScenario)` status. A record now

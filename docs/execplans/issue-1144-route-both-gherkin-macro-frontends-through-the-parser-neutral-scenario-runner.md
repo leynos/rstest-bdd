@@ -195,9 +195,18 @@ retained for this item; the survey below sets initial budgets.
   `runner_multi_poll.rs` and `rstest-bdd-harness-tokio`'s
   `multi_poll_cleanup.rs` pin multi-poll resumption and one cleanup with a
   single-poll failure control. The `cargo-mutants` run over
-  `crates/rstest-bdd/src/runner/engine/` (46 mutants, scoped, in-place) is
-  pending re-run after the ep-M4 kernel extraction (the first attempt was
-  invalidated mid-flight by the kernel edit).
+  `crates/rstest-bdd/src/runner/engine/` after the EP-M4 kernel extraction (66
+  mutants: `policy.rs` 25, `fold_kernel.rs` 20, `drive.rs` 13, `drive_async.rs`
+  4, `drive_sync.rs` 3, `mod.rs` 1) is recorded below and in the issue #1134
+  comment. The first attempts were invalidated by the kernel edit and then by a
+  real test-suite flake the run exposed: the runner-bridge unit tests shared
+  the process-global report collector without the `#[serial]` guard the
+  reporting module's own tests use, so a parallel drain stole or leaked records
+  (committed `3b99fd940`). A full `cargo test` baseline also fails the
+  nested-Cargo `prelude_fixture` binaries on a contended host (their child
+  exceeds the 300 s bound while waiting on the shared compile queue), so the
+  run scopes `cargo test` to the lib plus the runner-relevant integration
+  targets; the engine code is exercised only through those.
 - [x] (2026-12-31) `EP-M4` Verus proof of the production outcome fold.
   `crates/rstest-bdd/src/runner/engine/fold_kernel.rs` holds the single
   definitions of `terminal_of`, `first_terminal_index`, `resolve_skip_policy`
@@ -205,8 +214,9 @@ retained for this item; the survey below sets initial budgets.
   `forced_failure`, the debug first-terminal check in `policy::assemble`, and
   `ScenarioOutcome::into_harness_result`. `verus/scenario_fold/main.rs` imports
   the kernel by `#[path]`; `spec.rs` states the contracts and the inductive
-  driver model `driver_statuses`; `model_lemmas.rs` proves the first-terminal,
-  bypassed-prefix and fold-precedence theorems; `witnesses.rs` shows the
+  driver model `driver_statuses`; `model_lemmas.rs` proves the first-terminal
+  and bypassed-prefix theorems and `fold_lemmas.rs` proves the forced-skip
+  rule, the fold precedence and the terminal identity; `witnesses.rs` shows the
   classes are reachable. `make verus` -> 43 + 37 verified, 0 errors;
   `make verus-negative` -> all 12 controls (6 per root) matched;
   `make verus-trust-audit` -> 0 trusted items. `Makefile` registers both roots
