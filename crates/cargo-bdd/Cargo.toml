@@ -20,11 +20,17 @@ clap = { version = "4.5", features = ["derive"] }
 ortho_config.workspace = true
 cargo_metadata.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+# `raw_value` lets registry preflight measure each raw entry in place before
+# the owned registry types are allocated; it is enabled on the CLI dependency
+# only so no library crate gains the feature.
+serde_json = { workspace = true, features = ["raw_value"] }
 eyre.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-rstest-bdd-harness.workspace = true
+# `nested-cargo-process-tree` ends a timed-out child's whole process tree
+# through the harness wrapper, so `cargo-bdd` does not reimplement tree
+# termination. CLI-only, so library consumers do not compile `process-wrap`.
+rstest-bdd-harness = { workspace = true, features = ["nested-cargo-process-tree"] }
 
 [dev-dependencies]
 assert_cmd = "2"
