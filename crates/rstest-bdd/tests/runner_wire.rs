@@ -248,9 +248,9 @@ fn a_failing_step_stops_the_run_and_bypasses_the_rest() {
 /// A run over an empty plan is INV-13's case end to end.
 ///
 /// The builder is handed no steps, so the runner executes nothing, and the
-/// outcome says `Passed` while the fold refuses it. Asserting both here is
-/// what keeps the two halves — `assemble` reporting success for a vacuous run
-/// and `into_harness_result` rejecting it — from drifting apart.
+/// outcome reports a structured `EmptyPlan` failure while the fold refuses it.
+/// Asserting both here keeps the canonical status and the fold from drifting
+/// apart.
 #[test]
 fn a_plan_with_no_steps_does_not_fold_to_a_clean_pass() {
     let cell = counter_cell();
@@ -262,8 +262,12 @@ fn a_plan_with_no_steps_does_not_fold_to_a_clean_pass() {
         run_scenario(&plan, scope)
     };
 
-    assert_eq!(outcome.status(), ScenarioStatus::Passed);
+    assert_eq!(outcome.status(), ScenarioStatus::Failed);
     assert_eq!(outcome.steps(), []);
+    let Some(failure) = outcome.failure() else {
+        panic!("an empty plan must carry an empty-plan failure: {outcome:?}");
+    };
+    assert_eq!(failure.site(), FailureSite::EmptyPlan);
     assert!(outcome.into_harness_result().is_err());
 }
 

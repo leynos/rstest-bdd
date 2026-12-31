@@ -196,8 +196,12 @@ pub(crate) struct CodeComponents {
     pub(super) skip_handler: TokenStream2,
     /// Precondition binding evaluated before the fixture prelude or adapter.
     pub(super) skip_precondition: TokenStream2,
+    /// Return shape expected from the scenario body.
+    pub(super) return_kind: crate::codegen::scenario::ScenarioReturnKind,
     /// Steps declared outside the fixture prelude for precondition diagnostics.
     pub(super) precondition_steps: TokenStream2,
+    /// Deferred failure publication and panic after the step loop.
+    pub(super) failure_handler: TokenStream2,
 }
 
 /// Compile-time token inputs shared by plain and harness-delegated assembly.

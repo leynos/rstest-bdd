@@ -162,6 +162,7 @@ fn assemble_test_tokens(
         scenario_guard,
         step_executor_loop,
         skip_handler,
+        failure_handler,
         ..
     } = components;
     let scenario_guard_instance = generate_scenario_guard_instance(tags_expr);
@@ -184,11 +185,12 @@ fn assemble_test_tokens(
             ctx
         };
 
-        #scenario_guard_instance
         let mut __rstest_bdd_skipped: Option<Option<String>> = None;
         let mut __rstest_bdd_skipped_at: Option<usize> = None;
         #step_executor_loop
+        #scenario_guard_instance
         #skip_handler
+        #failure_handler
         #(#ctx_postlude)*
         #block
     }

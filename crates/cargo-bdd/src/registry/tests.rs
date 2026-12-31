@@ -80,7 +80,7 @@ fn parses_registry_dump_with_bypassed_steps() {
     let Some(scenario) = parsed.scenarios.first() else {
         panic!("scenario entry");
     };
-    assert_eq!(scenario.line, 42);
+    assert_eq!(scenario.line, Some(42));
     assert_eq!(scenario.tags, vec!["@t".to_owned()]);
     assert_eq!(scenario.libraries, vec!["accounts".to_owned()]);
     let Some(step) = parsed.steps.first() else {
@@ -121,11 +121,70 @@ fn old_registry_dumps_default_to_the_global_library() {
         panic!("scenario entry");
     };
     assert_eq!(scenario.libraries, ["rstest_bdd::global"]);
+    assert_eq!(
+        scenario.line, None,
+        "a legacy dump without a line must read as an absent line"
+    );
     let Some(bypassed) = parsed.bypassed_steps.first() else {
         panic!("bypassed step entry");
     };
     assert_eq!(bypassed.library, "rstest_bdd::global");
     assert_eq!(bypassed.libraries, ["rstest_bdd::global"]);
+}
+
+#[test]
+fn new_registry_dumps_read_failed_status_and_absent_lines() {
+    let json = r#"
+    {
+      "steps": [],
+      "scenarios": [
+        {
+          "feature_path":"spec/cases.toml", "scenario_name":"fails", "status":"failed",
+          "message":null, "allow_skipped":false, "forced_failure":false, "line":null,
+          "tags":[], "libraries":["rstest_bdd::global"], "failure_kind":"assertion",
+          "terminal_path":"spec/cases.toml", "terminal_line":9, "terminal_column":3
+        },
+        {
+          "feature_path":"spec/cases.toml", "scenario_name":"explicit null line",
+          "status":"passed", "message":null, "allow_skipped":false,
+          "forced_failure":false, "line":null, "tags":[], "libraries":["rstest_bdd::global"]
+        }
+      ],
+      "bypassed_steps": []
+    }
+    "#;
+    let parsed = parse_registry_dump(json.as_bytes()).expect("new dump should parse");
+    let Some(failed) = parsed.scenarios.first() else {
+        panic!("failed scenario entry");
+    };
+    assert_eq!(
+        failed.status,
+        ScenarioOutcome::Failed,
+        "a failed status must be recognised by the reader"
+    );
+    assert_eq!(failed.line, None);
+    let Some(passed) = parsed.scenarios.get(1) else {
+        panic!("passed scenario entry");
+    };
+    assert_eq!(passed.status, ScenarioOutcome::Passed);
+    assert_eq!(passed.line, None);
+}
+
+#[test]
+fn unknown_scenario_status_is_rejected() {
+    let json = r#"{
+      "scenarios": [{
+        "feature_path":"f", "scenario_name":"s", "status":"exploded",
+        "message":null, "allow_skipped":false, "forced_failure":false
+      }]
+    }"#;
+    let error = parse_registry_dump(json.as_bytes())
+        .expect_err("an unknown status must not be read as a skip");
+    let rendered = format!("{error:#}");
+    assert!(
+        rendered.contains("exploded") || rendered.contains("unknown variant"),
+        "the error should name the unknown status, got: {rendered}"
+    );
 }
 
 fn parse_message(json: &str) -> serde_json::Result<MetadataMessage> { serde_json::from_str(json) }

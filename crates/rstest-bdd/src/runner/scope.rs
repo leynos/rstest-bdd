@@ -168,7 +168,7 @@ impl<'fix, H> ScenarioScope<'_, 'fix, H> {
     /// one `&mut self` — which is why this is a method here rather than a pair
     /// of accessors. Returns the policy and the context together so a driver
     /// cannot hold one without the other.
-    pub(super) fn split(&mut self) -> (bool, &mut StepContext<'fix>) {
+    pub(crate) fn split(&mut self) -> (bool, &mut StepContext<'fix>) {
         (self.fail_on_skipped, self.guard.ctx_mut())
     }
 }

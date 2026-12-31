@@ -56,7 +56,7 @@ fn write_skip_reports_json_emits_fields() {
     let report = SkipReport {
         feature: "feature",
         scenario: "scenario",
-        line: 3,
+        line: Some(3),
         tags: &[String::from("@a")],
         libraries: &[String::from("accounts"), String::from("filesystem")],
         reason: Some("why"),
@@ -304,13 +304,14 @@ fn skipped_listing_reports_only_skipped_scenarios() {
         message: None,
         allow_skipped: true,
         forced_failure: false,
-        line: 1,
+        line: Some(1),
         tags: Vec::new(),
         libraries: Vec::new(),
     };
     let scenarios = [
         scenario("skipped one", ScenarioOutcome::Skipped),
         scenario("passed one", ScenarioOutcome::Passed),
+        scenario("failed one", ScenarioOutcome::Failed),
     ];
 
     let mut json = Vec::new();
@@ -345,7 +346,13 @@ fn skipped_listing_reports_only_skipped_scenarios() {
     .expect("text rendering should succeed");
     let verbose = String::from_utf8(verbose).expect("the listing is UTF-8");
     assert!(
-        verbose.contains("skipped one") && !verbose.contains("passed one"),
+        !rendered.contains("failed one"),
+        "a failing scenario must not be listed as skipped in JSON"
+    );
+    assert!(
+        verbose.contains("skipped one")
+            && !verbose.contains("passed one")
+            && !verbose.contains("failed one"),
         "text rendering must apply the same filter"
     );
 }

@@ -28,6 +28,8 @@ use std::{
 };
 
 mod entry;
+mod outcome_publisher;
+pub mod __macro_support;
 mod error;
 mod extractors;
 mod guards;
@@ -40,7 +42,8 @@ mod warnings;
 
 use entry::FixtureEntry;
 pub use error::FixtureBorrowError;
-pub use extractors::{__macro_support, Harness, HarnessMut};
+pub use extractors::{Harness, HarnessMut};
+
 pub use guards::{FixtureRef, FixtureRefMut};
 pub use insert_outcome::InsertOutcome;
 

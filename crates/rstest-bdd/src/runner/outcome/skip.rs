@@ -86,8 +86,9 @@ pub struct SkipRecord {
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScenarioSkip {
-    /// Zero-based index of the step that requested the skip.
-    at: usize,
+    /// Zero-based index of the step that requested the skip, or `None` for a
+    /// precondition skip that rejected the scenario before any step ran.
+    at: Option<usize>,
     /// Why it stopped, in the invocation's own words.
     record: SkipRecord,
     /// The policy the run had resolved when it did.
@@ -108,12 +109,71 @@ impl ScenarioSkip {
     /// already guards against.
     #[must_use]
     pub(crate) fn new(at: usize, record: SkipRecord, policy: SkipPolicyRecord) -> Self {
-        Self { at, record, policy }
+        Self {
+            at: Some(at),
+            record,
+            policy,
+        }
+    }
+
+    /// Construct a skip requested by the scenario's precondition, which runs
+    /// before any step. It carries no step index or invocation source.
+    #[must_use]
+    pub(crate) fn precondition(message: Option<String>, policy: SkipPolicyRecord) -> Self {
+        Self {
+            at: None,
+            record: SkipRecord {
+                message,
+                source: None,
+            },
+            policy,
+        }
     }
 
     /// Return the zero-based index of the step that requested the skip.
+    ///
+    /// # Panics
+    ///
+    /// Panics when this is a precondition skip, which has no step index. Use
+    /// [`skip_index`](Self::skip_index) or [`is_precondition`](Self::is_precondition)
+    /// first when the origin is not known to be a step.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rstest_bdd::{
+    ///     StepContext,
+    ///     StepKeyword,
+    ///     runner::{ScenarioPlanBuilder, ScenarioScope, run_scenario},
+    /// };
+    ///
+    /// let mut ctx = StepContext::default();
+    /// let plan = ScenarioPlanBuilder::new("demo", "spec/cases.toml")
+    ///     .step_at(StepKeyword::Given, "a missing step", 7)
+    ///     .build();
+    /// let outcome = run_scenario(&plan, ScenarioScope::new(&mut ctx));
+    /// // A failure outcome exposes `skip_index` as `None`.
+    /// assert_eq!(outcome.skip().and_then(rstest_bdd::runner::ScenarioSkip::skip_index), None);
+    /// ```
     #[must_use]
-    pub const fn at(&self) -> usize { self.at }
+    pub const fn at(&self) -> usize {
+        if let Some(index) = self.at {
+            index
+        } else {
+            panic!("a precondition skip has no step index")
+        }
+    }
+
+    /// Return the zero-based index of the step that requested the skip, or
+    /// `None` for a precondition skip that rejected the scenario before any
+    /// step ran.
+    #[must_use]
+    pub const fn skip_index(&self) -> Option<usize> { self.at }
+
+    /// Whether this skip was requested by the scenario's precondition rather
+    /// than by a step invocation.
+    #[must_use]
+    pub const fn is_precondition(&self) -> bool { self.at.is_none() }
 
     /// Borrow the reason the step supplied, when it supplied one.
     #[must_use]

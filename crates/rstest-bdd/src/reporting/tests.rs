@@ -40,7 +40,7 @@ fn skipped_records_store_metadata() {
             assert!(stored.allow_skipped());
             assert!(!stored.forced_failure());
         }
-        ScenarioStatus::Passed => panic!("expected skipped record"),
+        other => panic!("expected skipped record, got {other:?}"),
     }
 }
 

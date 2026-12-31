@@ -12,14 +12,13 @@ use super::{
     driver::StepDriver,
     generators::{
         FailureContextSpec,
-        OutlineStepData,
         StepDataSlices,
-        generate_outline_steps_declaration,
+        generate_failure_handler,
         generate_scenario_guard,
-        generate_scenario_guard_instance,
         generate_skip_extractor,
         generate_skip_handler,
         generate_skip_precondition_binding,
+        generate_step_declarations,
         generate_step_executor_loop,
         generate_step_executor_loop_outline,
     },
@@ -70,6 +69,8 @@ struct CommonComponents {
     skip_handler: TokenStream2,
     /// Precondition binding for `skip_unless`.
     skip_precondition: TokenStream2,
+    /// Return shape expected from the scenario body.
+    return_kind: ScenarioReturnKind,
 }
 
 impl CommonComponents {
@@ -78,6 +79,7 @@ impl CommonComponents {
         self,
         step_executor_loop: TokenStream2,
         precondition_steps: TokenStream2,
+        failure_handler: TokenStream2,
     ) -> CodeComponents {
         CodeComponents {
             step_executor: self.step_executor,
@@ -86,7 +88,9 @@ impl CommonComponents {
             step_executor_loop,
             skip_handler: self.skip_handler,
             skip_precondition: self.skip_precondition,
+            return_kind: self.return_kind,
             precondition_steps,
+            failure_handler,
         }
     }
 }
@@ -103,32 +107,20 @@ fn generate_common_components(config: &ComponentConfig<'_>) -> CommonComponents 
         scenario_guard: generate_scenario_guard(config.driver.pass_recording()),
         skip_handler: generate_skip_handler(config.return_kind),
         skip_precondition: generate_skip_precondition_binding(config.skip_unless),
+        return_kind: config.return_kind,
     }
 }
 
-/// Declares the regular scenario's steps for the harness precondition branch.
+/// Declares the regular scenario's steps for the precondition bridge.
+///
+/// The same `__rstest_bdd_steps` and `__RSTEST_BDD_STEP_LINES` the guard and
+/// loop use are emitted by [`generate_step_declarations`]; the precondition
+/// prelude runs after those declarations, so nothing extra is needed here.
 fn generate_precondition_steps(
-    processed_steps: &ProcessedSteps,
-    skip_unless: Option<&syn::Path>,
+    _processed_steps: &ProcessedSteps,
+    _skip_unless: Option<&syn::Path>,
 ) -> TokenStream2 {
-    if skip_unless.is_none() {
-        return TokenStream2::new();
-    }
-    let path = crate::codegen::rstest_bdd_path();
-    let ProcessedSteps {
-        keyword_tokens,
-        values,
-        docstrings,
-        tables,
-        ..
-    } = processed_steps;
-    // The slice element types are explicit: the precondition branch reads only
-    // the keyword and text, so the `None` docstring and table literals would
-    // otherwise leave their `Option` payloads unconstrained.
-    quote! {
-        let __rstest_bdd_steps: &[(#path::StepKeyword, &str, Option<&str>, Option<&[&[&str]]>)] =
-            &[#((#keyword_tokens, #values, #docstrings, #tables)),*];
-    }
+    TokenStream2::new()
 }
 
 /// Generate the executor-loop components for a regular scenario.
@@ -146,8 +138,7 @@ pub(super) fn generate_code_components(
         step_sources,
     } = processed_steps;
     let guard_with_skip = config.skip_unless.is_some();
-    let step_executor_loop = generate_step_executor_loop(
-        &config.driver.step_call(),
+    let declarations = generate_step_declarations(
         StepDataSlices {
             keyword_tokens,
             values,
@@ -156,12 +147,20 @@ pub(super) fn generate_code_components(
             step_lines,
             step_sources,
         },
-        guard_with_skip,
         config.failure,
     );
+    let step_executor_loop = generate_step_executor_loop(
+        &config.driver.step_call(),
+        guard_with_skip,
+    );
+    let failure_handler = generate_failure_handler(config.failure, false);
     let precondition_steps = generate_precondition_steps(processed_steps, config.skip_unless);
+    let step_executor_loop = quote! {
+        #declarations
+        #step_executor_loop
+    };
 
-    common.with_loop(step_executor_loop, precondition_steps)
+    common.with_loop(step_executor_loop, precondition_steps, failure_handler)
 }
 
 /// Generates code components for scenario outlines with per-row step substitution.
@@ -176,71 +175,43 @@ pub(super) fn generate_code_components_outline(
 ) -> CodeComponents {
     let common = generate_common_components(config);
     let guard_with_skip = config.skip_unless.is_some();
-    let step_executor_loop = generate_step_executor_loop_outline(
-        &config.driver.step_call(),
-        OutlineStepData {
-            all_rows_steps,
-            step_lines,
-        },
-        guard_with_skip,
+    let declarations = super::generators::generate_outline_step_declarations(
+        all_rows_steps,
+        step_lines,
         config.failure,
     );
+    let step_executor_loop = generate_step_executor_loop_outline(
+        &config.driver.step_call(),
+        guard_with_skip,
+    );
+    let failure_handler = generate_failure_handler(config.failure, true);
     let precondition_steps = if config.skip_unless.is_some() {
-        generate_outline_steps_declaration(all_rows_steps)
+        super::generators::generate_outline_steps_declaration(all_rows_steps, step_lines)
     } else {
         TokenStream2::new()
     };
+    let step_executor_loop = quote! {
+        #declarations
+        #step_executor_loop
+    };
 
-    common.with_loop(step_executor_loop, precondition_steps)
+    common.with_loop(step_executor_loop, precondition_steps, failure_handler)
 }
 
-/// Records a rejected precondition before the fixture prelude or adapter.
+/// Emits the precondition binding and plan/publish branch.
 ///
-/// The branch reuses the shared skip handler, so reporting, bypassed-step
-/// diagnostics and `fail_on_skipped` behave exactly as they do for a step
-/// skip. It runs in the test body's scope, before fixtures and any adapter.
-pub(super) fn generate_precondition_branch(
-    components: &CodeComponents,
-    allow_expr: &TokenStream2,
-    tags_expr: &TokenStream2,
-) -> TokenStream2 {
-    if components.skip_precondition.is_empty() {
-        return TokenStream2::new();
-    }
-    let skip_handler = &components.skip_handler;
-    let scenario_guard_instance = generate_scenario_guard_instance(tags_expr);
-    quote! {
-        if let ::core::option::Option::Some(__rstest_bdd_precondition_message) =
-            __rstest_bdd_precondition_skip
-        {
-            let __rstest_bdd_allow_skipped: bool = #allow_expr;
-            #scenario_guard_instance
-            let mut __rstest_bdd_skipped: ::core::option::Option<
-                ::core::option::Option<String>,
-            > = ::core::option::Option::Some(__rstest_bdd_precondition_message);
-            let __rstest_bdd_skipped_at: ::core::option::Option<usize> =
-                ::core::option::Option::None;
-            // The rejection has no step position, so the shared skip handler
-            // must see an empty location table; the normal path declares the
-            // populated table beside the step loop.
-            const __RSTEST_BDD_STEP_LINES: &[::core::option::Option<u32>] = &[];
-            #skip_handler
-        }
-    }
-}
-
-/// Emits the precondition binding, step declaration, and rejection branch.
+/// The branch builds the plan the scenario's guard and loop already declared
+/// and hands a rejection to the runtime precondition bridge. It runs before
+/// fixtures and any harness adapter are constructed.
 pub(super) fn generate_precondition_prelude(
     components: &CodeComponents,
     allow_expr: &TokenStream2,
     tags_expr: &TokenStream2,
 ) -> TokenStream2 {
-    let binding = &components.skip_precondition;
-    let steps = &components.precondition_steps;
-    let branch = generate_precondition_branch(components, allow_expr, tags_expr);
-    quote! {
-        #binding
-        #steps
-        #branch
-    }
+    super::generators::generate_precondition_prelude(
+        &components.skip_precondition,
+        tags_expr,
+        allow_expr,
+        components.return_kind,
+    )
 }

@@ -32,12 +32,13 @@ use std::{any::Any, borrow::Cow};
 
 use crate::{
     StepContext,
-    StepScope,
     execution::{ExecutionError, StepExecutionRequest},
     runner::{
+        ScenarioIdentity,
+        ScenarioOutcome,
         ScenarioPlan,
         StepInvocation,
-        engine::policy::{Absorbed, StepDecision, Terminal, absorb, classify},
+        engine::policy::{Absorbed, SkipPolicy, Terminal, absorb, assemble, step_outcome},
         outcome::StepOutcome,
     },
 };
@@ -106,7 +107,7 @@ pub(super) fn request<'a>(
         table,
         feature_path: plan.source(),
         scenario_name: plan.name(),
-        scope: StepScope::global(),
+        scope: plan.scope(),
     }
 }
 
@@ -139,9 +140,9 @@ pub(super) fn record_step(
     // inherits that from the conversion it calls.
     let Absorbed { fate, error } = absorb(result, |value| ctx.insert_step_return(value).into());
 
-    match classify(error) {
-        StepDecision::Continue => (StepOutcome::passed(index, invocation, fate), None),
-        StepDecision::Skip { message } => {
+    let (record, terminal) = step_outcome(index, invocation, fate, error);
+    match terminal.as_ref() {
+        Some(Terminal::Skip { message, .. }) => {
             // D14: the terminal skip is logged with its identity and whether it
             // carried a reason — never with the reason itself, which is
             // step-supplied text.
@@ -151,37 +152,19 @@ pub(super) fn record_step(
                 has_message = message.is_some(),
                 "scenario stopped: a step requested a skip",
             );
-            let record = StepOutcome::skipped(index, invocation, message.clone());
-            let terminal = Terminal::Skip {
-                index,
-                message,
-                source: invocation.source().cloned(),
-            };
-            (record, Some(terminal))
         }
-        StepDecision::Fail(error) => {
+        Some(Terminal::Fail { error, .. }) => {
             // D14: the discriminant, never the formatted message.
             tracing::warn!(
                 index,
                 location = location(invocation),
-                kind = ?crate::runner::FailureKind::of(&error),
+                kind = ?crate::runner::FailureKind::of(error),
                 "scenario stopped: a step failed",
             );
-            // One clone per scenario, on the failure path only: the record and
-            // the terminal both need the error, and `StepOutcome::failed`
-            // consumes its argument. See the plan's D18 note on the
-            // alternatives that were rejected.
-            let record = StepOutcome::failed(index, invocation, error.clone());
-            (
-                record,
-                Some(Terminal::Fail {
-                    index,
-                    error,
-                    source: invocation.source().cloned(),
-                }),
-            )
         }
+        _ => {}
     }
+    (record, terminal)
 }
 
 /// Record an invocation that followed the run's terminal event.
@@ -198,6 +181,37 @@ pub(super) fn bypassed(index: usize, invocation: &StepInvocation) -> StepOutcome
         "step bypassed",
     );
     StepOutcome::bypassed(index, invocation)
+}
+
+/// Assemble the outcome of a run that stopped before any invocation ran.
+///
+/// The scenario's own skip policy decides whether the rejection is permitted
+/// or forced, using the same resolved [`SkipPolicy`] a step skip uses. Every
+/// planned invocation is recorded as bypassed, because none of them ran; the
+/// precondition itself has no step index or invocation source.
+pub(super) fn precondition_skip(
+    plan: &ScenarioPlan,
+    policy: SkipPolicy,
+    rejection: Option<String>,
+) -> ScenarioOutcome {
+    tracing::warn!(
+        has_message = rejection.is_some(),
+        "scenario stopped: its precondition rejected it",
+    );
+    let details = plan
+        .steps()
+        .iter()
+        .enumerate()
+        .map(|(index, invocation)| bypassed(index, invocation))
+        .collect();
+    assemble(
+        details,
+        Some(Terminal::PreconditionSkip {
+            message: rejection,
+        }),
+        policy,
+        ScenarioIdentity::of(plan),
+    )
 }
 
 /// Render a step's source as `path:line`, or `unknown` when the plan has none.
