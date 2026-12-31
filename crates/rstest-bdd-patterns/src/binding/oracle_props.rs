@@ -9,6 +9,12 @@ use proptest::prelude::*;
 
 use super::{oracle, *};
 
+/// Derive allocations for a pattern and an explicit list of facts.
+fn facts_for(pattern: &str, params: &[ParameterFacts]) -> BindingFacts {
+    let binding = PatternBinding::from_pattern(pattern).expect("pattern should compile");
+    derive_bindings(&binding, params)
+}
+
 proptest! {
 
     /// Given a placeholder sequence and a sequence of generated parameter
@@ -32,7 +38,6 @@ proptest! {
             1..=5,
         ),
     ) {
-        let placeholder_count = placeholder_bodies.len();
         let placeholders: Vec<String> = placeholder_bodies
             .iter()
             .zip(&placeholder_prefixes)
@@ -71,11 +76,196 @@ proptest! {
             pattern,
             parameters
         );
-        prop_assert_eq!(derived.unbound_placeholders(), expected.unbound.as_slice());
+        let mut expected_unbound = expected.unbound.clone();
+        expected_unbound.dedup();
+        prop_assert_eq!(derived.unbound_placeholders(), expected_unbound.as_slice());
         prop_assert_eq!(derived.has_bundle(), expected.has_bundle);
         prop_assert_eq!(derived.parameter_count(), parameters.len());
-        prop_assert_eq!(derived.all_placeholders_claimed(), expected.unbound.is_empty());
+        prop_assert_eq!(
+            derived.all_placeholders_claimed(),
+            expected_unbound.is_empty()
+        );
+        // Hand-counted from the oracle's own allocation kinds so a mutation
+        // that changes a derived predicate is caught here.
+        let duplicate_claims = derived
+            .allocations()
+            .filter(|allocation| {
+                if let Allocation::Duplicate(_) = allocation { true } else { false }
+            })
+            .count();
+        let bundle_conflicts = derived
+            .allocations()
+            .filter(|allocation| {
+                if let Allocation::BundleConflict(_) = allocation { true } else { false }
+            })
+            .count();
+        prop_assert_eq!(
+            derived.has_duplicate_claims(),
+            duplicate_claims > 0,
+            "duplicate claims for `{}`",
+            pattern
+        );
+        prop_assert_eq!(
+            derived.has_bundle_conflicts(),
+            bundle_conflicts > 0,
+            "bundle conflicts for `{}`",
+            pattern
+        );
+        let expected_check = if expected.has_bundle || expected_unbound.is_empty() {
+            ArityCheck::Satisfied
+        } else {
+            ArityCheck::Mismatch {
+                occurrence_count: binding.occurrence_count(),
+                claimed_parameters: expected
+                    .allocations
+                    .iter()
+                    .filter(|allocation| {
+                        matches!(allocation, Allocation::Placeholder(_) | Allocation::Bundle)
+                    })
+                    .count(),
+                unclaimed: expected_unbound.clone(),
+            }
+        };
+        prop_assert_eq!(
+            arity_check(&derived),
+            expected_check,
+            "arity check for `{}`",
+            pattern
+        );
     }
+}
+
+proptest! {
+
+    /// The single-lookup rule returns the requested placeholder only for a
+    /// named capture whose comparison key the caller's set contains.
+    #[test]
+    fn requested_placeholder_matches_the_single_lookup_rule(
+        body in "[a-z][a-z0-9]{0,3}",
+        underscores in 0usize..=3,
+        explicit in prop::option::of(0usize..=2),
+        present in prop::collection::vec("[a-z][a-z0-9]{0,3}", 0..=3),
+    ) {
+        let ident = format!("{}{body}", "_".repeat(underscores));
+        let mut facts = parameter(ident.clone(), ParameterRole::NamedCapture);
+        if let Some(pick) = explicit {
+            let name = if pick == 0 {
+                body.clone()
+            } else {
+                format!("_{body}")
+            };
+            facts = facts.with_explicit_name(name);
+        }
+        let key = facts
+            .binding_key()
+            .expect("named capture has a key")
+            .to_owned();
+        let mut set: Vec<String> = present.clone();
+        set.push(key.clone());
+        let first = facts.clone().with_role(ParameterRole::Excluded);
+        let excluded = requested_placeholder(&first, &|name| set.iter().any(|s| s == name));
+        prop_assert_eq!(excluded, None, "excluded facts `{:?}`", first);
+        let hit = requested_placeholder(&facts, &|name| set.iter().any(|s| s == name));
+        prop_assert_eq!(hit, Some(key.clone()), "requested key for `{:?}`", facts);
+        let miss = requested_placeholder(&facts, &|name| name == "absent_key");
+        prop_assert_eq!(miss, None, "absent key for `{:?}`", facts);
+    }
+}
+
+#[test]
+fn bundle_named_parameter_is_a_conflict_not_a_claim() {
+    let facts = facts_for(
+        "I have {count} {colour}",
+        &[
+            parameter("args", ParameterRole::Bundle),
+            parameter("count", ParameterRole::NamedCapture),
+        ],
+    );
+    assert!(facts.has_bundle_conflicts(), "the named parameter collides");
+    assert!(
+        !facts.has_duplicate_claims(),
+        "a collision is a bundle conflict, not a duplicate claim"
+    );
+    assert_eq!(
+        facts.bound_parameter_count(),
+        1,
+        "only the bundle claims the pattern; the conflicting parameter does not"
+    );
+}
+
+#[test]
+fn named_captures_without_repeats_report_no_duplicate_claims() {
+    let facts = facts_for(
+        "I have {count} {colour}",
+        &[
+            parameter("count", ParameterRole::NamedCapture),
+            parameter("_colour", ParameterRole::NamedCapture),
+        ],
+    );
+    assert!(
+        !facts.has_duplicate_claims(),
+        "distinct placeholders are each claimed once"
+    );
+    assert!(!facts.has_bundle_conflicts(), "there is no bundle");
+    assert_eq!(facts.bound_parameter_count(), 2, "both captures bind");
+    assert_eq!(
+        arity_check(&facts),
+        ArityCheck::Satisfied,
+        "every placeholder is claimed"
+    );
+}
+
+#[test]
+fn unclaimed_placeholder_fails_arity_with_the_proven_shortfall() {
+    let facts = facts_for(
+        "I have {count} {colour}",
+        &[parameter("count", ParameterRole::NamedCapture)],
+    );
+    assert_eq!(
+        arity_check(&facts),
+        ArityCheck::Mismatch {
+            occurrence_count: 2,
+            claimed_parameters: 1,
+            unclaimed: vec!["colour".to_owned()],
+        },
+        "one capture cannot satisfy two distinct placeholders"
+    );
+}
+
+#[test]
+fn bundle_satisfies_arity_but_duplicate_claims_report_only_named_parameters() {
+    let bundle = facts_for(
+        "I have {count} {colour}",
+        &[parameter("args", ParameterRole::Bundle)],
+    );
+    assert_eq!(
+        arity_check(&bundle),
+        ArityCheck::Satisfied,
+        "a bundle supplies every placeholder"
+    );
+    let repeated = facts_for(
+        "compare {x} with {x}",
+        &[
+            parameter("x", ParameterRole::NamedCapture),
+            parameter("x", ParameterRole::NamedCapture),
+            parameter("other", ParameterRole::Excluded),
+        ],
+    );
+    assert!(repeated.has_duplicate_claims(), "the repeat is recorded");
+    assert_eq!(
+        repeated.bound_parameter_count(),
+        1,
+        "only the first capture claims the placeholder; the excluded parameter does not"
+    );
+    let mixed = facts_for(
+        "compare {x} with {x}",
+        &[
+            parameter("x", ParameterRole::NamedCapture),
+            parameter("x", ParameterRole::NamedCapture),
+        ],
+    );
+    assert!(mixed.has_duplicate_claims(), "the repeat is recorded");
+    assert_eq!(mixed.bound_parameter_count(), 1, "one parameter claims");
 }
 
 /// Choose an explicit `#[from(name)]` spelling from a placeholder pair.
