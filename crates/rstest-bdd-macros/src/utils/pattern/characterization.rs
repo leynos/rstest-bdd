@@ -168,6 +168,17 @@ fn macro_adapter_agrees_with_shared_projection(#[case] pattern: &str) {
     );
 }
 
+/// One pattern on which the legacy scanner and the shared pipeline diverge.
+#[derive(Debug, Clone, Copy)]
+struct DivergenceCase {
+    /// Pattern text exercised by both parsers.
+    pattern: &'static str,
+    /// Outcome expected from the legacy scanner.
+    legacy: LegacyExpectation,
+    /// Text expected in the shared pipeline's rendered outcome.
+    shared_marker: &'static str,
+}
+
 /// Expected legacy scanner outcome for one characterization case.
 #[derive(Debug, Clone, Copy)]
 enum LegacyExpectation {
@@ -210,9 +221,10 @@ const LEGACY_EMPTY_HINT: LegacyExpectation = LegacyExpectation::Accepts {
     unique: 1,
 };
 
-/// Assert the legacy scanner accepted or rejected `pattern` as expected.
-fn assert_legacy_outcome(pattern: &str, expected: &LegacyExpectation, outcome: &MacroOutcome) {
-    match (expected, outcome) {
+/// Assert the legacy scanner accepted or rejected the case's pattern as expected.
+fn assert_legacy_outcome(case: &DivergenceCase, outcome: &MacroOutcome) {
+    let pattern = case.pattern;
+    match (&case.legacy, outcome) {
         (
             LegacyExpectation::Accepts { entries, unique },
             MacroOutcome::Ok {
@@ -239,12 +251,17 @@ fn assert_legacy_outcome(pattern: &str, expected: &LegacyExpectation, outcome: &
                 "legacy error for {pattern:?} should contain {marker:?}, got {err:?}"
             );
         }
-        _ => panic!("legacy outcome for {pattern:?} did not match {expected:?}: {outcome:?}"),
+        _ => panic!(
+            "legacy outcome for {pattern:?} did not match {:?}: {outcome:?}",
+            case.legacy
+        ),
     }
 }
 
-/// Assert whether the shared pipeline accepts or rejects `pattern`.
-fn assert_shared_outcome(pattern: &str, marker: &str, outcome: &SharedOutcome) {
+/// Assert whether the shared pipeline accepts or rejects the case's pattern.
+fn assert_shared_outcome(case: &DivergenceCase, outcome: &SharedOutcome) {
+    let pattern = case.pattern;
+    let marker = case.shared_marker;
     let rendered = outcome.render();
     assert!(
         rendered.contains(marker),
@@ -266,59 +283,80 @@ fn assert_shared_outcome(pattern: &str, marker: &str, outcome: &SharedOutcome) {
 /// so an implementation that unconditionally rejected every pattern would not
 /// pass.
 #[rstest]
-#[case::unmatched_closing_brace(
-    "broken}",
-    LEGACY_UNMATCHED_CLOSE,
-    "unmatched closing brace '}' in step pattern at byte 6"
-)]
-#[case::unmatched_opening_brace(
-    "broken {",
-    LEGACY_UNMATCHED_OPEN,
-    "unbalanced braces in step pattern at byte 8"
-)]
-#[case::placeholder_missing_close(
-    "{value",
-    LEGACY_UNBALANCED,
-    "missing closing '}' for placeholder"
-)]
-#[case::nested_braces(
-    "before {outer {inner}} after",
-    LEGACY_UNBALANCED,
-    "Ok [(\"outer\", None)] regex=^before (.+?) after$"
-)]
-#[case::hint_with_nested_brace(
-    "{n:{u32}}",
-    LEGACY_UNMATCHED_HINT_OPEN,
-    "invalid placeholder in step pattern"
-)]
-#[case::hint_with_space("{n: u32}", LEGACY_SPACE_HINT, "invalid placeholder in step pattern")]
-#[case::space_before_colon("{n :u32}", LEGACY_UNBALANCED, "invalid placeholder in step pattern")]
-#[case::space_before_close("{n }", LEGACY_UNBALANCED, "invalid placeholder in step pattern")]
-#[case::empty_hint("{n:}", LEGACY_EMPTY_HINT, "invalid placeholder in step pattern")]
-#[case::invalid_name_start("{ 1x}", LEGACY_INVALID_START, "Ok [] regex=^\\{ 1x\\}$")]
-#[case::stray_open_brace("{ literal }", LEGACY_INVALID_START, "Ok [] regex=^\\{ literal \\}$")]
-#[case::mixed_unbalanced_closers(
-    "a} b {n} c}",
-    LEGACY_UNMATCHED_CLOSE,
-    "unmatched closing brace '}' in step pattern at byte 1"
-)]
-#[case::multiple_unbalanced_openers(
-    "a { b { c {n}",
-    LEGACY_INVALID_START,
-    "unbalanced braces in step pattern at byte 13"
-)]
-fn legacy_scanner_divergence_is_characterized(
-    #[case] pattern: &str,
-    #[case] expected_legacy: LegacyExpectation,
-    #[case] shared_marker: &str,
-) {
+#[case::unmatched_closing_brace(DivergenceCase {
+    pattern: "broken}",
+    legacy: LEGACY_UNMATCHED_CLOSE,
+    shared_marker: "unmatched closing brace '}' in step pattern at byte 6",
+})]
+#[case::unmatched_opening_brace(DivergenceCase {
+    pattern: "broken {",
+    legacy: LEGACY_UNMATCHED_OPEN,
+    shared_marker: "unbalanced braces in step pattern at byte 8",
+})]
+#[case::placeholder_missing_close(DivergenceCase {
+    pattern: "{value",
+    legacy: LEGACY_UNBALANCED,
+    shared_marker: "missing closing '}' for placeholder",
+})]
+#[case::nested_braces(DivergenceCase {
+    pattern: "before {outer {inner}} after",
+    legacy: LEGACY_UNBALANCED,
+    shared_marker: "Ok [(\"outer\", None)] regex=^before (.+?) after$",
+})]
+#[case::hint_with_nested_brace(DivergenceCase {
+    pattern: "{n:{u32}}",
+    legacy: LEGACY_UNMATCHED_HINT_OPEN,
+    shared_marker: "invalid placeholder in step pattern",
+})]
+#[case::hint_with_space(DivergenceCase {
+    pattern: "{n: u32}",
+    legacy: LEGACY_SPACE_HINT,
+    shared_marker: "invalid placeholder in step pattern",
+})]
+#[case::space_before_colon(DivergenceCase {
+    pattern: "{n :u32}",
+    legacy: LEGACY_UNBALANCED,
+    shared_marker: "invalid placeholder in step pattern",
+})]
+#[case::space_before_close(DivergenceCase {
+    pattern: "{n }",
+    legacy: LEGACY_UNBALANCED,
+    shared_marker: "invalid placeholder in step pattern",
+})]
+#[case::empty_hint(DivergenceCase {
+    pattern: "{n:}",
+    legacy: LEGACY_EMPTY_HINT,
+    shared_marker: "invalid placeholder in step pattern",
+})]
+#[case::invalid_name_start(DivergenceCase {
+    pattern: "{ 1x}",
+    legacy: LEGACY_INVALID_START,
+    shared_marker: "Ok [] regex=^\\{ 1x\\}$",
+})]
+#[case::stray_open_brace(DivergenceCase {
+    pattern: "{ literal }",
+    legacy: LEGACY_INVALID_START,
+    shared_marker: "Ok [] regex=^\\{ literal \\}$",
+})]
+#[case::mixed_unbalanced_closers(DivergenceCase {
+    pattern: "a} b {n} c}",
+    legacy: LEGACY_UNMATCHED_CLOSE,
+    shared_marker: "unmatched closing brace '}' in step pattern at byte 1",
+})]
+#[case::multiple_unbalanced_openers(DivergenceCase {
+    pattern: "a { b { c {n}",
+    legacy: LEGACY_INVALID_START,
+    shared_marker: "unbalanced braces in step pattern at byte 13",
+})]
+fn legacy_scanner_divergence_is_characterized(#[case] case: DivergenceCase) {
+    let pattern = case.pattern;
     let legacy = macro_outcome(pattern);
-    assert_legacy_outcome(pattern, &expected_legacy, &legacy);
+    assert_legacy_outcome(&case, &legacy);
     let shared = shared_outcome(pattern);
     assert_ne!(
         legacy.render(),
         shared.render(),
         "case {pattern:?} is listed as divergent but both parsers agree"
     );
-    assert_shared_outcome(pattern, shared_marker, &shared);
+    assert_shared_outcome(&case, &shared);
 }
