@@ -121,10 +121,20 @@ the actual callers.
   validation, and editor diagnostics (`compute.rs`, `table_docstring.rs`) to
   `resolve_candidates`; the workspace `cargo check` for the three crates exits
   0.
-- [ ] Add cross-layer differential fixtures and property tests.
-- [ ] Add the executable-fold Verus proof and proof evidence.
-- [ ] Run mutation evidence, repository gates, CodeRabbit review, draft PR and
-  merge flow.
+- [x] (2026-12-31) Add cross-layer differential fixtures and property tests:
+  `crates/rstest-bdd/tests/scoped_resolution_parity.rs` (runtime scoped
+  fixture, reversed registration/scope order, repeated libraries, tie
+  diagnostics, usage tracking), the editor parity and navigation tests in
+  `crates/rstest-bdd-server/src/handlers/diagnostics/tests/resolution_parity*.rs`,
+  the raw-exact and library-deferral macro unit tests in
+  `crates/rstest-bdd-macros/src/validation/steps/tests/mod.rs`, and the
+  `proptest` suite in `crates/rstest-bdd-patterns/src/resolution_props.rs`.
+- [x] (2026-12-31) Add the executable-fold Verus proof in
+  `verus/step_resolution/` with the bridge checker
+  `scripts/verus_step_resolution_bridge.py`, multi-root `VERUS_PROOF_FILES`
+  wiring, negative controls, and trust audit (`47fd12cee`, `0462dd003`).
+- [ ] (2026-12-31) Run mutation evidence, repository gates, CodeRabbit review,
+  draft PR and merge flow.
 
 ## Surprises & discoveries
 
@@ -141,6 +151,41 @@ the actual callers.
   `ScenarioScopeRegistry::libraries_for_feature`, but `StepDefinitionRegistry::steps_for_keyword_in_scope`
   still allows multiplied work on repeated entries; eligibility must remain
   distinct per definition identity.
+- Raw exact eligibility was missing from the macro validators and the server's
+  `has_matching_feature_step` prefilter: they only tested the compiled regex,
+  so an exact pattern whose regex did not match its own text (for example text
+  with regex metacharacters) could miss a registered exact step. All four
+  layers now use `pattern == text || regex.is_match(text)` for eligibility,
+  while the runtime keeps its exact fast path and all-match navigation remains
+  regex-only by design.
+- The editor's all-match navigation returns both locations of a duplicated
+  global step even though the runtime `STEP_MAP` rejects duplicate keys during
+  initialization; the navigation contract is intentionally "every regex match"
+  and is covered by `resolution_parity_navigation.rs`.
+- The `trybuild` strict-validation fixtures do not run with
+  `strict-compile-time-validation` in the default test invocation: `rstest-bdd`
+  only enables `compile-time-validation` on its macro dev-dependency, and
+  `trybuild` filters the test binary's fingerprint features against the
+  generated manifest, which copies `rstest-bdd`'s features. Adding forwarding
+  features to `rstest-bdd/Cargo.toml` either fails the manifest's optional
+  dependency rule or unifies `compile-time-validation` into direct
+  `cargo test -p rstest-bdd` builds and breaks existing scoped contract tests
+  (`step_libraries.rs` expects compile-time scoped ambiguity to remain a
+  runtime error there). The feature wiring is left unchanged; strict scoped
+  and unscoped validation is exercised through
+  `cargo test -p rstest-bdd-macros --all-features --lib`.
+- The server crate has no `rstest-bdd`/`rstest-bdd-macros` dev-dependency (and
+  adding one would invert the dependency direction or require patching the
+  workspace root), so the server parity tests drive the real server discovery,
+  scope and diagnostic APIs against a temporary workspace fixture rather than
+  sharing runtime test helpers.
+- Direct per-crate `cargo test -p rstest-bdd --test ...` builds unify fewer
+  features than `cargo test --workspace --all-features`; a test that passes
+  after `cargo check --workspace --all-features` still needs its own
+  per-crate invocation to prove the default feature set compiles.
+- `make update-public-api` stalled while bootstrapping its `uv` tool
+  environment; `tools/public-api/rstest-bdd-patterns.api` was extended by hand
+  and then checked with `scripts/check_public_api.py` directly.
 
 ## Decision log
 
@@ -167,6 +212,32 @@ the actual callers.
   candidate with the runtime default score, with the boundary warning/error
   behaviour preserved; invalid pattern compilation remains on the existing
   registration/indexing error path and does not become an eligibility miss.
+- D6 (2026-12-31): Align eligibility on `pattern == text || regex.is_match`
+  across macro validation, editor diagnostics and editor implementation
+  prefiltering, and keep all-match navigation regex-only. The runtime already
+  admitted raw exact matches through its fast path, so this is the
+  compatibility alignment required by issue #1137; the user guide and decision
+  table record the observable change (a registered exact spelling now counts
+  as eligible even when its compiled regex would reject the same text).
+- D7 (2026-12-31): Keep tied candidates in the resolver in input order, and
+  give each adapter a stable canonical order for its own diagnostics: runtime
+  sorts by (library, pattern, file, line) before building
+  `StepLookupError`; scoped macro validation sorts by (library, pattern,
+  source location); the server sorts its `Ambiguous step implementation`
+  message by (library, pattern, path, line, column). Each ordering is covered
+  by a fixture that reverses registration or scope order and observes the same
+  message.
+- D8 (2026-12-31): Do not change `rstest-bdd`'s feature wiring to make the
+  conditional strict `trybuild` fixtures run; document the gap in the decision
+  table and ExecPlan and rely on the macro crate's `--all-features` unit
+  tests for strict scoped validation evidence. Revisit if a dedicated feature
+  forwarding design that preserves `step_libraries.rs` contract expectations
+  and direct per-crate test builds is agreed.
+- D9 (2026-12-31): Do not wait for #1135 to land before completing #1137. The
+  resolution layer accepts `SpecificityScore` and eligibility booleans and
+  does not lex or score patterns itself, so it will consume #1135's facts
+  without re-computing them when that work merges; score construction stays
+  in `SpecificityScore::calculate` and the existing compile entry points.
 
 ## Outcomes & retrospective
 
@@ -222,3 +293,10 @@ results, Verus transcripts with witnesses and zero trusted items, mutation
 survivor disposition, and gate logs. Assumptions: candidate identities are
 distinct eligible rows, scores are correctly constructed by adapters, and
 regex matching is performed by the shared compiler/runtime adapters.
+
+## Revision note
+
+2026-12-31: Rebased onto `origin/main` at `4ba7d0610` and updated the
+Progress, Surprises & discoveries and Decision log with the completed parity
+fixtures, proof wiring, feature-wiring limitation, and mutation/gate work
+remaining.
