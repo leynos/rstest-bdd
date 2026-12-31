@@ -8,10 +8,7 @@
 //! bounded decoders in [`decode`], the dump preflight in [`dump`], and the
 //! cumulative byte and entry accounting in [`admission`].
 
-use std::{
-    path::PathBuf,
-    time::Duration,
-};
+use std::{path::PathBuf, time::Duration};
 
 use cargo_metadata::{Message, TargetKind};
 use serde::Deserialize;

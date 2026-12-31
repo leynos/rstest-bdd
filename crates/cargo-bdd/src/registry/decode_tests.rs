@@ -10,15 +10,20 @@ use std::{process::Command, time::Duration};
 
 use proptest::prelude::*;
 use rstest::rstest;
-
 use rstest_bdd_harness::nested_cargo::{CollectionTerminal, run_bounded_capture};
 
-use super::admission::DumpCost;
-use super::decode::{
-    CaptureError, MessageError, decode_registry_dump, decode_test_binaries, incomplete_reason,
-    require_complete,
+use super::{
+    admission::DumpCost,
+    decode::{
+        CaptureError,
+        MessageError,
+        decode_registry_dump,
+        decode_test_binaries,
+        incomplete_reason,
+        require_complete,
+    },
+    dump::{DumpError, preflight},
 };
-use super::dump::{DumpError, preflight};
 
 #[rstest]
 #[case::clean_eof(CollectionTerminal::Eof, false, false)]
@@ -71,8 +76,8 @@ fn a_json_document_exactly_at_the_stream_limit_is_accepted() {
     cmd.args(["-c", &format!("printf '%s' '{document}'")]);
     let capture = run_bounded_capture(&mut cmd, Duration::from_secs(10), document.len())
         .expect("capture runs");
-    let bytes = require_complete(capture.stdout(), document.len())
-        .expect("exact-limit EOF is complete");
+    let bytes =
+        require_complete(capture.stdout(), document.len()).expect("exact-limit EOF is complete");
     let cost = preflight(bytes, 1024).expect("a valid document preflights");
     assert_eq!(
         cost,
@@ -97,7 +102,10 @@ fn a_deadline_stream_with_a_valid_json_prefix_is_refused() {
     let capture = run_bounded_capture(&mut cmd, Duration::from_secs(10), 1024)
         .expect("capture returns at the collection grace deadline");
     assert!(
-        matches!(capture.stdout().terminal(), CollectionTerminal::CollectionDeadline),
+        matches!(
+            capture.stdout().terminal(),
+            CollectionTerminal::CollectionDeadline
+        ),
         "the descendant's open pipe leaves collection at the deadline",
     );
     let error = require_complete(capture.stdout(), 1024)

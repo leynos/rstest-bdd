@@ -6,28 +6,23 @@
 //! pipe draining, and process-tree termination. This module adapts that
 //! supervisor's [`ProcessCapture`] to the registry protocol:
 //!
-//! * **Metadata.** The complete stdout is required before parsing; the first
-//!   line beginning with `{` is bounded by the per-record limit and handed to
+//! * **Metadata.** The complete stdout is required before parsing; the first line beginning with
+//!   `{` is bounded by the per-record limit and handed to
 //!   [`cargo_metadata::MetadataCommand::parse`], keeping Cargo's own parser.
-//! * **Builds.** The filtered environment (`build_child_env`, coverage sent to
-//!   a child scratch file) and the command line are unchanged. A successful
-//!   exit with complete stdout decodes the newline-delimited Cargo messages into
-//!   test executable paths; an ordinary failed build (non-zero exit with
-//!   complete streams) warns and is skipped. See [`build`].
-//! * **Dumps.** A test binary's complete stdout is preflighted, decoded, and
-//!   admitted against cumulative byte and entry budgets before it changes the
-//!   accepted registry. Unsupported dump flags (non-zero exit, complete stderr)
-//!   warn and are skipped; every other failure aborts collection.
+//! * **Builds.** The filtered environment (`build_child_env`, coverage sent to a child scratch
+//!   file) and the command line are unchanged. A successful exit with complete stdout decodes the
+//!   newline-delimited Cargo messages into test executable paths; an ordinary failed build
+//!   (non-zero exit with complete streams) warns and is skipped. See [`build`].
+//! * **Dumps.** A test binary's complete stdout is preflighted, decoded, and admitted against
+//!   cumulative byte and entry budgets before it changes the accepted registry. Unsupported dump
+//!   flags (non-zero exit, complete stderr) warn and are skipped; every other failure aborts
+//!   collection.
 //!
 //! The two warning-and-skip cases are successful omissions; everything else
 //! leaves report stdout empty because `cli::write_listing` publishes nothing
 //! until [`super::collect_registry`] returns.
 
-use std::{
-    path::Path,
-    process::Command,
-    time::Duration,
-};
+use std::{path::Path, process::Command, time::Duration};
 
 use eyre::{Context, Result, bail, eyre};
 use rstest_bdd_harness::nested_cargo::{
@@ -39,20 +34,23 @@ use rstest_bdd_harness::nested_cargo::{
 };
 use tracing::warn;
 
-use super::admission::{Admission, AdmissionLimits, AdmissionRefusal, DumpCost};
-use super::decode::decode_registry_dump;
-use super::dump;
-use super::limits::RegistryLimits;
-use super::{RegistryDump, is_unrecognized_dump_steps};
+use super::{
+    RegistryDump,
+    admission::{Admission, AdmissionLimits, AdmissionRefusal, DumpCost},
+    decode::decode_registry_dump,
+    dump,
+    is_unrecognized_dump_steps,
+    limits::RegistryLimits,
+};
 
-mod build;
-mod stream;
 #[cfg(test)]
 mod aggregate_tests;
 #[cfg(test)]
 mod boundary;
 #[cfg(test)]
 mod boundary_tests;
+mod build;
+mod stream;
 
 use build::{build_test_binaries, has_test_targets};
 use stream::{complete_or_incomplete, run_supervised};
@@ -147,8 +145,12 @@ fn load_metadata(
         let stderr = String::from_utf8_lossy(capture.stderr().bytes());
         bail!("`cargo metadata` failed ({status}): {stderr}");
     }
-    let stdout =
-        complete_or_incomplete(&capture, capture.stdout(), "`cargo metadata`", limits.stream_bytes)?;
+    let stdout = complete_or_incomplete(
+        &capture,
+        capture.stdout(),
+        "`cargo metadata`",
+        limits.stream_bytes,
+    )?;
     parse_metadata(stdout, limits.record_bytes)
 }
 
@@ -165,8 +167,7 @@ fn parse_metadata(stdout: &[u8], record_limit: usize) -> Result<cargo_metadata::
             line.len()
         );
     }
-    cargo_metadata::MetadataCommand::parse(line)
-        .wrap_err("failed to parse `cargo metadata` JSON")
+    cargo_metadata::MetadataCommand::parse(line).wrap_err("failed to parse `cargo metadata` JSON")
 }
 
 /// Accumulates admitted dumps while enforcing cumulative bounds.
@@ -265,10 +266,7 @@ fn classify_binary<'a>(
 }
 
 /// Handle a non-zero binary exit: unsupported flags skip, anything else fails.
-fn handle_binary_failure<'a>(
-    bin: &Path,
-    capture: &ProcessCapture,
-) -> Result<Option<&'a [u8]>> {
+fn handle_binary_failure<'a>(bin: &Path, capture: &ProcessCapture) -> Result<Option<&'a [u8]>> {
     if !matches!(capture.stderr().terminal(), CollectionTerminal::Eof)
         || capture.stderr().discarded_excess()
     {
@@ -299,9 +297,6 @@ fn refusal_error(bin: &Path, refusal: AdmissionRefusal) -> eyre::Report {
             bin.display(),
             refusal.limit
         ),
-        None => eyre!(
-            "registry {category} total from {} overflows",
-            bin.display()
-        ),
+        None => eyre!("registry {category} total from {} overflows", bin.display()),
     }
 }

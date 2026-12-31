@@ -21,9 +21,7 @@ fn oracle_admits(totals: [usize; 4], cost: DumpCost, limits: AdmissionLimits) ->
     ];
     // u128 is not `From<usize>` on every target; widen through u64 where it
     // fits and check the residual explicitly for 128-bit `usize`.
-    fn fits(total: Option<usize>, cap: usize) -> bool {
-        total.is_some_and(|value| value <= cap)
-    }
+    fn fits(total: Option<usize>, cap: usize) -> bool { total.is_some_and(|value| value <= cap) }
     fits(proposed[0], limits.bytes)
         && fits(proposed[1], limits.steps)
         && fits(proposed[2], limits.scenarios)

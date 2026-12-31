@@ -17,10 +17,11 @@ use cargo_metadata::{Package, PackageId, Target, TargetKind};
 use eyre::{Context, Result, eyre};
 use rstest_bdd_harness::nested_cargo::{self, ProcessCapture};
 
-use super::super::decode::decode_test_binaries;
-use super::super::limits::RegistryLimits;
-use super::CargoCommands;
-use super::stream::{complete_or_incomplete, exited, forward_diagnostics, run_supervised};
+use super::{
+    super::{decode::decode_test_binaries, limits::RegistryLimits},
+    CargoCommands,
+    stream::{complete_or_incomplete, exited, forward_diagnostics, run_supervised},
+};
 
 /// Return whether workspace metadata contains at least one test target.
 pub(super) fn has_test_targets(metadata: &cargo_metadata::Metadata) -> bool {
@@ -42,7 +43,9 @@ pub(super) fn build_test_binaries(
     let mut bins = Vec::new();
     let mut seen = HashSet::new();
     for package in workspace_packages(&metadata.packages, &workspace) {
-        collect_package_binaries(cargo, metadata, package, &mut bins, &mut seen, limits, timeout)?;
+        collect_package_binaries(
+            cargo, metadata, package, &mut bins, &mut seen, limits, timeout,
+        )?;
     }
     bins.sort_by(|a, b| a.as_os_str().cmp(b.as_os_str()));
     Ok(bins)

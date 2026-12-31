@@ -6,7 +6,8 @@
 //! executable script fixtures needs Unix permissions.
 
 use std::{
-    fs, io,
+    fs,
+    io,
     os::unix::fs::PermissionsExt as _,
     path::{Path, PathBuf},
     process::Command,
@@ -16,8 +17,7 @@ use std::{
 use rstest_bdd_harness::nested_cargo::NestedCargoEnv;
 use serde_json::json;
 
-use super::super::super::limits::RegistryLimits;
-use super::super::CargoCommands;
+use super::super::{super::limits::RegistryLimits, CargoCommands};
 
 /// A generous default limit set; individual cases tighten one bound.
 pub(crate) fn limits() -> RegistryLimits {

@@ -9,19 +9,21 @@ use std::{io, time::Duration};
 
 use serde_json::json;
 
-use super::collect_registry_using;
-use super::boundary::support::{
-    FakeProject,
-    SHORT_TIMEOUT,
-    TIMEOUT,
-    artifact_line,
-    build_arm,
-    build_body,
-    dump_with_step,
-    limits,
-    metadata_json,
-    print_dump,
-    write_script,
+use super::{
+    boundary::support::{
+        FakeProject,
+        SHORT_TIMEOUT,
+        TIMEOUT,
+        artifact_line,
+        build_arm,
+        build_body,
+        dump_with_step,
+        limits,
+        metadata_json,
+        print_dump,
+        write_script,
+    },
+    collect_registry_using,
 };
 
 /// Collect from a project, mapping the eyre error into an `io::Error`.

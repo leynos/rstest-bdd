@@ -15,8 +15,7 @@ use std::{
 use eyre::{Result, bail, eyre};
 use rstest_bdd_harness::nested_cargo::{self, ChildOutcome, ProcessCapture, StreamCapture};
 
-use super::super::decode::require_complete;
-use super::super::limits::RegistryLimits;
+use super::super::{decode::require_complete, limits::RegistryLimits};
 
 /// Run one command under the supervised bounded capture.
 pub(super) fn run_supervised(

@@ -10,8 +10,7 @@ use std::path::Path;
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
-use super::super::limits::RegistryLimits;
-use super::Collector;
+use super::{super::limits::RegistryLimits, Collector};
 
 /// One generated registry dump with the identifiers its entries carry.
 #[derive(Debug)]
@@ -37,7 +36,11 @@ struct Identifiers {
 /// Read the identifiers from a registry, in vector order.
 fn snapshot(registry: &super::super::RegistryDump) -> Identifiers {
     Identifiers {
-        steps: registry.steps.iter().map(|step| step.pattern.clone()).collect(),
+        steps: registry
+            .steps
+            .iter()
+            .map(|step| step.pattern.clone())
+            .collect(),
         scenarios: registry.scenarios.iter().map(|s| s.name.clone()).collect(),
         bypassed: registry
             .bypassed_steps

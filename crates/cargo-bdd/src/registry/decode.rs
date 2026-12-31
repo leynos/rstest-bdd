@@ -39,7 +39,10 @@ impl fmt::Display for CaptureError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::SizeExceeded { limit } => {
-                write!(f, "stream exceeded the {limit}-byte limit and was truncated")
+                write!(
+                    f,
+                    "stream exceeded the {limit}-byte limit and was truncated"
+                )
             }
             Self::ReadFailed(error) => write!(f, "reading the stream failed: {error}"),
             Self::DeadlineExpired => {
@@ -126,7 +129,10 @@ impl fmt::Display for MessageError {
                 write!(f, "malformed Cargo message on line {line}: {source}")
             }
             Self::RecordTooLarge { line, bytes } => {
-                write!(f, "Cargo message on line {line} is {bytes} bytes, too large to decode")
+                write!(
+                    f,
+                    "Cargo message on line {line} is {bytes} bytes, too large to decode"
+                )
             }
         }
     }
@@ -139,12 +145,10 @@ impl std::error::Error for MessageError {}
 /// The stream is split on newlines and each line is classified:
 ///
 /// - blank lines are skipped;
-/// - lines that do not start with `{` are Cargo's plain progress output and
-///   are ignored;
-/// - lines starting with `{` are Cargo JSON messages, each checked against
-///   `record_limit` before decoding and deserialized directly into
-///   [`cargo_metadata::Message`]. Malformed JSON, or a known record with
-///   invalid fields, is an error rather than being silently dropped.
+/// - lines that do not start with `{` are Cargo's plain progress output and are ignored;
+/// - lines starting with `{` are Cargo JSON messages, each checked against `record_limit` before
+///   decoding and deserialized directly into [`cargo_metadata::Message`]. Malformed JSON, or a
+///   known record with invalid fields, is an error rather than being silently dropped.
 ///
 /// A Cargo message with a `reason` that `cargo_metadata` does not know (a
 /// forward-compatible message type) carries no test executable this tool can

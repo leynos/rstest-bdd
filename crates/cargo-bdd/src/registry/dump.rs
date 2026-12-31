@@ -19,8 +19,7 @@ use std::fmt;
 use eyre::Result;
 use serde::Deserialize;
 
-use super::admission::DumpCost;
-use super::decode::RawRegistryArrays;
+use super::{admission::DumpCost, decode::RawRegistryArrays};
 
 /// Which of the three known collections an entry was found in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
