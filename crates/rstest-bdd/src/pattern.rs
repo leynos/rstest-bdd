@@ -8,7 +8,7 @@ use std::{
 };
 
 use regex::Regex;
-use rstest_bdd_patterns::{PatternError, SpecificityScore, compile_regex_from_pattern};
+use rstest_bdd_patterns::{CompiledPattern, PatternError, SpecificityScore};
 
 use crate::types::{PlaceholderSyntaxError, StepPatternError};
 
@@ -17,10 +17,8 @@ use crate::types::{PlaceholderSyntaxError, StepPatternError};
 pub struct StepPattern {
     /// Literal pattern text used for matching and hashing.
     text: &'static str,
-    /// Lazily compiled regular expression.
-    pub(crate) regex: OnceLock<Regex>,
-    /// Lazily calculated specificity score.
-    specificity: OnceLock<SpecificityScore>,
+    /// Lazily compiled pattern: projection, specificity and regex together.
+    compiled: OnceLock<CompiledPattern>,
 }
 
 // Equality and hashing are by the underlying literal text. This allows
@@ -53,8 +51,7 @@ impl StepPattern {
     pub const fn new(value: &'static str) -> Self {
         Self {
             text: value,
-            regex: OnceLock::new(),
-            specificity: OnceLock::new(),
+            compiled: OnceLock::new(),
         }
     }
 
@@ -80,13 +77,22 @@ impl StepPattern {
     /// Returns an error if the pattern contains invalid placeholders or the
     /// generated regex fails to compile.
     pub(crate) fn compiled_regex(&self) -> Result<&Regex, StepPatternError> {
-        if let Some(regex) = self.regex.get() {
-            return Ok(regex);
+        Ok(self.compiled_pattern()?.regex())
+    }
+
+    /// Return the shared compiled pattern, compiling it on first use.
+    ///
+    /// # Errors
+    /// Returns an error if the pattern contains invalid placeholders or the
+    /// generated regex fails to compile.
+    fn compiled_pattern(&self) -> Result<&CompiledPattern, StepPatternError> {
+        if let Some(compiled) = self.compiled.get() {
+            return Ok(compiled);
         }
-        let regex = compile_regex_from_pattern(self.text)?;
+        let compiled = CompiledPattern::compile(self.text)?;
         // A concurrent compilation may have won the race; `get_or_init`
         // returns whichever value was cached first.
-        Ok(self.regex.get_or_init(|| regex))
+        Ok(self.compiled.get_or_init(|| compiled))
     }
 
     /// Calculate and cache the specificity score for this pattern.
@@ -117,12 +123,7 @@ impl StepPattern {
     /// assert!(specific_score > generic_score);
     /// ```
     pub fn specificity(&self) -> Result<SpecificityScore, StepPatternError> {
-        if let Some(score) = self.specificity.get() {
-            return Ok(*score);
-        }
-        let score = SpecificityScore::calculate(self.text)?;
-        let _ = self.specificity.set(score);
-        Ok(score)
+        Ok(self.compiled_pattern()?.specificity())
     }
 }
 
@@ -170,6 +171,23 @@ mod tests {
     fn regex_is_not_cached_without_prior_compilation() {
         let pattern = StepPattern::from("literal text");
         // No call to compile() has happened, so nothing is cached yet.
-        assert!(pattern.regex.get().is_none());
+        assert!(pattern.compiled.get().is_none());
+    }
+
+    #[test]
+    fn specificity_reuses_the_cached_compilation() {
+        let pattern = StepPattern::from("I have {count:u32} apples");
+        let regex = pattern.compiled_regex().expect("pattern should compile");
+        let score = pattern.specificity().expect("pattern should score");
+
+        assert!(
+            ptr::eq(regex, pattern.compiled_regex().expect("cached regex")),
+            "specificity must reuse the compiled pattern rather than recompiling"
+        );
+        assert!(
+            score > SpecificityScore::calculate("I have {count} apples")
+                .expect("generic pattern scores"),
+            "typed placeholder must outrank an untyped one"
+        );
     }
 }

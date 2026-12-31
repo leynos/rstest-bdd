@@ -1,11 +1,14 @@
 //! Step-pattern lexing and compilation helpers.
 
+mod compiled;
 mod compiler;
+pub mod kernel;
 pub mod lexer;
 mod placeholder;
 #[cfg(test)]
 pub(crate) mod test_support;
 
+pub use compiled::{CompiledPattern, PlaceholderOccurrence};
 pub use compiler::build_regex_from_pattern;
 
 #[cfg(test)]
