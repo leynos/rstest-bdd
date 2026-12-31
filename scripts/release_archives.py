@@ -176,3 +176,36 @@ def inspect_archive(archive: Path) -> ArchiveRecord:
         publish=package.get("publish"),
         dependencies=dependencies,
     )
+
+
+def extract_archive(archive: Path, root: str, destination: Path) -> None:
+    """Extract *archive* when every member stays inside its ``root/`` tree.
+
+    Parameters
+    ----------
+    archive:
+        The ``.crate`` file to unpack.
+    root:
+        Expected top-level directory name inside the archive.
+    destination:
+        Directory to unpack into.
+
+    Raises
+    ------
+    ReleaseGateError
+        If a member lies outside the archive root or the archive cannot be
+        read.
+    """
+    try:
+        with tarfile.open(archive, "r:gz") as tar:
+            for member in tar.getmembers():
+                parts = PurePosixPath(member.name).parts
+                if parts[:1] != (root,) or ".." in parts:
+                    message = (
+                        f"{archive.name}: member {member.name!r} is outside {root}/"
+                    )
+                    raise ReleaseGateError(message)
+            tar.extractall(destination, filter="data")
+    except (OSError, tarfile.TarError) as error:
+        message = f"{archive.name} cannot be unpacked: {error}"
+        raise ReleaseGateError(message) from error

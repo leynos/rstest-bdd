@@ -6,14 +6,19 @@ within the release gate.
 """
 
 import dataclasses as dc
+import tempfile
 import tomllib
 import typing as typ
+from pathlib import Path
 
+from check_published_workspace_dependencies import (
+    ReleaseContractError,
+    validate_staged_package_manifests,
+)
 from release_command import ReleaseGateError
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
-    from pathlib import Path
 
     from release_archives import ArchiveRecord
 
@@ -242,7 +247,7 @@ def inspect_package_dir(repository: Path, package_dir: Path) -> CandidateSet:
         If archives are missing, extra, duplicated, mismatched in version or
         floor, or still carry a local path override.
     """
-    from release_archives import inspect_archive
+    from release_archives import extract_archive, inspect_archive
 
     order = lading_order(repository)
     release_version = _workspace_version(repository)
@@ -251,6 +256,17 @@ def inspect_package_dir(repository: Path, package_dir: Path) -> CandidateSet:
         raise ReleaseGateError(message)
     records = [inspect_archive(path) for path in sorted(package_dir.glob("*.crate"))]
     problems = _train_problems(order, release_version, records)
+    if problems:
+        raise ReleaseGateError("release candidate rejected:\n" + "\n".join(problems))
+    with tempfile.TemporaryDirectory(prefix="release-inventory-") as temporary:
+        staged = Path(temporary)
+        for record in records:
+            root = record.path.name.removesuffix(".crate")
+            extract_archive(record.path, root, staged)
+        try:
+            validate_staged_package_manifests(repository, staged)
+        except ReleaseContractError as error:
+            problems.append(f"internal dependency bounds rejected: {error}")
     if problems:
         raise ReleaseGateError("release candidate rejected:\n" + "\n".join(problems))
     by_name = {record.name: record for record in records}

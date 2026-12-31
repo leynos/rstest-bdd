@@ -131,6 +131,19 @@ def test_rejects_path_override_in_normalized_manifest(tmp_path: Path) -> None:
         inspect_package_dir(tmp_path, package_dir)
 
 
+def test_rejects_stale_sibling_lower_bound(tmp_path: Path) -> None:
+    """A sibling dependency older than the release version cannot publish."""
+    package_dir = release_candidate_dir(tmp_path, tmp_path / "package")
+    write_crate(
+        package_dir,
+        ManifestSpec("rstest-bdd"),
+        dependencies={"rstest-bdd-patterns": '"0.6.0"'},
+    )
+
+    with pytest.raises(ReleaseGateError, match=r"lower bound 0\.6\.0 is older"):
+        inspect_package_dir(tmp_path, package_dir)
+
+
 def test_rejects_unpublishable_archive(tmp_path: Path) -> None:
     """An archive with ``publish = false`` is rejected."""
     package_dir = release_candidate_dir(tmp_path, tmp_path / "package")

@@ -8,15 +8,15 @@ first-party packages come from the expected source (candidate Git or crates.io)
 at the expected version, and extracts the active package list for evidence.
 """
 
-import tarfile
 import typing as typ
-from pathlib import Path, PurePosixPath
 
-from release_command import ReleaseGateError, run_command
+from release_archives import extract_archive
+from release_command import run_command
 from release_graph import CRATES_IO_SOURCES, CargoGraph
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
+    from pathlib import Path
 
     from release_archives import ArchiveRecord
 
@@ -57,7 +57,7 @@ def commit_candidate_repository(
     for record in archives.values():
         archive = record.path
         root = archive.name.removesuffix(".crate")
-        _extract_tree(archive, root, destination)
+        extract_archive(archive, root, destination)
         roots.append(root)
     body = "\n".join(f'  "{name}",' for name in sorted(roots))
     (destination / "Cargo.toml").write_text(
@@ -73,23 +73,6 @@ def commit_candidate_repository(
         )
         outcome.require(f"git {args[0]} in candidate repository")
     return destination.resolve().as_uri()
-
-
-def _extract_tree(archive: Path, root: str, destination: Path) -> None:
-    """Extract *archive* when every member stays inside its ``root/`` tree."""
-    try:
-        with tarfile.open(archive, "r:gz") as tar:
-            for member in tar.getmembers():
-                parts = PurePosixPath(member.name).parts
-                if parts[:1] != (root,) or ".." in parts:
-                    message = (
-                        f"{archive.name}: member {member.name!r} is outside {root}/"
-                    )
-                    raise ReleaseGateError(message)
-            tar.extractall(destination, filter="data")
-    except (OSError, tarfile.TarError) as error:
-        message = f"{archive.name} cannot be unpacked: {error}"
-        raise ReleaseGateError(message) from error
 
 
 def active_packages(
