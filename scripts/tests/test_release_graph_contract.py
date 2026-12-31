@@ -11,89 +11,65 @@ import json
 import typing as typ
 
 from release_graph import CargoGraph
+from release_graph_support import _meta, _node, _pkg
 from release_metadata import parse_metadata, too_new_active
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
 
-def _meta(packages: list[dict[str, object]], nodes: list[dict[str, object]]) -> str:
-    """Render a ``cargo metadata`` document with a resolve section."""
-    return json.dumps({
-        "packages": packages,
-        "resolve": {"root": packages[0]["id"] if packages else None, "nodes": nodes},
-    })
-
-
-def _pkg(
-    name: str,
-    version: str,
-    rust_version: str | None = None,
-    spec: dict[str, object] | None = None,
-) -> dict[str, object]:
-    """Build one package record.
-
-    ``spec`` may carry ``optional`` dependency names and ``features`` in
-    Cargo metadata's package feature table shape. Optional dependencies
-    without an explicit ``dep:name`` entry get Cargo's implicit feature of the
-    same name.
-
-    Returns
-    -------
-    dict[str, object]
-        The package record.
-    """
-    options = spec or {}
-    raw_features = options.get("features")
-    raw_optional = options.get("optional")
-    features = (
-        typ.cast("cabc.Mapping[str, cabc.Sequence[str]]", raw_features)
-        if isinstance(raw_features, dict)
-        else {}
+def _compressor_graph(enabled: cabc.Sequence[str]) -> CargoGraph:
+    """Build a graph where *enabled* selects features of an optional dep."""
+    return parse_metadata(
+        _meta(
+            [
+                _pkg("root", "0.0.0", "1.88"),
+                _pkg(
+                    "compressor",
+                    "1.2.0",
+                    "1.80",
+                    {
+                        "optional": ("sirocco",),
+                        "features": {
+                            "sirocco": ["dep:sirocco"],
+                            "runtime_detection": ["sirocco?/std"],
+                        },
+                    },
+                ),
+                _pkg("sirocco", "0.4.3", "1.89"),
+            ],
+            [
+                _node(
+                    "root",
+                    "0.0.0",
+                    [("compressor", [(None, None)])],
+                    {"versions": {"compressor": "1.2.0"}},
+                ),
+                _node(
+                    "compressor",
+                    "1.2.0",
+                    [("sirocco", [(None, None)])],
+                    {"features": list(enabled), "versions": {"sirocco": "0.4.3"}},
+                ),
+                _node("sirocco", "0.4.3", []),
+            ],
+        )
     )
-    optional = (
-        typ.cast("cabc.Sequence[str]", raw_optional)
-        if isinstance(raw_optional, (list, tuple, set, frozenset))
-        else ()
+
+
+def test_weak_feature_item_does_not_activate_optional_dependency() -> None:
+    """A weak ``key?/feature`` item only forwards once *key* is active."""
+    weak_only = _compressor_graph(["runtime_detection"])
+    assert not weak_only.active_paths("sirocco"), (
+        "a weak feature item alone must not compile the dependency"
     )
-    table = {feature: list(items) for feature, items in features.items()}
-    for dep in optional:
-        if not any(f"dep:{dep}" in items for items in table.values()):
-            table.setdefault(dep, []).append(f"dep:{dep}")
-    return {
-        "id": f"id:{name}@{version}",
-        "name": name,
-        "version": version,
-        "rust_version": rust_version,
-        "dependencies": [{"name": dep, "optional": True} for dep in optional],
-        "features": table,
-    }
+    assert not too_new_active(weak_only, "1.88"), "no offender from a weak item"
 
-
-def _node(
-    name: str,
-    version: str,
-    deps: cabc.Sequence[tuple[str, cabc.Sequence[tuple[str | None, str | None]]]],
-    spec: dict[str, object] | None = None,
-) -> dict[str, object]:
-    """Build one resolve node from ``(target package name, kinds)`` pairs."""
-    options = spec or {}
-    versions = options.get("versions")
-    known: dict[str, str] = dict(versions) if isinstance(versions, dict) else {}
-    features = options.get("features")
-    feature_list = list(features) if isinstance(features, (list, tuple)) else []
-    return {
-        "id": f"id:{name}@{version}",
-        "features": feature_list,
-        "deps": [
-            {
-                "name": target,
-                "pkg": f"id:{target}@{known.get(target, '0.7.0')}",
-                "dep_kinds": [{"kind": kind, "target": cfg} for kind, cfg in kinds],
-            }
-            for target, kinds in deps
-        ],
-    }
+    strong = _compressor_graph(["sirocco", "runtime_detection"])
+    assert strong.active_paths("sirocco"), "dep:sirocco activates the dependency"
+    assert [o["name"] for o in too_new_active(strong, "1.88")] == ["sirocco"], (
+        "the strongly activated dependency is reported"
+    )
 
 
 def test_library_graph_never_reaches_cli_or_ortho_config() -> None:

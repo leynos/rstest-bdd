@@ -2,9 +2,11 @@
 
 A resolved node lists every optional dependency that was resolved into the
 lockfile even when no enabled feature uses it. This module expands a package's
-feature table the way Cargo does — ``dep:name`` markers, strong ``key/feature``
-items and weak ``key?/feature`` items — so the graph code can tell a compiled
-edge from a merely resolved one.
+feature table the way Cargo does — ``dep:name`` markers and strong
+``key/feature`` items — so the graph code can tell a compiled edge from a
+merely resolved one. A weak ``key?/feature`` item only forwards to a feature
+when *key* is already activated by some other item, so it does not activate the
+dependency by itself.
 """
 
 import dataclasses as dc
@@ -57,8 +59,8 @@ def feature_enables_dependency(
     Returns
     -------
     bool
-        Whether a ``dep:key``, ``key/feature`` or ``key?/feature`` item is
-        reachable from *feature*.
+        Whether a ``dep:key`` or strong ``key/feature`` item is reachable from
+        *feature*. A weak ``key?/feature`` item does not activate *key*.
     """
     seen: set[str] = set()
     pending = [feature]
@@ -70,7 +72,7 @@ def feature_enables_dependency(
         for item in features.get(current, ()):
             if item == f"dep:{key}":
                 return True
-            if item.startswith(f"{key}/") or item.startswith(f"{key}?/"):
+            if item.startswith(f"{key}/"):
                 return True
             if item in features:
                 pending.append(item)
