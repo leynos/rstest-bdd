@@ -1507,9 +1507,10 @@ The core `rstest-bdd` staging has four rules for a new compile-fail case.
   symlink to a cache directory, so the nested compiler reports the physical
   cache path while `CARGO_TARGET_DIR` names the lexical root. The runner
   resolves that root once through `effective_target_root` in
-  `staging/target_root.rs`, and `normalize_effective_target_root` folds only
-  paths under `<effective root>/tests/trybuild` back to `$WORKSPACE/target`,
-  using forward slashes on every host. Path-only diagnostics use
+  `staging/target_root.rs`, and `normalize_effective_target_root` in
+  `wrappers/effective_root.rs` folds only paths under
+  `<effective root>/tests/trybuild` back to `$WORKSPACE/target`, using forward
+  slashes on every host. Path-only diagnostics use
   `compile_fail_with_normalized_output` with `target_path_normalizer`;
   `scenario_missing_file`, `scenarios_autodiscovery_invalid_path`,
   `scenarios_missing_dir`, `scenario_parse_error`, and `scenario_invalid_utf8`

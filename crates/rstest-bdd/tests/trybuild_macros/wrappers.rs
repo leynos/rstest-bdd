@@ -6,15 +6,13 @@ use std::{borrow::Cow, ffi::OsString, path::Path as StdPath};
 use camino::{Utf8Path, Utf8PathBuf};
 use the_newtype::Newtype;
 
+#[path = "wrappers/effective_root.rs"]
+mod effective_root;
 #[path = "wrappers/target_dir.rs"]
 mod target_dir;
 
-pub(crate) use target_dir::{
-    normalize_dir_spelling,
-    normalize_effective_target_root,
-    normalize_target_dir,
-    normalize_target_paths,
-};
+pub(crate) use effective_root::normalize_effective_target_root;
+pub(crate) use target_dir::{normalize_dir_spelling, normalize_target_dir, normalize_target_paths};
 
 macro_rules! owned_str_newtype {
     ($name:ident) => {

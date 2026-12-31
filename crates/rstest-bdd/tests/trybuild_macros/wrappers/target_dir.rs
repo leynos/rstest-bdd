@@ -9,7 +9,7 @@ use std::ffi::OsString;
 
 use camino::Utf8Path;
 
-use super::NormalizerInput;
+use super::{NormalizerInput, effective_root::normalize_effective_target_root};
 
 /// The shared token every run-specific target-directory spelling folds to.
 const TARGET_TOKEN: &str = "$WORKSPACE/target";
@@ -230,7 +230,7 @@ fn replace_path_components(
 }
 
 /// Whether `character` may precede a complete path-component match.
-fn is_component_boundary_before(character: char) -> bool {
+pub(super) fn is_component_boundary_before(character: char) -> bool {
     character.is_whitespace()
         || matches!(
             character,
@@ -239,123 +239,12 @@ fn is_component_boundary_before(character: char) -> bool {
 }
 
 /// Whether `character` may follow a complete path-component match.
-fn is_component_boundary_after(character: char) -> bool {
+pub(super) fn is_component_boundary_after(character: char) -> bool {
     character.is_whitespace()
         || matches!(
             character,
             '"' | '\'' | '`' | ')' | ']' | '}' | '>' | ':' | ',' | ';' | '/' | '\\'
         )
-}
-
-/// Fold a physical target root behind a wrapper's `target` link to the shared
-/// token.
-///
-/// A Cargo wrapper may place the nested trybuild tree behind a symlink or
-/// junction while the macro sees the resolved `CARGO_MANIFEST_DIR`. The
-/// diagnostic then names that physical root, which exact root substitution
-/// cannot see. Only paths beneath `<effective_root>/tests/trybuild` are
-/// folded, using forward slashes like the committed snapshots; relative and
-/// unrelated paths, and already-normalized output, are left alone.
-pub(crate) fn normalize_effective_target_root(
-    input: NormalizerInput<'_>,
-    effective_root: Option<&str>,
-) -> String {
-    let Some(root) = effective_root.filter(|value| !value.trim().is_empty()) else {
-        return input.as_ref().to_owned();
-    };
-    let mut rewritten = input.as_ref().to_owned();
-    for spelling in effective_root_spellings(root) {
-        if is_workspace_target_root(&spelling) {
-            continue;
-        }
-        rewritten = replace_effective_root_occurrences(rewritten.as_str(), &spelling);
-    }
-    rewritten
-}
-
-/// Whether a root is the normalized `$WORKSPACE/target` token itself.
-fn is_workspace_target_root(root: &str) -> bool {
-    let trimmed = root.trim_end_matches(['/', '\\']);
-    trimmed == TARGET_TOKEN || trimmed == TARGET_TOKEN.replace('/', "\\")
-}
-
-/// Spellings of a physical nested root a diagnostic may print, all folding to
-/// the forward-slash token the committed snapshots use on every host.
-fn effective_root_spellings(root: &str) -> Vec<String> {
-    let value = root.trim_end_matches(['/', '\\']);
-    let mut spellings = vec![
-        value.to_owned(),
-        value.replace('\\', "/"),
-        value.replace('/', "\\"),
-    ];
-    spellings.retain(|spelling| !spelling.is_empty());
-    spellings.sort_by_key(|spelling| std::cmp::Reverse(spelling.len()));
-    spellings.dedup();
-    spellings
-}
-
-/// Replace physical nested roots that occupy complete path components.
-fn replace_effective_root_occurrences(text: &str, candidate: &str) -> String {
-    let mut rewritten = String::with_capacity(text.len());
-    let mut cursor = 0;
-    while let Some((start, end, folded)) = next_root_match(text, cursor, candidate) {
-        rewritten.push_str(text.get(cursor..start).unwrap_or_default());
-        rewritten.push_str(&folded);
-        cursor = end;
-    }
-    rewritten.push_str(text.get(cursor..).unwrap_or_default());
-    rewritten
-}
-
-/// Find the next physical-root match at or after `cursor`.
-fn next_root_match(text: &str, cursor: usize, candidate: &str) -> Option<(usize, usize, String)> {
-    let rest = text.get(cursor..)?;
-    let start = cursor + rest.find(candidate)?;
-    let before = text
-        .get(cursor..start)
-        .and_then(|prefix| prefix.chars().next_back());
-    let after = text.get(start + candidate.len()..)?;
-    if before.is_none_or(is_component_boundary_before)
-        && let Some(path_end) = staged_path_end(after)
-    {
-        let tail = after.get(..path_end)?.replace('\\', "/");
-        return Some((
-            start,
-            start + candidate.len() + path_end,
-            format!("{TARGET_TOKEN}{tail}"),
-        ));
-    }
-    let skip = rest
-        .get(start - cursor..)
-        .and_then(|tail| tail.chars().next())
-        .map_or(1, char::len_utf8);
-    let end = start + skip;
-    Some((
-        start,
-        end,
-        text.get(start..end).unwrap_or_default().to_owned(),
-    ))
-}
-
-/// End of the staged path at the start of `tail`, when it exists.
-fn staged_path_end(tail: &str) -> Option<usize> {
-    if !has_trybuild_staging_tail(tail) {
-        return None;
-    }
-    Some(
-        tail.find(|character: char| {
-            character.is_whitespace() || matches!(character, '`' | '"' | '\'' | ')' | ']' | '}')
-        })
-        .unwrap_or(tail.len()),
-    )
-}
-
-/// Whether text begins with the trybuild staging tail at a component boundary.
-fn has_trybuild_staging_tail(tail: &str) -> bool {
-    ["/tests/trybuild", "\\tests\\trybuild"]
-        .into_iter()
-        .filter_map(|prefix| tail.strip_prefix(prefix))
-        .any(|rest| rest.is_empty() || rest.chars().next().is_some_and(is_component_boundary_after))
 }
 
 /// Every spelling of `target_dir` the renderer may produce.
