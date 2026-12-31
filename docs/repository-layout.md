@@ -166,6 +166,12 @@ controls.
   independently; `witnesses.rs` instantiates them; and `negative/` holds the
   four seeded controls N0–N3 (`n0_probe.rs`, `n1_kernel.rs`, `n2_kernel.rs`, and
   `n3_kernel.rs`).
+- [verus/step_pattern/](../verus/step_pattern/) is the Verus proof tree for the
+  step-pattern scan and occurrence projection kernel. `main.rs` imports the
+  production `crates/rstest-bdd-patterns/src/pattern/kernel.rs` with `#[path]`;
+  `spec.rs`, `balance_spec.rs`, `kernel_lemmas.rs`, `projection_lemmas.rs`, and
+  `witnesses.rs` hold the specifications, lemmas, and contract instances;
+  `negative/` holds four seeded controls. `make verus-step-pattern` runs it.
 - [tools/verus/](../tools/verus/) pins the Verus release in `VERSION`, records
   its archive digest in `SHA256SUMS`, and documents the install, run, and bump
   commands.
@@ -194,6 +200,12 @@ controls.
   `verus/docstring_location/spec.rs` defines those specification functions. It
   does not run Verus; `make verus` verifies the root and `make verus-negative`
   checks the four docstring controls.
+- [scripts/check_verus_step_pattern_bridge.py](../scripts/check_verus_step_pattern_bridge.py)
+  is the step-pattern bridge check run by `make lint`. It verifies that the
+  proof root imports the production kernel, that the `cfg(verus_keep_ghost)`
+  twins are declared and re-exported, and that the shipped and twin executable
+  statements, parameter lists, and enums agree. It does not run Verus; use
+  `make verus-step-pattern`.
 
 ## Vendored support code
 

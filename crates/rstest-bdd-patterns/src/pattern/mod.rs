@@ -2,7 +2,7 @@
 
 mod compiled;
 mod compiler;
-pub mod kernel;
+pub(crate) mod kernel;
 pub mod lexer;
 mod placeholder;
 #[cfg(test)]

@@ -57,12 +57,12 @@ Success is observable when:
 
 - Behaviour preservation: valid patterns compile to the same regular
   expression strings and capture order. Existing runtime diagnostics keep their
-  exact byte positions and messages (for example
-  `invalid placeholder syntax: invalid placeholder in step pattern at byte 6 (zero-based) for placeholder 'n'`).
+  exact byte positions and messages (for example the runtime message
+  `invalid placeholder syntax: invalid placeholder in step pattern at byte 6`
+  followed by `(zero-based) for placeholder 'n'`).
 - Macro diagnostics: `rstest-bdd-macros` keeps its `syn::Error` span anchored on
   the pattern literal (`"in this step pattern"`) and its localized
-  `proc_macro_error3::abort!` message for compile-time validation
-  (`rstest-bdd-macros: invalid step pattern `...`: ...`).
+  `proc_macro_error3::abort!` message for compile-time validation.
 - The compiler's unmatched-brace check stays: lexing errors win first; a
   closing brace with no open stray depth fails at the closing brace byte with
   `unmatched closing brace '}' in step pattern`; leftover opening stray depth
@@ -131,8 +131,8 @@ reported rather than silently raised.
 
 Trace links:
 
-- #1135 owner -> EP-M1 characterisation -> `legacy_macro_parser_surface`
-  characterisation snapshot.
+- #1135 owner -> EP-M1 characterization -> `legacy_macro_parser_surface`
+  characterization snapshot.
 - #1135 projection -> EP-M2 shared `CompiledPattern` -> proptest oracle
   `pattern_props`, public-API recording.
 - #1135 macro migration -> EP-M3 -> trybuild fixtures and runtime tests.
@@ -225,7 +225,7 @@ External assumptions: `regex` crate matching and compilation semantics;
 
 ## Progress
 
-- [x] (2026-12-31) EP-M1: CHARACTERISATION. Record `placeholder_names` versus shared
+- [x] (2026-12-31) EP-M1: CHARACTERIZATION. Record `placeholder_names` versus shared
   lexer/compiler outcomes for the issue's pattern matrix.
   `crates/rstest-bdd-macros/src/utils/pattern/characterization.rs` holds the
   test-only legacy scanner and the differential cases.
