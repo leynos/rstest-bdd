@@ -97,8 +97,13 @@ fn two_feature_variants_in_one_profile_admit_only_the_recorded_request() {
         "only the first variant's hashed paths may be missing"
     );
     assert!(
-        variants.survivor_files > 0,
-        "the sibling's hashed files must survive the selective eviction"
+        !variants.expected_survivors.is_empty(),
+        "the second variant must record hashed files that can survive"
+    );
+    assert_eq!(
+        variants.evicted_survivors,
+        Vec::<String>::new(),
+        "every one of the sibling's hashed files must survive the selective eviction"
     );
     assert_eq!(
         variants.nextest_refusal_kind, "NotFound",
@@ -170,22 +175,21 @@ fn an_unchanged_request_reproduces_its_recorded_paths() {
 #[test]
 fn nested_fixture_preparation() -> io::Result<()> {
     let deadline = experiment_window();
-    let key = describe_key(deadline)?;
     let path = record_path();
-    // A complete current record is reused without compiling again; a stale,
-    // malformed or absent one is replaced. The previous record is removed
-    // before any compile starts, so a failure or an interruption leaves none.
-    if let Ok(existing) = record::load(&path, &key) {
-        tracing::info!(
-            record = %path.display(),
-            variant_rows = existing.variants.rebuild_units,
-            "variant_admission: reusing current record"
-        );
-        return Ok(());
-    }
-    record::discard(&path)?;
-    let observed = experiment::run_both(deadline)?;
-    record::publish(&path, key, observed)?;
-    tracing::info!(record = %path.display(), "variant_admission: published record");
+    // `record::prepare` removes any previous record before the key probe runs,
+    // so a failure or interruption during the probe, the experiments or
+    // publication leaves no current record. A current record is written back
+    // unchanged and the experiments do not run.
+    let prepared = record::prepare(
+        &path,
+        || describe_key(deadline),
+        || experiment::run_both(deadline),
+    )?;
+    tracing::info!(
+        record = %path.display(),
+        reused = prepared.reused,
+        variant_rows = prepared.observed.variants.rebuild_units,
+        "variant_admission: preparation finished"
+    );
     Ok(())
 }

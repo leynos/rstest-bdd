@@ -22,14 +22,15 @@ the outer test binary:
 5. Run the same selection under the default nextest profile and require a pass
    with every assertion case reported and zero fixture commands.
 6. Run it under plain ``cargo test --locked --offline -p rstest-bdd-harness
-   --test variant_admission -- --exact <case> --exact <case>`` (one per case in
+   --test variant_admission -- --exact <case> <case>`` (one per case in
    ``ASSERTION_CASES``) with the same effective environment and require a pass
    with every assertion case reported and zero fixture commands.
 7. Repeat the focused preparation and require it to reuse the record: the
    preparation case reports passing, with zero fixture commands.
-8. Corrupt the record and require the assertion-only selection to refuse,
-   then delete the record and require refusal again before restoring the
-   original bytes. This proves the record is load-bearing, not merely present.
+8. Make the record stale (a different key), corrupt it, then delete it and
+   require the assertion-only selection to refuse after each change with zero
+   fixture commands before restoring the original bytes. This proves the
+   record is load-bearing, not merely present.
 
 The check is deliberately not part of ``make test``: it starts from an empty
 private target root and pays for the outer build and the tiny fixture builds.
@@ -55,18 +56,24 @@ from variant_admission_workflow_judgements import (
     expect_preparation_commands,
     expect_refusal,
 )
+from variant_admission_workflow_records import (
+    _require_failed_preparation_leaves_no_record,
+    _require_record_guards_refuse,
+    find_record,
+)
+from variant_admission_workflow_report import CommandReport, read_reports
 from variant_admission_workflow_step import (
     ASSERTION_CASES,
     FOCUSED_REMEDY,
+    PREPARATION_TIMEOUT_SECONDS,
     STEP_TIMEOUT_SECONDS,
-    CommandReport,
     default_nextest_argv,
     nextest_run_argv,
     pinned_build_env,
     plain_cargo_argv,
     preparation_argv,
-    read_reports,
     run_step,
+    step_timeout_seconds,
 )
 
 __all__ = [
@@ -119,7 +126,12 @@ class Runner:
         subprocess.CompletedProcess[str]
             The captured result.
         """
-        return run_step(argv, target_dir=self.target_dir, env_overrides=env_overrides)
+        return run_step(
+            argv,
+            target_dir=self.target_dir,
+            env_overrides=env_overrides,
+            timeout_seconds=step_timeout_seconds(argv),
+        )
 
     def reports(self) -> list[CommandReport]:
         """Return the command-boundary reports recorded so far.
@@ -149,49 +161,15 @@ def _assert_no_reports(runner: Runner, message: str) -> None:
         raise StepFailureError(message)
 
 
-def _assert_no_new_reports(runner: Runner, before: int, message: str) -> None:
-    """Fail with *message* when the boundary recorded commands after *before*."""
-    if len(runner.reports()) != before:
-        raise StepFailureError(message)
-
-
-def find_record(target_dir: Path) -> Path:
-    """Locate the published variant-admission record under *target_dir*.
-
-    Parameters
-    ----------
-    target_dir : Path
-        The isolated target root to search.
-
-    Returns
-    -------
-    Path
-        The first published record found.
-
-    Raises
-    ------
-    StepFailureError
-        If the preparation published no record.
-    """
-    candidates = list(target_dir.rglob(".variant-admission-record.json"))
-    if not candidates:
-        msg = (
-            "the preparation did not publish a variant-admission record under "
-            f"{target_dir}"
-        )
-        raise StepFailureError(msg)
-    return candidates[0]
-
-
 def _require_empty_tree_refusals(runner: Runner) -> None:
     """Require both assertion routes to refuse before any preparation."""
-    runner.note("step 1/8: nextest assertion-only must refuse an empty tree")
+    runner.note("step 1/9: nextest assertion-only must refuse an empty tree")
     expect_refusal(runner.step(nextest_run_argv()))
     _assert_no_reports(
         runner,
         "an assertion-only nextest run must record zero fixture commands",
     )
-    runner.note("step 2/8: plain cargo assertion-only must refuse an empty tree")
+    runner.note("step 2/9: plain cargo assertion-only must refuse an empty tree")
     expect_refusal(runner.step(plain_cargo_argv(), env_overrides=pinned_build_env()))
     _assert_no_reports(
         runner,
@@ -201,7 +179,7 @@ def _require_empty_tree_refusals(runner: Runner) -> None:
 
 def _require_preparation_runs_commands(runner: Runner) -> int:
     """Run the focused preparation and return the report count it left."""
-    runner.note("step 3/8: focused preparation must run the real fixture commands")
+    runner.note("step 3/9: focused preparation must run the real fixture commands")
     before = len(runner.reports())
     return expect_preparation_commands(
         runner.step(preparation_argv()),
@@ -231,17 +209,17 @@ class AssertionRoute(typ.NamedTuple):
 
 ASSERTION_ROUTES = (
     AssertionRoute(
-        "step 4/8: nextest assertion-only must pass with zero commands",
+        "step 4/9: nextest assertion-only must pass with zero commands",
         nextest_run_argv(),
         uses_pinned_env=False,
     ),
     AssertionRoute(
-        "step 5/8: default nextest assertion-only must pass with zero commands",
+        "step 5/9: default nextest assertion-only must pass with zero commands",
         default_nextest_argv(),
         uses_pinned_env=True,
     ),
     AssertionRoute(
-        "step 6/8: plain cargo assertion-only must pass with zero commands",
+        "step 6/9: plain cargo assertion-only must pass with zero commands",
         plain_cargo_argv(),
         uses_pinned_env=True,
     ),
@@ -264,41 +242,13 @@ def _require_assertion_routes_pass(runner: Runner, reports_before: int) -> None:
 
 def _require_second_preparation_reuses(runner: Runner) -> None:
     """Require a repeat preparation to reuse the record without commands."""
-    runner.note("step 7/8: a second preparation must reuse the record")
+    runner.note("step 7/9: a second preparation must reuse the record")
     before = len(runner.reports())
     expect_assertion_pass_without_commands(
         runner.step(preparation_argv()),
         target_dir=runner.target_dir,
         reports_before=before,
     )
-
-
-def _require_refusal_without_commands(runner: Runner, message: str) -> None:
-    """Require an assertion route to refuse and record zero commands."""
-    before = len(runner.reports())
-    expect_refusal(runner.step(nextest_run_argv()))
-    _assert_no_new_reports(runner, before, message)
-
-
-def _require_record_guards_refuse(runner: Runner) -> None:
-    """Require corrupt and missing records to refuse without commands."""
-    runner.note("step 8/8: corrupt and missing records must refuse")
-    record = find_record(runner.target_dir)
-    original = record.read_bytes()
-    try:
-        record.write_bytes(b'{"format":1,')
-        _require_refusal_without_commands(
-            runner,
-            "a corrupt-record refusal must record zero fixture commands",
-        )
-        record.unlink()
-        _require_refusal_without_commands(
-            runner,
-            "a missing-record refusal must record zero fixture commands",
-        )
-    finally:
-        record.parent.mkdir(parents=True, exist_ok=True)
-        record.write_bytes(original)
 
 
 def run_workflow(runner: Runner) -> None:
@@ -319,6 +269,7 @@ def run_workflow(runner: Runner) -> None:
     _require_assertion_routes_pass(runner, reports_before)
     _require_second_preparation_reuses(runner)
     _require_record_guards_refuse(runner)
+    _require_failed_preparation_leaves_no_record(runner)
 
 
 def report(stream: typ.TextIO, message: str) -> None:
@@ -355,13 +306,17 @@ def main(argv: list[str] | None = None) -> int:
         report(sys.stderr, f"FAILED: {error}")
         return 1
     except subprocess.TimeoutExpired as error:
-        report(sys.stderr, f"FAILED: a step exceeded {STEP_TIMEOUT_SECONDS} s: {error}")
+        report(
+            sys.stderr,
+            f"FAILED: a step exceeded its {STEP_TIMEOUT_SECONDS} s or "
+            f"{PREPARATION_TIMEOUT_SECONDS} s bound: {error}",
+        )
         return 1
     except TreeSurvivedError as error:
         keep = True
         report(
             sys.stderr,
-            f"FAILED: a step exceeded {STEP_TIMEOUT_SECONDS} s and its "
+            f"FAILED: a step exceeded its bound and its "
             f"processes could not be confirmed gone: {error}",
         )
         return 1

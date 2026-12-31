@@ -19,13 +19,15 @@ from prepared_fixture_step import (
     VARIANT_ADMISSION_LINE,
     VARIANT_ADMISSION_MARKER,
 )
-from variant_admission_workflow_step import (
-    FOCUSED_REMEDY,
-    PREPARATION_CASE,
+from variant_admission_workflow_report import (
     CommandReport,
     fixture_builds,
     fixture_cleans,
     read_reports,
+)
+from variant_admission_workflow_step import (
+    FOCUSED_REMEDY,
+    PREPARATION_CASE,
 )
 
 if typ.TYPE_CHECKING:
@@ -96,7 +98,7 @@ def expect_refusal(
     StepFailureError
         If the run passed, selected no tests, or failed without the remedy.
     """
-    combined = f"{result.stdout}\n{result.stderr}"
+    combined = strip_ansi(f"{result.stdout}\n{result.stderr}")
     if "no tests to run" in combined:
         msg = (
             "the filter selected no tests (`no tests to run`), so a drifted "
@@ -252,6 +254,31 @@ def _require_single_clean(
         raise StepFailureError(msg)
 
 
+#: ANSI select/erase sequences that colour a runner's output.
+_ANSI_SEQUENCE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def strip_ansi(text: str) -> str:
+    """Remove ANSI colour sequences from *text*.
+
+    A runner may colour its output when ``CARGO_TERM_COLOR=always`` is set in
+    the ambient environment, which the driver preserves. The passing-line
+    patterns are matched against plain text, so a coloured line is normalized
+    first rather than treated as missing.
+
+    Parameters
+    ----------
+    text : str
+        Captured output.
+
+    Returns
+    -------
+    str
+        The output with escape sequences removed.
+    """
+    return _ANSI_SEQUENCE.sub("", text)
+
+
 def _passing_line_formats(name: str) -> tuple[re.Pattern[str], ...]:
     """Return the nextest and libtest passing-line patterns for *name*.
 
@@ -283,12 +310,12 @@ def _unreported_cases(combined: str, expected_cases: tuple[str, ...]) -> list[st
     list[str]
         The cases with no passing line, in the order given.
     """
+    plain = strip_ansi(combined)
     return [
         name
         for name in expected_cases
         if not any(
-            pattern.search(combined) is not None
-            for pattern in _passing_line_formats(name)
+            pattern.search(plain) is not None for pattern in _passing_line_formats(name)
         )
     ]
 

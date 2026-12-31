@@ -66,8 +66,10 @@ pub(super) struct ExperimentA {
     pub(super) evicted_missing: Vec<String>,
     /// The first family's hashed paths that should be missing, in order.
     pub(super) expected_missing: Vec<String>,
-    /// How many sibling files survived the selective eviction.
-    pub(super) survivor_files: usize,
+    /// The sibling's hashed paths that must survive the selective eviction.
+    pub(super) expected_survivors: Vec<String>,
+    /// The sibling's hashed paths that did not survive, in recorded order.
+    pub(super) evicted_survivors: Vec<String>,
     /// The error kind the Nextest gate reported for the evicted stamp.
     pub(super) nextest_refusal_kind: String,
     /// Whether the gate's build callback ran during that refusal.
@@ -118,7 +120,10 @@ impl ExperimentA {
             expected_missing: vec![
                 "build/variant-fixture/1111111111111111/out/lib.rlib".to_owned(),
             ],
-            survivor_files: 1,
+            expected_survivors: vec![
+                "build/variant-fixture/2222222222222222/out/lib.rlib".to_owned(),
+            ],
+            evicted_survivors: Vec::new(),
             nextest_refusal_kind: "NotFound".to_owned(),
             nextest_refusal_callback_invoked: false,
             nextest_refusal_names_missing: true,
@@ -182,7 +187,11 @@ fn run_variants(deadline: Deadline) -> io::Result<ExperimentA> {
     let evicted_admission_refused = admission(&first)? == Admission::NotPrepared;
     let evicted_missing = missing_paths(&profile, &first_recorded);
     let expected_missing = hashed_paths(&first_recorded);
-    let survivor_files = surviving_siblings(&profile, &second_recorded, &second_hash);
+    let expected_survivors: Vec<String> = hashed_paths(&second_recorded)
+        .into_iter()
+        .filter(|name| name.contains(second_hash.as_str()))
+        .collect();
+    let evicted_survivors = missing_paths(&profile, &expected_survivors);
     let (refusal, nextest_refusal_callback_invoked) = nextest_refusal(&first)?;
     let nextest_refusal_kind = format!("{:?}", refusal.kind());
     let nextest_refusal_names_missing = evicted_missing
@@ -207,7 +216,8 @@ fn run_variants(deadline: Deadline) -> io::Result<ExperimentA> {
         evicted_admission_refused,
         evicted_missing,
         expected_missing,
-        survivor_files,
+        expected_survivors,
+        evicted_survivors,
         nextest_refusal_kind,
         nextest_refusal_callback_invoked,
         nextest_refusal_names_missing,
@@ -247,15 +257,6 @@ fn hashed_paths(recorded: &[String]) -> Vec<String> {
         .filter(|name| !metadata_hashes(std::slice::from_ref(name)).is_empty())
         .cloned()
         .collect()
-}
-
-/// How many of the second variant's hashed files survived the eviction.
-fn surviving_siblings(profile: &Path, recorded: &[String], second_hash: &str) -> usize {
-    recorded
-        .iter()
-        .filter(|name| name.contains(second_hash))
-        .filter(|name| profile.join(name).is_file())
-        .count()
 }
 
 /// Whether every recorded name exists under `profile`.

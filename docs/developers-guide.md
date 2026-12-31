@@ -1921,10 +1921,61 @@ command under both nextest and plain Cargo; the focused preparation to perform
 the real builds, the `cargo clean -p` and both forced recompiles; the
 assertion-only selection to pass with zero fixture commands under
 `make nextest-run`, the default nextest profile and plain Cargo with the
-Makefile's pinned `RUSTFLAGS`; a second preparation to reuse the record with
-zero commands; and a corrupt or missing record to refuse. It is not a leg of
+Makefile's pinned `RUSTFLAGS`; and a second preparation to reuse the record
+with zero commands. It also makes the published record stale, corrupt and
+missing in turn, and makes the key probe fail with an unparsable Cargo
+configuration, requiring each refusal to record zero fixture commands and the
+failed preparation to leave no current record. The driver's step timeout is the
+preparation's own 75-minute deadline plus the assertion steps' 30-minute bound,
+so a preparation that legitimately spends its deadline is not killed earlier by
+the checker than by the policy it validates. Its helper modules are
+`scripts/variant_admission_workflow_step.py` (commands, environment and step
+timeout), `scripts/variant_admission_workflow_report.py` (the command-boundary
+report grammar and reader), `scripts/variant_admission_workflow_judgements.py`
+(outcome rules) and `scripts/variant_admission_workflow_records.py` (record
+guards). `RSTEST_BDD_VARIANT_ADMISSION_CMD_REPORT` is the environment variable
+the binary appends its `variant-admission-command:` lines to; the driver
+(`scripts/variant_admission_workflow_step.py`) sets its path and
+`scripts/prepared_fixture_step.py` owns the line grammar, so a different report
+path or grammar must change both sides and their unit tests. It is not a leg of
 `make test` and is not a required check; run it when changing the
 variant-admission preparation, record or shared preparation policy.
+
+### The variant-admission preparation record
+
+`crates/rstest-bdd-harness/tests/variant_admission/record.rs` publishes one
+versioned record, `.variant-admission-record.json`, under `CARGO_TARGET_TMPDIR`
+(Cargo's integration-test scratch root for the resolved target directory), so
+it is removed with the target tree and is shared by the preparation test and
+the two assertion cases of the same binary. `FORMAT_VERSION` is `1`; any other
+`format` value is a miss, and so is a record whose key differs. Its key is
+`compose_key` over four length-prefixed parts: the `input_hash` of the harness
+and repository inputs (workspace `Cargo.toml`, `Cargo.lock`,
+`crates/rstest-bdd-harness/Cargo.toml`, the harness `src` and the
+variant-admission test sources), the Cargo configuration for both the workspace
+ancestry and the fixture scratch ancestry (through `cargo_config_inputs_from`),
+the effective nested build settings (the sorted build-relevant variables from
+`build_settings`) and the resolved toolchain identity probed from the scratch
+root. Scratch paths (`CARGO_TARGET_DIR`, `CARGO_TARGET_TMPDIR`) and runner-only
+variables such as `NEXTEST_RUN_ID` and `LLVM_PROFILE_FILE` are excluded, and
+the walk hashes only named files and directories so publishing the record
+cannot invalidate its own key. Publication is atomic: the previous record is
+removed before the key probe runs, the observation is written to a temporary
+sibling and renamed into place only after both experiments finish, and a failed
+or interrupted preparation leaves no current record. A current record is
+written back without re-running the experiments, so a repeat warm-up is a local
+file read.
+
+When a key input changes, the record is stale and the assertion cases refuse
+with the focused preparation command; run it again. A contributor who changes
+the harness source, the fixture manifest, the Cargo configuration, a
+build-relevant environment variable (including `RUSTFLAGS`), the Cargo or
+`rustc` toolchain, or `compose_key`'s shape, must rebuild the record through
+`make prepare-nested-fixtures` rather than editing it: `FORMAT_VERSION` is the
+one field to bump when the stored `Observed` shape changes, and the record is
+never checked in. The record guards in the workflow check
+(`scripts/variant_admission_workflow_records.py`) mirror these rules against an
+isolated target root.
 
 The same workflow runs the `stable-cases` job. Users on stable Rust receive
 policy warnings through deprecated items, a route compiled only under

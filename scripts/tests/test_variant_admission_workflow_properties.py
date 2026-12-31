@@ -1,0 +1,98 @@
+"""Property tests for the variant-admission command-boundary judgements.
+
+The report parser and the passing-line recognizer are contracts between the
+Rust writer and the Python driver, so their invariants must hold over arbitrary
+output, not only the fixed examples: only a line matching the marker and
+grammar is parsed, and a case counts as passed only when its exact name has a
+passing line in either runner's format, coloured or plain.
+"""
+
+import sys
+from pathlib import Path
+
+from hypothesis import given
+from hypothesis import strategies as st
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import variant_admission_workflow_judgements as judge
+import variant_admission_workflow_step as step
+from variant_admission_workflow_test_support import (
+    a_result,
+    passing_lines,
+)
+
+
+def cargo_passing_lines(names: tuple[str, ...]) -> str:
+    """Return libtest-style passing lines for *names*."""
+    return "".join(f"test {name} ... ok\n" for name in names)
+
+
+def test_a_coloured_passing_line_still_counts(tmp_path: Path) -> None:
+    """ANSI colour sequences in the runner output must not hide a pass."""
+    names = step.ASSERTION_CASES
+    coloured = "".join(
+        f"\x1b[32;1m        PASS\x1b[0m [   0.005s] (1/2) "
+        f"rstest-bdd-harness::variant_admission \x1b[35;1m{name}\x1b[0m\n"
+        for name in names
+    )
+    judge.expect_assertion_pass_without_commands(
+        a_result(stdout=coloured),
+        target_dir=tmp_path,
+        reports_before=0,
+        expected_passes=names,
+    )
+    coloured_libtest = "".join(
+        f"test \x1b[32m{name}\x1b[0m ... \x1b[32mok\x1b[0m\n" for name in names
+    )
+    judge.expect_assertion_pass_without_commands(
+        a_result(stdout=coloured_libtest),
+        target_dir=tmp_path,
+        reports_before=0,
+        expected_passes=names,
+    )
+
+
+@given(st.text())
+def test_only_well_formed_report_lines_are_parsed(text: str) -> None:
+    """Only lines matching the marker and grammar count as fixture commands."""
+    reports = judge.parse_report_lines(text)
+    for report in reports:
+        assert report.verb in {"build", "clean", "test"}, report
+    # A bare marker without the fields is never a report.
+    assert not judge.parse_report_lines(
+        "variant-admission-command: step=x verb=build"
+    ), "a bare marker without the grammar fields is not a report"
+
+
+@given(
+    st.lists(
+        st.text(
+            alphabet="abcdefghijklmnopqrstuvwxyz_0123456789",
+            min_size=1,
+            max_size=12,
+        ),
+        min_size=1,
+        max_size=4,
+        unique=True,
+    )
+)
+def test_the_passing_line_recognizer_accepts_every_reported_case(
+    names: list[str],
+) -> None:
+    """Every exact name reported passing is recognized in both formats."""
+    rendered = passing_lines(tuple(names)) + cargo_passing_lines(tuple(names))
+    assert judge._unreported_cases(rendered, tuple(names)) == [], (
+        f"every reported case must be recognized: {rendered}"
+    )
+    # Dropping one case leaves it unreported.
+    if len(names) > 1:
+        assert judge._unreported_cases(
+            passing_lines(tuple(names[:-1])) + cargo_passing_lines(tuple(names[:-1])),
+            tuple(names),
+        ) == [names[-1]], "the dropped case must be reported unreported"
+    # A suffixed name does not satisfy the shorter case's check.
+    suffixed = passing_lines(tuple(f"{name}_extra" for name in names))
+    assert set(judge._unreported_cases(suffixed, tuple(names))) == set(names), (
+        "a suffixed name must not satisfy the shorter case"
+    )

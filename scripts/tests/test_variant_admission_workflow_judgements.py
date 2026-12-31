@@ -5,7 +5,6 @@ file. None spawns Cargo, and none waits out a deadline, so the suite is
 deterministic and fast while still checking both directions of every rule.
 """
 
-import subprocess  # ruff: ignore[suspicious-subprocess-import] - constructs results only.
 import sys
 import typing as typ
 from pathlib import Path
@@ -14,60 +13,22 @@ import pytest
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
+    import subprocess
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import check_variant_admission_workflow as driver
 import variant_admission_workflow_judgements as judge
 import variant_admission_workflow_step as step
 from variant_admission_workflow_judgements import StepFailureError
-from variant_admission_workflow_step import CommandReport
-
-
-def a_result(
-    returncode: int = 0, stderr: str = "", stdout: str = ""
-) -> subprocess.CompletedProcess[str]:
-    """Return a completed step carrying the given status and streams."""
-    return subprocess.CompletedProcess(["step"], returncode, stdout, stderr)
-
-
-def write_reports(target_dir: Path, reports: list[CommandReport]) -> None:
-    """Append *reports* to the command-boundary report under *target_dir*."""
-    path = step.report_path(target_dir)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(judge.reports_text(reports))
-
-
-def passing_lines(names: tuple[str, ...]) -> str:
-    """Return nextest-style passing lines for *names*."""
-    width = max(len(str(len(names))), 2)
-    return "".join(
-        f"        PASS [   0.005s] ({str(index).rjust(width)}/{len(names)}) "
-        f"rstest-bdd-harness::variant_admission {name}\n"
-        for index, name in enumerate(names, start=1)
-    )
-
-
-def cargo_passing_lines(names: tuple[str, ...]) -> str:
-    """Return libtest-style passing lines for *names*."""
-    return "".join(f"test {name} ... ok\n" for name in names)
-
-
-def a_passing_preparation() -> list[CommandReport]:
-    """Return the six fixture builds, one clean and both compiling rebuilds."""
-    return [
-        CommandReport("prepare-None", "build", 3),
-        CommandReport('prepare-Some("variant-b")', "build", 2),
-        CommandReport("first-rebuild", "build", 1),
-        CommandReport("prepare-None", "build", 4),
-        CommandReport("control-clean", "clean", 0),
-        CommandReport("control-rebuild", "build", 2),
-        CommandReport("prepare-None", "build", 1),
-    ]
-
-
-PREPARATION_PASSED = passing_lines((step.PREPARATION_CASE,))
+from variant_admission_workflow_report import CommandReport
+from variant_admission_workflow_test_support import (
+    PREPARATION_PASSED,
+    a_passing_preparation,
+    a_result,
+    cargo_passing_lines,
+    passing_lines,
+    write_reports,
+)
 
 
 def test_the_report_parser_reads_only_the_written_grammar() -> None:
@@ -325,73 +286,3 @@ def test_the_selection_and_its_expectation_share_one_source() -> None:
     assert step.PREPARATION_CASE not in step.plain_cargo_argv(), (
         "the plain Cargo selection must not select the preparation case"
     )
-
-
-def test_the_driver_runs_every_route_and_requires_clean_refusals(
-    tmp_path: Path,
-) -> None:
-    """The driver asks for nextest, plain Cargo and the focused preparation."""
-    seen: list[list[str]] = []
-    assertion_positions: list[int] = []
-
-    class FakeRunner:
-        """A stand-in runner that records argv and files fixed reports."""
-
-        target_dir = tmp_path
-
-        def step(
-            self,
-            argv: list[str],
-            *,
-            env_overrides: dict[str, str] | None = None,
-        ) -> subprocess.CompletedProcess[str]:
-            """Record *argv* and return a fixed result for the route it names."""
-            del env_overrides
-            seen.append(argv)
-            if argv == step.preparation_argv() and seen.count(argv) == 1:
-                write_reports(tmp_path, a_passing_preparation())
-                return a_result(stdout=PREPARATION_PASSED)
-            if argv == step.preparation_argv():
-                return a_result(stdout=PREPARATION_PASSED)
-            if argv in (
-                step.nextest_run_argv(),
-                step.default_nextest_argv(),
-                step.plain_cargo_argv(),
-            ):
-                assertion_positions.append(len(seen))
-                # The first two assertion-only runs precede preparation and
-                # must refuse; the later three pass; the corrupt/missing
-                # controls at the end must refuse again.
-                position = len(assertion_positions)
-                if seen.count(step.preparation_argv()) == 0 or position >= 6:
-                    return a_result(
-                        returncode=101, stderr=f"run `{step.FOCUSED_REMEDY}`"
-                    )
-                return a_result(stdout=passing_lines(step.ASSERTION_CASES))
-            return a_result()
-
-        def reports(self) -> list[CommandReport]:
-            """Return the reports currently written under the target root."""
-            path = step.report_path(tmp_path)
-            return (
-                judge.parse_report_lines(path.read_text("utf-8"))
-                if path.exists()
-                else []
-            )
-
-        def note(self, message: str) -> None:
-            """Discard a progress line the real runner would print."""
-            del message
-
-    # The corrupt/missing step looks for the record; give it one beneath the
-    # isolated target root where Cargo's integration-test scratch area lives.
-    record_dir = tmp_path / "tmp"
-    record_dir.mkdir(parents=True)
-    (record_dir / ".variant-admission-record.json").write_text("{}", encoding="utf-8")
-
-    runner = typ.cast("driver.Runner", FakeRunner())
-    driver.run_workflow(runner)
-    assert seen[0] == step.nextest_run_argv(), "the first step must be nextest-only"
-    assert seen[1] == step.plain_cargo_argv(), "the second step must be plain Cargo"
-    assert seen[2] == step.preparation_argv(), "the third step must be preparation"
-    assert seen.count(step.preparation_argv()) == 2, "preparation must run twice"

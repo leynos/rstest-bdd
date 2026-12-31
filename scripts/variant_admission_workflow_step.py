@@ -17,14 +17,13 @@ counts fixture commands at the command boundary.
 import contextlib
 import os
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - runs fixed argvs; no shell.
-import typing as typ
 from pathlib import Path
 
-from prepared_fixture_step import (
-    VARIANT_ADMISSION_LINE,
-    VARIANT_ADMISSION_REPORT_ENV,
-)
+from prepared_fixture_step import VARIANT_ADMISSION_REPORT_ENV
 from prepared_fixture_tree import settle
+from variant_admission_workflow_report import (
+    report_path,
+)
 
 #: The repository root, two levels above ``scripts/``.
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -69,110 +68,15 @@ ASSERTION_EXPR = (
     + ")"
 )
 
-#: Bound each step so a hung nested build fails the gate instead of the job.
+#: Bound each assertion step so a hung read fails the gate instead of the job.
 STEP_TIMEOUT_SECONDS = 1800
 
-
-class CommandReport(typ.NamedTuple):
-    """One line of the command-boundary report.
-
-    Attributes
-    ----------
-    step : str
-        Which experiment or preparation step filed the line.
-    verb : str
-        The ``cargo`` subcommand: ``build``, ``clean`` or ``test``.
-    compiling : int
-        The number of ``Compiling`` lines that command observed.
-    """
-
-    step: str
-    verb: str
-    compiling: int
-
-
-def report_path(target_dir: Path) -> Path:
-    """Return the file the variant-admission command reports are appended to.
-
-    Parameters
-    ----------
-    target_dir : Path
-        The isolated target root shared by every step.
-
-    Returns
-    -------
-    Path
-        The report path inside *target_dir*, removed with the tree.
-    """
-    return target_dir / "variant-admission-commands.txt"
-
-
-def read_reports(target_dir: Path) -> list[CommandReport]:
-    """Return the command reports recorded so far, in write order.
-
-    Parameters
-    ----------
-    target_dir : Path
-        The isolated target root.
-
-    Returns
-    -------
-    list[CommandReport]
-        Every valid line; a missing file yields an empty list.
-    """
-    try:
-        text = report_path(target_dir).read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return []
-    reports: list[CommandReport] = []
-    for line in text.splitlines():
-        match = VARIANT_ADMISSION_LINE.search(line)
-        if match is None:
-            continue
-        reports.append(
-            CommandReport(
-                step=match.group(1),
-                verb=match.group(2),
-                compiling=int(match.group(3)),
-            )
-        )
-    return reports
-
-
-def fixture_builds(reports: list[CommandReport]) -> list[CommandReport]:
-    """Return the fixture ``cargo build`` invocations in *reports*.
-
-    A ``cargo clean`` is counted separately; a ``cargo metadata`` or other
-    command is not a build. Only lines written by the fixture helper appear in
-    the report, so outer test-binary compilation is never included.
-
-    Parameters
-    ----------
-    reports : list[CommandReport]
-        The command-boundary reports recorded so far.
-
-    Returns
-    -------
-    list[CommandReport]
-        The build invocations among *reports*.
-    """
-    return [report for report in reports if report.verb == "build"]
-
-
-def fixture_cleans(reports: list[CommandReport]) -> list[CommandReport]:
-    """Return the fixture ``cargo clean`` invocations in *reports*.
-
-    Parameters
-    ----------
-    reports : list[CommandReport]
-        The command-boundary reports recorded so far.
-
-    Returns
-    -------
-    list[CommandReport]
-        The clean invocations among *reports*.
-    """
-    return [report for report in reports if report.verb == "clean"]
+#: Bound the preparation step: one shared 75-minute experiment deadline, plus
+#: the outer Cargo build that starts the preparation binary and the reporting
+#: that follows it. A preparation that legitimately spends its whole deadline
+#: must not be killed early by a checker with a shorter limit than the policy
+#: it validates.
+PREPARATION_TIMEOUT_SECONDS = 75 * 60 + STEP_TIMEOUT_SECONDS
 
 
 def preparation_argv() -> list[str]:
@@ -310,11 +214,49 @@ def pinned_build_env() -> dict[str, str]:
     return {"RUSTFLAGS": flags}
 
 
+def is_preparation_step(argv: list[str]) -> bool:
+    """Return whether *argv* is the focused preparation command.
+
+    Parameters
+    ----------
+    argv : list[str]
+        A step's argv.
+
+    Returns
+    -------
+    bool
+        True when the step invokes ``make prepare-nested-fixtures``.
+    """
+    return argv == preparation_argv()
+
+
+def step_timeout_seconds(argv: list[str]) -> float:
+    """Return the wall-clock bound for *argv*.
+
+    Parameters
+    ----------
+    argv : list[str]
+        A step's argv.
+
+    Returns
+    -------
+    float
+        ``PREPARATION_TIMEOUT_SECONDS`` for the preparation step and
+        ``STEP_TIMEOUT_SECONDS`` for every other step.
+    """
+    return (
+        PREPARATION_TIMEOUT_SECONDS
+        if is_preparation_step(argv)
+        else STEP_TIMEOUT_SECONDS
+    )
+
+
 def run_step(
     argv: list[str],
     *,
     target_dir: Path,
     env_overrides: dict[str, str] | None = None,
+    timeout_seconds: float = STEP_TIMEOUT_SECONDS,
 ) -> subprocess.CompletedProcess[str]:
     """Run one validation command against *target_dir*.
 
@@ -332,6 +274,11 @@ def run_step(
     env_overrides : dict[str, str] | None
         Extra environment values for the plain Cargo route, which must match
         the preparation's effective environment.
+    timeout_seconds : float
+        The wall-clock bound for the step. Assertion steps keep
+        ``STEP_TIMEOUT_SECONDS``; the preparation step passes
+        ``PREPARATION_TIMEOUT_SECONDS`` so its own shared deadline can run
+        its course.
 
     Returns
     -------
@@ -341,7 +288,7 @@ def run_step(
     Raises
     ------
     subprocess.TimeoutExpired
-        When the step outlives ``STEP_TIMEOUT_SECONDS``.
+        When the step outlives *timeout_seconds*.
     KeyboardInterrupt
         When the driver is interrupted while the step runs.
     """
@@ -363,7 +310,7 @@ def run_step(
             )
         )
         try:
-            stdout, stderr = process.communicate(timeout=STEP_TIMEOUT_SECONDS)
+            stdout, stderr = process.communicate(timeout=timeout_seconds)
         except subprocess.TimeoutExpired, KeyboardInterrupt:
             settle(stack, process)
             raise

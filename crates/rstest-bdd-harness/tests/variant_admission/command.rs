@@ -36,7 +36,7 @@ pub(super) fn record_command(step: &str, args: &[&str], captured: &CapturedOutpu
 }
 
 /// Append one record line to `path`; split so a test can exercise the writer.
-fn record_command_to(path: &Path, step: &str, args: &[&str], captured: &CapturedOutput) {
+pub(super) fn record_command_to(path: &Path, step: &str, args: &[&str], captured: &CapturedOutput) {
     use std::io::Write as _;
     let verb = args.first().copied().unwrap_or("unknown");
     let compiled =

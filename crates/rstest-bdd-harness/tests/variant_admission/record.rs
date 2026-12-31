@@ -57,8 +57,67 @@ struct Stored {
     observed: Observed,
 }
 
-/// Why a reader could not use a record; each message names the remedy.
+/// What one preparation did, for the caller's log line.
 #[derive(Debug)]
+pub(super) struct Prepared {
+    /// Whether a current record was restored instead of running the experiments.
+    pub(super) reused: bool,
+    /// The record now published at the record path.
+    pub(super) observed: Observed,
+}
+
+/// The parsed record at `path`, or `None` when it is absent or unreadable.
+///
+/// A record that cannot be parsed is treated like an absent one: preparation
+/// discards whatever is there and rebuilds. The unreadable file's removal error
+/// is reported by [`discard`], so a permission failure is never mistaken for
+/// absence.
+fn peek(path: &Path) -> Option<Stored> {
+    let bytes = fs::read(path).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+/// Reuse a current record, or run `run` and publish its observation.
+///
+/// The previous record is removed before `key` is called, so a failed or
+/// interrupted key probe leaves no current record. A previous record that was
+/// already current is written back after the probe: removing it only marks the
+/// preparation's start, and nothing compiled between the two reads.
+///
+/// # Errors
+///
+/// Returns the error from removing the previous record, computing the key,
+/// running the experiments, or publishing the replacement.
+pub(super) fn prepare(
+    path: &Path,
+    key: impl FnOnce() -> io::Result<String>,
+    run: impl FnOnce() -> io::Result<Observed>,
+) -> io::Result<Prepared> {
+    let previous = peek(path);
+    discard(path)?;
+    let key = key()?;
+    if let Some(stored) = previous.filter(|stored| is_current(stored, &key)) {
+        publish(path, key, stored.observed.clone())?;
+        return Ok(Prepared {
+            reused: true,
+            observed: stored.observed,
+        });
+    }
+    let observed = run()?;
+    publish(path, key, observed.clone())?;
+    Ok(Prepared {
+        reused: false,
+        observed,
+    })
+}
+
+/// Whether a parsed record has the current shape and the expected key.
+fn is_current(stored: &Stored, key: &str) -> bool {
+    stored.format == FORMAT_VERSION && stored.key == key
+}
+
+/// Why a reader could not use a record; each message names the remedy.
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum RecordMiss {
     /// No record has been published at the expected path.
     Missing,
@@ -166,108 +225,12 @@ pub(super) fn load(path: &Path, key: &str) -> Result<Observed, RecordMiss> {
     };
     let stored: Stored =
         serde_json::from_slice(&bytes).map_err(|error| RecordMiss::Malformed(error.to_string()))?;
-    if stored.format != FORMAT_VERSION || stored.key != key {
+    if !is_current(&stored, key) {
         return Err(RecordMiss::Stale);
     }
     Ok(stored.observed)
 }
 
 #[cfg(test)]
-mod tests {
-    //! Record acceptance and key composition, checked without a compile.
-
-    use super::*;
-
-    #[test]
-    fn a_current_record_is_read_under_a_matching_key() {
-        let dir = tempfile::tempdir().expect("a record directory");
-        let path = dir.path().join(RECORD_FILE);
-        let observed = sample();
-        publish(&path, "key".to_owned(), observed.clone()).expect("publish");
-        let loaded = load(&path, "key").expect("current record");
-        assert_eq!(loaded, observed, "the current record must round-trip");
-    }
-
-    #[test]
-    fn another_key_or_format_is_stale_and_absence_is_missing() {
-        let dir = tempfile::tempdir().expect("a record directory");
-        let path = dir.path().join(RECORD_FILE);
-        assert!(
-            matches!(load(&path, "key"), Err(RecordMiss::Missing)),
-            "an absent record must report as missing"
-        );
-        publish(&path, "old".to_owned(), sample()).expect("publish");
-        assert!(
-            matches!(load(&path, "key"), Err(RecordMiss::Stale)),
-            "a record for another key must report as stale"
-        );
-        let text = fs::read_to_string(&path).expect("read");
-        let mut value: serde_json::Value = serde_json::from_str(&text).expect("json");
-        let Some(object) = value.as_object_mut() else {
-            panic!("the published record must be a JSON object");
-        };
-        object.insert("format".to_owned(), serde_json::json!(0));
-        fs::write(&path, serde_json::to_vec(&value).expect("json")).expect("write");
-        assert!(
-            matches!(load(&path, "old"), Err(RecordMiss::Stale)),
-            "a record for another format must report as stale even with its own key"
-        );
-    }
-
-    #[test]
-    fn corrupt_or_truncated_records_are_malformed_and_name_the_remedy() {
-        let dir = tempfile::tempdir().expect("a record directory");
-        let path = dir.path().join(RECORD_FILE);
-        fs::write(&path, b"{\"format\":1,").expect("write");
-        let error = load(&path, "key").expect_err("a truncated record must be malformed");
-        let text = error.describe();
-        assert!(
-            text.contains(PREPARATION_COMMAND),
-            "the refusal must name the focused preparation command: {text}"
-        );
-    }
-
-    #[test]
-    fn discard_removes_only_an_existing_record() {
-        let dir = tempfile::tempdir().expect("a record directory");
-        let path = dir.path().join(RECORD_FILE);
-        discard(&path).expect("absent record is fine");
-        publish(&path, "key".to_owned(), sample()).expect("publish");
-        discard(&path).expect("existing record is removed");
-        assert!(!path.exists(), "the discard must remove the record");
-    }
-
-    #[test]
-    fn the_key_changes_with_every_part() {
-        let base = compose_key(
-            "inputs",
-            "rustc",
-            &[("RUSTFLAGS".to_owned(), "-D".to_owned())],
-        );
-        let changed_inputs = compose_key(
-            "other",
-            "rustc",
-            &[("RUSTFLAGS".to_owned(), "-D".to_owned())],
-        );
-        let changed_toolchain = compose_key(
-            "inputs",
-            "other",
-            &[("RUSTFLAGS".to_owned(), "-D".to_owned())],
-        );
-        let changed_settings = compose_key(
-            "inputs",
-            "rustc",
-            &[("RUSTFLAGS".to_owned(), "-W".to_owned())],
-        );
-        assert_ne!(base, changed_inputs, "inputs must change the key");
-        assert_ne!(base, changed_toolchain, "the toolchain must change the key");
-        assert_ne!(base, changed_settings, "the settings must change the key");
-    }
-
-    fn sample() -> Observed {
-        Observed {
-            variants: ExperimentA::sample(),
-            rebuild: ExperimentB::sample(),
-        }
-    }
-}
+#[path = "record_tests.rs"]
+mod tests;

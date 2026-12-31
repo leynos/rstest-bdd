@@ -8,7 +8,7 @@
 //! The fixture source is written only when an experiment starts. The assertion
 //! cases locate the published record under Cargo's integration-test scratch
 //! root without creating a fixture crate, so a reader never writes source or
-//! grants Cargo a build.
+//! grants Cargo a build. The record key lives in the `key` child module.
 
 use std::{
     fs,
@@ -30,20 +30,19 @@ use rstest_bdd_harness::nested_cargo::{
     Sources,
     admit_with_probe,
     cargo_command,
-    cargo_config_inputs,
     count_compiling,
     ensure_prepared_building_reported,
     env_for_directory,
-    input_hash,
-    instruments_within,
     prepare_now_reported,
     run_bounded_with_timeout,
 };
 
-use super::{
-    command::record_command,
-    record::{RECORD_FILE, compose_key},
-};
+use super::{command::record_command, record::RECORD_FILE};
+
+#[path = "support/key.rs"]
+mod key;
+
+pub(super) use key::describe_key;
 
 /// The compiler identity both stamps are composed against.
 ///
@@ -146,48 +145,13 @@ impl Fixture {
 /// including an isolated validation target root, and is removed with that tree.
 pub(super) fn record_path() -> PathBuf { Path::new(env!("CARGO_TARGET_TMPDIR")).join(RECORD_FILE) }
 
-/// The workspace root the preparation inputs and Cargo configuration live under.
-pub(super) fn workspace_root() -> PathBuf {
-    let lexical = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    fs::canonicalize(&lexical).unwrap_or(lexical)
-}
-
-/// The repository inputs that determine what the experiments compile.
-fn harness_inputs() -> io::Result<Vec<PathBuf>> {
-    let workspace = workspace_root();
-    let mut roots: Vec<PathBuf> = ["Cargo.toml", "Cargo.lock", "crates/rstest-bdd-harness"]
-        .into_iter()
-        .map(|entry| workspace.join(entry))
-        .filter(|path| path.exists())
-        .collect();
-    roots.extend(cargo_config_inputs(&workspace)?);
-    Ok(roots)
-}
-
-/// Compose the current record key, including the resolved toolchain identity.
+/// The bound for the next fixture Cargo spawn under `deadline`.
 ///
-/// The probe runs in the harness crate directory under the filtered
-/// environment, so a relative toolchain configuration resolves as the nested
-/// build does and the preparation and every reader identify the same compiler;
-/// only build-relevant variables enter the key. The probe is bounded by
-/// `deadline`.
-pub(super) fn describe_key(deadline: Deadline) -> io::Result<String> {
-    let workspace = workspace_root();
-    let environment = env_for_directory(&workspace, ProfileDestination::ChildScratch)?;
-    let working = workspace.join("crates/rstest-bdd-harness");
-    let probe_preparation = Preparation::new(
-        Sources::new("variant-admission-key", "key", INPUTS),
-        Directories::new(workspace.clone(), working),
-        environment.clone(),
-    )?;
-    let instruments = instruments_within(&probe_preparation, deadline);
-    let toolchain = (instruments.probe)()?;
-    let inputs = input_hash(&harness_inputs()?)?;
-    Ok(compose_key(
-        &inputs,
-        &toolchain,
-        &build_settings(&environment),
-    ))
+/// The smaller of the shared per-command cap and what remains of the shared
+/// experiment budget; a spent deadline returns `TimedOut` before anything is
+/// spawned. Split out so the cap arithmetic is testable without a Cargo build.
+pub(super) fn spawn_bound(deadline: Deadline, what: &str) -> io::Result<std::time::Duration> {
+    deadline.cap(PREPARATION_COMMAND_TIMEOUT, what)
 }
 
 /// A fresh deadline for a reader's toolchain probe.
@@ -215,14 +179,28 @@ pub(super) fn cargo_within(
     args: &[&str],
     deadline: Deadline,
 ) -> io::Result<CapturedOutput> {
-    let bound = deadline.cap(
-        PREPARATION_COMMAND_TIMEOUT,
-        &format!("cargo {}", args.join(" ")),
-    )?;
+    let bound = spawn_bound(deadline, &format!("cargo {}", args.join(" ")))?;
     let mut command = cargo_command(&preparation.environment, &preparation.working_directory);
     command.args(args);
-    let captured = CapturedOutput::from(run_bounded_with_timeout(&mut command, bound)?);
+    let attempt = run_bounded_with_timeout(&mut command, bound);
+    // Record the attempt whatever happened: a spawn failure or timeout is
+    // still a fixture command the workflow must count, so a failed preparation
+    // can never look like one that ran zero fixture commands.
+    let (captured, attempt_error) = match attempt {
+        Ok(output) => (CapturedOutput::from(output), None),
+        Err(error) => (
+            CapturedOutput {
+                status: false,
+                stdout: String::new(),
+                stderr: error.to_string(),
+            },
+            Some(error),
+        ),
+    };
     record_command(step, args, &captured);
+    if let Some(error) = attempt_error {
+        return Err(error);
+    }
     if captured.status {
         return Ok(captured);
     }
