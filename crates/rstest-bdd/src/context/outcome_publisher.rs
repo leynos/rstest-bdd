@@ -33,8 +33,8 @@ use crate::{
 ///
 /// # Panics
 ///
-/// Panics when the plan and outcome do not convert; nothing is published in
-/// that case.
+/// Panics, without publishing a record, when the plan and outcome do not
+/// convert through the production conversion.
 pub fn publish_outcome(plan: &ScenarioPlan, outcome: &ScenarioOutcome) {
     let record = match record_from(plan, outcome) {
         Ok(record) => record,
@@ -114,11 +114,15 @@ impl MacroStepBridge {
     /// `insert` receives any returned value and reports its fate, the same
     /// seam the runner drivers use, so insertion happens once and before the
     /// error is examined. Once a terminal event has been recorded, later
-    /// invocations are recorded as bypassed and never executed.
+    /// invocations are recorded as bypassed and never executed. An `index`
+    /// the plan does not contain is ignored without running `insert`, so the
+    /// outcome can only ever carry one detail per planned invocation in plan
+    /// order, and the later conversion reports the missing detail rather than
+    /// this bridge inventing one.
     ///
     /// # Panics
     ///
-    /// Panics when `index` is outside the plan.
+    /// Panics if `insert` panics; the bridge itself never panics.
     pub fn record_step(
         &mut self,
         index: usize,
@@ -126,7 +130,7 @@ impl MacroStepBridge {
         insert: impl FnOnce(Box<dyn std::any::Any>) -> ValueFate,
     ) {
         let Some(invocation) = self.plan.steps().get(index) else {
-            panic!("step index {index} is outside the plan");
+            return;
         };
         if self.terminal.is_some() {
             self.details.push(StepOutcome::bypassed(index, invocation));
@@ -172,17 +176,19 @@ impl MacroStepBridge {
     /// loop reports the skip separately with its index and message, so the
     /// bridge records the skipped step's own outcome and the runner's skip
     /// terminal built from the plan's invocation source. A run that already
-    /// recorded a terminal event is left unchanged.
+    /// recorded a terminal event, or a skip attributed to an `index` the plan
+    /// does not contain, is left unchanged.
     ///
     /// # Panics
     ///
-    /// Panics when `index` is outside the plan.
+    /// Panics only if cloning the supplied message panics; an out-of-range
+    /// `index` is ignored rather than aborting the generated loop.
     pub fn mark_skipped(&mut self, index: usize, message: Option<String>) {
         if self.terminal.is_some() {
             return;
         }
         let Some(invocation) = self.plan.steps().get(index) else {
-            panic!("step index {index} is outside the plan");
+            return;
         };
         if self.details.len() == index {
             self.details
@@ -223,25 +229,26 @@ impl MacroStepBridge {
 }
 
 /// One generated step's compile-time metadata for [`macro_plan`].
+///
+/// The generated code passes its step table as a slice of these tuples: the
+/// step keyword, the step text, an optional docstring, an optional data table,
+/// and the step's optional source line.
 pub type MacroStepMetadata<'a> = (
     crate::StepKeyword,
     &'a str,
     Option<&'a str>,
     Option<&'a [&'a [&'a str]]>,
+    Option<u32>,
 );
 
 /// Build the scenario plan a generated test records against.
 ///
 /// The generated code passes compile-time identity, the selected case's tags
-/// and skip permission, the closed step scope, the declared steps, and each
-/// step's optional source line. This helper converts them into an owned
+/// and skip permission, the closed step scope, and the declared steps with
+/// their optional source line. This helper converts them into an owned
 /// [`ScenarioPlan`] so the generated code stays a thin adapter and the
 /// conversion's identity checks have one plan to validate against.
 #[must_use]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "generated scenario metadata arrives as separate compile-time literals"
-)]
 pub fn macro_plan(
     scenario_name: &str,
     feature_path: &str,
@@ -250,7 +257,6 @@ pub fn macro_plan(
     tags: &crate::reporting::ScenarioTags,
     allow_skipped: bool,
     steps: &[MacroStepMetadata<'_>],
-    step_lines: &[Option<u32>],
 ) -> ScenarioPlan {
     let mut builder =
         crate::runner::ScenarioPlanBuilder::new(scenario_name.to_owned(), feature_path.to_owned())
@@ -262,7 +268,7 @@ pub fn macro_plan(
     for tag in tags.iter() {
         builder = builder.tag(tag.clone());
     }
-    for (index, (keyword, text, docstring, table)) in steps.iter().enumerate() {
+    for (keyword, text, docstring, table, source_line) in steps {
         let mut invocation = crate::runner::StepInvocation::new(*keyword, (*text).to_owned());
         if let Some(docstring) = docstring {
             invocation = invocation.with_docstring((*docstring).to_owned());
@@ -278,7 +284,7 @@ pub fn macro_plan(
                     .collect::<Vec<Vec<std::borrow::Cow<'static, str>>>>(),
             );
         }
-        if let Some(line) = step_lines.get(index).copied().flatten() {
+        if let Some(line) = *source_line {
             invocation = invocation.at(crate::runner::SourceLocation::new(
                 feature_path.to_owned(),
                 line,

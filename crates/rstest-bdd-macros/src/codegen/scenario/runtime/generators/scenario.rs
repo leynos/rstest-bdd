@@ -40,7 +40,6 @@ pub(in crate::codegen::scenario::runtime) fn generate_scenario_guard_instance(
             &__rstest_bdd_tags,
             __rstest_bdd_allow_skipped,
             &__rstest_bdd_steps,
-            __RSTEST_BDD_STEP_LINES,
         );
         let mut __rstest_bdd_scenario_guard = __RstestBddScenarioReportGuard::new(
             __rstest_bdd_scenario_plan,
@@ -285,7 +284,7 @@ pub(in crate::codegen::scenario::runtime) fn generate_skip_handler(
                     .iter()
                     .enumerate()
                     .skip(__rstest_bdd_first_bypassed)
-                    .map(|(_, (__rstest_bdd_kw, __rstest_bdd_txt, _, _))| (*__rstest_bdd_kw, *__rstest_bdd_txt));
+                    .map(|(_, (__rstest_bdd_kw, __rstest_bdd_txt, _, _, _))| (*__rstest_bdd_kw, *__rstest_bdd_txt));
                 #path::record_bypassed_steps(
                     #path::BypassedScenario::new(
                         __RSTEST_BDD_FEATURE_PATH,

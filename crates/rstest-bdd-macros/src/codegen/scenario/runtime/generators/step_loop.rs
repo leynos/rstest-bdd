@@ -140,10 +140,9 @@ pub(in crate::codegen::scenario::runtime) fn generate_step_declarations(
     let failure_context = generate_failure_context(failure_spec);
     let path = crate::codegen::rstest_bdd_path();
     quote! {
-        const __RSTEST_BDD_STEP_LINES: &[Option<u32>] = &[#(#step_lines),*];
         const __RSTEST_BDD_STEP_SOURCES: &[(&str, &str)] = &[#(#step_sources),*];
-        let __rstest_bdd_steps: &[(#path::StepKeyword, &str, Option<&str>, Option<&[&[&str]]>)] =
-            &[#((#keyword_tokens, #values, #docstrings, #tables)),*];
+        let __rstest_bdd_steps: &[(#path::StepKeyword, &str, Option<&str>, Option<&[&[&str]]>, Option<u32>)] =
+            &[#((#keyword_tokens, #values, #docstrings, #tables, #step_lines)),*];
         #failure_context
     }
 }
@@ -154,24 +153,7 @@ pub(in crate::codegen::scenario::runtime) fn generate_step_executor_loop(
     step_call: &StepCall,
     guard_with_skip: bool,
 ) -> TokenStream2 {
-    let result_handler = generate_step_result_handler(step_call);
-    let step_loop = quote! {
-        for (__rstest_bdd_index, (__rstest_bdd_keyword, __rstest_bdd_text, __rstest_bdd_docstring, __rstest_bdd_table)) in __rstest_bdd_steps.iter().copied().enumerate() {
-            #result_handler
-        }
-    };
-    let step_loop = if guard_with_skip {
-        quote! {
-            if __rstest_bdd_skipped.is_none() {
-                #step_loop
-            }
-        }
-    } else {
-        step_loop
-    };
-    quote! {
-        #step_loop
-    }
+    generate_step_executor_loop_for(step_call, guard_with_skip)
 }
 
 /// Generates the outline scenario's step declarations and failure context.
@@ -190,13 +172,21 @@ pub(in crate::codegen::scenario::runtime) fn generate_outline_step_declarations(
 
 /// Generates the outline scenario's step loop, optionally guarded by a skip
 /// precondition.
+///
+/// Both scenario shapes iterate the same five-tuple step rows: keyword, text,
+/// optional docstring, optional table, and optional source line.
 pub(in crate::codegen::scenario::runtime) fn generate_step_executor_loop_outline(
     step_call: &StepCall,
     guard_with_skip: bool,
 ) -> TokenStream2 {
+    generate_step_executor_loop_for(step_call, guard_with_skip)
+}
+
+/// Emit the shared step loop body for one scenario shape.
+fn generate_step_executor_loop_for(step_call: &StepCall, guard_with_skip: bool) -> TokenStream2 {
     let result_handler = generate_step_result_handler(step_call);
     let step_loop = quote! {
-        for (__rstest_bdd_index, (__rstest_bdd_keyword, __rstest_bdd_text, __rstest_bdd_docstring, __rstest_bdd_table)) in __rstest_bdd_steps.iter().copied().enumerate() {
+        for (__rstest_bdd_index, (__rstest_bdd_keyword, __rstest_bdd_text, __rstest_bdd_docstring, __rstest_bdd_table, _)) in __rstest_bdd_steps.iter().copied().enumerate() {
             #result_handler
         }
     };

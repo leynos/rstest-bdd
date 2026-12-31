@@ -7,8 +7,9 @@ and `Outstanding claims` must be kept up to date as work proceeds.
 
 Status: IN PROGRESS. Branch
 `issue-1143-promote-one-runner-to-report-conversion-that-preserves-failures-skips-and-source-identity`,
-base `1bf8d5eab`. Approved by the user implicitly through the issue prompt;
-the issue's acceptance and verification criteria are the working specification.
+rebased onto `4ba7d0610` (which claimed ADR-0042, so this change's ADR is
+ADR-0043). Approved by the user implicitly through the issue prompt; the
+issue's acceptance and verification criteria are the working specification.
 
 ## Purpose
 
@@ -172,7 +173,10 @@ After this change:
       `EmptyPlan`; precondition skip terminal, skip record and failure site.
 - [x] JSON / JUnit / registry dump serialization; `cargo-bdd` reader and
       skipped views; `assert_scenario_skipped!` still rejects `Failed`.
-- [ ] Unit and integration tests for the above.
+- [x] Unit and integration tests for the above: runner and conversion unit
+      tests, `reporting::conversion::tests::{policy,failure}`, reporter
+      integration tests, source-neutral conversion integration tests, and the
+      proptest decision-table oracle.
 
 ### M2: Generated-test migration onto the conversion and precondition bridge
 
@@ -185,16 +189,24 @@ After this change:
       publish once before panicking with the existing messages; the drop guard
       publishes a pass only at the completion boundary (`!recorded &&
       !thread::panicking()`, plus `completed` for harnesses).
-- [ ] Compile the macro tests, update expansion assertions/snapshots, and run
-      the macro/runtime test suites.
-- [ ] Failure-context panic message preserved (English and French).
+- [x] Compile the macro tests, update expansion assertions/snapshots, and run
+      the macro/runtime test suites. The step rows now carry their source line
+      as a fifth tuple element (`macro_plan` no longer takes a separate
+      step-line slice), so the four assembly snapshots were updated; the skip
+      and failure integration targets and the conversion/macro unit tests pass.
+- [x] Failure-context panic message preserved (English and French); the
+      generated failure handler renders the canonical fold's site through the
+      existing localized `__rstest_bdd_failure_context`.
 - [x] Migrated callers list: the generated report guard pass path, the
       generated skip handler, the generated failure handler, and the
       precondition branch. Superseded: the generated `ScenarioStatus::Skipped`
       record construction, the duplicate `fail_on_skipped` calculation in the
       generated skip handler, and the generated pass record built from bare
       metadata fields.
-- [ ] Expanded-snapshot and trybuild fixtures updated where expansion changed.
+- [ ] Expanded-snapshot and trybuild fixtures updated where expansion changed
+      (the four scenario assembly snapshots were updated for the five-tuple
+      step rows; the trybuild fixtures must still be re-run against the
+      changed `__macro_support::macro_plan` signature).
 
 ### Notes on the chosen seam
 
@@ -221,9 +233,17 @@ canonical fold used by the skip and failure handlers.
       matrix is measured intractable under CBMC's heap model; its obstacle and
       compensating evidence are recorded below and in the developers' guide.
 - [ ] `cargo-mutants` over the changed runner/conversion/reporting files with
-      survivor dispositions.
-- [ ] Docs: design §2.6.5 reporting, ADR-0043, developers' guide, users' guide,
-      v0.8.0 migration guide, crate changelog, `make update-public-api`.
+      survivor dispositions. The one completed run on `reporting/junit.rs`
+      caught 4 of its 4 `counts` mutants (`(0,0,0)`, `(0,0,1)`, `(0,1,0)`,
+      `(0,1,1)`); the run was interrupted by its wall-time cap while compiling
+      its fifth mutant because other jobs held the shared compile queue. The
+      per-mutant costs (about 7 minutes each) put a full run over the
+      conversion, status and runner files out of reach on this host; the
+      one-off mutation checks of the two Kani harnesses are recorded below.
+- [x] Docs: design §2.6.5 reporting, ADR-0043 (renumbered from ADR-0042 after
+      the rebase; the documentation-examples ADR on main keeps 0042),
+      developers' guide, users' guide, v0.8.0 migration guide, crate
+      changelog, `make update-public-api` recording.
 - [ ] Post evidence to #1134; `make check-fmt`, `make lint`, `make test`,
       `make markdownlint`, `make nixie`.
 
@@ -247,10 +267,13 @@ canonical fold used by the skip and failure handlers.
   step line and step column. The oracle computes the expected status, failure
   kind, coordinates and JUnit counts independently of the production mapping.
   Assert emitted record fields, JSON document, parsed JUnit children and counts.
-- Kani: `report_policy_matrix` covers each terminal class (`Pass`, `Skip`,
-  `ForcedSkip`, `StepFail`, `EmptyPlan`, `ForcedPreconditionSkip`) crossed with
-  both policy booleans and asserts the mapping's totality, that no failure
-  projects to a pass, and the documented `(tests, skipped, failures)` counts.
+- Kani (as delivered): `junit_counts_are_total` crosses a symbolic status
+  shape (passed, skipped with symbolic `allow_skipped` and `forced_failure`,
+  failed) and asserts the documented `(tests, skipped, failures)` counts;
+  `an_empty_pass_is_not_converted` asserts a zero-step pass is refused as
+  `ConversionError::EmptyPlan`. The wider `report_policy_matrix` over assembled
+  outcomes with symbolic policies was measured intractable under CBMC's heap
+  model (see Outstanding claims) and retired.
 - Verus: a pure kernel mirroring the status/count mapping proves that the
   totals over any finite sequence of records equal the sum of per-record
   contributions, tied to the Rust mapping by a case table checked by a Rust

@@ -116,8 +116,8 @@ fn generate_common_components(config: &ComponentConfig<'_>) -> CommonComponents 
 /// Declares the regular scenario's steps outside the harness closure.
 ///
 /// The harness precondition evaluates before the adapter closure, so it needs
-/// its own declarations of the step lines and steps in that outer scope. The
-/// closure body declares its own shadowed copies for the loop.
+/// its own declarations of the step rows in that outer scope. The closure body
+/// declares its own shadowed copies for the loop.
 fn generate_precondition_steps(
     processed_steps: &ProcessedSteps,
     skip_unless: Option<&syn::Path>,
@@ -135,9 +135,8 @@ fn generate_precondition_steps(
         ..
     } = processed_steps;
     quote! {
-        const __RSTEST_BDD_STEP_LINES: &[Option<u32>] = &[#(#step_lines),*];
-        let __rstest_bdd_steps: &[(#path::StepKeyword, &str, Option<&str>, Option<&[&[&str]]>)] =
-            &[#((#keyword_tokens, #values, #docstrings, #tables)),*];
+        let __rstest_bdd_steps: &[(#path::StepKeyword, &str, Option<&str>, Option<&[&[&str]]>, Option<u32>)] =
+            &[#((#keyword_tokens, #values, #docstrings, #tables, #step_lines)),*];
     }
 }
 

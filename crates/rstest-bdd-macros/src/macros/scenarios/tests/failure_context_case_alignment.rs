@@ -50,15 +50,15 @@ fn assert_row_sequences(tokens: &str) {
     let path = crate::codegen::rstest_bdd_path();
     let expected_steps = quote! {
         const __RSTEST_BDD_ALL_STEPS: &[&[(
-            #path::StepKeyword, &str, Option<&str>, Option<&[&[&str]]>
+            #path::StepKeyword, &str, Option<&str>, Option<&[&[&str]]>, Option<u32>
         )]] = &[
             &[
-                (#path::StepKeyword::Given, "the row says show", None, None),
-                (#path::StepKeyword::When, "the row value is 42", None, None)
+                (#path::StepKeyword::Given, "the row says show", None, None, Some(3)),
+                (#path::StepKeyword::When, "the row value is 42", None, None, Some(4))
             ],
             &[
-                (#path::StepKeyword::Given, "the row says next", None, None),
-                (#path::StepKeyword::When, "the row value is 7", None, None)
+                (#path::StepKeyword::Given, "the row says next", None, None, Some(3)),
+                (#path::StepKeyword::When, "the row value is 7", None, None, Some(4))
             ]
         ];
     }
