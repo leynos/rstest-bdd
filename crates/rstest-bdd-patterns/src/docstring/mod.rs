@@ -22,10 +22,11 @@
 //! after it, even when that fence follows body text on a line. The fence
 //! closes the block only when the rest of its line is spaces or tabs,
 //! optionally followed by a `#` comment, and then a line ending or the end of
-//! the source; otherwise the pinned parser rejects the DocString and
-//! [`DocStringScanError::InvalidClosingFence`] is reported. A same-line
-//! DocString (`"""json"""`) has its content on the opener line and no
-//! annotation.
+//! the source (or a same-line follower inside the step's range: the next step,
+//! table, `Examples:` keyword or a tag list); otherwise the pinned parser
+//! rejects the DocString and [`DocStringScanError::InvalidClosingFence`] is
+//! reported. A same-line DocString (`"""json"""`) has its content on the
+//! opener line and no annotation.
 
 use std::ops::Range;
 
@@ -36,7 +37,13 @@ mod locate;
 mod scan;
 mod splice;
 
-pub use ast::{StepSearch, step_search, step_search_in_sequence, step_searches};
+pub use ast::{
+    StepSearch,
+    scenario_step_limit,
+    step_search,
+    step_search_in_sequence,
+    step_searches,
+};
 pub use fence::Fence;
 pub use locate::locate;
 pub use splice::splice_removals;
@@ -60,7 +67,8 @@ pub enum DocStringScanError {
     /// The first matching fence after the opener is followed on its line by
     /// text that the pinned parser would not accept as a DocString close
     /// (anything other than spaces, tabs, an optional `#` comment and a line
-    /// ending).
+    /// ending, or a same-line AST follower such as a next step, table,
+    /// `Examples:` keyword or tag list).
     InvalidClosingFence {
         /// Byte offset where the offending closing fence run starts.
         offset: usize,
@@ -127,7 +135,8 @@ pub struct LocatedDocString {
     pub is_same_line: bool,
     /// The opening fence line through the end of the closing line's body,
     /// excluding its line ending. A trailing comment or spaces after the
-    /// closing fence are part of the closing line's body and of this range.
+    /// closing fence are part of the closing line's body and of this range; a
+    /// same-line follower inside the search range ends it at the follower.
     pub block: Range<usize>,
     /// The indentation before the opening fence on its line.
     pub indent: Range<usize>,

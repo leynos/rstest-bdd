@@ -4153,11 +4153,13 @@ fence with other trailing text is reported as `InvalidClosingFence` rather than
 skipped. `step_search` and `step_searches` derive each step's range from the
 pinned `gherkin` spans: `Step::span` covers the directive through the end of
 the step line, excluding its line ending, while the next step's `span.start`,
-an attached table's `span.start` and the enclosing container's `span.end` bound
-the following block. The arithmetic kernel (`range_bounds`, `ranges_disjoint`,
-`spliced_len`) is verified by Verus in `verus/docstring_location/`; the kernel
-takes no source text, so `splice_removals` keeps the source-bound and UTF-8
-boundary checks itself.
+an attached table's `span.start`, the owning scenario's first `Examples`
+`span.start` (`scenario_step_limit`) and the enclosing container's `span.end`
+bound the following block. A tag list on the closing line before `Examples:` is
+part of the closing line's follower, not the block. The arithmetic kernel
+(`range_bounds`, `ranges_disjoint`, `spliced_len`) is verified by Verus in
+`verus/docstring_location/`; the kernel takes no source text, so
+`splice_removals` keeps the source-bound and UTF-8 boundary checks itself.
 
 In the macro loader, `parse_and_load_feature` parses the original source once
 to locate the annotated openers, so invalid original Gherkin fails there,

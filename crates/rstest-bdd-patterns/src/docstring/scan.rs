@@ -15,6 +15,9 @@
 //! parser's `nl_eof()` also consumes spaces or tabs without requiring a line
 //! ending, so a range that ends after such a run can stop where a following
 //! AST element (a sibling step, table or container) begins on the same line.
+//! The same rule lets a scenario or rule tag list follow the closing fence on
+//! its line: `nl_eof()` consumes the separating space and the outer grammar
+//! parses `@tag` before `Examples:`.
 
 use std::ops::Range;
 
@@ -205,10 +208,12 @@ fn next_body_position(
 /// spaces or tabs, optionally followed by a `#` comment before the line
 /// ending, or spaces and tabs at the source end. A range that ends before the
 /// closing line ends reports a missing fence, except when only spaces and tabs
-/// follow the fence up to the range end: the parser's `nl_eof()` consumes
-/// those without a line ending, so a following AST element may begin there on
-/// the same line and the block ends at the range end. Any other trailing text
-/// reports an invalid closing fence.
+/// follow the fence up to the range end, or a tag list follows whitespace at a
+/// mid-source range end: the parser's `nl_eof()` consumes the separating
+/// whitespace without a line ending, so a following AST element or a
+/// scenario/rule tag list may begin there on the same line and the block ends
+/// where that follower starts. Any other trailing text reports an invalid
+/// closing fence.
 fn close_at(
     source: &str,
     opening: &OpeningLine,
@@ -256,6 +261,28 @@ fn trim_spaces_and_tabs(bytes: &[u8]) -> &[u8] {
     bytes.get(start..).unwrap_or(&[])
 }
 
+/// The length of the spaces or tabs before a same-line tag follower.
+///
+/// Returns `None` unless `tail` begins with at least one space or tab and
+/// then a `@` followed by a tag character (any non-whitespace character other
+/// than `@`, matching the grammar's `tag_char`). A closing fence followed by
+/// such a tag list before `Examples:` or a following scenario or rule is
+/// accepted by the pinned parser: `nl_eof()` consumes the separating
+/// whitespace and the outer grammar reads the tags. The block ends before the
+/// tags, at the follower.
+fn tag_follower_len(tail: &[u8]) -> Option<usize> {
+    let leading = tail
+        .iter()
+        .take_while(|byte| matches!(byte, b' ' | b'\t'))
+        .count();
+    let rest = tail.get(leading..)?;
+    let text = std::str::from_utf8(rest).ok()?;
+    let mut chars = text.chars();
+    let at = chars.next()?;
+    let tag_char = chars.next()?;
+    (leading > 0 && at == '@' && !tag_char.is_whitespace() && tag_char != '@').then_some(leading)
+}
+
 /// The end of a closing fence's body inside the range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ClosingEnding {
@@ -269,13 +296,23 @@ struct ClosingEnding {
 ///
 /// `tail` starts immediately after the fence run and ends at `search.end`. At
 /// the source end a missing final LF is modelled as appended; a trailing CR
-/// pairs with that appended LF as a CRLF line ending. A range that ends after
-/// a run of spaces or tabs with no line ending is also a complete closing
-/// body: the parser's `nl_eof()` consumes such a run, and a following AST
-/// element may start at the range end on the same line. `None` means the range
-/// ends inside the closing line (inside a comment or after a bare CR) or
-/// directly after the fence with no trailing bytes to judge.
+/// pairs with that appended LF as a CRLF line ending. At a mid-source range
+/// end a tag list after the separating whitespace is a follower: the parser's
+/// `nl_eof()` consumes the space and the outer grammar reads the tags before
+/// `Examples:`, a scenario or a rule, so the closing body ends before the
+/// tags. Otherwise a range that ends after a run of spaces or tabs with no
+/// line ending is also a complete closing body: `nl_eof()` consumes such a
+/// run, and a following AST element may start at the range end on the same
+/// line. `None` means the range ends inside the closing line (inside a comment
+/// or after a bare CR) or directly after the fence with no trailing bytes to
+/// judge.
 fn classify_closing_tail(tail: &[u8], at_source_end: bool) -> Option<ClosingEnding> {
+    if !at_source_end && let Some(len) = tag_follower_len(tail) {
+        return Some(ClosingEnding {
+            len,
+            has_newline: false,
+        });
+    }
     if let Some(ending) = newline_ending(tail) {
         return Some(ending);
     }

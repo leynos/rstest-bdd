@@ -30,7 +30,9 @@ use super::{
 /// closing line's body, excluding its line ending. The closing fence line may
 /// carry trailing spaces or tabs, or a `#` comment before its line ending or
 /// the source end; the closing line's body (fence, trailing spaces and comment)
-/// is included in `block`.
+/// is included in `block`. A same-line follower inside `search` (the next
+/// step, an attached table, an `Examples:` keyword or a tag list) ends the
+/// closing body at the follower: `block` stops there and excludes the follower.
 ///
 /// # Errors
 ///
@@ -40,7 +42,7 @@ use super::{
 /// [`DocStringScanError::MissingClosingFence`] when the range ends first, and
 /// [`DocStringScanError::InvalidClosingFence`] for the first matching closing
 /// fence when the rest of its line is not spaces, tabs, an optional `#`
-/// comment and a line ending.
+/// comment and a line ending (or a same-line follower at the range end).
 ///
 /// # Examples
 ///

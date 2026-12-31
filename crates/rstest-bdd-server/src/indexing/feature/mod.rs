@@ -216,7 +216,7 @@ fn process_scenarios(
         accumulators.steps.extend(index_steps_for_container(
             source,
             &scenario.steps,
-            scenario.span.end,
+            docstring::scenario_step_limit(scenario),
             &mut last_primary,
         )?);
         let step_end_index = accumulators.steps.len();

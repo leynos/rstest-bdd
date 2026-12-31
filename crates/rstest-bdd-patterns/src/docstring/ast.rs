@@ -9,13 +9,15 @@
 //!   at the next line;
 //! - the range ends at the first of: the next step's `span.start` in the same step sequence, the
 //!   attached table's `span.start` (Gherkin's grammar places a table after the DocString), the
-//!   owning container's `span.end`, or the source length;
+//!   owning scenario's first `Examples` `span.start`, the owning container's `span.end`, or the
+//!   source length;
 //! - in `gherkin` 0.16, `Background::span` and `Scenario::span` end after the last step's DocString
-//!   and table (and examples), so a container's last step is bounded by its own span and never
-//!   reaches a following element's first step. The parser's `nl_eof() _` tail can consume the next
-//!   line's indentation, so a container span may end a few whitespace bytes past the next element's
-//!   line start; it never reaches the next element's keyword, and whitespace alone cannot open a
-//!   DocString.
+//!   and table (and examples), so a scenario's last step is bounded at its first `Examples` block
+//!   (the `Examples` keyword, leaving a tag on the closing line to the scanner's follower rule) and
+//!   never reaches a following element's first step. The parser's `nl_eof() _` tail can consume the
+//!   next line's indentation, so a container span may end a few whitespace bytes past the next
+//!   element's line start; it never reaches the next element's keyword, and whitespace alone cannot
+//!   open a DocString.
 //!
 //! The arithmetic itself lives in [`super::kernel::range_bounds`], which the
 //! Verus proof root verifies over unbounded integers; this module only feeds
@@ -65,7 +67,7 @@ pub fn step_search(
 ///
 /// This is the adapter convenience over [`step_search`]: a step in a parsed
 /// sequence knows its own index, so the following step and the enclosing
-/// container's span are resolved here. `source_len` clamps the range to the
+/// container's limit are resolved here. `source_len` clamps the range to the
 /// source actually parsed.
 #[must_use]
 pub fn step_search_in_sequence(
@@ -77,6 +79,49 @@ pub fn step_search_in_sequence(
     let step = steps.get(index)?;
     let next = steps.get(index + 1);
     Some(step_search(source_len, step, next, container_limit))
+}
+
+/// The exclusive upper bound for a scenario's step DocString searches.
+///
+/// `Scenario::span` covers the scenario's `Examples` blocks, so the last
+/// step's search would otherwise run through the examples table and could
+/// treat a fence-like table cell as a closing fence. The first `Examples`
+/// keyword bounds the search instead; a tag list on the closing line before
+/// `Examples:` lies after the `Examples` keyword in the source and is handled
+/// by [`super::locate`]'s same-line follower rule. A background uses its
+/// `span.end` directly because `Background` has no `Examples` blocks.
+///
+/// # Examples
+///
+/// ```
+/// use gherkin::{Feature, GherkinEnv};
+/// use rstest_bdd_patterns::docstring::scenario_step_limit;
+///
+/// let source = concat!(
+///     "Feature: f\n",
+///     "  Scenario Outline: s\n",
+///     "    Given a step <a>\n",
+///     "    Examples:\n",
+///     "      | a |\n",
+///     "      | 1 |\n",
+/// );
+/// let feature = Feature::parse(source, GherkinEnv::default()).expect("fixture parses");
+/// let scenario = feature.scenarios.first().expect("the outline is present");
+/// let limit = scenario_step_limit(scenario);
+/// assert_eq!(
+///     source.get(limit..),
+///     Some("Examples:\n      | a |\n      | 1 |\n"),
+///     "the limit stops at the Examples keyword, not the scenario end"
+/// );
+/// ```
+#[must_use]
+pub fn scenario_step_limit(scenario: &Scenario) -> usize {
+    scenario
+        .examples
+        .first()
+        .map_or(scenario.span.end, |examples| {
+            examples.span.start.min(scenario.span.end)
+        })
 }
 
 /// Derive the search range for every step in a parsed feature.
@@ -123,7 +168,12 @@ fn collect_scenario<'a>(
     source_len: usize,
     searches: &mut Vec<StepSearch<'a>>,
 ) {
-    collect_sequence(&scenario.steps, scenario.span.end, source_len, searches);
+    collect_sequence(
+        &scenario.steps,
+        scenario_step_limit(scenario),
+        source_len,
+        searches,
+    );
 }
 
 /// Collect the search of every step in one sequence.
@@ -280,6 +330,43 @@ mod tests {
         assert!(
             first.search.end > first.step.span.end,
             "the table bound must leave room for the step's own line ending"
+        );
+    }
+
+    #[test]
+    fn examples_bound_a_scenario_outlines_last_docstring() {
+        // `Scenario::span` covers the Examples block, so without the
+        // Examples bound a missing closer could scan into the table rows.
+        let source = concat!(
+            "Feature: f\n",
+            "  Scenario Outline: s\n",
+            "    Given a step <a>\n",
+            "      \"\"\"\n",
+            "      body\n",
+            "      \"\"\"\n",
+            "    Examples:\n",
+            "      | a |\n",
+            "      | 1 |\n",
+        );
+        let feature = parse(source);
+        let searches = step_searches(&feature, source.len());
+        let Some(first) = searches.first() else {
+            panic!("the outline step must be present");
+        };
+        let examples_start = source.find("Examples:").expect("Examples keyword");
+        let scenario_end = feature
+            .scenarios
+            .first()
+            .map(|scenario| scenario.span.end)
+            .expect("the outline must be parsed");
+        assert_eq!(
+            first.search.end, examples_start,
+            "the last step's search stops at the Examples keyword, not the scenario end"
+        );
+        assert!(
+            first.search.end < scenario_end,
+            "the Examples bound is strictly inside the scenario span: {:?} vs {scenario_end}",
+            first.search
         );
     }
 }

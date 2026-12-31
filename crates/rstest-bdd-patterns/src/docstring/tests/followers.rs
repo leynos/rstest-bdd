@@ -1,9 +1,11 @@
-//! Closing fences followed on the same line by another step or a table.
+//! Closing fences followed on the same line by another step, a table, a tag
+//! list or an `Examples:` keyword.
 //!
 //! The pinned parser's `nl_eof()` consumes spaces or tabs without requiring a
 //! newline, so the following AST element can begin on the closing line. The
-//! locator must report the block through the fence and its separating space,
-//! ending exactly where that follower starts.
+//! same rule lets an `Examples:` keyword or a scenario/rule tag list follow
+//! the fence on its line. The locator must report the block through the fence
+//! and its separating space, ending exactly where that follower starts.
 
 use gherkin::{Feature, GherkinEnv};
 use rstest::rstest;
@@ -159,6 +161,121 @@ fn a_same_line_closer_may_precede_a_table(#[case] family: Fence) {
     );
 }
 
+/// Where the closing fence sits relative to a tag list in an outline fixture.
+#[derive(Clone, Copy)]
+enum CloserPlacement {
+    SameLineTag,
+    OwnLineTag,
+    InlineExamples,
+}
+
+impl CloserPlacement {
+    /// The raw body the pinned parser assigns to the step's DocString.
+    fn content(self) -> &'static str {
+        match self {
+            Self::SameLineTag | Self::InlineExamples => "json\n      body",
+            Self::OwnLineTag => "json\n      body\n      ",
+        }
+    }
+}
+
+/// Build an outline fixture whose closing fence is followed by a tag list, and
+/// the block the locator must report through the closing fence and its
+/// separating space.
+fn outline_with_tag(family: Fence, placement: CloserPlacement) -> (String, String) {
+    let fence = family.as_str();
+    let (tail, block) = match placement {
+        CloserPlacement::SameLineTag => (
+            format!("      body{fence} @tag\n    Examples:\n      | a |\n"),
+            format!("      {fence}json\n      body{fence} "),
+        ),
+        CloserPlacement::OwnLineTag => (
+            format!("      body\n      {fence} @tag\n    Examples:\n      | a |\n"),
+            format!("      {fence}json\n      body\n      {fence} "),
+        ),
+        CloserPlacement::InlineExamples => (
+            format!("      body{fence} @tag Examples:\n      | a |\n"),
+            format!("      {fence}json\n      body{fence} "),
+        ),
+    };
+    let source = format!(
+        "Feature: f\n  Scenario Outline: s\n    Given a step <a>\n      {fence}json\n{tail}"
+    );
+    (source, block)
+}
+
+/// Locate the outline step's DocString through its AST-derived search range.
+fn locate_outline_step(
+    source: &str,
+) -> (
+    std::ops::Range<usize>,
+    super::super::LocatedDocString,
+    Vec<String>,
+) {
+    let feature = Feature::parse(source, GherkinEnv::default()).expect("fixture parses");
+    let scenario = feature.scenarios.first().expect("the outline is present");
+    let examples = scenario.examples.first().expect("Examples are present");
+    let tags = examples.tags.clone();
+    let step = scenario.steps.first().expect("the step is present");
+    assert!(
+        step.docstring
+            .as_deref()
+            .is_some_and(|body| body.starts_with("json\n      body")),
+        "the pinned parser closes the DocString before the tag follower: {:?}",
+        step.docstring
+    );
+    let searches = step_searches(&feature, source.len());
+    let search = searches
+        .first()
+        .expect("the step has a search range")
+        .search
+        .clone();
+    let location = locate(source, search.clone())
+        .expect("the bounded scan succeeds")
+        .expect("the step carries a DocString");
+    (search, location, tags)
+}
+
+#[rstest]
+#[case::quotes_same_line(Fence::Quotes, CloserPlacement::SameLineTag)]
+#[case::backticks_same_line(Fence::Backticks, CloserPlacement::SameLineTag)]
+#[case::quotes_own_line(Fence::Quotes, CloserPlacement::OwnLineTag)]
+#[case::backticks_own_line(Fence::Backticks, CloserPlacement::OwnLineTag)]
+#[case::quotes_inline_examples(Fence::Quotes, CloserPlacement::InlineExamples)]
+#[case::backticks_inline_examples(Fence::Backticks, CloserPlacement::InlineExamples)]
+fn a_tag_follower_ends_the_closing_block(
+    #[case] family: Fence,
+    #[case] placement: CloserPlacement,
+) {
+    let (source, expected_block) = outline_with_tag(family, placement);
+    let (search, location, tags) = locate_outline_step(&source);
+    assert_eq!(tags, vec!["tag".to_owned()], "the parser assigns the tag");
+    assert_eq!(
+        search.end,
+        source.find("Examples:").expect("the Examples keyword"),
+        "the outline's last step search stops at the Examples keyword"
+    );
+    assert_eq!(
+        slice(&source, &location.block),
+        Some(expected_block.as_str()),
+        "the block ends before the tag list begins"
+    );
+    assert_eq!(
+        slice(&source, &location.content),
+        Some(placement.content()),
+        "the content is the raw body between the fence runs"
+    );
+}
+
+#[test]
+fn a_tag_follower_must_be_separated_from_the_closing_fence() {
+    let source = "Feature: f\n  Scenario Outline: s\n    Given a step <a>\n      \"\"\"json\n      body\"\"\"@tag\n    Examples:\n      | a |\n";
+    assert!(
+        Feature::parse(source, GherkinEnv::default()).is_err(),
+        "the pinned parser rejects a tag attached directly to the fence"
+    );
+}
+
 #[test]
 fn a_range_ending_mid_closing_line_reports_a_missing_fence() {
     // The closer is followed by spaces and a `#` comment on its line. A range
@@ -230,7 +347,7 @@ fn the_parser_rejects_trailing_text_after_each_closing_shape(#[case] family: Fen
             let parsed = Feature::parse(&source, GherkinEnv::default());
             assert!(
                 parsed.is_err(),
-                "the parser rejects {body:?}{fence}{trailing:?} even though the                  same body closes cleanly at a line end or source end: source={source:?}"
+                "the parser rejects {body:?}{fence}{trailing:?} even though the same body closes cleanly at a line end or source end: source={source:?}"
             );
         }
     }

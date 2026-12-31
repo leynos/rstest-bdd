@@ -31,8 +31,12 @@ pub(in super::super) enum NewlineMatch {
 /// comment line or CRLF cut by `limit` is reported as
 /// [`NewlineMatch::Truncated`]. At the source end the parser's appended LF
 /// completes a comment or a trailing CR without the scanner reading past the
-/// range.
+/// range. An empty range (`start >= limit`) matches nothing and never reads
+/// `source[start]`.
 pub(in super::super) fn match_nl(source: &str, start: usize, limit: usize) -> NewlineMatch {
+    if start >= limit {
+        return NewlineMatch::NoMatch(start);
+    }
     let bytes = source.as_bytes();
     let mut comment_start = start;
     while comment_start < limit && matches!(bytes.get(comment_start), Some(b' ' | b'\t')) {

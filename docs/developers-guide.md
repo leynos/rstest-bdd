@@ -4363,7 +4363,8 @@ position from the parsed AST. The shared utility owns that decision once:
   step's half-open search range from the pinned `gherkin` spans: the range
   starts at `step.span.end` (at the end of the step line, before its line
   ending) and ends at the first of the next step's `span.start` in the same
-  sequence, the attached table's `span.start`, the owning container's
+  sequence, the attached table's `span.start`, the owning scenario's first
+  `Examples` `span.start` (via `scenario_step_limit`), the owning container's
   `span.end`, or the source length.
 - `locate(source, search)` resumes at the first line start after an interior
   `search.start`, skips only blank and `#` comment lines, requires the first
@@ -4378,21 +4379,22 @@ position from the parsed AST. The shared utility owns that decision once:
   optional `#` comment and a line ending or the source end; a fence inside a
   blank or comment line is body text. Because `nl_eof()` consumes spaces or
   tabs without a line ending, a closing tail of only spaces or tabs at a
-  mid-source range end is also complete: the next step or table may start on
-  the closing line and the block ends at that follower. A later fence is never
-  recovered after an invalid candidate
-  (`DocStringScanError::InvalidClosingFence`), and a range that ends before any
-  matching fence, or inside its comment or directly after the fence, is
-  `DocStringScanError::MissingClosingFence`, never a search into a later step.
-  `content` is the raw body between the opening and closing fence runs — the
-  exact slice `gherkin` passes to `textwrap::dedent`, including the opening
-  suffix, the newline after the opener and the closing line's indentation — and
-  `block` runs from the opening line's start to the end of the closing line's
-  body, excluding its line ending (or to the range end when a same-line
-  follower starts there). A same-line form such as `"""json"""` is content with
-  no annotation. The scanner looks ahead for a comment only strictly before the
-  supplied range end, and skips a leading space/tab run in one step so the scan
-  stays linear.
+  mid-source range end is also complete: the next step, table or `Examples:`
+  keyword may start on the closing line, and a tag list after the separating
+  space (before `Examples:`, a following scenario or a rule) does too; the
+  block ends at that follower. A later fence is never recovered after an
+  invalid candidate (`DocStringScanError::InvalidClosingFence`), and a range
+  that ends before any matching fence, or inside its comment or directly after
+  the fence, is `DocStringScanError::MissingClosingFence`, never a search into
+  a later step. `content` is the raw body between the opening and closing fence
+  runs — the exact slice `gherkin` passes to `textwrap::dedent`, including the
+  opening suffix, the newline after the opener and the closing line's
+  indentation — and `block` runs from the opening line's start to the end of
+  the closing line's body, excluding its line ending (or to the range end when
+  a same-line follower starts there). A same-line form such as `"""json"""` is
+  content with no annotation. The scanner looks ahead for a comment only
+  strictly before the supplied range end, and skips a leading space/tab run in
+  one step so the scan stays linear.
 - `splice_removals(source, ranges)` removes annotation ranges and returns
   `None` for an empty list, an out-of-bounds, inverted or
   non-character-boundary range, an overlap, or a removal total exceeding the

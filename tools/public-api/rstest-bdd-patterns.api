@@ -189,6 +189,7 @@ pub unsafe fn rstest_bdd_patterns::docstring::StepSearch<'a>::clone_to_uninit(&s
 impl<T> core::convert::From<T> for rstest_bdd_patterns::docstring::StepSearch<'a>
 pub fn rstest_bdd_patterns::docstring::StepSearch<'a>::from(T) -> T
 pub fn rstest_bdd_patterns::docstring::locate(&str, core::ops::range::Range<usize>) -> core::result::Result<core::option::Option<rstest_bdd_patterns::docstring::LocatedDocString>, rstest_bdd_patterns::docstring::DocStringScanError>
+pub fn rstest_bdd_patterns::docstring::scenario_step_limit(&gherkin::Scenario) -> usize
 pub fn rstest_bdd_patterns::docstring::splice_removals(&str, alloc::vec::Vec<core::ops::range::Range<usize>>) -> core::option::Option<alloc::string::String>
 pub fn rstest_bdd_patterns::docstring::step_search(usize, &gherkin::Step, core::option::Option<&gherkin::Step>, usize) -> core::ops::range::Range<usize>
 pub fn rstest_bdd_patterns::docstring::step_search_in_sequence(usize, &[gherkin::Step], usize, usize) -> core::option::Option<core::ops::range::Range<usize>>

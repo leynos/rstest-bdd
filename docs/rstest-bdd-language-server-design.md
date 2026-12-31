@@ -924,13 +924,14 @@ text:
   fence after the opener closes the block, even after body text or on the
   opener line, provided the rest of that line is spaces, tabs, an optional `#`
   comment and a line ending (or the source end). A same-line follower such as
-  `body""" And another step` or `body""" | a |` is accepted by the parser's
-  `nl_eof()`; the block ends at the follower's first byte, never overlapping
-  it. A source/AST mismatch, a missing closing fence in the step's range, or a
-  first closing fence with non-comment trailing text yields
-  `FeatureIndexError::DocstringSpanNotFound`. Spans are converted to UTF-16
-  protocol ranges through the cached `LineIndex` built from the same source
-  snapshot; a reported range never covers a synthetic trailing newline.
+  `body""" And another step`, `body""" | a |` or a tag list followed by
+  `Examples:` is accepted by the parser's `nl_eof()`; the block ends at the
+  follower's first byte, never overlapping it, and the last step's search ends
+  at the first `Examples` keyword. A source/AST mismatch, a missing closing
+  fence in the step's range, or a first closing fence with non-comment trailing
+  text yields `FeatureIndexError::DocstringSpanNotFound`. Spans are converted
+  to UTF-16 protocol ranges through the cached `LineIndex` built from the same
+  source snapshot; a reported range never covers a synthetic trailing newline.
 - Examples table header cells: the server parses the first table-row line
   inside the Examples block and computes spans for each header cell from the
   text between pipe separators.

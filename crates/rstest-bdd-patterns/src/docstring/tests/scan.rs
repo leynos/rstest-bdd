@@ -17,6 +17,25 @@ use super::{
 };
 
 #[test]
+fn an_empty_range_never_reads_the_byte_at_its_start() {
+    assert_eq!(
+        match_nl("\nX", 0, 0),
+        NewlineMatch::NoMatch(0),
+        "a newline at the start of an empty range is not matched"
+    );
+    assert_eq!(
+        match_nl("\r\n", 0, 0),
+        NewlineMatch::NoMatch(0),
+        "a CRLF at the start of an empty range is not matched"
+    );
+    assert_eq!(
+        match_nl("  #x\n", 0, 0),
+        NewlineMatch::NoMatch(0),
+        "a comment at the start of an empty range is not matched"
+    );
+}
+
+#[test]
 fn match_nl_never_reads_a_hash_at_the_limit() {
     // `limit` sits on the `#`. The old lookahead read that byte, recognized a
     // comment and returned a match past the limit; the guard must stop first.

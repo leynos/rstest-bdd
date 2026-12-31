@@ -377,15 +377,18 @@ exact commands, and the draft PR is pushed.
         text after every closing shape for both fence families
         (`the_parser_rejects_trailing_text_after_each_closing_shape`).
       - **Verification on the follow-up.** `cargo test -p
-        rstest-bdd-patterns --lib --all-features docstring` passed 85 tests;
-        `cargo test -p rstest-bdd-macros` docstring tests passed 55; `cargo
-        test -p rstest-bdd-server --lib --all-features indexing::feature`
-        passed 36 (including the two same-line-follower cases);
-        `cargo clippy -p rstest-bdd-patterns --all-targets --all-features --
-        -D warnings` and the macros/server Clippy run were clean;
-        `cargo fmt --all -- --check`, `mdtablefix --check`, markdownlint (0
-        issues), `make spelling`, `scripts/check_rs_file_lengths.py`, and local
-        `cs review` (10.0 on every changed Rust file) passed.
+        rstest-bdd-patterns --lib --all-features docstring` passed 94 tests
+        after the follower scrub; `cargo test -p rstest-bdd-macros --lib
+        --all-features parsing::feature::docstring` passed 55 (47 with default
+        features); `cargo test -p
+        rstest-bdd-server --lib --all-features indexing::feature` passed 36
+        (including the same-line and tag follower cases); `cargo clippy -p
+        rstest-bdd-patterns -p rstest-bdd-macros -p rstest-bdd-server
+        --all-targets --all-features -- -D warnings` was clean; `cargo fmt
+        --all -- --check`, `mdtablefix --check`, markdownlint (0 issues), `make
+        spelling`, `scripts/check_rs_file_lengths.py`, and local `cs review`
+        (10.0 on every changed Rust file) passed. The public-API recording was
+        refreshed with `scenario_step_limit` (one new exported function).
 
 - [x] Assessment follow-up (2026-12-31, after three CodeRabbit assessments
       returned not-clear/qualified). Implemented:
@@ -506,6 +509,19 @@ exact commands, and the draft PR is pushed.
   `NewlineMatch::NoMatch` now returns the run end and `find_closing` skips to
   it directly.
 
+- A second scrub found two further shapes the parser accepts but the
+  first same-line-follower rule rejected: a scenario outline's `Examples:`
+  keyword on the closing line (`body""" Examples:`), and a tag list between the
+  closing fence and `Examples:`, a following scenario or a rule
+  (`body""" @tag`). Both follow from `nl_eof()` accepting a bare space and the
+  outer grammar reading `@tag` or `Examples:`. The first is handled by bounding
+  a scenario's last step at the first `Examples` keyword
+  (`scenario_step_limit`); the second by accepting a whitespace-separated tag
+  list at a mid-source range end as a follower and ending `block` before it.
+  `a_same_line_closer_may_precede_an_inline_examples_keyword` and the tag
+  follower tests pin both; a scenario's own `span.end` otherwise lets a missing
+  closer scan into the examples table.
+
 ## Decision log
 
 - D1: Keep the rewrite semantics of `#1041` (annotation grammar: optional
@@ -545,6 +561,12 @@ exact commands, and the draft PR is pushed.
   space/tab run in one step, keeping the no-match scan linear; the comment
   lookahead is clamped to `comment_start < limit` so no byte at or past the
   supplied range is read.
+- D9: A scenario's last step search is bounded at its first `Examples`
+  keyword (`scenario_step_limit`), because `Scenario::span` covers the examples
+  table and a missing closer would otherwise scan into table rows. At a
+  mid-source range end a whitespace-separated tag list after the closing fence
+  (`@tag`, then `Examples:`, a scenario or a rule) is a same-line follower
+  accepted by `nl_eof()`; `block` ends before the tags.
 
 ## Outcomes & retrospective
 
@@ -622,6 +644,17 @@ Outstanding claims:
   assertions on rewrite and splice; the 14 compiled manual mutations and the
   four seeded Verus negative controls. Follow-up: extract a byte-index kernel
   if a proof is later required.
+- Pre-change baseline benchmark requested by the incorporated coding plan
+  (Task 2). Obstacle: the clean baseline `1bf8d5eab` predates the
+  `rstest-bdd-patterns::docstring` module, and checking it out here would need
+  a second worktree behind the same contended compile-admission queue; the
+  dependency-free bench in `loader_bench.rs` instead compares matched
+  1-step/60-step ordinary and annotated features, asserting parse counts and
+  loose anti-quadratic bounds rather than an exact duration. Compensating
+  evidence: the loader parse-count seam proves one parse on an unchanged miss,
+  two on a rewrite, zero on a cache hit, and the annotated/ordinary timing
+  comparison runs in the macro suite. Follow-up: measure the same fixtures at
+  `1bf8d5eab` on an uncontended host when a baseline figure is required.
 
 ## Conformance basis
 
@@ -682,3 +715,18 @@ Run, sequentially and logged under `/tmp`:
   at or past the range end is read, and made the whitespace scan linear with a
   carried skip offset (D8, direct and 500,000-space timing tests). Added the
   parser-rejection test requested for trailing text after each closing shape.
+
+- 2026-12-31 (scanner follow-up reply `8262677876`): Added an empty-range guard
+  to `match_nl` (covering `start >= limit`, pinned by
+  `an_empty_range_never_reads_the_byte_at_its_start`) and recorded the
+  incorporated coding plan's pre-change baseline benchmark as an outstanding
+  claim with its obstacle, compensating evidence and follow-up.
+- 2026-12-31 (scanner follower scrub): Differential probes against the pinned
+  parser found two further accepted followers: an `Examples:` keyword on the
+  closing line and a tag list between the closing fence and `Examples:`, a
+  following scenario or a rule. Bounded a scenario's last step at its first
+  `Examples` keyword (`scenario_step_limit`, shared with the server, whose
+  container limit would otherwise scan into the examples table) and accept a
+  whitespace-separated tag list as a same-line follower (D9). Added parser-
+  differential unit and property tests, updated the public-API recording with
+  `scenario_step_limit`, and recorded the delta.
