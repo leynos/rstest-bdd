@@ -125,10 +125,10 @@ impl CandidateRank {
     #[must_use]
     pub fn cmp_rank(&self, other: &Self) -> Ordering {
         match (self.is_exact, other.is_exact) {
-            (true, true) => return Ordering::Equal,
-            (true, false) => return Ordering::Greater,
-            (false, true) => return Ordering::Less,
-            (false, false) => return self.score.cmp_score(&other.score),
+            (true, true) => Ordering::Equal,
+            (true, false) => Ordering::Greater,
+            (false, true) => Ordering::Less,
+            (false, false) => self.score.cmp_score(&other.score),
         }
     }
 }
@@ -160,6 +160,10 @@ impl CandidateRank {
     verus_keep_ghost,
     verus_spec(result => ensures crate::spec::is_resolution_of(rows@, result))
 )]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the proved fold keeps its invariant and proof steps in one function"
+)]
 #[must_use]
 pub fn resolve_candidates(rows: &[CandidateRank]) -> CandidateResolution {
     let mut position: usize = 0;
@@ -185,15 +189,7 @@ pub fn resolve_candidates(rows: &[CandidateRank]) -> CandidateResolution {
     while position < rows.len() {
         #[expect(clippy::indexing_slicing, reason = "`position` is in bounds")]
         let row = rows[position];
-        if !has_best {
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                crate::order_lemmas::lemma_rank_ge_refl(row);
-            }
-            best = row;
-            best_index = position;
-            has_best = true;
-        } else {
+        if has_best {
             let order = row.cmp_rank(&best);
             #[cfg(verus_keep_ghost)]
             proof! {
@@ -213,7 +209,7 @@ pub fn resolve_candidates(rows: &[CandidateRank]) -> CandidateResolution {
                     best = row;
                     best_index = position;
                 }
-                _ => {
+                Ordering::Less | Ordering::Equal => {
                     #[cfg(verus_keep_ghost)]
                     proof! {
                         assert(!crate::spec::rank_gt(row, best));
@@ -223,6 +219,14 @@ pub fn resolve_candidates(rows: &[CandidateRank]) -> CandidateResolution {
                     }
                 }
             }
+        } else {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                crate::order_lemmas::lemma_rank_ge_refl(row);
+            }
+            best = row;
+            best_index = position;
+            has_best = true;
         }
         position += 1;
     }
@@ -273,7 +277,7 @@ pub fn resolve_candidates(rows: &[CandidateRank]) -> CandidateResolution {
                 }
                 indices.push(scan);
             }
-            _ => {
+            Ordering::Less | Ordering::Greater => {
                 #[cfg(verus_keep_ghost)]
                 proof! {
                     assert(!crate::spec::rank_eq(row, best));
