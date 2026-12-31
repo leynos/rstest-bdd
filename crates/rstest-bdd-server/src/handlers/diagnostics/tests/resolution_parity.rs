@@ -39,13 +39,15 @@ fn resolve_server_phrase(candidates: &[ScoredCandidate<'_>], phrase: &str) -> Ou
         .collect();
     match resolve_candidates(&ranks) {
         CandidateResolution::Missing => Outcome::Missing,
-        CandidateResolution::Unique(index) => match eligible.get(index).copied() {
-            Some(compiled) => Outcome::Unique(server_identity(compiled)),
-            None => panic!(
-                "fold returned index {index} outside {} rows",
-                eligible.len()
-            ),
-        },
+        CandidateResolution::Unique(index) => eligible.get(index).copied().map_or_else(
+            || {
+                panic!(
+                    "fold returned index {index} outside {} rows",
+                    eligible.len()
+                )
+            },
+            |compiled| Outcome::Unique(server_identity(compiled)),
+        ),
         CandidateResolution::Tied(indices) => Outcome::Tied(
             indices
                 .into_iter()
