@@ -156,7 +156,7 @@ pub(crate) struct Captured {
 }
 
 impl Captured {
-    pub(crate) fn from_capture(capture: ProcessCapture) -> Self {
+    pub(crate) fn from_capture(capture: &ProcessCapture) -> Self {
         let stdout = format!(
             "{}\n{}",
             String::from_utf8_lossy(capture.stdout().bytes()),

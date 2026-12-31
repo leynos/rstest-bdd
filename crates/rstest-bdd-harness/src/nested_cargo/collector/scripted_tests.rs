@@ -115,8 +115,8 @@ fn wait_until_reached(label: &str, reached: &AtomicBool) {
 
 /// Spawn the collector against two scripts and collect both streams.
 fn run_pair(
-    stdout_script: Vec<Script>,
-    stderr_script: Vec<Script>,
+    stdout_script: &[Script],
+    stderr_script: &[Script],
     limit: usize,
 ) -> (StreamCapture, StreamCapture) {
     let stdout_reached = Arc::new(AtomicBool::new(false));
@@ -124,12 +124,12 @@ fn run_pair(
     let stdout_release = Release::new();
     let stderr_release = Release::new();
     let stdout_reader = ScriptedReader::new(
-        stdout_script.clone(),
+        stdout_script.to_owned(),
         Arc::clone(&stdout_reached),
         Arc::clone(&stdout_release),
     );
     let stderr_reader = ScriptedReader::new(
-        stderr_script.clone(),
+        stderr_script.to_owned(),
         Arc::clone(&stderr_reached),
         Arc::clone(&stderr_release),
     );
@@ -262,7 +262,7 @@ proptest! {
     ) {
         let stdout_script = build_script(stdout_chunks.clone(), &stdout_interrupts, stdout_end);
         let stderr_script = build_script(stderr_chunks.clone(), &stderr_interrupts, stderr_end);
-        let (stdout, stderr) = run_pair(stdout_script.clone(), stderr_script.clone(), limit);
+        let (stdout, stderr) = run_pair(&stdout_script, &stderr_script, limit);
         assert_matches("stdout", &stdout, &reference(&stdout_script, limit));
         assert_matches("stderr", &stderr, &reference(&stderr_script, limit));
     }
@@ -284,7 +284,7 @@ proptest! {
         let stderr_total = if stderr_over { limit.saturating_add(1) } else { limit };
         let stdout_script = exact_script(stdout_total, &stdout_splits, &stdout_pattern, stdout_end);
         let stderr_script = exact_script(stderr_total, &stderr_splits, &stderr_pattern, stderr_end);
-        let (stdout, stderr) = run_pair(stdout_script.clone(), stderr_script.clone(), limit);
+        let (stdout, stderr) = run_pair(&stdout_script, &stderr_script, limit);
         assert_matches("stdout", &stdout, &reference(&stdout_script, limit));
         assert_matches("stderr", &stderr, &reference(&stderr_script, limit));
     }
@@ -294,10 +294,11 @@ fn exact_script(total: usize, splits: &[usize], pattern: &[u8], end: EndKind) ->
     let mut events = Vec::new();
     let mut remaining = total;
     let mut index = 0;
+    let cycle = pattern.len().max(1);
     while remaining > 0 {
         let take = splits.get(index).copied().unwrap_or(1).min(remaining);
         let byte = pattern
-            .get(index % pattern.len().max(1))
+            .get(index.wrapping_rem(cycle))
             .copied()
             .unwrap_or(b'x');
         events.push(Script::Bytes(vec![byte; take]));

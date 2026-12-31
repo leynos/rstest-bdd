@@ -311,7 +311,7 @@ fn run_cargo(
     let mut cmd = process::cargo_command(env, &fixtures::scratch_fixture_dir());
     cmd.args(args);
     process::run_experiment_bounded(&mut cmd, deadline)
-        .map(process::Captured::from_capture)
+        .map(|capture| process::Captured::from_capture(&capture))
         .map_err(|err| process::describe_failure(&err))
 }
 

@@ -148,7 +148,7 @@ impl StreamCapture {
 
     /// A labelled diagnostic header for this stream.
     fn diagnostic_label(&self) -> String {
-        let status = if self.is_complete() {
+        if self.is_complete() {
             String::from("complete")
         } else if self.discarded_excess {
             format!(
@@ -162,8 +162,7 @@ impl StreamCapture {
                 self.bytes.len(),
                 self.terminal_description(),
             )
-        };
-        status
+        }
     }
 
     /// Project into the legacy [`Output`] field, discarding completeness facts.
@@ -173,8 +172,11 @@ impl StreamCapture {
 /// A detailed result of running a child under the bounded supervisor.
 #[derive(Debug)]
 pub struct ProcessCapture {
+    /// How the direct child ended.
     child: ChildOutcome,
+    /// The captured standard output.
     stdout: StreamCapture,
+    /// The captured standard error.
     stderr: StreamCapture,
 }
 
@@ -210,9 +212,7 @@ impl ProcessCapture {
     /// represented by a timeout or wait error in the legacy helpers.
     #[must_use]
     pub fn into_legacy_output(self) -> Option<Output> {
-        let Some(status) = self.child.exit_status() else {
-            return None;
-        };
+        let status = self.child.exit_status()?;
         Some(Output {
             status,
             stdout: self.stdout.into_legacy_bytes(),
@@ -250,9 +250,9 @@ impl ProcessCapture {
 
     /// Build a wait error from the already-collected prefixes and error.
     pub(super) fn wait_error_from(
-        error: io::Error,
-        stdout: StreamCapture,
-        stderr: StreamCapture,
+        error: &io::Error,
+        stdout: &StreamCapture,
+        stderr: &StreamCapture,
     ) -> io::Error {
         let message = format!(
             concat!(

@@ -172,7 +172,7 @@ pub fn run_bounded_capture(
             collector.set_cutoff(Instant::now() + DRAIN_GRACE);
             let stdout = collector.collect(StreamKind::Stdout);
             let stderr = collector.collect(StreamKind::Stderr);
-            Err(ProcessCapture::wait_error_from(err, stdout, stderr))
+            Err(ProcessCapture::wait_error_from(&err, &stdout, &stderr))
         }
     }
 }

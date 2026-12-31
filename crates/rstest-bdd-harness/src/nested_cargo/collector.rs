@@ -50,14 +50,20 @@ pub(super) enum StreamKind {
 /// One stream's shared collection state.
 #[derive(Debug)]
 struct StreamState {
+    /// The pure retention decision for this stream.
     retention: Retention,
+    /// The exact retained prefix accumulated so far.
     bytes: Vec<u8>,
+    /// The terminal reason once collection has stopped.
     terminal: Option<Terminal>,
+    /// The I/O error that stopped collection, when the terminal is a read error.
     read_error: Option<io::Error>,
+    /// Signals the reader to return at its next read.
     stop: Arc<AtomicBool>,
 }
 
 impl StreamState {
+    /// Create empty state for a stream with the given retention cap.
     fn new(limit: usize) -> Self {
         Self {
             retention: Retention::new(limit),
@@ -72,13 +78,18 @@ impl StreamState {
 /// State shared between the collector and both reader threads.
 #[derive(Debug)]
 struct Shared {
+    /// Shared state for standard output.
     stdout: Mutex<StreamState>,
+    /// Shared state for standard error.
     stderr: Mutex<StreamState>,
+    /// Notifies collectors when a stream changes or the cutoff is set.
     condvar: Condvar,
+    /// The single absolute collection deadline once set.
     cutoff: Mutex<Option<Instant>>,
 }
 
 impl Shared {
+    /// Create shared state for both streams with the given retention cap.
     fn new(limit: usize) -> Self {
         Self {
             stdout: Mutex::new(StreamState::new(limit)),
@@ -88,6 +99,7 @@ impl Shared {
         }
     }
 
+    /// Return the mutex for `kind`.
     fn state(&self, kind: StreamKind) -> &Mutex<StreamState> {
         match kind {
             StreamKind::Stdout => &self.stdout,
@@ -95,18 +107,22 @@ impl Shared {
         }
     }
 
+    /// Lock the state for `kind`, ignoring a poisoned mutex.
     fn lock(&self, kind: StreamKind) -> MutexGuard<'_, StreamState> {
         self.state(kind).lock_ignoring_poison()
     }
 
+    /// Read the current absolute collection cutoff, if set.
     fn cutoff_instant(&self) -> Option<Instant> { *self.cutoff.lock_ignoring_poison() }
 
+    /// Ask the reader for `kind` to return at its next read.
     fn stop(&self, kind: StreamKind) { self.lock(kind).stop.store(true, Ordering::Relaxed); }
 }
 
 /// The two reader controls of one child invocation.
 #[derive(Debug)]
 pub(super) struct Collector {
+    /// State shared with both reader threads.
     shared: Arc<Shared>,
 }
 
@@ -166,7 +182,7 @@ impl Collector {
                 .shared
                 .condvar
                 .wait_timeout(state, wait)
-                .unwrap_or_else(|poison| poison.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             state = guard;
         }
         let terminal = state.terminal.unwrap_or(Terminal::Deadline);
@@ -178,12 +194,9 @@ impl Collector {
         self.shared.condvar.notify_all();
         let collection_terminal = match terminal {
             Terminal::Eof => CollectionTerminal::Eof,
-            Terminal::ReadError => match read_error {
-                Some(error) => CollectionTerminal::ReadError(error),
-                None => CollectionTerminal::ReadError(io::Error::other(
-                    "reader stopped with an I/O error",
-                )),
-            },
+            Terminal::ReadError => CollectionTerminal::ReadError(
+                read_error.unwrap_or_else(|| io::Error::other("reader stopped with an I/O error")),
+            ),
             Terminal::Deadline => CollectionTerminal::CollectionDeadline,
         };
         StreamCapture::new(bytes, discarded, collection_terminal)
@@ -212,7 +225,7 @@ fn spawn_reader(shared: Arc<Shared>, kind: StreamKind, mut pipe: impl Read + Sen
                         };
                         publish(&shared, kind, ReadEvent::Bytes(chunk));
                     }
-                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                     Err(error) => return publish(&shared, kind, ReadEvent::Error(error)),
                 }
             }
@@ -221,8 +234,11 @@ fn spawn_reader(shared: Arc<Shared>, kind: StreamKind, mut pipe: impl Read + Sen
 
 /// One reader observation awaiting commit under the lock.
 enum ReadEvent<'a> {
+    /// A read returned `&'a [u8]` bytes to commit.
     Bytes(&'a [u8]),
+    /// The pipe reached end-of-file.
     Eof,
+    /// The read failed with an I/O error.
     Error(io::Error),
 }
 
@@ -240,10 +256,10 @@ fn publish(shared: &Arc<Shared>, kind: StreamKind, event: ReadEvent<'_>) {
                 return;
             }
             let accepted = state.retention.admit(chunk.len());
-            if accepted > 0 {
-                if let Some(prefix) = chunk.get(..accepted) {
-                    state.bytes.extend_from_slice(prefix);
-                }
+            if accepted > 0
+                && let Some(prefix) = chunk.get(..accepted)
+            {
+                state.bytes.extend_from_slice(prefix);
             }
             shared.condvar.notify_all();
         }
@@ -269,130 +285,8 @@ fn publish(shared: &Arc<Shared>, kind: StreamKind, event: ReadEvent<'_>) {
 }
 
 #[cfg(test)]
-mod tests {
-    //! Collector edge cases over in-memory readers and pipes.
-
-    use std::{
-        io::{self, Read, Write},
-        time::{Duration, Instant},
-    };
-
-    use super::{Collector, StreamKind};
-    use crate::nested_cargo::capture::CollectionTerminal;
-
-    struct InterruptThenBytes {
-        interrupted: bool,
-        bytes: &'static [u8],
-        sent: bool,
-    }
-
-    impl Read for InterruptThenBytes {
-        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-            if !self.interrupted {
-                self.interrupted = true;
-                return Err(io::Error::from(io::ErrorKind::Interrupted));
-            }
-            if self.sent {
-                return Ok(0);
-            }
-            self.sent = true;
-            buffer[..self.bytes.len()].copy_from_slice(self.bytes);
-            Ok(self.bytes.len())
-        }
-    }
-
-    #[test]
-    fn exact_limit_with_eof_is_complete_and_over_limit_is_marked() {
-        let (stdout_reader, mut stdout_writer) = std::io::pipe().expect("stdout pipe");
-        let (stderr_reader, mut stderr_writer) = std::io::pipe().expect("stderr pipe");
-        let collector = Collector::spawn(stdout_reader, stderr_reader, 4);
-        stdout_writer
-            .write_all(b"abcd")
-            .expect("write exact stdout");
-        stderr_writer
-            .write_all(b"abcde")
-            .expect("write over stderr");
-        drop(stdout_writer);
-        drop(stderr_writer);
-        collector.set_cutoff(Instant::now() + Duration::from_secs(10));
-        let stdout = collector.collect(StreamKind::Stdout);
-        let stderr = collector.collect(StreamKind::Stderr);
-        assert_eq!(stdout.complete_bytes(), Some(&b"abcd"[..]));
-        assert_eq!(stderr.complete_bytes(), None);
-        assert_eq!(stderr.bytes(), b"abcd");
-        assert!(stderr.discarded_excess());
-    }
-
-    #[test]
-    fn interrupted_read_is_retried_without_losing_bytes() {
-        let (other_reader, other_writer) = std::io::pipe().expect("other pipe");
-        let reader = InterruptThenBytes {
-            interrupted: false,
-            bytes: b"ok",
-            sent: false,
-        };
-        let collector = Collector::spawn(reader, other_reader, 8);
-        drop(other_writer);
-        collector.set_cutoff(Instant::now() + Duration::from_secs(10));
-        let stdout = collector.collect(StreamKind::Stdout);
-        assert_eq!(stdout.complete_bytes(), Some(&b"ok"[..]));
-    }
-
-    #[test]
-    fn read_error_is_reported_separately_from_deadline() {
-        struct FailingReader;
-        impl Read for FailingReader {
-            fn read(&mut self, _buffer: &mut [u8]) -> io::Result<usize> {
-                Err(io::Error::other("synthetic read failure"))
-            }
-        }
-        let (other_reader, other_writer) = std::io::pipe().expect("other pipe");
-        let collector = Collector::spawn(FailingReader, other_reader, 8);
-        drop(other_writer);
-        collector.set_cutoff(Instant::now() + Duration::from_secs(10));
-        let stdout = collector.collect(StreamKind::Stdout);
-        assert!(matches!(
-            stdout.terminal(),
-            CollectionTerminal::ReadError(error) if error.to_string().contains("synthetic")
-        ));
-        assert_eq!(stdout.complete_bytes(), None);
-    }
-
-    #[test]
-    fn deadline_keeps_the_prefix_while_the_pipe_stays_open() {
-        let (stdout_reader, mut stdout_writer) = std::io::pipe().expect("stdout pipe");
-        let (stderr_reader, stderr_writer) = std::io::pipe().expect("stderr pipe");
-        let collector = Collector::spawn(stdout_reader, stderr_reader, 8);
-        stdout_writer.write_all(b"part").expect("write prefix");
-        collector.set_cutoff(Instant::now() + Duration::from_millis(50));
-        let stdout = collector.collect(StreamKind::Stdout);
-        let stderr = collector.collect(StreamKind::Stderr);
-        assert_eq!(stdout.bytes(), b"part");
-        assert!(matches!(
-            stdout.terminal(),
-            CollectionTerminal::CollectionDeadline
-        ));
-        assert_eq!(stderr.complete_bytes(), None);
-        drop(stdout_writer);
-        drop(stderr_writer);
-    }
-
-    #[test]
-    fn streams_are_independent_under_one_cutoff() {
-        let (stdout_reader, mut stdout_writer) = std::io::pipe().expect("stdout pipe");
-        let (stderr_reader, mut stderr_writer) = std::io::pipe().expect("stderr pipe");
-        let collector = Collector::spawn(stdout_reader, stderr_reader, 8);
-        stdout_writer.write_all(b"out").expect("write out");
-        stderr_writer.write_all(b"err").expect("write err");
-        drop(stdout_writer);
-        drop(stderr_writer);
-        collector.set_cutoff(Instant::now() + Duration::from_secs(10));
-        let stdout = collector.collect(StreamKind::Stdout);
-        let stderr = collector.collect(StreamKind::Stderr);
-        assert_eq!(stdout.complete_bytes(), Some(&b"out"[..]));
-        assert_eq!(stderr.complete_bytes(), Some(&b"err"[..]));
-    }
-}
+#[path = "collector/tests.rs"]
+mod tests;
 
 #[cfg(test)]
 #[path = "collector/drop_tests.rs"]

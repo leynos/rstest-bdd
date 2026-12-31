@@ -143,11 +143,7 @@ pub struct RetentionStep {
     ensures crate::spec::retain_contract(state, limit, read_len, result),
 ))]
 pub(crate) fn retain(state: Retention, limit: usize, read_len: usize) -> RetentionStep {
-    let room = if state.retained_len >= limit {
-        0
-    } else {
-        limit - state.retained_len
-    };
+    let room = limit.saturating_sub(state.retained_len);
     let accepted = if read_len > room { room } else { read_len };
     RetentionStep {
         accepted,

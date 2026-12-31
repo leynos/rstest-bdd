@@ -33,7 +33,7 @@ const EXPAND_PROBE_TIMEOUT: Duration = Duration::from_secs(300);
 pub(super) fn expand_probe_status() -> io::Result<ExitStatus> {
     let mut command = expand_probe_command();
     let capture = nested_cargo::run_bounded_capture(&mut command, EXPAND_PROBE_TIMEOUT, 0)?;
-    probe_exit_status(capture)
+    probe_exit_status(&capture)
 }
 
 /// Build the `cargo expand --version` availability probe.
@@ -59,7 +59,7 @@ fn expand_probe_command() -> Command {
 /// # Errors
 ///
 /// Returns an error when the capture does not hold a normal exit status.
-fn probe_exit_status(capture: nested_cargo::ProcessCapture) -> io::Result<ExitStatus> {
+fn probe_exit_status(capture: &nested_cargo::ProcessCapture) -> io::Result<ExitStatus> {
     capture.child().exit_status().ok_or_else(|| {
         io::Error::other(format!(
             "the `cargo expand --version` probe did not exit normally: {}",

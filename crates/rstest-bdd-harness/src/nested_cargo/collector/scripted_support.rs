@@ -39,7 +39,7 @@ impl Release {
         let mut released = self
             .released
             .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         *released = true;
         self.condvar.notify_all();
     }
@@ -79,13 +79,13 @@ impl ScriptedReader {
             .release
             .released
             .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         while !*released {
             released = self
                 .release
                 .condvar
                 .wait(released)
-                .unwrap_or_else(|poison| poison.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
         }
     }
 }
