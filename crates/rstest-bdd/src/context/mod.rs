@@ -27,16 +27,16 @@ use std::{
     collections::HashMap,
 };
 
-mod entry;
-mod outcome_publisher;
-mod runner_bridge;
 pub mod __macro_support;
+mod entry;
 mod error;
 mod extractors;
 mod failure_context;
 mod guards;
 mod harness;
 mod insert_outcome;
+mod outcome_publisher;
+mod runner_bridge;
 mod step_return;
 #[cfg(test)]
 mod tests;

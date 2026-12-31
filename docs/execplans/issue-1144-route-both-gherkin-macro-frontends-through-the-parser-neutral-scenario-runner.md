@@ -168,11 +168,20 @@ retained for this item; the survey below sets initial budgets.
   cleanly with the pinned rustfmt). The bridge currently exposes
   `FailureReporting`, `run_plan_sync`, `run_plan_async`, `run_plan_harness`
   and `ScenarioRunMode` over #1143's `macro_plan`.
-- [ ] `EP-M2` Lowered plans are built once from static declarations
-  (`macro_plan`), every scenario shape calls the runner through
-  `run_plan_sync`/`run_plan_async`/`run_plan_harness`, and the generated
-  executor, skip handler and report guard are replaced by `PassRecorder` and
-  `FailureReporting`. Started 2026-12-31 03:10Z (design below).
+- [x] (2026-12-31 07:30Z) `EP-M2` completed. Lowered plans are built once from
+  static declarations (`macro_plan`), every scenario shape calls the runner
+  through `run_plan_sync`/`run_plan_async`/`run_plan_harness`, and the
+  generated executor, skip handler, report guard and failure handler are
+  replaced by `PassRecorder` and `FailureReporting`. The bridge splits the
+  failure-context renderer into `context/failure_context.rs`; the runner
+  re-exports narrow to `SkipPolicy` and `assemble`. Rebased onto the pushed
+  #1143 head `cec0230b2`; `precondition_bypassed.rs` is deleted as the bridge
+  records precondition bypasses. Evidence: `rstest-bdd-macros` lib 985 passed;
+  `failure_context` 4/4; `skip_policy_matrix` 10 passed (2 ignored); skip,
+  async, harness, outline, row-tags, scenario, rule-background, libraries,
+  migration cookbook, fallible, result-fixture, runner-wire, step-return,
+  parser-neutral, sequence-props and error suites all pass; bridge unit tests
+  8/8 including pass-recorder and empty-plan rejection.
 - [ ] `EP-M3` Differential fixtures, independent oracle, property tests and
   mutation evidence.
 - [ ] `EP-M4` Verus proof of the production outcome fold with negative controls
