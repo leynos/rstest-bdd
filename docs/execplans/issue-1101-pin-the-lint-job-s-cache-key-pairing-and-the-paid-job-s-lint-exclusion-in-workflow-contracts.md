@@ -105,3 +105,6 @@ make check-fmt
 - Fifth assessment follow-up: stopped treating `=` as a shell comment
   boundary, so an unquoted `#` inside a word such as `name=#value` no longer
   hides a following `make typecheck` inside a substitution.
+- Sixth assessment follow-up: accounted for odd backslash escapes before a
+  comment boundary, so an escaped space in `foo\ #bar` keeps a following
+  `make typecheck` visible inside a substitution.

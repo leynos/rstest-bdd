@@ -62,11 +62,21 @@ def _paren_step(text: str, index: int, depth: int) -> tuple[str, int, int] | Non
     return "skip", index + 1, depth
 
 
+def _escaped_at(text: str, index: int) -> bool:
+    """Report whether the character at *index* is preceded by an odd backslash."""
+    backslashes = 0
+    index -= 1
+    while index >= 0 and text[index] == "\\":
+        backslashes += 1
+        index -= 1
+    return backslashes % 2 == 1
+
+
 def _comment_start(text: str, index: int) -> bool:
     """Report whether *index* begins a shell comment."""
     if text[index] != "#" or index == 0:
         return index == 0
-    return text[index - 1] in " \t\r\n;&|()<>"
+    return text[index - 1] in " \t\r\n;&|()<>" and not _escaped_at(text, index - 1)
 
 
 def matching_paren(text: str, start: int) -> tuple[str, int] | None:
