@@ -14,8 +14,7 @@ use rstest_bdd_patterns::{
     binding::{ArityCheck, ParameterRole, PatternBinding, arity_check, derive_bindings},
 };
 
-use super::*;
-use crate::indexing::parse_rust_source_with_bindings;
+use super::{super::parse_rust_source_with_bindings, *};
 
 /// One generated parameter together with its expected facts.
 #[derive(Debug, Clone)]

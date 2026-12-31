@@ -38,7 +38,6 @@ pub(crate) use rust::{
     StepParameterEvidence,
     index_rust_file_with_bindings,
     index_rust_source_with_bindings,
-    parse_rust_source_with_bindings,
 };
 pub use rust::{index_rust_file, index_rust_source};
 pub use workspace::WorkspaceRoot;

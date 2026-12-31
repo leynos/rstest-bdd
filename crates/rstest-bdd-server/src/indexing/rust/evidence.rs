@@ -8,7 +8,7 @@
 //! signature diagnostic can call the same derivation.
 //!
 //! The order mirrors the macro's extraction pipeline: harness extractors,
-//! `#[step_args]`, `#[harness_context]`, the reserved DataTable/DocString
+//! `#[step_args]`, `#[harness_context]`, the reserved `DataTable`/`DocString`
 //! arguments, then the placeholder/fixture fallback. The evidence is
 //! deliberately conservative: a parameter whose role cannot be proven from the
 //! indexed signature (a receiver, a non-identifier pattern, a malformed
@@ -170,7 +170,7 @@ fn marked_stage(
     Some((named(ident, role), true))
 }
 
-/// Classify a DataTable or DocString parameter, if recognized.
+/// Classify a `DataTable` or `DocString` parameter, if recognized.
 ///
 /// Returns `None` when the parameter is neither reserved Gherkin argument, so
 /// the terminal stage can treat it as a placeholder or fixture. A recognized

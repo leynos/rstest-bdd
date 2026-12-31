@@ -45,7 +45,7 @@ pub(in crate::handlers) fn apply_rust_index_result(
         },
         index_result.map(|result| (result, parameter_evidence)),
         |state, path, (result, evidence), publication| {
-            apply_rust_index_success(state, path, result, evidence, publication);
+            apply_rust_index_success(state, path, result, &evidence, publication);
         },
         apply_rust_index_failure,
     );
@@ -56,7 +56,7 @@ fn apply_rust_index_success(
     state: &mut ServerState,
     path: &std::path::Path,
     result: RustStepIndexResult,
-    parameter_evidence: FileParameterEvidence,
+    parameter_evidence: &FileParameterEvidence,
     diagnostic_publication: FeatureDiagnosticPublication,
 ) {
     record_rust_diagnostic_outcomes(result.diagnostics.len());

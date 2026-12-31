@@ -2,7 +2,7 @@
 //! binding oracle for positional signatures.
 //!
 //! Both frontends share the binding derivation, but the macro classifier owns
-//! the `syn`-adjacent parameter roles (`#[from]`, DataTable, DocString,
+//! the `syn`-adjacent parameter roles (`#[from]`, `DataTable`, `DocString`,
 //! harness context, `#[step_args]`). This test drives the real
 //! `extract_args` pipeline over generated positional signatures and checks
 //! that placeholder claiming follows the decision table.
