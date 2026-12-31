@@ -224,8 +224,10 @@ fn tie_diagnostics_list_every_candidate_canonically() {
         .iter()
         .map(|step| step.module_path)
         .collect();
+    let mut sorted_libraries = libraries.clone();
+    sorted_libraries.sort_unstable();
     assert!(
-        libraries[0] < libraries[1],
+        libraries == sorted_libraries,
         "tied diagnostics are sorted by module path: {libraries:?}"
     );
     assert!(
