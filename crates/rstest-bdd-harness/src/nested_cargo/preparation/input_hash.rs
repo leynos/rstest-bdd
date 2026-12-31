@@ -99,6 +99,12 @@ mod tests;
 #[path = "input_hash/link_tests.rs"]
 mod link_tests;
 
+// The parent-capability race cases construct Unix symbolic links and a
+// replacement spelling, so they are Unix-only for the same reason.
+#[cfg(all(test, unix))]
+#[path = "input_hash/parent_tests.rs"]
+mod parent_tests;
+
 // Windows root-relative link chains and the dotted file root are only
 // constructible on Windows, so their baseline comparisons live here.
 #[cfg(all(test, windows))]

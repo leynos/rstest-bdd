@@ -460,3 +460,23 @@ the child module `input_hash/walk/open.rs`, and the lookup wrappers moved to
 `authority::resolver::requirement_tests`, which now also compare
 `canonical_path(within_outer)` and `lookup_path(within_outer)` with
 `std::fs::canonicalize(within_outer)`.
+
+### 2026-12-31: counted parent capability bound to the resolver's handle
+
+The input walk kept the link count and the opened parent associated only by
+spelling: `open_named_entry` resolved the ancestor path with
+`lookup_path_counting` and then opened the returned canonical path with
+`open_dir`. A replacement at that spelling between the count and the open could
+still give the count and the opened tree different identities. The resolver now
+returns the capability it reached while it counted the links:
+`authority::resolver::resolved` holds `resolve_parent_counting` (the handle on
+the containing directory, with the final component's name) and
+`resolve_dir_counting` (the handle on a resolved directory, opened by the
+walk's own final step). The walk reads the entry through that handle, so no
+logical path is reopened after a count. `Resolver::ascend` now resolves `..`
+from the open directory handle through `authority::open_parent_dir` instead of
+reopening the canonical spelling, and the resolver's step methods moved to the
+child module `authority/resolver/steps.rs` to stay within the line budget.
+`input_hash::parent_tests` replaces the resolved parent's spelling after the
+count and checks the returned capability still reads the original tree, not the
+replacement.

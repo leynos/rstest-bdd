@@ -6,7 +6,7 @@
 //! re-exported there, so callers keep naming the boundary.
 
 use std::{
-    ffi::{OsStr, OsString},
+    ffi::OsString,
     io,
     path::{Path, PathBuf},
 };
@@ -15,9 +15,11 @@ use cap_std::fs::Dir;
 
 #[cfg(windows)]
 use super::open_parent;
-use super::{MAX_CANONICALIZE_TRAVERSALS, open_dir};
+use super::{MAX_CANONICALIZE_TRAVERSALS, MAX_SYMLINK_TRAVERSALS, open_dir};
 
 mod paths;
+mod resolved;
+mod steps;
 
 #[cfg(windows)]
 use paths::verbatim_spelling;
@@ -27,6 +29,11 @@ pub(in crate::nested_cargo::preparation) use paths::{
     not_a_directory,
     requires_directory,
     split_volume,
+};
+pub(in crate::nested_cargo::preparation) use resolved::{
+    ResolvedParent,
+    resolve_dir_counting,
+    resolve_parent_counting,
 };
 
 /// Resolve `path` into the identity the operating system gives it.
@@ -103,6 +110,13 @@ struct Resolver<'a> {
     resolved: PathBuf,
     /// The capability on `resolved`.
     directory: Dir,
+    /// Whether to open the final resolved component as a directory.
+    ///
+    /// [`canonical_path`] answers for files as well as directories, so it
+    /// leaves the final component unopened. A caller that wants the directory
+    /// capability itself sets this, and [`enter`](Self::enter) opens the
+    /// final component so the returned handle is always on `resolved`.
+    open_final: bool,
     /// The components still to resolve, stored so the walk pops from the end.
     pending: Vec<OsString>,
     /// How many symbolic links have been traversed so far.
@@ -149,11 +163,31 @@ impl<'a> Resolver<'a> {
             resolved: volume.clone(),
             volume,
             directory,
+            open_final: false,
             pending,
             traversals,
             limit,
             wants_directory,
         })
+    }
+
+    /// Start resolving `path` as the kernel's own lookup would.
+    ///
+    /// The bound is [`MAX_SYMLINK_TRAVERSALS`] rather than `realpath`'s, so a
+    /// caller whose baseline was a direct path lookup such as
+    /// `std::fs::metadata` keeps that baseline's link refusal.
+    ///
+    /// # Errors
+    ///
+    /// As [`Resolver::new`].
+    pub(super) fn for_lookup(path: &Path, traversals: &'a mut usize) -> io::Result<Self> {
+        Self::new(path, traversals, MAX_SYMLINK_TRAVERSALS)
+    }
+
+    /// Ask [`enter`](Self::enter) to open the final component as a directory.
+    pub(super) fn open_final(mut self) -> Self {
+        self.open_final = true;
+        self
     }
 
     /// Resolve every remaining component and return the identity.
@@ -211,154 +245,48 @@ impl<'a> Resolver<'a> {
         }
     }
 
-    /// Advance over one component.
+    /// Resolve every remaining component, returning the handle on the
+    /// resolved directory. The caller must have asked for `open_final`.
     ///
     /// # Errors
     ///
     /// As [`canonical_path`].
-    fn step(&mut self, component: &OsStr) -> io::Result<()> {
-        match component.to_str() {
-            Some(".") => Ok(()),
-            Some("..") => self.ascend(),
-            _ => self.descend(component),
+    pub(super) fn resolve_dir(mut self) -> io::Result<Dir> {
+        while let Some(component) = self.pending.pop() {
+            self.step(&component)?;
         }
+        Ok(self.directory)
     }
 
-    /// Apply a `..` by reopening the parent, unless this is the volume root.
+    /// Resolve every remaining component, returning the handle on the
+    /// containing directory with the final component's name.
     ///
     /// # Errors
     ///
-    /// Returns the operating system's error when the parent cannot be opened.
-    fn ascend(&mut self) -> io::Result<()> {
-        if self.resolved != self.volume {
-            self.resolved.pop();
-            self.directory = open_dir(&self.resolved)?;
-        }
-        Ok(())
-    }
-
-    /// Visit a named component, following it when it is a symbolic link.
-    ///
-    /// # Errors
-    ///
-    /// Returns the read error when the component cannot be examined.
-    fn descend(&mut self, component: &OsStr) -> io::Result<()> {
-        if self
-            .directory
-            .symlink_metadata(component)?
-            .file_type()
-            .is_symlink()
-        {
-            self.follow(component)
-        } else {
-            self.enter(component)
-        }
-    }
-
-    /// Record a non-link component, opening it when more components follow.
-    ///
-    /// The final component is never opened: canonicalization answers for
-    /// files as well as directories.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operating system's error when a component followed by more
-    /// cannot be opened as a directory.
-    fn enter(&mut self, component: &OsStr) -> io::Result<()> {
-        self.resolved.push(component);
-        if !self.pending.is_empty() {
-            self.directory = match self.directory.open_dir(component) {
-                Ok(directory) => directory,
-                // `std::fs::canonicalize` reports a missing descendant of a
-                // file as absence on Windows, while opening that file as a
-                // directory reports `NotADirectory`. Match the operating
-                // system's kind; the failure is a refusal either way.
-                #[cfg(windows)]
-                Err(error) if error.kind() == io::ErrorKind::NotADirectory => {
-                    return Err(io::Error::new(io::ErrorKind::NotFound, error));
-                }
-                Err(error) => return Err(error),
-            };
-        }
-        Ok(())
-    }
-
-    /// Queue a symbolic link's target in place of the link.
-    ///
-    /// # Errors
-    ///
-    /// Returns the read error when the link cannot be read, the loop error
-    /// past this walk's link limit, and the volume error an absolute target
-    /// without a root reports.
-    fn follow(&mut self, component: &OsStr) -> io::Result<()> {
-        *self.traversals = (*self.traversals).saturating_add(1);
-        if *self.traversals > self.limit {
-            return Err(loop_error());
-        }
-        // `read_link` refuses an absolute target outright; the contents
-        // accessor returns it so the resolver can decide whether to re-anchor
-        // at another volume root.
-        let target = self.directory.read_link_contents(component)?;
+    /// As [`canonical_path`]; [`io::ErrorKind::InvalidInput`] when the path
+    /// has no component to name after `Path::components` and the volume split.
+    pub(super) fn resolve_parent(mut self) -> io::Result<ResolvedParent> {
+        // The pending list is stored reversed, so the path's final component
+        // is its first element; removing it leaves the parent's components in
+        // pop order.
         if self.pending.is_empty() {
-            self.wants_directory |= requires_directory(&target);
-        }
-        if target.is_absolute() {
-            self.reanchor(&target)
-        } else {
-            #[cfg(windows)]
-            if target.has_root() {
-                return self.reanchor_to_volume_root(&target);
-            }
-            self.pending.extend(
-                target
-                    .components()
-                    .rev()
-                    .map(|part| part.as_os_str().to_os_string()),
-            );
-            Ok(())
-        }
-    }
-
-    /// Re-anchor the walk at an absolute link target's volume root.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`io::ErrorKind::InvalidInput`] when the target has no volume
-    /// root, and the operating system's error when that root cannot be
-    /// opened.
-    fn reanchor(&mut self, target: &Path) -> io::Result<()> {
-        let Some((volume, rest)) = split_volume(target) else {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                format!("symbolic link {} has no volume root", target.display()),
+                format!("path {} has no final component", self.resolved.display()),
             ));
-        };
-        self.directory = open_dir(&volume)?;
-        self.resolved = volume.clone();
-        self.volume = volume;
-        self.pending.extend(rest.into_iter().rev());
-        Ok(())
-    }
-
-    /// Re-anchor the walk at the root of the volume holding the link.
-    ///
-    /// A Windows root-relative target (`\data\file`) names a path from the
-    /// root of the volume containing the link, not from the process's drive.
-    /// The root is read from the open directory handle the walk already holds,
-    /// so no replaceable logical path is reopened to find it.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operating system's error when the volume root cannot be
-    /// queried or opened.
-    #[cfg(windows)]
-    fn reanchor_to_volume_root(&mut self, target: &Path) -> io::Result<()> {
-        let volume = volume_root(&self.directory)?;
-        self.directory = open_dir(&volume)?;
-        self.resolved = volume.clone();
-        self.volume = volume;
-        self.pending.extend(windows::reversed_below_root(target));
-        Ok(())
+        }
+        let name = self.pending.remove(0);
+        // The remaining components name the parent directory itself, which
+        // the caller needs as a capability rather than as an unopened final
+        // component, so it is opened through the handle that reaches it.
+        self.open_final = true;
+        while let Some(component) = self.pending.pop() {
+            self.step(&component)?;
+        }
+        Ok(ResolvedParent {
+            directory: self.directory,
+            name,
+        })
     }
 }
 

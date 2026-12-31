@@ -868,6 +868,27 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
   bounds remain unverified on a macOS host. Locally
   `cargo test -p rstest-bdd-harness --lib --all-features` passed 438 tests.
 
+- [x] 2026-12-31: round 43 (assessment of head `b2ab133a2`, replies
+  `8260032799` and `8260091656`). Both assessments confirmed the round-42
+  whole-path budget fix and raised one finding: `open_named_entry` counted
+  links while resolving the parent and then reopened the resolved spelling with
+  `open_dir`, so a replacement at that spelling could detach the count from the
+  opened tree. The resolver now returns the capability from the same walk:
+  `authority::resolver::resolved` provides `resolve_parent_counting`
+  (`ResolvedParent { directory, name }`) for the input walk's named root and
+  `resolve_dir_counting` for the directory-spelled root, which opens the final
+  directory through the handle the walk reached. `Resolver::ascend` resolves
+  `..` from the open handle through `authority::open_parent_dir` rather than
+  reopening the canonical spelling. The resolver's steps moved to
+  `authority/resolver/steps.rs` and the resolved helpers to
+  `authority/resolver/resolved.rs` to stay within the line budget. New
+  `input_hash::parent_tests` cases replace the parent's spelling after taking
+  the count and confirm the returned capability still reads the original tree
+  rather than the replacement, including a replaced spelling holding a link
+  chain; each case also asserts that reopening the replaced spelling reaches
+  the replacement, so a path-returning resolver would fail it. Locally
+  `cargo test -p rstest-bdd-harness --lib --all-features` passed 440 tests.
+
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries

@@ -3703,16 +3703,19 @@ path, as `std::fs::metadata` did: `authority::lookup_path_counting` reports the
 links an ancestor path followed, the walk carries that count in `Entry` and
 `Walk` state, and the entry's own link and its target continue from it, so
 links split between the ancestor path and the final entry are refused past the
-lookup bound. Stamp-directory creation keeps its caller-owned count. A path
-that canonicalizes to a filesystem root, such as a configuration link to `/`,
-is read through the root's own capability and keeps the operating system's
-refusal. On a case-insensitive macOS volume `canonical_path` returns the
-supplied component spelling where `realpath` would return the stored case; ADR
-0043 records this as an accepted limitation alongside the execute-only parent
-limitation. New filesystem work in this module follows the same rule rather
-than opening an ambient path directly. The compiler probe in
-`preparation/toolchain.rs` and its `selection.rs` child, and the
-working-directory check in `preparation/lifecycle/staged.rs`, ask whether a
+lookup bound. The walk binds the count to the capability the resolver reached
+(`resolve_parent_counting` and `resolve_dir_counting` return the handle, not a
+spelling reopened by name), and the resolver's `..` step resolves from the open
+handle through `authority::open_parent_dir`. Stamp-directory creation keeps its
+caller-owned count. A path that canonicalizes to a filesystem root, such as a
+configuration link to `/`, is read through the root's own capability and keeps
+the operating system's refusal. On a case-insensitive macOS volume
+`canonical_path` returns the supplied component spelling where `realpath` would
+return the stored case; ADR 0043 records this as an accepted limitation
+alongside the execute-only parent limitation. New filesystem work in this
+module follows the same rule rather than opening an ambient path directly. The
+compiler probe in `preparation/toolchain.rs` and its `selection.rs` child, and
+the working-directory check in `preparation/lifecycle/staged.rs`, ask whether a
 path is a file or a directory through `authority::is_dir` and
 `authority::is_file`; both are discovery of the compiler or the directory the
 child will run in, not access to a prepared tree.

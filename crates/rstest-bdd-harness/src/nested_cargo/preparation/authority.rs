@@ -50,11 +50,14 @@ pub(super) use resolver::canonical_path_requiring_directory;
 #[cfg(windows)]
 pub(super) use resolver::volume_root;
 pub(super) use resolver::{
+    ResolvedParent,
     canonical_path,
     exists_error,
     loop_error,
     not_a_directory,
     requires_directory,
+    resolve_dir_counting,
+    resolve_parent_counting,
     split_volume,
 };
 
@@ -147,7 +150,7 @@ pub(super) fn open_parent(path: &Path) -> io::Result<(Dir, OsString)> {
 /// # Errors
 ///
 /// Returns [`io::ErrorKind::InvalidInput`] when `path` has no final component.
-pub(super) fn split_parent(path: &Path) -> io::Result<(PathBuf, OsString)> {
+fn split_parent(path: &Path) -> io::Result<(PathBuf, OsString)> {
     let name = path.file_name().ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidInput,

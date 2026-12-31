@@ -35,14 +35,12 @@ pub(super) fn open_entry(path: &Path) -> io::Result<(Dir, OsString, usize)> {
     // The baseline looked this path up with `std::fs::symlink_metadata` and
     // `std::fs::read_dir`, so the resolution keeps the kernel's link bound.
     // The count includes every link in the path, so a link reached through
-    // this directory continues from it under the same lookup budget.
+    // this directory continues from it under the same lookup budget. The
+    // capability comes from the resolution's own walk, not a directory
+    // reopened by the resolved spelling.
     let mut traversals = 0;
-    let resolved = authority::lookup_path_counting(path, &mut traversals)?;
-    Ok((
-        authority::open_dir(&resolved)?,
-        OsString::from("."),
-        traversals,
-    ))
+    let directory = authority::resolve_dir_counting(path, &mut traversals)?;
+    Ok((directory, OsString::from("."), traversals))
 }
 
 /// Open the parent of a named root while keeping the whole path's link budget.
@@ -56,8 +54,8 @@ pub(super) fn open_entry(path: &Path) -> io::Result<(Dir, OsString, usize)> {
 /// capability the entry is read through is the resolved parent handle, not a
 /// reopened logical path.
 fn open_named_entry(path: &Path) -> io::Result<(Dir, OsString, usize)> {
-    let (parent_spelling, name) = authority::split_parent(path)?;
     let mut traversals = 0;
-    let resolved = authority::lookup_path_counting(&parent_spelling, &mut traversals)?;
-    Ok((authority::open_dir(&resolved)?, name, traversals))
+    let authority::ResolvedParent { directory, name } =
+        authority::resolve_parent_counting(path, &mut traversals)?;
+    Ok((directory, name, traversals))
 }
