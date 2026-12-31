@@ -1,10 +1,8 @@
-//! Differential tests for step-candidate resolution across runtime and LSP.
+//! Resolution parity fixtures shared by the editor diagnostic tests.
 //!
-//! Both halves register the same definitions in opposite orders and resolve
-//! the same feature steps through the production runtime lookup and the
-//! production language-server diagnostics. The fixture covers overlapping
-//! literal and typed definitions, reversed registration and scope order,
-//! same-spelling definitions in distinct libraries, a tie, and a miss.
+//! The workspace fixture registers the same definitions in opposite orders
+//! and exposes the indexed server state, the feature and Rust paths, and the
+//! phrase constants the tests drive.
 
 use std::path::Path;
 
@@ -17,17 +15,17 @@ use crate::{
 };
 
 /// Shared literal defined in both fixture libraries.
-const TIE_STEP: &str = "shared resolution literal";
+pub(super) const TIE_STEP: &str = "shared resolution literal";
 /// Step uniquely owned by the global literal definition.
-const EXACT_STEP: &str = "resolution exact";
+pub(super) const EXACT_STEP: &str = "resolution exact";
 /// Step uniquely owned by the typed definition.
-const TYPED_STEP: &str = "resolution 1 value";
+pub(super) const TYPED_STEP: &str = "resolution 1 value";
 /// Step with no matching definition.
-const MISSING_STEP: &str = "nothing resolves here";
+pub(super) const MISSING_STEP: &str = "nothing resolves here";
 
 /// Second feature in the same workspace whose binding selects only the
 /// filesystem library.
-const FILESYSTEM_FEATURE: &str = concat!(
+pub(super) const FILESYSTEM_FEATURE: &str = concat!(
     "Feature: filesystem-only fixture\n",
     "  Scenario: exact wins\n",
     "    Given resolution exact\n",
@@ -42,6 +40,19 @@ const FILESYSTEM_BINDING: &str = concat!(
     "    libraries = [resolution_filesystem]\n",
     ")]\n",
     "fn bind_filesystem() {}\n",
+);
+
+/// Feature text exercised by the diagnostics fixture.
+const FEATURE: &str = concat!(
+    "Feature: resolution fixture\n",
+    "  Scenario: exact wins\n",
+    "    Given resolution exact\n",
+    "  Scenario: typed wins\n",
+    "    Given resolution 1 value\n",
+    "  Scenario: cross library tie\n",
+    "    Given shared resolution literal\n",
+    "  Scenario: miss\n",
+    "    Given nothing resolves here\n",
 );
 
 /// Rust source indexed by the language-server half.
@@ -76,9 +87,25 @@ const RUST_SOURCE: &str = concat!(
     "fn bind() {}\n",
 );
 
+/// Rust source for the global-only tie: two same-spelling global definitions
+/// are an initialisation error at runtime but still navigable in the editor.
+const GLOBAL_TIE_SOURCE: &str = concat!(
+    "#[given(\"global tie phrase\")]\n",
+    "fn global_first() {}\n",
+    "#[given(\"global tie phrase\")]\n",
+    "fn global_second() {}\n",
+);
+
+/// Feature exercising the global-only tie.
+const GLOBAL_TIE_FEATURE: &str = concat!(
+    "Feature: global tie fixture\n",
+    "  Scenario: tied global definitions\n",
+    "    Given global tie phrase\n",
+);
+
 /// Shared outcome vocabulary for both layers.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Outcome {
+pub(super) enum Outcome {
     /// Unique winner identified by `library:pattern`.
     Unique(String),
     /// Every tied candidate identity in the order the layer reports them.
@@ -87,13 +114,66 @@ enum Outcome {
     Missing,
 }
 
+/// Indexed workspace shared by the resolution parity tests.
+pub(super) struct IndexedFixture {
+    /// Temporary workspace retained for the fixture lifetime.
+    #[expect(dead_code, reason = "the directory is dropped when the fixture is")]
+    pub(super) dir: tempfile::TempDir,
+    /// Server state with every fixture file indexed.
+    pub(super) state: ServerState,
+    /// Feature exercised by the diagnostics fixture.
+    pub(super) feature_path: std::path::PathBuf,
+    /// Feature exercised by the filesystem-only binding.
+    pub(super) filesystem_feature: std::path::PathBuf,
+    /// Rust source indexed for the diagnostics fixture.
+    pub(super) rust_path: std::path::PathBuf,
+    /// Feature exercising the global-only tie.
+    pub(super) global_tie_feature: std::path::PathBuf,
+    /// Rust source for the global-only tie.
+    pub(super) global_tie_rust: std::path::PathBuf,
+}
+
+/// Index the fixture workspace and return its state.
+pub(super) fn indexed_fixture() -> IndexedFixture {
+    let dir = tempfile::TempDir::new().expect("temporary workspace");
+    let feature_path = write_workspace_file(&dir, "resolution.feature", FEATURE);
+    let filesystem_feature =
+        write_workspace_file(&dir, "filesystem_only.feature", FILESYSTEM_FEATURE);
+    let rust_path = write_workspace_file(&dir, "resolution.rs", RUST_SOURCE);
+    let binding_path = write_workspace_file(&dir, "filesystem_binding.rs", FILESYSTEM_BINDING);
+    let global_tie_feature = write_workspace_file(&dir, "global_tie.feature", GLOBAL_TIE_FEATURE);
+    let global_tie_rust = write_workspace_file(&dir, "global_tie.rs", GLOBAL_TIE_SOURCE);
+    let mut state = ServerState::new(crate::config::ServerConfig::default());
+    state
+        .set_workspace_info(crate::discovery::WorkspaceInfo {
+            root: dir.path().to_path_buf(),
+            packages: Vec::new(),
+        })
+        .expect("workspace root");
+    index_file(&mut state, &feature_path);
+    index_file(&mut state, &filesystem_feature);
+    index_file(&mut state, &rust_path);
+    index_file(&mut state, &binding_path);
+    index_file(&mut state, &global_tie_feature);
+    index_file(&mut state, &global_tie_rust);
+    IndexedFixture {
+        dir,
+        state,
+        feature_path,
+        filesystem_feature,
+        rust_path,
+        global_tie_feature,
+        global_tie_rust,
+    }
+}
+
 /// Identify a server candidate by library and pattern text.
-fn server_identity(candidate: &CompiledStepDefinition) -> String {
+pub(super) fn server_identity(candidate: &CompiledStepDefinition) -> String {
     format!("{}:{}", candidate.library, candidate.pattern)
 }
 
 /// Parse the comma-separated definitions of an ambiguous-step diagnostic.
-fn tied_definitions_from_message(message: &str) -> Vec<String> {
+pub(super) fn tied_definitions_from_message(message: &str) -> Vec<String> {
     message
         .split(", ")
         .map(|entry| {
@@ -121,11 +201,6 @@ fn tied_definitions_from_message(message: &str) -> Vec<String> {
 /// unambiguous-hit diagnostics use.
 fn server_outcome(state: &ServerState, feature_path: &Path, text: &str) -> Outcome {
     let feature_index = state.feature_index(feature_path).expect("feature index");
-    let step_texts: Vec<&str> = feature_index
-        .steps
-        .iter()
-        .map(|step| step.text.as_str())
-        .collect();
     let candidates = state
         .steps_for_feature_keyword_with_scores(feature_path, gherkin::StepType::Given)
         .expect("non-conflicting fixture scope");
@@ -163,14 +238,12 @@ fn server_outcome(state: &ServerState, feature_path: &Path, text: &str) -> Outco
 
     let table = compute_table_docstring_mismatch_diagnostics(state, feature_index);
     let unordered = compute_unimplemented_step_diagnostics(state, feature_index);
-    let expected_by_phrase: std::collections::BTreeMap<&str, Outcome> = step_texts
+    let expected_by_phrase: std::collections::BTreeMap<&str, Outcome> = feature_index
+        .steps
         .iter()
-        .map(|phrase| (*phrase, resolve_text(phrase)))
+        .map(|step| (step.text.as_str(), resolve_text(&step.text)))
         .collect();
 
-    // Diagnostic text must agree with the shared fold for the phrase under
-    // test: a tie carries the resolved identities, a miss is unimplemented,
-    // and an unambiguous phrase must not be reported as ambiguous.
     let ambiguous = table.iter().any(|diag| {
         diag.code
             == Some(rstest_bdd_server::lsp::NumberOrString::String(
@@ -185,7 +258,9 @@ fn server_outcome(state: &ServerState, feature_path: &Path, text: &str) -> Outco
             && diag.message.contains(text)
     });
     match expected_by_phrase.get(text) {
-        Some(Outcome::Missing) => assert!(unimplemented, "missing phrase must be flagged: {text}"),
+        Some(Outcome::Missing) => {
+            assert!(unimplemented, "missing phrase must be flagged: {text}");
+        }
         Some(Outcome::Tied(_)) => assert!(ambiguous, "tied phrase must be flagged as ambiguous"),
         Some(Outcome::Unique(_)) => {
             assert!(
@@ -195,6 +270,7 @@ fn server_outcome(state: &ServerState, feature_path: &Path, text: &str) -> Outco
         }
         None => panic!("phrase {text} is not in the fixture feature"),
     }
+
     let outcome = resolve_text(text);
     if let Outcome::Tied(expected) = &outcome {
         let diag = table
@@ -215,89 +291,47 @@ fn server_outcome(state: &ServerState, feature_path: &Path, text: &str) -> Outco
     outcome
 }
 
-/// Index the fixture and return its workspace plus indexed state.
-fn indexed_server() -> (
-    tempfile::TempDir,
-    ServerState,
-    std::path::PathBuf,
-    std::path::PathBuf,
-    std::path::PathBuf,
-) {
-    let dir = tempfile::TempDir::new().expect("temporary workspace");
-    let feature_path = write_workspace_file(&dir, "resolution.feature", FEATURE);
-    let filesystem_feature =
-        write_workspace_file(&dir, "filesystem_only.feature", FILESYSTEM_FEATURE);
-    let rust_path = write_workspace_file(&dir, "resolution.rs", RUST_SOURCE);
-    let binding_path = write_workspace_file(&dir, "filesystem_binding.rs", FILESYSTEM_BINDING);
-    let mut state = ServerState::new(crate::config::ServerConfig::default());
-    state
-        .set_workspace_info(crate::discovery::WorkspaceInfo {
-            root: dir.path().to_path_buf(),
-            packages: Vec::new(),
-        })
-        .expect("workspace root");
-    index_file(&mut state, &feature_path);
-    index_file(&mut state, &filesystem_feature);
-    index_file(&mut state, &rust_path);
-    index_file(&mut state, &binding_path);
-    (dir, state, feature_path, filesystem_feature, rust_path)
-}
-
-/// Feature text exercised by the cross-layer fixture.
-const FEATURE: &str = concat!(
-    "Feature: resolution fixture\n",
-    "  Scenario: exact wins\n",
-    "    Given resolution exact\n",
-    "  Scenario: typed wins\n",
-    "    Given resolution 1 value\n",
-    "  Scenario: cross library tie\n",
-    "    Given shared resolution literal\n",
-    "  Scenario: miss\n",
-    "    Given nothing resolves here\n",
-);
-
 #[test]
 fn lsp_resolution_matches_shared_policy_for_fixture_scope() {
-    let (_dir, state, feature_path, filesystem_feature, rust_path) = indexed_server();
+    let fixture = indexed_fixture();
+    let state = &fixture.state;
     let cases = [
         (
-            &feature_path,
+            &fixture.feature_path,
             EXACT_STEP,
             Outcome::Unique("resolution_filesystem:resolution exact".into()),
         ),
         (
-            &feature_path,
+            &fixture.feature_path,
             TYPED_STEP,
             Outcome::Unique("resolution_filesystem:resolution {n:u32} value".into()),
         ),
         (
-            &feature_path,
+            &fixture.feature_path,
             TIE_STEP,
             Outcome::Tied(vec![
                 "resolution_accounts:shared resolution literal".into(),
                 "resolution_filesystem:shared resolution literal".into(),
             ]),
         ),
-        (&feature_path, MISSING_STEP, Outcome::Missing),
+        (&fixture.feature_path, MISSING_STEP, Outcome::Missing),
         (
-            &filesystem_feature,
+            &fixture.filesystem_feature,
             EXACT_STEP,
             Outcome::Unique("resolution_filesystem:resolution exact".into()),
         ),
         (
-            &filesystem_feature,
+            &fixture.filesystem_feature,
             TIE_STEP,
             Outcome::Unique("resolution_filesystem:shared resolution literal".into()),
         ),
     ];
     for (feature, text, expected) in cases {
-        let outcome = server_outcome(&state, feature, text);
+        let outcome = server_outcome(state, feature, text);
         assert_eq!(outcome, expected, "editor outcome for {text:?}");
     }
 
-    // A pure diagnostics read must not mark any indexed definition as unused
-    // or mutate the registry; the unused-step query sees the same definitions.
-    let unused = compute_unused_step_diagnostics(&state, &rust_path);
+    let unused = compute_unused_step_diagnostics(state, &fixture.rust_path);
     assert!(
         unused
             .iter()
