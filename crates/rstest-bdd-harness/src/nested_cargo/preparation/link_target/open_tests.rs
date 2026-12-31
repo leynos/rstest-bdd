@@ -12,8 +12,7 @@ use cap_std::{ambient_authority, fs::Dir};
 
 use super::{
     super::authority::{MAX_SYMLINK_TRAVERSALS, loop_error},
-    policy::{DirectoryTarget, FinalPolicy},
-    walk::resolve_relative_testing,
+    walk::resolve_testing,
 };
 
 /// Resolve `target` relative to `root` with a hook that replaces `original`
@@ -21,13 +20,11 @@ use super::{
 fn resolve_with_replacement(
     root: &Path,
     target: &str,
-    policy: FinalPolicy,
     hook: Box<dyn FnMut() -> io::Result<()>>,
 ) -> io::Result<(super::Target, usize)> {
     let directory = Dir::open_ambient_dir(root, ambient_authority())?;
     let mut traversals = 0;
-    let resolved =
-        resolve_relative_testing(directory, Path::new(target), &mut traversals, policy, hook)?;
+    let resolved = resolve_testing(directory, Path::new(target), &mut traversals, hook)?;
     Ok((resolved, traversals))
 }
 
@@ -61,11 +58,9 @@ fn an_intermediate_component_replaced_by_a_link_is_followed_and_counted() -> io:
     fs::write(target.join("entry"), b"replacement")?;
     let moved = root.join("moved");
 
-    let policy = FinalPolicy::for_target(Path::new("component/entry"), DirectoryTarget::Opened);
     let (resolved, traversals) = resolve_with_replacement(
         &root,
         "component/entry",
-        policy,
         replace_hook(&original, &moved, "target"),
     )?;
 
@@ -103,15 +98,9 @@ fn a_final_directory_replaced_by_a_link_is_followed_and_counted() -> io::Result<
     fs::write(target.join("data"), b"replacement")?;
     let moved = root.join("moved");
 
-    let policy = FinalPolicy {
-        wants_directory: false,
-        directory_target: DirectoryTarget::Opened,
-        ends_with_dot: false,
-    };
     let (resolved, traversals) = resolve_with_replacement(
         &root,
         "component",
-        policy,
         replace_hook(&original, &moved, "target"),
     )?;
 
@@ -147,16 +136,10 @@ fn a_replacement_link_past_the_budget_is_refused() -> io::Result<()> {
 
     let directory = Dir::open_ambient_dir(&root, ambient_authority())?;
     let mut traversals = MAX_SYMLINK_TRAVERSALS;
-    let policy = FinalPolicy {
-        wants_directory: false,
-        directory_target: DirectoryTarget::Opened,
-        ends_with_dot: false,
-    };
-    let outcome = resolve_relative_testing(
+    let outcome = resolve_testing(
         directory,
         Path::new("component"),
         &mut traversals,
-        policy,
         replace_hook(&original, &moved, "target"),
     );
 

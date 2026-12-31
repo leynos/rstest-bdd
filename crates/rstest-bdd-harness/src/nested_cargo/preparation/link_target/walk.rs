@@ -118,13 +118,7 @@ impl<'a> RelativeWalk<'a> {
             {
                 #[cfg(test)]
                 self.run_before_open()?;
-                return finish(
-                    self.current,
-                    &component,
-                    &metadata,
-                    self.policy,
-                    self.traversals,
-                );
+                return self.finish(&component, &metadata);
             }
         }
         // The target named only `.` and `..` components, which end on a
@@ -214,48 +208,46 @@ impl<'a> RelativeWalk<'a> {
     }
 }
 
-/// Resolve a relative target through a walk with a test-only open hook.
+/// Resolve `target` for an opened directory through a walk with a test-only
+/// open hook.
 #[cfg(all(test, unix))]
-pub(in crate::nested_cargo::preparation) fn resolve_relative_testing(
+pub(in crate::nested_cargo::preparation) fn resolve_testing(
     current: Dir,
     target: &Path,
     traversals: &mut usize,
-    policy: FinalPolicy,
     hook: Box<dyn FnMut() -> io::Result<()>>,
 ) -> io::Result<Target> {
     let pending = reversed_components(target);
+    let policy = FinalPolicy::for_target(target, DirectoryTarget::Opened);
     let mut walk = RelativeWalk::from_pending(current, pending, traversals, policy);
     walk.before_open = Some(hook);
     walk.resolve()
 }
 
-/// Classify the final non-symlink component of a relative target.
-///
-/// A directory is opened so the caller can walk it, or named below its parent
-/// when the caller will read it itself; anything else is an entry below its
-/// still-open parent. A directory whose target ended in `.` is checked for
-/// search permission through its handle, as the operating system's path walk
-/// does. A trailing separator or final `.` on a file is `NotADirectory`.
-///
-/// # Errors
-///
-/// Returns the read error when the directory cannot be opened, and
-/// [`io::ErrorKind::NotADirectory`] when a file was required to be a
-/// directory.
-fn finish(
-    current: Dir,
-    component: &OsStr,
-    metadata: &Metadata,
-    policy: FinalPolicy,
-    traversals: &mut usize,
-) -> io::Result<Target> {
-    if metadata.is_dir() {
-        return finish_directory(current, component, policy, traversals);
+impl RelativeWalk<'_> {
+    /// Classify the final non-symlink component of a relative target.
+    ///
+    /// A directory is opened so the caller can walk it, or named below its
+    /// parent when the caller will read it itself; anything else is an entry
+    /// below its still-open parent. A directory whose target ended in `.` is
+    /// checked for search permission through its handle, as the operating
+    /// system's path walk does. A trailing separator or final `.` on a file is
+    /// `NotADirectory`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the read error when the directory cannot be opened, and
+    /// [`io::ErrorKind::NotADirectory`] when a file was required to be a
+    /// directory.
+    fn finish(self, component: &OsStr, metadata: &Metadata) -> io::Result<Target> {
+        if metadata.is_dir() {
+            return finish_directory(self.current, component, self.policy, self.traversals);
+        }
+        if self.policy.wants_directory {
+            return Err(authority::not_a_directory());
+        }
+        Ok(named_entry(self.current, component))
     }
-    if policy.wants_directory {
-        return Err(authority::not_a_directory());
-    }
-    Ok(named_entry(current, component))
 }
 
 /// Answer a resolved final directory in the form the caller asked for.
