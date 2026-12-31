@@ -161,7 +161,11 @@ fn unknown_fields_are_ignored_by_preflight_and_decode() {
 
 #[test]
 fn a_malformed_build_message_is_reported_rather_than_skipped() {
-    let stream = b"{\"reason\":\"compiler-artifact\",\"target\":\"not-an-object\"}\n";
+    let stream = concat!(
+        r#"{"reason": "compiler-artifact", "target": "not-an-object"}"#,
+        "\n"
+    );
+    let stream = stream.as_bytes();
     let error = decode_test_binaries(stream, 4096).expect_err("malformed JSON must be an error");
     assert!(
         matches!(error, MessageError::Malformed { line: 1, .. }),

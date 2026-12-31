@@ -14,9 +14,9 @@ use super::{
         FakeProject,
         SHORT_TIMEOUT,
         TIMEOUT,
-        artifact_line,
         build_arm,
         build_body,
+        compiler_message_line,
         dump_with_step,
         limits,
         metadata_json,
@@ -42,8 +42,8 @@ fn dumps_merge_in_sorted_binary_path_order() -> io::Result<()> {
     let bin_b = project.binary("bin-b", &print_dump(&dump_with_step("second")))?;
     // The build lists the binaries in reverse sorted order; selection sorts.
     let arms = build_body(&[
-        build_arm("one", &[artifact_line("one", &bin_b)]),
-        build_arm("two", &[artifact_line("two", &bin_a)]),
+        build_arm("one", &[compiler_message_line("one", &bin_b)]),
+        build_arm("two", &[compiler_message_line("two", &bin_a)]),
     ]);
     let cargo = project.cargo(&metadata_json(project.root(), &["one", "two"]), &arms)?;
 
@@ -76,7 +76,8 @@ fn full_pipes_are_drained_without_deadlock() -> io::Result<()> {
     let dump = json!({"steps": steps, "scenarios": [], "bypassed_steps": []}).to_string();
     let binary = project.binary("bin-a", &print_dump(&dump))?;
     // The build writes >128 KiB to stdout and >128 KiB to stderr before the
-    // artifact: both pipes need concurrent draining or the child blocks.
+    // Build message line: both pipes need concurrent draining, or the child
+    // blocks.
     let noisy = format!(
         concat!(
             "    i=0\n",
@@ -85,10 +86,10 @@ fn full_pipes_are_drained_without_deadlock() -> io::Result<()> {
             "      printf '%s\\n' 'warning padding {pad}' >&2\n",
             "      i=$((i + 1))\n",
             "    done\n",
-            "    printf '%s\\n' '{artifact}'\n",
+            "    printf '%s\\n' '{compiler_message}'\n",
         ),
         pad = "x".repeat(700),
-        artifact = artifact_line("only", &binary),
+        compiler_message = compiler_message_line("only", &binary),
     );
     let arms = format!("  case \"$1\" in\n  build)\n{noisy}    ;;\n  esac\n");
     let cargo = project.cargo(&metadata_json(project.root(), &["only"]), &arms)?;
@@ -113,8 +114,8 @@ fn malformed_build_message_aborts_before_running_binaries() -> io::Result<()> {
     let arms = build_body(&[build_arm(
         "only",
         &[
-            artifact_line("only", &binary),
-            "{\"reason\":\"compiler-artifact\",\"target\":\"not-an-object\"}".to_owned(),
+            compiler_message_line("only", &binary),
+            r#"{"reason": "compiler-artifact", "target": "not-an-object"}"#.to_owned(),
         ],
     )]);
     let cargo = project.cargo(&metadata_json(project.root(), &["only"]), &arms)?;
@@ -138,7 +139,7 @@ fn an_oversized_dump_is_refused_even_when_its_prefix_is_valid_json() -> io::Resu
     let document = dump_with_step(&"p".repeat(2048));
     let project = FakeProject::new()?;
     let binary = project.binary("bin-a", &format!("printf '%sX' '{document}'"))?;
-    let arms = build_body(&[build_arm("only", &[artifact_line("only", &binary)])]);
+    let arms = build_body(&[build_arm("only", &[compiler_message_line("only", &binary)])]);
     let cargo = project.cargo(&metadata_json(project.root(), &["only"]), &arms)?;
     let mut bounds = limits();
     bounds.stream_bytes = document.len();
@@ -166,8 +167,8 @@ fn unsupported_dump_steps_skips_only_a_complete_invocation() -> io::Result<()> {
     )?;
     let supported = project.binary("bin-b", &print_dump(&dump_with_step("kept")))?;
     let arms = build_body(&[
-        build_arm("a", &[artifact_line("a", &unsupported)]),
-        build_arm("b", &[artifact_line("b", &supported)]),
+        build_arm("a", &[compiler_message_line("a", &unsupported)]),
+        build_arm("b", &[compiler_message_line("b", &supported)]),
     ]);
     let cargo = project.cargo(&metadata_json(project.root(), &["a", "b"]), &arms)?;
 
@@ -194,7 +195,10 @@ fn an_unsupported_flag_on_a_truncated_stderr_does_not_skip() -> io::Result<()> {
             "exit 1",
         ),
     )?;
-    let arms = build_body(&[build_arm("only", &[artifact_line("only", &unsupported)])]);
+    let arms = build_body(&[build_arm(
+        "only",
+        &[compiler_message_line("only", &unsupported)],
+    )]);
     let cargo = project.cargo(&metadata_json(project.root(), &["only"]), &arms)?;
 
     let error = collect_registry_using(&cargo, limits(), TIMEOUT)
@@ -217,7 +221,7 @@ fn a_descendant_held_pipe_refuses_a_complete_looking_dump() -> io::Result<()> {
             dump_with_step("looks-complete")
         ),
     )?;
-    let arms = build_body(&[build_arm("only", &[artifact_line("only", &binary)])]);
+    let arms = build_body(&[build_arm("only", &[compiler_message_line("only", &binary)])]);
     let cargo = project.cargo(&metadata_json(project.root(), &["only"]), &arms)?;
 
     let error = collect_registry_using(&cargo, limits(), TIMEOUT)
@@ -231,12 +235,12 @@ fn a_descendant_held_pipe_refuses_a_complete_looking_dump() -> io::Result<()> {
 }
 
 #[test]
-fn a_descendant_held_build_pipe_refuses_complete_looking_artifacts() -> io::Result<()> {
+fn a_descendant_held_build_pipe_refuses_complete_looking_build_messages() -> io::Result<()> {
     let project = FakeProject::new()?;
     let binary = project.binary("bin-a", &print_dump(&dump_with_step("p")))?;
     let arm = format!(
         "only)\n    printf '%s\\n' '{}'\n    sleep 3 &\n    ;;\n",
-        artifact_line("only", &binary)
+        compiler_message_line("only", &binary)
     );
     let arms = format!("  target=\"only\"\n  case \"$target\" in\n{arm}  esac\n");
     let cargo = project.cargo(&metadata_json(project.root(), &["only"]), &arms)?;
@@ -260,7 +264,10 @@ fn a_failed_target_build_warns_and_is_skipped() -> io::Result<()> {
         "    echo \"compile error\" >&2\n    exit 101\n    ;;\n",
     );
     bad = bad.replace("bad)\n", "bad)\n");
-    let arms = build_body(&[bad, build_arm("good", &[artifact_line("good", &good)])]);
+    let arms = build_body(&[
+        bad,
+        build_arm("good", &[compiler_message_line("good", &good)]),
+    ]);
     let cargo = project.cargo(&metadata_json(project.root(), &["bad", "good"]), &arms)?;
 
     let registry = collect(&cargo, limits(), TIMEOUT)?;
@@ -280,8 +287,8 @@ fn aggregate_budget_refusal_aborts_the_whole_listing() -> io::Result<()> {
     let bin_a = project.binary("bin-a", &print_dump(&dump))?;
     let bin_b = project.binary("bin-b", &print_dump(&dump))?;
     let arms = build_body(&[
-        build_arm("a", &[artifact_line("a", &bin_a)]),
-        build_arm("b", &[artifact_line("b", &bin_b)]),
+        build_arm("a", &[compiler_message_line("a", &bin_a)]),
+        build_arm("b", &[compiler_message_line("b", &bin_b)]),
     ]);
     let cargo = project.cargo(&metadata_json(project.root(), &["a", "b"]), &arms)?;
 

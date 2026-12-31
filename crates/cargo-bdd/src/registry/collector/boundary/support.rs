@@ -142,7 +142,7 @@ pub(crate) fn metadata_json(root: &Path, targets: &[&str]) -> String {
 }
 
 /// One `compiler-artifact` line naming `executable` for target `name`.
-pub(crate) fn artifact_line(name: &str, executable: &Path) -> String {
+pub(crate) fn compiler_message_line(name: &str, executable: &Path) -> String {
     json!({
         "reason": "compiler-artifact",
         "package_id": "path+file:///fake#fake-pkg@0.1.0",
