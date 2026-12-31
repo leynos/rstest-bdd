@@ -313,6 +313,25 @@ canonical fold used by the skip and failure handlers.
   lines. Kani harness module `reporting/conversion/kani.rs` added behind
   `cfg(kani)`, with `tools/kani/VERSION`, Makefile targets, contract tests and
   the `kani-smoke`/`kani-nightly` jobs.
+- 2026-12-31: rebased onto `4ba7d0610` (main claimed ADR-0042, so the
+  conversion ADR is ADR-0043 and is referenced as such from the design,
+  changelog, users' guide and contents). The rebase pulled in the workspace
+  `missing_errors_doc` deny and the `check_doc_examples.py` lint step; the
+  branch was brought into line with those and the other new clippy/Whitaker
+  lints (panic docs on the publication seam, five-tuple step rows carrying the
+  step source line, `convert_failed` helper split, no panic-closing
+  `unwrap_or_else` in the property oracle). `make check-fmt`,
+  `make markdownlint`, `make nixie`, the scoped Whitaker suite on `rstest-bdd`,
+  the macro lib suite (946 passed), the reporter/property/conversion
+  integration targets (7 + 8 + 5 passed),
+  `cargo test -p rstest-bdd --doc --all-features` (139 + 2 passed) and
+  `pytest scripts/tests` (1,140 passed) pass.
+- 2026-12-31: the first workspace nextest pass on `4ef04b739` found two
+  failures: a `cargo-bdd` output property that assumed a suppressed line could
+  never equal a `path:line` spelling (a generated `/N.feature` path can), now
+  fixed in `333ec9e01`; and `nested_fixture_preparation`, which needs
+  `make prepare-nested-fixtures` on the rebased tree (the fixture graph cache
+  stamp predates the rebase).
 
 ## Decision log
 
