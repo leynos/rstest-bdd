@@ -6,7 +6,19 @@ import verus_kernel_bridges as registry
 
 
 def write_harness_root(tmp_path: Path) -> None:
-    """Copy the real harness-borrow kernel and proof root into the scratch tree."""
+    """Copy the real harness-borrow kernel and proof root into the scratch tree.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Scratch repository root that receives the copied kernel and the
+        generated proof root.
+
+    Notes
+    -----
+    Writes the harness-borrow kernel path and ``bridge.proof_root`` from the
+    registry entry with a relative ``#[path]`` import.
+    """
     bridge = registry.BRIDGES[0]
     repo_root = Path(__file__).resolve().parents[2]
     kernel_path = tmp_path / bridge.kernel_path
@@ -31,7 +43,25 @@ def write_second_root(
     shipped_used: str = "Vec<String>",
     gated_used: str = "Vec<String>",
 ) -> None:
-    """Write the name-allocation root with both branches and a contract."""
+    """Write the name-allocation root with both branches and a contract.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Scratch repository root that receives the generated kernel and proof
+        root.
+    contract_body : str
+        Postcondition body placed in the kernel's ``verus_spec`` attribute.
+    shipped_used : str
+        Type of the shipped ``NameAllocator.used`` field.
+    gated_used : str
+        Type of the Verus-gated ``NameAllocator.used`` field.
+
+    Notes
+    -----
+    Writes the name-allocation kernel and ``verus/name_allocation/main.rs``
+    with a relative ``#[path]`` import.
+    """
     contract = (
         "#[cfg_attr(verus_keep_ghost, verus_spec("
         f"{contract_body}))]\n"

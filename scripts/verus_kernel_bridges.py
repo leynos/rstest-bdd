@@ -16,7 +16,19 @@ import dataclasses
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class KernelBridge:
-    """One proof root and the production kernel it must verify."""
+    """One proof root and the production kernel it must verify.
+
+    Attributes
+    ----------
+    proof_root : str
+        Repository-relative path of the proof root.
+    kernel_path : str
+        Repository-relative path of the production kernel the root imports.
+    contracted_functions : tuple[str, ...]
+        Function names whose definitions must carry the verified contract.
+    contract_body : str
+        Exact ``verus_spec`` postcondition body required on each function.
+    """
 
     #: Repository-relative path of the proof root.
     proof_root: str

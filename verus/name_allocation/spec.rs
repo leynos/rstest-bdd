@@ -95,9 +95,10 @@ pub open spec fn least_free_suffix(
 ///   `s` from the stem's cursor onward, and the stem's cursor advances to
 ///   `min(s + 1, max_suffix)` while every other cursor is unchanged.
 ///
-/// When `result` is `Err(Exhausted { .. })`, every eligible suffix from the
-/// stem's cursor through `max_suffix` was already used, and both the used set
-/// and the cursors are unchanged.
+/// When `result` is `Err((err_stem, err_last_suffix))`, `err_stem` equals
+/// `stem`, `err_last_suffix` equals `max_suffix`, every eligible suffix from
+/// the stem's cursor through `max_suffix` was already used, and both the used
+/// set and the cursors are unchanged.
 pub open spec fn allocate_contract(
     initial: usize,
     max_suffix: usize,
@@ -134,8 +135,10 @@ pub open spec fn allocate_contract(
                 }
             })
         }
-        Err(_) => {
-            match least_free_suffix(before_used, stem, start, max_suffix) {
+        Err((err_stem, err_last_suffix)) => {
+            err_stem == stem
+            && err_last_suffix == max_suffix
+            && match least_free_suffix(before_used, stem, start, max_suffix) {
                 None => {
                     is_used(before_used, base)
                     && after_used == before_used

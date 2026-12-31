@@ -411,7 +411,7 @@ Invariants and lemmas:
 - `I3` Least eligible suffix: the emitted suffix is the smallest value `s >=`
   the namespace's initial suffix such that `{stem}_{s}` is free in the used
   set, except the base name itself is returned first when free; the per-stem
-  cursor never exceeds that suffix.
+  cursor advances to just past the emitted suffix, clamped at `max_suffix`.
 - `I4` Determinism: replaying the same sequence of bases yields the same
   sequence of emitted names.
 - `I5` Explicit exhaustion: when every suffix from the current cursor through
@@ -516,6 +516,15 @@ post results to #1134, and shepherd to merge.
   callers, creating the second Verus proof root (local sandbox run: 20
   verified, 0 errors), and extending the bridge checker/Makefile registration.
   The first `cargo check` is still queued under build admission.
+- 2026-12-31: Addressed the first CodeRabbit review round: the examples tag
+  filtering property now asserts the reported match result independently; the
+  scenario entry-point property compares per-feature name associations taken
+  from the generated feature-path literal rather than a sorted list; the
+  `probes` assertion in `measurements.rs` uses `concat!()`; `allocate_contract`
+  now requires the exhaustion payload's stem and last suffix to match the
+  request; the ExecPlan cursor wording and the Python helper docstrings were
+  corrected. Verus re-verified 43 + 20 functions, the 11 negative controls
+  matched, and the trust audit reports zero items.
 - 2026-12-31: Progress updated after the focused mutation run, test-only
   oracle extraction, Whitaker extraction of `reserve_feature_level_entry`,
   `make check-fmt`/`make lint`/`make typecheck`/`make spelling`/

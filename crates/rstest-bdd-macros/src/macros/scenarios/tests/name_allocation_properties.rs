@@ -121,29 +121,6 @@ fn render_feature(feature: &GeneratedFeature) -> String {
     text
 }
 
-/// Extract the generated scenario test names from expanded token text.
-///
-/// Scenario tests are emitted with the resolved rstest attribute; helper
-/// functions inside the generated body carry names such as `__rstest_bdd_*`
-/// and are not scenario identifiers, so only the rstest-attributed names are
-/// collected.
-fn generated_names(tokens: &str) -> Vec<String> {
-    let marker = "[rstest :: rstest] fn ";
-    let mut names = Vec::new();
-    let mut rest = tokens;
-    while let Some((_, after)) = rest.split_once(marker) {
-        let end = after
-            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-            .unwrap_or(after.len());
-        let (name, tail) = after.split_at(end);
-        if !name.is_empty() {
-            names.push(name.to_owned());
-        }
-        rest = tail;
-    }
-    names
-}
-
 /// Generate a valid scenario title.
 fn title_strategy() -> impl Strategy<Value = String> {
     prop_oneof![
@@ -232,29 +209,79 @@ fn expand(dir: &Path) -> String {
     expand_scenarios_tokens(args).to_string()
 }
 
-/// The names the oracle expects for one expansion.
-fn expected_names(features: &[GeneratedFeature]) -> Vec<String> {
+/// One scenario case together with the feature file that owns it.
+#[derive(Debug)]
+struct OwnedCase {
+    /// Feature stem whose file declares the case.
+    feature: String,
+    /// Generated test identifier the oracle expects for this case.
+    name: String,
+}
+
+/// Map each generated function name to the feature file whose test body
+/// embeds it. The generated body declares `__RSTEST_BDD_FEATURE_PATH` as a
+/// string literal, so the association is observable at the token boundary.
+fn generated_associations(tokens: &str) -> Vec<(String, String)> {
+    let marker = "[rstest :: rstest] fn ";
+    let mut associations = Vec::new();
+    let mut rest = tokens;
+    while let Some((_, after)) = rest.split_once(marker) {
+        let end = after
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(after.len());
+        let (name, tail) = after.split_at(end);
+        let body = tail.split_once(marker).map_or(tail, |(body, _)| body);
+        let feature = body
+            .split_once("__RSTEST_BDD_FEATURE_PATH : & str = \"")
+            .and_then(|(_, remainder)| remainder.split_once('"'))
+            .map(|(path, _)| path.to_owned())
+            .unwrap_or_default();
+        associations.push((feature, name.to_owned()));
+        rest = tail;
+    }
+    associations
+}
+
+/// The cases the oracle expects for one expansion, keyed by owning feature.
+fn expected_owned_cases(features: &[GeneratedFeature]) -> Vec<OwnedCase> {
     // Production discovers feature files in sorted path order. Filenames are
     // `<stem>.feature`, so sorting by stem reproduces that order.
     let mut ordered: Vec<&GeneratedFeature> = features.iter().collect();
     ordered.sort_by(|left, right| left.0.cmp(&right.0));
     let mut oracle = FirstFreeOracle::default();
     // 1. Reserve every feature-level name across all files first.
-    let mut names = Vec::new();
+    let mut cases = Vec::new();
     for (stem, feature_cases, _) in &ordered {
         for (title, _) in feature_cases {
-            names.push(oracle.allocate(&oracle_base(stem, None, title)));
+            cases.push(OwnedCase {
+                feature: stem.clone(),
+                name: oracle.allocate(&oracle_base(stem, None, title)),
+            });
         }
     }
     // 2. Then allocate rule-owned names in file and source order.
     for (stem, _, rule) in &ordered {
         if let Some((rule_name, rule_cases)) = rule {
             for (title, _) in rule_cases {
-                names.push(oracle.allocate(&oracle_base(stem, Some(rule_name), title)));
+                cases.push(OwnedCase {
+                    feature: stem.clone(),
+                    name: oracle.allocate(&oracle_base(stem, Some(rule_name), title)),
+                });
             }
         }
     }
-    names
+    cases
+}
+
+/// The feature path a generated test body embeds, relative to the fixture
+/// directory. The generated literal is absolute, so compare only the file
+/// name.
+fn feature_file_key(path: &str) -> String {
+    Path::new(path)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or(path)
+        .to_owned()
 }
 
 proptest! {
@@ -275,14 +302,20 @@ proptest! {
             !tokens.contains("compile_error"),
             "generated features must not produce compile errors: {tokens}",
         );
-        let mut actual = generated_names(&tokens);
-        let mut expected = expected_names(&features);
+        let mut actual: Vec<(String, String)> = generated_associations(&tokens)
+            .into_iter()
+            .map(|(feature, name)| (feature_file_key(&feature), name))
+            .collect();
+        let mut expected: Vec<(String, String)> = expected_owned_cases(&features)
+            .into_iter()
+            .map(|case| (case.feature, case.name))
+            .collect();
         actual.sort();
         expected.sort();
         prop_assert_eq!(
             actual,
             expected,
-            "generated names must match the first-free oracle",
+            "generated names must match the first-free oracle per owning feature",
         );
     }
 }

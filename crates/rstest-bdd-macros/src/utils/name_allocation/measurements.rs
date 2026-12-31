@@ -61,8 +61,11 @@ fn mixed_literal_suffixes_do_not_restart_the_suffix_search() {
     let probes = allocator.probe_count() - before;
     assert_eq!(
         probes, 449,
-        "the first `same` allocation claims the unused base without probing, then \
-         449 collisions probe each pre-used suffix and each new suffix exactly once",
+        concat!(
+            "the first `same` allocation claims the unused base without probing, ",
+            "then 449 collisions probe each pre-used suffix and each new suffix ",
+            "exactly once",
+        ),
     );
 }
 

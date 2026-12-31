@@ -231,6 +231,15 @@ proptest! {
             .iter()
             .map(|row| row.as_case().map(|(label, _)| label.to_owned()))
             .collect();
+        let expects_match = table
+            .rows
+            .iter()
+            .any(|row| expr.evaluate(row.tags().iter().map(String::as_str)));
+        prop_assert_eq!(
+            retained,
+            expects_match,
+            "retain_rows_by_tags must report whether any row matched",
+        );
         if retained {
             let surviving: Vec<Option<String>> = table
                 .rows
