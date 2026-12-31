@@ -89,6 +89,16 @@ impl StepPattern {
         Ok(self.regex.get_or_init(|| regex))
     }
 
+    /// Test whether the compiled pattern matches `text` without capturing values.
+    ///
+    /// This is the non-allocating eligibility check used by step selection.
+    /// A pattern that fails to compile is ineligible, matching the previous
+    /// capture-based eligibility test.
+    pub(crate) fn matches(&self, text: &str) -> bool {
+        self.compiled_regex()
+            .is_ok_and(|regex| regex.is_match(text))
+    }
+
     /// Calculate and cache the specificity score for this pattern.
     ///
     /// Used to rank patterns when multiple match the same step text.

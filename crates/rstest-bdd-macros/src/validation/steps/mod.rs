@@ -16,7 +16,13 @@ use std::{
 
 use crate_id::{current_crate_id, normalize_crate_id};
 use messages::{format_ambiguous_step_error, format_missing_step_error};
-use rstest_bdd_patterns::MutexExt;
+use rstest_bdd_patterns::{
+    CandidateRank,
+    CandidateResolution,
+    MutexExt,
+    SpecificityScore,
+    resolve_candidates,
+};
 pub(crate) use scoped::validate_steps_exist_in_scope;
 #[cfg(test)]
 pub(crate) use test_support::clear_registered_steps_for_tests;
@@ -60,16 +66,22 @@ impl CrateDefs {
     fn is_empty(&self) -> bool { self.by_kw.values().all(Vec::is_empty) }
 
     /// Return locally visible definitions selected by the supplied closed scope.
+    ///
+    /// Repeated scope entries name the same library and contribute its
+    /// definitions once, so a repeated library cannot manufacture a tie.
     fn scoped_patterns(&self, kw: StepKeyword, libraries: &[Box<str>]) -> Vec<&RegisteredStep> {
-        libraries
-            .iter()
-            .flat_map(|library| {
-                self.scoped_by_kw
-                    .get(&(library.clone(), kw))
-                    .into_iter()
-                    .flatten()
-            })
-            .collect()
+        let mut seen: Vec<&str> = Vec::with_capacity(libraries.len());
+        let mut selected = Vec::new();
+        for library in libraries {
+            if seen.contains(&library.as_ref()) {
+                continue;
+            }
+            seen.push(library.as_ref());
+            if let Some(definitions) = self.scoped_by_kw.get(&(library.clone(), kw)) {
+                selected.extend(definitions.iter());
+            }
+        }
+        selected
     }
 
     /// Return whether every selected library is visible to this macro.
@@ -201,25 +213,37 @@ pub(super) fn get_step_span(step: &ParsedStep) -> proc_macro2::Span {
     }
 }
 
-/// Search patterns for matches against a step.
-fn find_step_matches(
+/// Compute one candidate's rank, warning when scoring fails.
+fn candidate_rank(pattern: &'static MacroPattern, text: &str) -> CandidateRank {
+    let score = pattern.specificity().unwrap_or_else(|message| {
+        emit_warning(
+            proc_macro2::Span::call_site(),
+            format!(
+                "rstest-bdd: specificity calculation failed for pattern '{}': {message}",
+                pattern.as_str()
+            ),
+            None,
+        );
+        SpecificityScore::default()
+    });
+    if pattern.as_str() == text {
+        CandidateRank::exact(score)
+    } else {
+        CandidateRank::regex(score)
+    }
+}
+
+/// Select the matching pattern identities through the shared resolution rule.
+fn resolve_pattern_matches<T>(
     step: &ParsedStep,
-    patterns: &[&'static MacroPattern],
-) -> Result<Option<&'static MacroPattern>, Vec<&'static MacroPattern>> {
-    let mut matches = Vec::new();
-    for &pat in patterns {
-        if pat
-            .captures(get_step_span(step), step.text.as_str())
-            .is_some()
-        {
-            matches.push(pat);
-        }
-    }
-    match matches.len() {
-        0 => Ok(None),
-        1 => Ok(matches.pop()),
-        _ => Err(matches),
-    }
+    candidates: &[T],
+    pattern_of: impl Fn(&T) -> &'static MacroPattern,
+) -> CandidateResolution {
+    let ranks: Vec<CandidateRank> = candidates
+        .iter()
+        .map(|candidate| candidate_rank(pattern_of(candidate), step.text.as_str()))
+        .collect();
+    resolve_candidates(&ranks)
 }
 
 /// Validate a single step against registered definitions.
@@ -229,17 +253,32 @@ fn validate_single_step(
     defs: Option<&CrateDefs>,
 ) -> Result<Option<(proc_macro2::Span, String)>, syn::Error> {
     let patterns = defs.map_or(&[][..], |d| d.patterns(kw));
-    match find_step_matches(step, patterns) {
-        Ok(Some(_)) => Ok(None),
-        Ok(None) => {
-            let span = get_step_span(step);
+    let span = get_step_span(step);
+    let eligible: Vec<&'static MacroPattern> = patterns
+        .iter()
+        .copied()
+        .filter(|pattern| pattern.matches(span, step.text.as_str()))
+        .collect();
+    match resolve_pattern_matches(step, &eligible, |pattern| *pattern) {
+        CandidateResolution::Missing => {
             let msg = defs.map_or_else(
                 || format_missing_step_error(kw, step, &CrateDefs::default()),
                 |d| format_missing_step_error(kw, step, d),
             );
             Ok(Some((span, msg)))
         }
-        Err(matches) => Err(format_ambiguous_step_error(&matches, step)),
+        CandidateResolution::Unique(_) => Ok(None),
+        CandidateResolution::Tied(indices) => {
+            let matches: Vec<&'static MacroPattern> = indices
+                .iter()
+                .filter_map(|index| eligible.get(*index).copied())
+                .collect();
+            let libraries: Vec<(&str, &str)> = matches
+                .iter()
+                .map(|pattern| ("rstest_bdd::global", pattern.as_str()))
+                .collect();
+            Err(format_ambiguous_step_error(&matches, step, &libraries))
+        }
     }
 }
 

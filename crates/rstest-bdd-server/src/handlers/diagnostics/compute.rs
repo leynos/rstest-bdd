@@ -48,7 +48,7 @@ fn has_matching_implementation(
     };
     candidates
         .into_iter()
-        .any(|compiled| compiled.regex.is_match(&step.text))
+        .any(|compiled| compiled.pattern == step.text || compiled.regex.is_match(&step.text))
 }
 
 /// Specification for building a step diagnostic.

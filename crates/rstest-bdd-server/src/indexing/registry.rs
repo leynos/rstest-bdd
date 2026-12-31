@@ -19,7 +19,7 @@ use std::{
 
 use gherkin::StepType;
 use regex::Regex;
-use rstest_bdd_patterns::{PatternError, compile_regex_from_pattern};
+use rstest_bdd_patterns::{PatternError, SpecificityScore, compile_regex_from_pattern};
 
 use super::{
     IndexedStepDefinition,
@@ -156,6 +156,8 @@ pub struct StepDefinitionRegistry {
     reverse_index: HashMap<PathBuf, Vec<ReverseIndexEntry>>,
     /// Positions of compiled steps within each keyword bucket.
     keyword_positions: HashMap<StepType, HashMap<StepId, usize>>,
+    /// Cached specificity facts keyed by registry identity.
+    specificity_by_id: HashMap<StepId, SpecificityScore>,
     /// Next step identity to allocate.
     next_id: u64,
 }
@@ -226,12 +228,14 @@ impl StepDefinitionRegistry {
 
         for step in &shared {
             let id = self.allocate_step_id();
+            let score = score_for_compiled(&step.pattern);
             let bucket = self.steps_by_keyword.entry(step.keyword).or_default();
             let position = bucket.push(id, Arc::clone(step));
             self.keyword_positions
                 .entry(step.keyword)
                 .or_default()
                 .insert(id, position);
+            self.specificity_by_id.insert(id, score);
 
             reverse_entries.push(ReverseIndexEntry {
                 keyword: step.keyword,
@@ -267,6 +271,7 @@ impl StepDefinitionRegistry {
         let Some(position) = by_id.remove(&id) else {
             return;
         };
+        self.specificity_by_id.remove(&id);
 
         if let Some(moved) = bucket.swap_remove(position) {
             by_id.insert(moved, position);
@@ -299,11 +304,57 @@ impl StepDefinitionRegistry {
             .collect()
     }
 
+    /// Return keyword-compatible definitions with their cached specificity.
+    ///
+    /// The returned rows pair each definition identity with the cached score
+    /// collected at indexing time, so diagnostics never rescan or rescore a
+    /// pattern. Repeated library names contribute definitions once.
+    #[must_use]
+    pub(crate) fn steps_for_keyword_in_scope_with_scores(
+        &self,
+        keyword: StepType,
+        libraries: &[String],
+    ) -> Vec<(&Arc<CompiledStepDefinition>, SpecificityScore)> {
+        let Some(bucket) = self.steps_by_keyword.get(&keyword) else {
+            return Vec::new();
+        };
+        let mut seen: Vec<&str> = Vec::with_capacity(libraries.len());
+        let mut selected = Vec::new();
+        for library in libraries {
+            if seen.contains(&library.as_str()) {
+                continue;
+            }
+            seen.push(library.as_str());
+            for (step, id) in bucket.steps.iter().zip(bucket.ids.iter()) {
+                if &step.library == library {
+                    let score = self.specificity_by_id.get(id).copied().unwrap_or_default();
+                    selected.push((step, score));
+                }
+            }
+        }
+        selected
+    }
+
     /// Return compiled steps originating from a single Rust source file.
     #[must_use]
     pub fn steps_for_file(&self, path: &Path) -> &[Arc<CompiledStepDefinition>] {
         self.steps_by_file.get(path).map_or(&[], Vec::as_slice)
     }
+}
+
+/// Compute and cache a step pattern's specificity score at indexing time.
+///
+/// A scoring-only failure retains the default score and warns at the boundary;
+/// the pattern itself already compiled through the registration error path.
+fn score_for_compiled(pattern: &str) -> SpecificityScore {
+    SpecificityScore::calculate(pattern).unwrap_or_else(|err| {
+        tracing::warn!(
+            pattern = %pattern,
+            error = %err,
+            "specificity calculation failed for indexed step pattern"
+        );
+        SpecificityScore::default()
+    })
 }
 
 /// Compile one indexed step definition into a registry entry.

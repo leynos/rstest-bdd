@@ -24,13 +24,15 @@
 //! actually ran.
 
 use hashbrown::HashSet;
-use rstest_bdd_patterns::SpecificityScore;
+use rstest_bdd_patterns::{
+    CandidateRank,
+    CandidateResolution,
+    SpecificityScore,
+    resolve_candidates,
+};
 
 use super::{STEP_MAP, STEPS_BY_LIBRARY, Step, library::StepScope, library_for_step};
-use crate::{
-    placeholder::extract_placeholders,
-    types::{PatternStr, StepKeyword, StepText},
-};
+use crate::types::{PatternStr, StepKeyword, StepText};
 
 /// Ambiguity found while resolving a scoped step.
 #[derive(Clone, Debug)]
@@ -87,18 +89,8 @@ pub(super) fn resolve_exact_step(
     keyword: StepKeyword,
     pattern: PatternStr<'_>,
 ) -> Result<Option<&'static Step>, StepLookupError> {
-    let mut seen_libraries = HashSet::new();
-    let matches = scope
-        .libraries()
-        .iter()
-        .filter(|library| seen_libraries.insert(**library))
-        .filter_map(|library| {
-            STEP_MAP
-                .get(&(*library, keyword, pattern.as_str()))
-                .copied()
-        })
-        .collect();
-    select_most_specific(scope, keyword, pattern.as_str(), matches)
+    let matches = exact_matches(scope, keyword, pattern.as_str());
+    resolve_matches(scope, keyword, pattern.as_str(), &matches)
 }
 
 /// Resolve the most specific registered step matching the supplied text.
@@ -107,21 +99,39 @@ pub(super) fn resolve_step(
     keyword: StepKeyword,
     text: StepText<'_>,
 ) -> Result<Option<&'static Step>, StepLookupError> {
-    // Fast path: exact pattern match
-    if let Some(step) = resolve_exact_step(scope, keyword, text.as_str().into())? {
-        return Ok(Some(step));
+    // Fast path: raw exact pattern text is its own top class, so no regex
+    // scan is needed when at least one exact definition exists.
+    let exact = exact_matches(scope, keyword, text.as_str());
+    if !exact.is_empty() {
+        return resolve_matches(scope, keyword, text.as_str(), &exact);
     }
 
-    // Find the most specific matching step directly via iterator
+    let matches: Vec<&'static Step> = scoped_steps(scope)
+        .filter(|step| step.keyword == keyword && step.pattern.matches(text.as_str()))
+        .collect();
+    resolve_matches(scope, keyword, text.as_str(), &matches)
+}
+
+/// Look up exact pattern text in the selected libraries, deduplicating scope
+/// references so a repeated library contributes its definition once.
+fn exact_matches(scope: StepScope, keyword: StepKeyword, pattern: &str) -> Vec<&'static Step> {
     let mut seen_libraries = HashSet::new();
-    let matches = scope
+    scope
         .libraries()
         .iter()
         .filter(|library| seen_libraries.insert(**library))
+        .filter_map(|library| STEP_MAP.get(&(*library, keyword, pattern)).copied())
+        .collect()
+}
+
+/// Visit registered steps in selected libraries, once per selected library.
+fn scoped_steps(scope: StepScope) -> impl Iterator<Item = &'static Step> {
+    let mut seen_libraries = HashSet::new();
+    scope
+        .libraries()
+        .iter()
+        .filter(move |library| seen_libraries.insert(**library))
         .flat_map(|library| STEPS_BY_LIBRARY.get(library).into_iter().flatten().copied())
-        .filter(|step| step.keyword == keyword && extract_placeholders(step.pattern, text).is_ok())
-        .collect();
-    select_most_specific(scope, keyword, text.as_str(), matches)
 }
 
 /// Compute the specificity score for a step, logging any errors.
@@ -140,33 +150,43 @@ fn step_specificity(step: &Step) -> SpecificityScore {
     })
 }
 
-/// Select the unique most-specific candidate, or report the tied candidates.
+/// Select the unique maximally ranked candidate, or report every tied one.
 ///
-/// Ties among *equally specific* definitions are the error; a strict maximum is
-/// a unique winner and resolves. When nothing matched, `Ok(None)` distinguishes
-/// "no definition matches" from "several match equally well", which callers
-/// surface differently.
-fn select_most_specific(
+/// Ranking delegates to the shared resolution operation: an exact raw pattern
+/// outranks regex-only matches, and specificity orders those matches. Ties
+/// retain every identity for the ambiguity diagnostic; no match is `Ok(None)`.
+fn resolve_matches(
     scope: StepScope,
     keyword: StepKeyword,
     text: &str,
-    matches: Vec<&'static Step>,
+    matches: &[&'static Step],
 ) -> Result<Option<&'static Step>, StepLookupError> {
-    let Some(top_specificity) = matches.iter().map(|step| step_specificity(step)).max() else {
-        return Ok(None);
-    };
-    let candidates: Vec<_> = matches
-        .into_iter()
-        .filter(|step| step_specificity(step) == top_specificity)
-        .collect();
-    if candidates.len() == 1 {
-        Ok(candidates.into_iter().next())
-    } else {
-        Err(StepLookupError {
-            keyword,
-            text: text.to_owned(),
-            scope,
-            candidates,
+    let ranks: Vec<CandidateRank> = matches
+        .iter()
+        .copied()
+        .map(|step| {
+            let rank_score = step_specificity(step);
+            if step.pattern.as_str() == text {
+                CandidateRank::exact(rank_score)
+            } else {
+                CandidateRank::regex(rank_score)
+            }
         })
+        .collect();
+    match resolve_candidates(&ranks) {
+        CandidateResolution::Missing => Ok(None),
+        CandidateResolution::Unique(index) => Ok(matches.get(index).copied()),
+        CandidateResolution::Tied(indices) => {
+            let candidates = indices
+                .into_iter()
+                .filter_map(|index| matches.get(index).copied())
+                .collect();
+            Err(StepLookupError {
+                keyword,
+                text: text.to_owned(),
+                scope,
+                candidates,
+            })
+        }
     }
 }
