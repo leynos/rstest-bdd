@@ -344,14 +344,13 @@ canonical fold used by the skip and failure handlers.
 
 - 2026-12-31: CodeScene advisory findings on the branch were addressed locally
   (`cs delta origin/main` reports no issues): the guard generator was split
-  into struct/core/access helpers, `macro_plan` now takes one
-  `MacroPlanSpec` struct, `SkipPolicy::into_record` replaced a
-  boolean-pair tuple, `assemble` was reduced to one termination helper, the
-  conversion child tests use an `rstest` table, `junit_parse` and the JSON/JUnit
-  oracle assertions were decomposed, and the conversion-integration tests share
-  grouped assertions. The `harness_extractor_foreign_type` trybuild snapshot
-  was refreshed for the moved sealed `HarnessView` trait in
-  `context/__macro_support.rs`.
+  into struct/core/access helpers, `macro_plan` now takes one `MacroPlanSpec`
+  struct, `SkipPolicy::into_record` replaced a boolean-pair tuple, `assemble`
+  was reduced to one termination helper, the conversion child tests use an
+  `rstest` table, `junit_parse` and the JSON/JUnit oracle assertions were
+  decomposed, and the conversion-integration tests share grouped assertions. The
+  `harness_extractor_foreign_type` trybuild snapshot was refreshed for the
+  moved sealed `HarnessView` trait in `context/__macro_support.rs`.
 
 ## Decision log
 
