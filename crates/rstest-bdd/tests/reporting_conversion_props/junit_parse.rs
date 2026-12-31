@@ -124,6 +124,28 @@ pub(crate) fn parse_junit(document: &str) -> Suite {
     }
 }
 
+/// A child element the parser reads inside a `<testcase>`.
+///
+/// Passing the element rather than its name keeps every closing tag paired
+/// with the opening tag that introduced it by construction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Element {
+    /// A `<skipped>` child.
+    Skipped,
+    /// A `<failure>` child.
+    Failure,
+}
+
+impl Element {
+    /// The tokenizer's closing-tag spelling for this element.
+    fn closing(self) -> &'static str {
+        match self {
+            Self::Skipped => "/skipped",
+            Self::Failure => "/failure",
+        }
+    }
+}
+
 /// Read the children of one `<testcase>` until its closing tag.
 fn parse_testcase_children<'a>(iter: &mut impl Iterator<Item = Token<'a>>, case: &mut Case) {
     loop {
@@ -158,7 +180,7 @@ fn record_skipped<'a>(
         .find(|(key, _)| key == "message")
         .map(|(_, value)| unescape(&value));
     if !self_closing {
-        expect_close(iter, "skipped");
+        expect_close(iter, Element::Skipped);
     }
     case.skipped = Some(Skipped { message });
 }
@@ -174,70 +196,88 @@ fn record_failure<'a>(
     let text = if self_closing {
         String::new()
     } else {
-        unescape(read_text(iter, "failure"))
+        unescape(read_text(iter, Element::Failure))
     };
     case.failure = Some(Failure { kind, text });
 }
 
-/// Read character data up to the given closing tag.
-fn read_text<'a>(iter: &mut impl Iterator<Item = Token<'a>>, closing: &str) -> &'a str {
+/// Read character data up to the given element's closing tag.
+fn read_text<'a>(iter: &mut impl Iterator<Item = Token<'a>>, element: Element) -> &'a str {
     let text = match iter.next() {
         Some(Token::Text(text)) => text,
-        Some(Token::Tag { name, .. }) if name == closing_tag(closing) => return "",
-        other => panic!("expected text before </{closing}>, got {other:?}"),
+        Some(Token::Tag { name, .. }) if name == element.closing() => return "",
+        other => panic!("expected text before {}, got {other:?}", element.closing()),
     };
-    expect_close(iter, closing);
+    expect_close(iter, element);
     text
 }
 
 /// Consume and verify a closing tag.
-fn expect_close<'a>(iter: &mut impl Iterator<Item = Token<'a>>, closing: &str) {
+fn expect_close<'a>(iter: &mut impl Iterator<Item = Token<'a>>, element: Element) {
     match iter.next() {
-        Some(Token::Tag { name, .. }) if name == closing_tag(closing) => {}
-        other => panic!("expected closing tag {closing}, got {other:?}"),
+        Some(Token::Tag { name, .. }) if name == element.closing() => {}
+        other => panic!("expected closing tag {}, got {other:?}", element.closing()),
     }
 }
 
-/// The tokenizer's spelling of a closing tag (with a leading `/`).
-fn closing_tag(name: &str) -> String { format!("/{name}") }
+/// Skip an XML declaration when present, returning the remaining document.
+fn skip_declaration(document: &str) -> &str {
+    let rest = document.trim_start();
+    let Some(after) = rest.strip_prefix("<?xml") else {
+        return rest;
+    };
+    let Some(end) = after.find("?>") else {
+        panic!("unterminated XML declaration");
+    };
+    let Some(remaining) = after.get(end + 2..) else {
+        panic!("XML declaration ends past the document");
+    };
+    remaining.trim_start()
+}
+
+/// Consume one token from the front of `rest`, returning what follows it.
+fn next_token<'a>(rest: &'a str, tokens: &mut Vec<Token<'a>>) -> &'a str {
+    if let Some(after) = rest.strip_prefix('<') {
+        take_tag(rest, after, tokens)
+    } else {
+        take_text(rest, tokens)
+    }
+}
+
+/// Tokenize a tag starting at `<`, returning the text after its `>`.
+fn take_tag<'a>(whole: &'a str, after: &'a str, tokens: &mut Vec<Token<'a>>) -> &'a str {
+    let Some(end) = after.find('>') else {
+        panic!("unterminated tag: {whole:?}");
+    };
+    let Some(body) = after.get(..end) else {
+        panic!("tag ends past the document: {whole:?}");
+    };
+    let Some(remaining) = after.get(end + 1..) else {
+        panic!("tag ends past the document: {whole:?}");
+    };
+    tokens.push(tag_token(body));
+    remaining.trim_start()
+}
+
+/// Tokenize character data up to the next `<`, returning the text from it.
+fn take_text<'a>(rest: &'a str, tokens: &mut Vec<Token<'a>>) -> &'a str {
+    let end = rest.find('<').unwrap_or(rest.len());
+    let Some(text) = rest.get(..end) else {
+        panic!("text ends past the document: {rest:?}");
+    };
+    tokens.push(Token::Text(text));
+    let Some(remaining) = rest.get(end..) else {
+        panic!("text ends past the document: {rest:?}");
+    };
+    remaining
+}
 
 /// Split the document into tags and character data.
 fn tokenize(document: &str) -> Vec<Token<'_>> {
     let mut tokens = Vec::new();
-    let mut rest = document.trim_start();
-    if let Some(after) = rest.strip_prefix("<?xml") {
-        let Some(end) = after.find("?>") else {
-            panic!("unterminated XML declaration");
-        };
-        let Some(remaining) = after.get(end + 2..) else {
-            panic!("XML declaration ends past the document");
-        };
-        rest = remaining.trim_start();
-    }
+    let mut rest = skip_declaration(document);
     while !rest.is_empty() {
-        if let Some(after) = rest.strip_prefix('<') {
-            let Some(end) = after.find('>') else {
-                panic!("unterminated tag: {rest:?}");
-            };
-            let Some(body) = after.get(..end) else {
-                panic!("tag ends past the document: {rest:?}");
-            };
-            tokens.push(tag_token(body));
-            let Some(remaining) = after.get(end + 1..) else {
-                panic!("tag ends past the document: {rest:?}");
-            };
-            rest = remaining.trim_start();
-        } else {
-            let end = rest.find('<').unwrap_or(rest.len());
-            let Some(text) = rest.get(..end) else {
-                panic!("text ends past the document: {rest:?}");
-            };
-            tokens.push(Token::Text(text));
-            let Some(remaining) = rest.get(end..) else {
-                panic!("text ends past the document: {rest:?}");
-            };
-            rest = remaining;
-        }
+        rest = next_token(rest, &mut tokens);
     }
     tokens
 }
@@ -245,11 +285,7 @@ fn tokenize(document: &str) -> Vec<Token<'_>> {
 /// Build the tag token for the body between `<` and `>`.
 fn tag_token(body: &str) -> Token<'_> {
     let self_closing = body.ends_with('/');
-    let body = match body.strip_suffix('/') {
-        Some(stripped) => stripped,
-        None => body,
-    }
-    .trim_end();
+    let body = body.strip_suffix('/').unwrap_or(body).trim_end();
     let (name, attributes) = match body.split_once(char::is_whitespace) {
         Some((name, rest)) => (name, rest.trim()),
         None => (body, ""),
@@ -261,37 +297,45 @@ fn tag_token(body: &str) -> Token<'_> {
     }
 }
 
+/// Parse one `key="value"` pair from the front of `rest`, returning the key,
+/// value and the remaining text.
+fn next_attribute<'a>(rest: &'a str, whole: &str) -> (String, String, &'a str) {
+    let Some(equals) = rest.find('=') else {
+        panic!("malformed attribute list: {whole:?}");
+    };
+    let Some((key, after_equals)) = rest.split_at_checked(equals) else {
+        panic!("attribute split is valid: {whole:?}");
+    };
+    let key = key.trim().to_owned();
+    let after = after_equals.get(1..).unwrap_or_default().trim_start();
+    let Some(quote) = after.chars().next() else {
+        panic!("attribute {key} has no value: {whole:?}");
+    };
+    assert!(
+        quote == '"' || quote == '\'',
+        "attribute {key} must be quoted: {whole:?}",
+    );
+    let Some(value_and_rest) = after.get(1..) else {
+        panic!("attribute {key} is unterminated: {whole:?}");
+    };
+    let Some(value_end) = value_and_rest.find(quote) else {
+        panic!("attribute {key} is unterminated: {whole:?}");
+    };
+    let Some((value, after_value)) = value_and_rest.split_at_checked(value_end) else {
+        panic!("attribute value split is valid: {whole:?}");
+    };
+    let remaining = after_value.get(1..).unwrap_or_default().trim_start();
+    (key, value.to_owned(), remaining)
+}
+
 /// Parse `key="value"` pairs out of a tag's attribute text.
 fn parse_attributes(text: &str) -> Vec<(String, String)> {
     let mut attributes = Vec::new();
     let mut rest = text.trim();
     while !rest.is_empty() {
-        let Some(equals) = rest.find('=') else {
-            panic!("malformed attribute list: {text:?}");
-        };
-        let Some((key, after_equals)) = rest.split_at_checked(equals) else {
-            panic!("attribute split is valid: {text:?}");
-        };
-        let key = key.trim().to_owned();
-        let after = after_equals.get(1..).unwrap_or_default().trim_start();
-        let Some(quote) = after.chars().next() else {
-            panic!("attribute {key} has no value: {text:?}");
-        };
-        assert!(
-            quote == '"' || quote == '\'',
-            "attribute {key} must be quoted: {text:?}",
-        );
-        let Some(value_and_rest) = after.get(1..) else {
-            panic!("attribute {key} is unterminated: {text:?}");
-        };
-        let Some(value_end) = value_and_rest.find(quote) else {
-            panic!("attribute {key} is unterminated: {text:?}");
-        };
-        let Some((value, after_value)) = value_and_rest.split_at_checked(value_end) else {
-            panic!("attribute value split is valid: {text:?}");
-        };
-        attributes.push((key, value.to_owned()));
-        rest = after_value.get(1..).unwrap_or_default().trim_start();
+        let (key, value, remaining) = next_attribute(rest, text);
+        attributes.push((key, value));
+        rest = remaining;
     }
     attributes
 }

@@ -73,15 +73,28 @@ struct CommonComponents {
     return_kind: ScenarioReturnKind,
 }
 
+/// The shape-specific pieces a regular or outline scenario adds to the common
+/// runtime components.
+struct LoopComponents {
+    /// Step rows declared for the generated step loop.
+    step_declarations: TokenStream2,
+    /// The generated step loop itself.
+    step_executor_loop: TokenStream2,
+    /// Step rows declared for the `skip_unless` precondition, when present.
+    precondition_steps: TokenStream2,
+    /// The generated failure handler that publishes and panics.
+    failure_handler: TokenStream2,
+}
+
 impl CommonComponents {
     /// Assemble the final bundle with the shape's step loop and steps declaration.
-    fn with_loop(
-        self,
-        step_declarations: TokenStream2,
-        step_executor_loop: TokenStream2,
-        precondition_steps: TokenStream2,
-        failure_handler: TokenStream2,
-    ) -> CodeComponents {
+    fn with_loop(self, loop_parts: LoopComponents) -> CodeComponents {
+        let LoopComponents {
+            step_declarations,
+            step_executor_loop,
+            precondition_steps,
+            failure_handler,
+        } = loop_parts;
         CodeComponents {
             step_executor: self.step_executor,
             skip_extractor: self.skip_extractor,
@@ -171,12 +184,12 @@ pub(super) fn generate_code_components(
     let failure_handler = generate_failure_handler(config.failure, false);
     let precondition_steps = generate_precondition_steps(processed_steps, config.skip_unless);
 
-    common.with_loop(
-        declarations,
+    common.with_loop(LoopComponents {
+        step_declarations: declarations,
         step_executor_loop,
         precondition_steps,
         failure_handler,
-    )
+    })
 }
 
 /// Generates code components for scenario outlines with per-row step substitution.
@@ -205,12 +218,12 @@ pub(super) fn generate_code_components_outline(
         TokenStream2::new()
     };
 
-    common.with_loop(
-        declarations,
+    common.with_loop(LoopComponents {
+        step_declarations: declarations,
         step_executor_loop,
         precondition_steps,
         failure_handler,
-    )
+    })
 }
 
 /// Emits the precondition binding and plan/publish branch.

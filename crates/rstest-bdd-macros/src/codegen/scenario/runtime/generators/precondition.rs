@@ -68,13 +68,15 @@ pub(in crate::codegen::scenario::runtime) fn generate_precondition_prelude(
             let __rstest_bdd_precondition_tags: #path::reporting::ScenarioTags = #tags_expr;
             let __rstest_bdd_precondition_plan: #path::runner::ScenarioPlan =
                 #path::__macro_support::macro_plan(
-                    __rstest_bdd_scenario_name,
-                    __RSTEST_BDD_FEATURE_PATH,
-                    __RSTEST_BDD_SCENARIO_LINE,
-                    __RSTEST_BDD_STEP_SCOPE,
-                    &__rstest_bdd_precondition_tags,
-                    __rstest_bdd_allow_skipped,
-                    &__rstest_bdd_steps,
+                    #path::__macro_support::MacroPlanSpec {
+                        scenario_name: __rstest_bdd_scenario_name,
+                        feature_path: __RSTEST_BDD_FEATURE_PATH,
+                        scenario_line: __RSTEST_BDD_SCENARIO_LINE,
+                        scope: __RSTEST_BDD_STEP_SCOPE,
+                        tags: &__rstest_bdd_precondition_tags,
+                        allow_skipped: __rstest_bdd_allow_skipped,
+                        steps: &__rstest_bdd_steps,
+                    },
                 );
             #path::__macro_support::finish_precondition(
                 &__rstest_bdd_precondition_plan,

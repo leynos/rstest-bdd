@@ -13,14 +13,22 @@
 use rstest_bdd::{
     StepContext,
     StepKeyword,
-    reporting::{ScenarioStatus as ReportStatus, conversion::record_from},
+    reporting::{
+        FailedScenario,
+        ScenarioRecord,
+        ScenarioStatus as ReportStatus,
+        SkippedScenario,
+        conversion::record_from,
+    },
     runner::{
         FailureKind,
+        ScenarioOutcome,
         ScenarioPlan,
         ScenarioPlanBuilder,
         ScenarioScope,
         ScenarioStatus as RunnerStatus,
         SourceLocation,
+        StepInvocation,
         precondition_skip,
         run_scenario,
     },
@@ -72,22 +80,123 @@ fn step_invocation(
     ))
 }
 
+/// The scenario identity a converted record is expected to carry.
+#[derive(Clone, Copy)]
+struct ExpectedIdentity<'a> {
+    /// The scenario's name.
+    name: &'a str,
+    /// The frontend document path.
+    path: &'a str,
+    /// The scenario's declared line, when known.
+    line: Option<u32>,
+    /// The scenario tags.
+    tags: &'a [&'a str],
+}
+
+/// Run `plan` without a skip override and convert the outcome it produces.
+fn run_and_convert(plan: &ScenarioPlan) -> (ScenarioOutcome, ScenarioRecord) {
+    let mut ctx = StepContext::default();
+    let outcome = run_scenario(plan, ScenarioScope::new(&mut ctx).with_skip_policy(false));
+    let Ok(record) = record_from(plan, &outcome) else {
+        panic!("a runner outcome must convert");
+    };
+    (outcome, record)
+}
+
+/// Assert the identity fields a converted record carries.
+fn assert_identity(record: &ScenarioRecord, expected: ExpectedIdentity<'_>) {
+    let ExpectedIdentity {
+        name,
+        path,
+        line,
+        tags,
+    } = expected;
+    assert_eq!(
+        (record.scenario_name(), record.feature_path(), record.line()),
+        (name, path, line),
+        "the record must carry the plan's scenario identity",
+    );
+    assert_eq!(
+        record.tags(),
+        tags.iter().map(|tag| (*tag).to_owned()).collect::<Vec<_>>(),
+        "the record must carry the plan's tags",
+    );
+}
+
+/// Run a single-step plan at `scenario_line` and convert its outcome.
+fn run_single(
+    name: &'static str,
+    scenario_line: u32,
+    invocation: StepInvocation,
+) -> (ScenarioOutcome, ScenarioRecord) {
+    run_and_convert(&single_step_plan(name, scenario_line, invocation))
+}
+
+/// Assert the runner status the outcome carries.
+fn assert_outcome_status(outcome: &ScenarioOutcome, expected: RunnerStatus) {
+    assert_eq!(
+        outcome.status(),
+        expected,
+        "the runner outcome status must match; got {outcome:?}",
+    );
+}
+
+/// Borrow the failed details of a record, panicking on any other status.
+fn expect_failed(record: &ScenarioRecord) -> &FailedScenario {
+    match record.status() {
+        ReportStatus::Failed(details) => details,
+        other => panic!("expected a failed record; got {other:?}"),
+    }
+}
+
+/// Borrow the skipped details of a record, panicking on any other status.
+fn expect_skipped(record: &ScenarioRecord) -> &SkippedScenario {
+    match record.status() {
+        ReportStatus::Skipped(details) => details,
+        other => panic!("expected a skipped record; got {other:?}"),
+    }
+}
+
+/// Assert the terminal coordinates a report carries.
+fn assert_terminal(
+    terminal: (Option<&str>, Option<u32>, Option<u32>),
+    expected: (Option<&str>, Option<u32>, Option<u32>),
+    context: &str,
+) {
+    assert_eq!(
+        terminal, expected,
+        "terminal coordinates must come from the plan's invocation: {context}",
+    );
+}
+
+/// Build a one-step plan at `scenario_line` over `invocation`, tagged `@spec`.
+fn single_step_plan(
+    name: &'static str,
+    scenario_line: u32,
+    invocation: StepInvocation,
+) -> ScenarioPlan {
+    ScenarioPlanBuilder::new(name, "spec/cases.toml")
+        .at_line(scenario_line)
+        .tag("@spec")
+        .step(invocation)
+        .build()
+}
+
 /// A passing run from a non-Gherkin source converts with its identity intact.
 #[test]
 fn a_source_neutral_pass_keeps_its_identity() {
     let plan = passing_plan();
-    let mut ctx = StepContext::default();
-    let outcome = run_scenario(&plan, ScenarioScope::new(&mut ctx).with_skip_policy(false));
-    assert_eq!(
-        outcome.status(),
-        RunnerStatus::Passed,
-        "a passing step must produce a passed outcome; got {outcome:?}",
+    let (outcome, record) = run_and_convert(&plan);
+    assert_outcome_status(&outcome, RunnerStatus::Passed);
+    assert_identity(
+        &record,
+        ExpectedIdentity {
+            name: "Source-neutral pass",
+            path: "spec/cases.toml",
+            line: Some(12),
+            tags: &["@spec"],
+        },
     );
-    let record = record_from(&plan, &outcome).expect("a passing run converts");
-    assert_eq!(record.scenario_name(), "Source-neutral pass");
-    assert_eq!(record.feature_path(), "spec/cases.toml");
-    assert_eq!(record.line(), Some(12));
-    assert_eq!(record.tags(), &["@spec".to_owned()]);
     assert_eq!(record.status(), &ReportStatus::Passed);
 }
 
@@ -95,77 +204,66 @@ fn a_source_neutral_pass_keeps_its_identity() {
 /// coordinates taken from the plan's invocation.
 #[test]
 fn a_failing_run_converts_with_kind_and_terminal_coordinates() {
-    let plan = ScenarioPlanBuilder::new("Source-neutral failure", "spec/cases.toml")
-        .at_line(20)
-        .step(step_invocation(
-            StepKeyword::Then,
-            "a conversion integration step fails",
-            22,
-        ))
-        .build();
-    let mut ctx = StepContext::default();
-    let outcome = run_scenario(&plan, ScenarioScope::new(&mut ctx).with_skip_policy(false));
-    assert_eq!(
-        outcome.status(),
-        RunnerStatus::Failed,
-        "a failing step must produce a failed outcome; got {outcome:?}",
+    let (outcome, record) = run_single(
+        "Source-neutral failure",
+        20,
+        step_invocation(StepKeyword::Then, "a conversion integration step fails", 22),
     );
-    let record = record_from(&plan, &outcome).expect("a failed run converts");
-    let ReportStatus::Failed(details) = record.status() else {
-        panic!("expected a failed record; got {:?}", record.status());
-    };
+    assert_outcome_status(&outcome, RunnerStatus::Failed);
+    let details = expect_failed(&record);
     assert_eq!(
-        details.kind(),
-        FailureKind::Panic,
-        "an assert_eq! inside a step panics, so the failure must classify as a panic",
+        (
+            details.kind(),
+            details.scenario_path(),
+            details.scenario_line(),
+        ),
+        (FailureKind::Panic, Some("spec/cases.toml"), Some(20)),
+        "a panic from a step must classify as a panic and keep the scenario identity",
     );
-    assert_eq!(details.scenario_path(), Some("spec/cases.toml"));
-    assert_eq!(details.scenario_line(), Some(20));
-    assert_eq!(details.terminal_path(), Some("spec/cases.toml"));
-    assert_eq!(details.terminal_line(), Some(22));
-    assert_eq!(details.terminal_column(), Some(3));
+    assert_terminal(
+        (
+            details.terminal_path(),
+            details.terminal_line(),
+            details.terminal_column(),
+        ),
+        (Some("spec/cases.toml"), Some(22), Some(3)),
+        "failing step",
+    );
 }
 
 /// A step skip converts with its reason and terminal coordinates, and records
 /// the plan's own skip permission rather than the ambient policy.
 #[test]
 fn a_step_skip_converts_with_reason_and_terminal() {
-    let plan = ScenarioPlanBuilder::new("Source-neutral skip", "spec/cases.toml")
-        .at_line(30)
-        .allow_skipped(false)
-        .tag("@spec")
-        .step(step_invocation(
+    let (outcome, record) = run_single(
+        "Source-neutral skip",
+        30,
+        step_invocation(
             StepKeyword::Given,
             "a conversion integration step skips",
             32,
-        ))
-        .build();
-    let mut ctx = StepContext::default();
-    let outcome = run_scenario(&plan, ScenarioScope::new(&mut ctx).with_skip_policy(false));
+        ),
+    );
+    assert_outcome_status(&outcome, RunnerStatus::Skipped);
+    let details = expect_skipped(&record);
     assert_eq!(
-        outcome.status(),
-        RunnerStatus::Skipped,
-        "a skip request must produce a skipped outcome; got {outcome:?}",
+        (
+            details.message(),
+            details.allow_skipped(),
+            details.forced_failure(),
+        ),
+        (Some("conversion integration wanted a skip"), false, false),
+        "the skip reason must survive and the record must carry the plan's permission",
     );
-    let record = record_from(&plan, &outcome).expect("a skip converts");
-    let ReportStatus::Skipped(details) = record.status() else {
-        panic!("expected a skipped record; got {:?}", record.status());
-    };
-    assert_eq!(
-        details.message(),
-        Some("conversion integration wanted a skip")
+    assert_terminal(
+        (
+            details.terminal_path(),
+            details.terminal_line(),
+            details.terminal_column(),
+        ),
+        (Some("spec/cases.toml"), Some(32), Some(3)),
+        "skipping step",
     );
-    assert!(
-        !details.allow_skipped(),
-        "the plan did not permit skipping, so the record must not say it did",
-    );
-    assert!(
-        !details.forced_failure(),
-        "fail_on_skipped is off, so the skip is not forced",
-    );
-    assert_eq!(details.terminal_path(), Some("spec/cases.toml"));
-    assert_eq!(details.terminal_line(), Some(32));
-    assert_eq!(details.terminal_column(), Some(3));
 }
 
 /// A precondition skip issued through the public runner entry point has no
@@ -185,28 +283,32 @@ fn a_precondition_skip_converts_without_terminal_coordinates() {
     let mut ctx = StepContext::default();
     let scope = ScenarioScope::new(&mut ctx).with_skip_policy(true);
     let outcome = precondition_skip(&plan, scope, Some("gate closed".to_owned()));
-    assert_eq!(
-        outcome.status(),
-        RunnerStatus::Skipped,
-        "a precondition rejection must produce a skipped outcome; got {outcome:?}",
-    );
+    assert_outcome_status(&outcome, RunnerStatus::Skipped);
     let skip = outcome.skip().expect("a skip record must be present");
-    assert!(
-        skip.is_precondition(),
-        "the skip must be marked as a precondition rejection",
+    assert_eq!(
+        (
+            skip.is_precondition(),
+            skip.message(),
+            skip.allow_skipped(),
+            skip.forced_failure(),
+            skip.source().is_some(),
+        ),
+        (true, Some("gate closed"), true, false, false),
+        "a precondition skip carries the gate's message and no step source",
     );
-    assert_eq!(skip.message(), Some("gate closed"));
-    assert!(skip.allow_skipped(), "the plan permitted this skip");
-    assert!(!skip.forced_failure(), "fail_on_skipped is off");
-    assert!(skip.source().is_none(), "a precondition has no step source");
 
     let record = record_from(&plan, &outcome).expect("a precondition skip converts");
-    let ReportStatus::Skipped(details) = record.status() else {
-        panic!("expected a skipped record; got {:?}", record.status());
-    };
+    let details = expect_skipped(&record);
+    assert_terminal(
+        (
+            details.terminal_path(),
+            details.terminal_line(),
+            details.terminal_column(),
+        ),
+        (None, None, None),
+        "precondition skip",
+    );
     assert_eq!(details.message(), Some("gate closed"));
-    assert_eq!(details.terminal_path(), None);
-    assert_eq!(details.terminal_line(), None);
 }
 
 /// A forced precondition skip under `fail_on_skipped` folds to a failure and
@@ -226,17 +328,21 @@ fn a_forced_precondition_skip_folds_and_converts() {
     let scope = ScenarioScope::new(&mut ctx).with_skip_policy(true);
     let outcome = precondition_skip(&plan, scope, Some("gate closed".to_owned()));
     assert_eq!(outcome.status(), RunnerStatus::Skipped);
-    let fold = outcome.clone().into_harness_result();
     assert!(
-        fold.is_err(),
+        outcome.clone().into_harness_result().is_err(),
         "a forced precondition skip must fold to a failure",
     );
     let record = record_from(&plan, &outcome).expect("a forced precondition skip converts");
-    let ReportStatus::Skipped(details) = record.status() else {
-        panic!("expected a skipped record; got {:?}", record.status());
-    };
-    assert_eq!(details.message(), Some("gate closed"));
-    assert!(!details.allow_skipped());
-    assert!(details.forced_failure());
-    assert_eq!(details.terminal_path(), None);
+    let details = expect_skipped(&record);
+    assert_eq!(
+        (
+            details.message(),
+            details.allow_skipped(),
+            details.forced_failure(),
+            details.terminal_path(),
+            details.terminal_line(),
+        ),
+        (Some("gate closed"), false, true, None, None),
+        "a forced precondition skip records its message, forced flag and no terminal",
+    );
 }

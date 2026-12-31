@@ -58,6 +58,7 @@ impl<'a, T: ?Sized> HarnessView for crate::context::HarnessMut<'a, T> {
 }
 
 pub use super::outcome_publisher::{
+    MacroPlanSpec,
     MacroStepBridge,
     finish_precondition,
     macro_plan,

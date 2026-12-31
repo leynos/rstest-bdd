@@ -241,23 +241,49 @@ pub type MacroStepMetadata<'a> = (
     Option<u32>,
 );
 
+/// Everything a generated test knows at compile time about its plan.
+///
+/// One named-field struct rather than a positional list: the document
+/// identity, the selected case's tags, the skip permission and the declared
+/// steps are all compile-time constants the macro writes into the generated
+/// code, and adjacent strings or booleans are easy to transpose. The output
+/// is the owned [`ScenarioPlan`] the conversion's identity checks validate
+/// against.
+#[derive(Debug, Clone, Copy)]
+pub struct MacroPlanSpec<'a> {
+    /// The scenario's name, as the feature declared it.
+    pub scenario_name: &'static str,
+    /// The frontend's document path.
+    pub feature_path: &'static str,
+    /// The scenario's declared line, or `0` when the frontend has none.
+    pub scenario_line: u32,
+    /// The closed step-library scope.
+    pub scope: crate::StepScope,
+    /// The selected case's tags.
+    pub tags: &'a crate::reporting::ScenarioTags,
+    /// Whether the plan itself permits a skip without failing the suite.
+    pub allow_skipped: bool,
+    /// The scenario's declared steps, in order.
+    pub steps: &'a [MacroStepMetadata<'a>],
+}
+
 /// Build the scenario plan a generated test records against.
 ///
-/// The generated code passes compile-time identity, the selected case's tags
-/// and skip permission, the closed step scope, and the declared steps with
-/// their optional source line. This helper converts them into an owned
-/// [`ScenarioPlan`] so the generated code stays a thin adapter and the
-/// conversion's identity checks have one plan to validate against.
+/// The generated code hands over its compile-time [`MacroPlanSpec`]; this
+/// helper converts the borrowed declarations into an owned [`ScenarioPlan`]
+/// so the generated code stays a thin adapter and the conversion's identity
+/// checks have one plan to validate against.
 #[must_use]
-pub fn macro_plan(
-    scenario_name: &str,
-    feature_path: &str,
-    scenario_line: u32,
-    scope: crate::StepScope,
-    tags: &crate::reporting::ScenarioTags,
-    allow_skipped: bool,
-    steps: &[MacroStepMetadata<'_>],
-) -> ScenarioPlan {
+pub fn macro_plan(spec: MacroPlanSpec<'_>) -> ScenarioPlan {
+    let MacroPlanSpec {
+        scenario_name,
+        feature_path,
+        scenario_line,
+        scope,
+        tags,
+        allow_skipped,
+        steps,
+    } = spec;
     let mut builder =
         crate::runner::ScenarioPlanBuilder::new(scenario_name.to_owned(), feature_path.to_owned())
             .allow_skipped(allow_skipped)
@@ -268,30 +294,42 @@ pub fn macro_plan(
     for tag in tags.iter() {
         builder = builder.tag(tag.clone());
     }
-    for (keyword, text, docstring, table, source_line) in steps {
-        let mut invocation = crate::runner::StepInvocation::new(*keyword, (*text).to_owned());
-        if let Some(docstring) = docstring {
-            invocation = invocation.with_docstring((*docstring).to_owned());
-        }
-        if let Some(rows) = table {
-            invocation = invocation.with_table(
-                rows.iter()
-                    .map(|row| {
-                        row.iter()
-                            .map(|cell| std::borrow::Cow::Owned((*cell).to_owned()))
-                            .collect::<Vec<std::borrow::Cow<'static, str>>>()
-                    })
-                    .collect::<Vec<Vec<std::borrow::Cow<'static, str>>>>(),
-            );
-        }
-        if let Some(line) = *source_line {
-            invocation = invocation.at(crate::runner::SourceLocation::new(
-                feature_path.to_owned(),
-                line,
-                None,
-            ));
-        }
-        builder = builder.step(invocation);
+    for step in steps {
+        builder = builder.step(step_invocation(feature_path, step));
     }
     builder.build()
+}
+
+/// Turn one generated step row into a runner invocation, with its source line
+/// attached when the macro recorded one.
+fn step_invocation(
+    feature_path: &str,
+    &(keyword, text, docstring, table, source_line): &MacroStepMetadata<'_>,
+) -> crate::runner::StepInvocation {
+    let mut invocation = crate::runner::StepInvocation::new(keyword, text.to_owned());
+    if let Some(docstring) = docstring {
+        invocation = invocation.with_docstring(docstring.to_owned());
+    }
+    if let Some(rows) = table {
+        invocation = invocation.with_table(cells_to_cows(rows));
+    }
+    if let Some(line) = source_line {
+        invocation = invocation.at(crate::runner::SourceLocation::new(
+            feature_path.to_owned(),
+            line,
+            None,
+        ));
+    }
+    invocation
+}
+
+/// Convert a table's borrowed cells into the owned rows the invocation stores.
+fn cells_to_cows(rows: &[&[&str]]) -> Vec<Vec<std::borrow::Cow<'static, str>>> {
+    rows.iter()
+        .map(|row| {
+            row.iter()
+                .map(|cell| std::borrow::Cow::Owned((*cell).to_owned()))
+                .collect::<Vec<std::borrow::Cow<'static, str>>>()
+        })
+        .collect()
 }

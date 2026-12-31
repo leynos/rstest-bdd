@@ -5,6 +5,8 @@
 //! that the runner could produce — or deliberately could not, for the guards —
 //! and asserts the exact record or [`ConversionError`] it produces.
 
+use rstest::rstest;
+
 use super::support::{one_step_plan, skipped_outcome};
 use crate::{
     reporting::{
@@ -14,83 +16,60 @@ use crate::{
     runner::{ScenarioSkip, SkipPolicyRecord, SkipRecord},
 };
 
-/// A plan that permits skipping records its own permission even when the
-/// outcome's effective policy permits skip because `fail_on_skipped` is off.
-#[test]
-fn a_permissive_skip_records_the_plans_own_permission() {
-    let plan = one_step_plan(false);
-    let skip = ScenarioSkip::new(
+/// Build the skip record under test: one message, no source, and the supplied
+/// policy flags.
+fn skip_with_policy(allow_skipped: bool, forced_failure: bool) -> ScenarioSkip {
+    ScenarioSkip::new(
         0,
         SkipRecord {
             message: Some("pending".into()),
             source: None,
         },
         SkipPolicyRecord {
-            allow_skipped: true,
-            forced_failure: false,
+            allow_skipped,
+            forced_failure,
         },
-    );
+    )
+}
+
+/// A skip whose outcome records a consistent policy converts, and the record
+/// carries the plan's own permission rather than the outcome's effective one.
+#[rstest]
+#[case::permissive_plan_effective_skip(false, true, false)]
+#[case::allowed_plan(true, true, false)]
+fn a_permitted_skip_records_the_plans_own_permission(
+    #[case] plan_allows: bool,
+    #[case] outcome_allows: bool,
+    #[case] outcome_forced: bool,
+) {
+    let plan = one_step_plan(plan_allows);
+    let skip = skip_with_policy(outcome_allows, outcome_forced);
     let outcome = skipped_outcome(&plan, skip);
 
     let record = record_from(&plan, &outcome).expect("a permitted skip converts");
     let ScenarioStatus::Skipped(stored) = record.status() else {
         panic!("expected a skip; got {:?}", record.status());
     };
-    assert!(
-        !stored.allow_skipped(),
-        "the plan did not permit skipping, so the record must not say it did",
-    );
-    assert!(
-        !stored.forced_failure(),
-        "fail_on_skipped is off, so the skip is not forced",
+    assert_eq!(
+        (stored.allow_skipped(), stored.forced_failure()),
+        (plan_allows, false),
+        "the record must carry the plan's own permission, and fail_on_skipped is off",
     );
 }
 
-/// A plan that permits skipping records `allow_skipped = true` and is never
-/// forced.
-#[test]
-fn an_allowed_skip_records_the_plans_permission() {
-    let plan = one_step_plan(true);
-    let skip = ScenarioSkip::new(
-        0,
-        SkipRecord {
-            message: Some("pending".into()),
-            source: None,
-        },
-        SkipPolicyRecord {
-            allow_skipped: true,
-            forced_failure: false,
-        },
-    );
-    let outcome = skipped_outcome(&plan, skip);
-
-    let record = record_from(&plan, &outcome).expect("an allowed skip converts");
-    let ScenarioStatus::Skipped(stored) = record.status() else {
-        panic!("expected a skip; got {:?}", record.status());
-    };
-    assert!(
-        stored.allow_skipped(),
-        "the plan permitted skipping, and the record must carry that",
-    );
-    assert!(!stored.forced_failure());
-}
-
-/// A skip whose outcome denies a permission the plan granted is rejected as a
-/// policy mismatch rather than silently recorded.
-#[test]
-fn a_skip_below_the_plans_permission_is_rejected() {
-    let plan = one_step_plan(true);
-    let skip = ScenarioSkip::new(
-        0,
-        SkipRecord {
-            message: None,
-            source: None,
-        },
-        SkipPolicyRecord {
-            allow_skipped: false,
-            forced_failure: false,
-        },
-    );
+/// A skip whose outcome contradicts the plan's permission, or is both permitted
+/// and forced, is rejected as a policy mismatch rather than silently recorded.
+#[rstest]
+#[case::below_the_plans_permission(true, false, false)]
+#[case::both_permitted_and_forced(false, true, true)]
+#[case::forced_under_a_permissive_plan(true, false, true)]
+fn an_inconsistent_skip_policy_is_rejected(
+    #[case] plan_allows: bool,
+    #[case] outcome_allows: bool,
+    #[case] outcome_forced: bool,
+) {
+    let plan = one_step_plan(plan_allows);
+    let skip = skip_with_policy(outcome_allows, outcome_forced);
     let outcome = skipped_outcome(&plan, skip);
 
     assert!(
@@ -98,58 +77,6 @@ fn a_skip_below_the_plans_permission_is_rejected() {
             record_from(&plan, &outcome),
             Err(ConversionError::PolicyMismatch { .. })
         ),
-        "a plan that permits skipping cannot produce an outcome that denies it",
-    );
-}
-
-/// A skip record that is both permitted and forced is rejected.
-#[test]
-fn a_skip_both_permitted_and_forced_is_rejected() {
-    let plan = one_step_plan(false);
-    let skip = ScenarioSkip::new(
-        0,
-        SkipRecord {
-            message: None,
-            source: None,
-        },
-        SkipPolicyRecord {
-            allow_skipped: true,
-            forced_failure: true,
-        },
-    );
-    let outcome = skipped_outcome(&plan, skip);
-
-    assert!(
-        matches!(
-            record_from(&plan, &outcome),
-            Err(ConversionError::PolicyMismatch { .. })
-        ),
-        "a skip cannot be both allowed and forced to fail",
-    );
-}
-
-/// A plan that permits skipping cannot produce a forced-failure skip.
-#[test]
-fn a_forced_skip_under_a_permissive_plan_is_rejected() {
-    let plan = one_step_plan(true);
-    let skip = ScenarioSkip::new(
-        0,
-        SkipRecord {
-            message: None,
-            source: None,
-        },
-        SkipPolicyRecord {
-            allow_skipped: false,
-            forced_failure: true,
-        },
-    );
-    let outcome = skipped_outcome(&plan, skip);
-
-    assert!(
-        matches!(
-            record_from(&plan, &outcome),
-            Err(ConversionError::PolicyMismatch { .. })
-        ),
-        "a permitting plan cannot produce a forced-failure skip",
+        "policy flags ({outcome_allows}, {outcome_forced}) contradict plan permission {plan_allows}",
     );
 }
