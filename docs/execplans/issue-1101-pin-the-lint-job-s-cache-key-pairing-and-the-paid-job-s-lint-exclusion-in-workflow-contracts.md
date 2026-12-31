@@ -87,3 +87,9 @@ make check-fmt
   regression tests separating those from quoted diagnostics and quoted
   heredocs. Moved substitution parsing to `lint_command_substitutions.py` so
   both support modules stay below 400 lines and above CodeScene 9.00.
+- Second assessment follow-up: preserved substitutions containing inner
+  double-quoted arguments (`result="$(printf "%s" ready; make typecheck)"`),
+  recognized executable single-quoted command and target words such as
+  `make 'lint'`, and retained negative cases for quoted diagnostics. Quote
+  neutralization moved into `lint_command_substitutions.py` to keep
+  `lint_command_support.py` below the 400-line module limit.

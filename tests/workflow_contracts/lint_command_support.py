@@ -11,9 +11,8 @@ then matches complete ``make`` target words at command boundaries.
 import re
 
 from lint_command_substitutions import (
-    QUOTED,
     backtick_end,
-    neutralize_quotes,
+    neutralize_text,
     substitution_forms,
 )
 
@@ -333,15 +332,7 @@ class _Scanner:
 
 def _neutralize_inner(text: str) -> str:
     """Blank quotes and comments in an executable fragment."""
-    return _neutralize_text(_Scanner(text).strip())
-
-
-def _neutralize_text(text: str) -> str:
-    """Neutralize quoted spans in an already-scanned fragment."""
-    return QUOTED.sub(
-        lambda match: neutralize_quotes(match, _neutralize_inner, _TARGETS),
-        text,
-    )
+    return neutralize_text(_Scanner(text).strip(), _neutralize_inner, _TARGETS)
 
 
 def direct_make_commands(script: str) -> list[str]:
@@ -357,5 +348,5 @@ def direct_make_commands(script: str) -> list[str]:
     list[str]
         Each forbidden command found, such as ``make lint``.
     """
-    text = _neutralize_text(_Scanner(script).strip())
+    text = neutralize_text(_Scanner(script).strip(), _neutralize_inner, _TARGETS)
     return [f"make {target}" for target in _FORBIDDEN.findall(text)]

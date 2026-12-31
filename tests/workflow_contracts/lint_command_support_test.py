@@ -11,6 +11,11 @@ _TYPECHECK = "make typecheck"
     ("script", "expected"),
     [
         ("printf 'start\\n'; { make lint; }", [_LINT]),
+        ('result="$(printf "%s" ready; make typecheck)"', [_TYPECHECK]),
+        ("result=\"$(printf '%s' ready; make typecheck)\"", [_TYPECHECK]),
+        ("make 'lint'", [_LINT]),
+        ("'make' typecheck", [_TYPECHECK]),
+        ('make "lint"', [_LINT]),
         ("if true; then { make typecheck; }; fi", [_TYPECHECK]),
         ('result="$(make typecheck)"', [_TYPECHECK]),
         ('echo "make typecheck"', []),

@@ -5,13 +5,10 @@ but command substitutions inside those regions still execute. These helpers
 extract their bodies so the scanner can search them for forbidden commands.
 """
 
-import re
 import typing as typ
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
-
-QUOTED = re.compile(r"""(?s)'(?:[^']*)'|"(?:\\.|[^"\\])*" """.strip())
 
 
 def _skip_quoted(text: str, index: int, quote: str) -> int:
@@ -40,24 +37,32 @@ def backtick_end(text: str, start: int) -> int:
     return -1
 
 
-def _paren_step(text: str, index: int, depth: int) -> tuple[str, int, int] | None:
-    """Advance across one token while matching parentheses."""
+def _paren_skip(text: str, index: int) -> int | None:
+    """Return the next index when *index* starts a quoted or escaped span."""
     char = text[index]
     if char == "\\":
-        return "skip", index + 2, depth
+        return index + 2
     if char in "'\"":
-        return "skip", _skip_quoted(text, index, char), depth
+        return _skip_quoted(text, index, char)
     if char == "`":
         end = backtick_end(text, index + 1)
-        return "skip", len(text) if end == -1 else end + 1, depth
-    depth += char == "("
-    depth -= char == ")"
+        return len(text) if end == -1 else end + 1
+    return None
+
+
+def _paren_step(text: str, index: int, depth: int) -> tuple[str, int, int] | None:
+    """Advance across one token while matching parentheses."""
+    skipped = _paren_skip(text, index)
+    if skipped is not None:
+        return "skip", skipped, depth
+    depth += text[index] == "("
+    depth -= text[index] == ")"
     if depth == 0:
         return "close", index, 0
     return "skip", index + 1, depth
 
 
-def _matching_paren(text: str, start: int) -> tuple[str, int] | None:
+def matching_paren(text: str, start: int) -> tuple[str, int] | None:
     """Return a parenthesized command-substitution body and next index."""
     depth, index = 1, start
     while index < len(text):
@@ -91,7 +96,7 @@ def substitution_bodies(text: str) -> list[str]:
 def _capture_substitution(text: str, index: int) -> tuple[str | None, int] | None:
     """Capture a substitution at *index*, or return None for ordinary text."""
     if text.startswith("$(", index):
-        captured = _matching_paren(text, index + 2)
+        captured = matching_paren(text, index + 2)
         return captured if captured is not None else (None, index + 1)
     if text[index] == "`":
         end = backtick_end(text, index + 1)
@@ -105,17 +110,67 @@ def substitution_forms(text: str, neutralize: cabc.Callable[[str], str]) -> str:
     return "".join(f"({neutralize(body)})" for body in substitution_bodies(text))
 
 
-def neutralize_quotes(
-    match: re.Match[str],
+def _dquote_step(text: str, index: int) -> int:
+    """Advance one double-quoted token and return the next index."""
+    char = text[index]
+    if char == "\\":
+        return index + 2
+    if char == "$" and text.startswith("$(", index):
+        captured = matching_paren(text, index + 2)
+        if captured is not None:
+            return captured[1]
+    if char == "`":
+        end = backtick_end(text, index + 1)
+        return len(text) if end == -1 else end + 1
+    return index + 1
+
+
+def _dquote_end(text: str, start: int) -> int:
+    """Return the closing double quote index, skipping substitutions."""
+    index = start
+    while index < len(text) and text[index] != '"':
+        index = _dquote_step(text, index)
+    return index
+
+
+def neutralize_text(
+    text: str,
     neutralize: cabc.Callable[[str], str],
     targets: frozenset[str],
 ) -> str:
-    """Keep quoted command words, blanking quoted text but not substitutions."""
-    token = match.group(0)
-    if token[0] == "'":
-        return "_"
-    value = token[1:-1]
+    """Neutralize quoted spans in an already-scanned fragment."""
+    out: list[str] = []
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char not in "'\"":
+            out.append(char)
+            index += 1
+            continue
+        end = _quote_end(text, index)
+        out.append(_neutralize_span(text[index + 1 : end], char, neutralize, targets))
+        index = min(end + 1, len(text))
+    return "".join(out)
+
+
+def _quote_end(text: str, index: int) -> int:
+    """Return the closing quote index for the quote at *index*."""
+    if text[index] == '"':
+        return _dquote_end(text, index + 1)
+    end = text.find("'", index + 1)
+    return len(text) if end == -1 else end
+
+
+def _neutralize_span(
+    value: str,
+    quote: str,
+    neutralize: cabc.Callable[[str], str],
+    targets: frozenset[str],
+) -> str:
+    """Keep executable command words while blanking quoted data."""
     if value in targets:
         return value
-    forms = substitution_forms(value, neutralize)
-    return "_" + forms if forms else "_"
+    if quote == '"':
+        forms = substitution_forms(value, neutralize)
+        return "_" + (f" {forms}" if forms else "")
+    return "_"
