@@ -36,7 +36,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 #: the alignment requirement but still seeded, which is what makes it a useful
 #: stand-in for the ordinary branch.
 SEEDED_MANIFEST = REPO_ROOT / "crates/rstest-bdd/tests/ui_lints/Cargo.toml"
-SEED_EXCLUDED_MANIFEST = REPO_ROOT / "tests/fixtures/published-gpui-0-2-2/Cargo.toml"
+SEED_EXCLUDED_MANIFEST = REPO_ROOT / "tests/fixtures/published-gpui-api/Cargo.toml"
 
 #: A second seeded fixture, so a test can prove the loop carries on past one
 #: fixture's failure rather than stopping there.

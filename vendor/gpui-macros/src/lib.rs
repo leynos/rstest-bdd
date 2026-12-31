@@ -91,6 +91,7 @@ pub fn test(args: TokenStream, input: TokenStream) -> TokenStream {
                 #(#setup)*
                 #call
                 #(#teardown)*
+                dispatcher.drain_tasks();
             }, None);
         }
     };
@@ -226,10 +227,10 @@ fn build_context_setup(
         });
         args.push(quote!(&mut #binding));
         teardown.push(quote! {
-            dispatcher.run_until_parked();
+            #binding.run_until_parked();
             #binding.executor().forbid_parking();
             #binding.quit();
-            dispatcher.run_until_parked();
+            #binding.run_until_parked();
         });
     }
 

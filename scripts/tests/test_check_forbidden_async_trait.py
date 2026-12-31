@@ -1,6 +1,6 @@
 """Test the async-trait ban and its two exact lockfile exemptions.
 
-Both standalone fixtures validate published ``gpui 0.2.2`` with tracked
+Both standalone fixtures validate published ``gpui 0.3.0`` with tracked
 lockfiles. Published GPUI reaches ``async-trait`` transitively through
 ``ashpd -> zbus``. Every location other than the two exact lockfile paths stays
 banned.
@@ -18,7 +18,7 @@ if typ.TYPE_CHECKING:
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 APPROVED_LOCKFILES = (
-    "tests/fixtures/published-gpui-0-2-2/Cargo.lock",
+    "tests/fixtures/published-gpui-api/Cargo.lock",
     "tests/fixtures/published-gpui-e2e/Cargo.lock",
 )
 
@@ -98,7 +98,7 @@ def test_other_nested_lockfile_still_violates(
 @pytest.mark.parametrize(
     "nested",
     [
-        "tests/fixtures/published-gpui-0-2-2/nested/Cargo.lock",
+        "tests/fixtures/published-gpui-api/nested/Cargo.lock",
         "tests/fixtures/published-gpui-e2e/nested/Cargo.lock",
     ],
 )

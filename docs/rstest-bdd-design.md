@@ -2335,21 +2335,21 @@ interaction.
 > companion regression suite at
 > `crates/rstest-bdd-harness-gpui/tests/stateful_window.rs`, are written
 > against the *vendored* gpui under `vendor/gpui` (the `path` dependency in
-> `Cargo.toml`). Downstream crates that depend on the *published* `gpui 0.2.2`
+> `Cargo.toml`). Downstream crates that depend on the *published* `gpui 0.3.0`
 > on crates.io encounter a different test API. The four shapes that differ are
 > documented in the mapping table below; adapt snippets accordingly when
 > consuming the published crate.
 >
-> | Operation | Vendored gpui | Published `gpui 0.2.2` |
+> | Operation | Vendored gpui | Published `gpui 0.3.0` |
 > | --- | --- | --- |
 > | `add_window_view` | one-argument closure; returns `(Entity<T>, VisualTestContext)` | two-argument closure; returns `(Entity<V>, &mut VisualTestContext)` |
 > | obtain window handle | `visual_cx.window_handle()` (inherent method on `VisualTestContext`) | `vcx.window_handle()` (same call, but `window_handle` is a `VisualContext` trait method, so add `use gpui::VisualContext;`) |
 > | `from_window` | `Option<VisualTestContext>` | `VisualTestContext` |
 > | read/update | `Option`/`Result` wrappers | direct `R` |
 >
-> *Table: Vendored-to-published gpui 0.2.2 API shape differences.*
+> *Table: Vendored-to-published gpui 0.3.0 API shape differences.*
 >
-> Beyond those four shapes, published `gpui 0.2.2` returns
+> Beyond those four shapes, published `gpui 0.3.0` returns
 > `(Entity<V>, &mut VisualTestContext)` from `add_window_view`, while the
 > vendored fork returns `(Entity<T>, VisualTestContext)` by value. Adopters
 > bind the visual context by mutable reference rather than owning it.
@@ -2363,9 +2363,17 @@ interaction.
 > `unwrap_or_else(|| panic!(…))`. ADR-0013 records the `make lint` Whitaker gate
 > that enforces `no_unwrap_or_else_panic`, and the user guide carries the
 > executable `let … else { panic!(…) }` shape mirrored by the regression suite.
+>
+> The workspace keeps these vendored shims aligned to GPUI 0.3.0 rather than
+> retiring them in favour of the real crate, because the `stateful_window` suite
+> asserts the shim's typed handles and foreign-window rejection and ordinary
+> workspace builds avoid GPUI's native window libraries. The published fixtures
+> and the staged component consumer check verify the real crates.io dependency
+> graph. See
+> [ADR-0044](adrs/adr-0044-retain-vendored-gpui-test-shims.md).
 
 The mapping table is necessary but not sufficient for downstream adoption. The
-gauss v0.6.0-beta3 trial confirmed that the harness and published `gpui 0.2.2`
+gauss v0.6.0-beta3 trial confirmed that the harness and published `gpui 0.3.0`
 share one compatible `TestAppContext` type, while translating the vendored-only
 `given` and `when` snippets still imposed avoidable work. Roadmap 10.2.8
 therefore adds compile-checked published variants for those steps. It also
@@ -2446,7 +2454,7 @@ compile-pass mirror,
 `crates/rstest-bdd/tests/fixtures_macros/scenario_bulk_migration_cookbook.rs`;
 the GPUI durable-handle specialization remains proven by `stateful_window.rs`.
 The user guide's "Bulk-migration cookbook" subsection documents the shape and
-bridges its GPUI snippets to published `gpui 0.2.2` through the vendored-to-
+bridges its GPUI snippets to published `gpui 0.3.0` through the vendored-to-
 published mapping table. This handwritten shared block is superseded by the
 v0.7.0 guard-based model (ADR-0012); `ScenarioStore<T>` and the cleanup-guard
 fixture macro were proposed under ADR-0011 (roadmap 10.3.1 and 10.3.2) but
@@ -3546,7 +3554,13 @@ The lockfile resolves `cargo-platform` to v0.3.2 so library crates that depend
 on `cargo_metadata` can retain the workspace's Rust 1.88 MSRV. The previously
 locked v0.3.3 release raises its floor to Rust 1.91; `cargo_metadata` v0.23.1
 accepts the v0.3.2 release under its `0.3.0` requirement. The direct MSRV check
-covers this lockfile constraint.
+covers this lockfile constraint. `rstest-bdd-harness-gpui` declares its own
+Rust 1.100 minimum: a clean consumer of the staged 0.7.0 artefacts against
+registry GPUI 0.3.0 fails on Rust 1.88 because `smol_str` and `uuid` require
+1.89, and fails through Rust 1.99 because `gpui-macros` uses the unstable
+`trim_prefix_suffix` and `gpui_util` uses the unstable `slice_as_array`; Rust
+1.100.0 compiles it. The remaining library crates stay at 1.88 and `cargo-bdd`
+at 1.89.
 
 #### Configurable and command-line-only settings
 

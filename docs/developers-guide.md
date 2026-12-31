@@ -159,8 +159,8 @@ Each of those runs reclaimed about 10 GB, taking the root filesystem from 83
 percent to 69 percent full immediately before the publish build. The trees
 measured 5.7 GB for the instrumented coverage tree, 1.9 GB for the
 published-GPUI end-to-end fixture, 1.6 GB for `target/debug`, and 993 MB for
-the 0.2.2 fixture. Discarding the coverage tree alone would have left most of
-the pressure in place.
+the API fixture. Discarding the coverage tree alone would have left most of the
+pressure in place.
 
 `ubicloud-standard-2` is registered in `.github/actionlint.yaml` under
 `self-hosted-runner.labels`. GitHub-hosted labels need no registration, and the
@@ -211,7 +211,7 @@ section; `runner_cache_test.py` names that pair and that path and nothing else.
 | Lint registry and Whitaker     | `~/.cargo/registry`, `~/.cargo/git`; `~/.local/share/whitaker`                                                                | `lint-cargo-v1` and `lint-whitaker-v1`, scope, toolchain, `Cargo.lock`, installer version, `dylint.toml`   |
 | Compiler cache                 | `.sccache`                                                                                                                    | toolchain, `Cargo.lock`, scope                                                                             |
 | Publish dry-run compiler cache | `.sccache`, Windows only                                                                                                      | toolchain, `Cargo.lock`, scope                                                                             |
-| Published-GPUI fixtures        | `~/.cargo/registry`, `~/.cargo/git`, `tests/fixtures/published-gpui-0-2-2/target`, `tests/fixtures/published-gpui-e2e/target` | `published-gpui-v3`, `runner.os`, both toolchain pins, both fixture lockfiles, `Cargo.lock`, crate sources |
+| Published-GPUI fixtures        | `~/.cargo/registry`, `~/.cargo/git`, `tests/fixtures/published-gpui-api/target`, `tests/fixtures/published-gpui-e2e/target`   | `published-gpui-v3`, `runner.os`, both toolchain pins, both fixture lockfiles, `Cargo.lock`, crate sources |
 
 The published-GPUI fixture cache moved to its `v3` generation when the
 `rstest-bdd-patterns` `docstring` and `source` modules were added: a pull
@@ -3102,9 +3102,9 @@ only the hosted `lint` job owns both targets.
 
 ## Published GPUI fixture check (`make check-published-gpui`)
 
-`docs/users-guide.md` carries a "Published gpui 0.2.2 stateful step variants"
+`docs/users-guide.md` carries a "Published gpui 0.3.0 stateful step variants"
 subsection whose snippets target the crates.io `gpui` crate rather than the
-`vendor/gpui` shim. `tests/fixtures/published-gpui-0-2-2/` is a compile-checked
+`vendor/gpui` shim. `tests/fixtures/published-gpui-api/` is a compile-checked
 mirror of those snippets, so the published call shapes cannot silently drift
 from the guide. Compare the vendored snippets, which are mirrored by the
 executable regression suite
@@ -3119,10 +3119,10 @@ make check-published-gpui
 which invokes:
 
 ```makefile
-check-published-gpui: ## Compile the published gpui 0.2.2 documentation fixture
+check-published-gpui: ## Compile the published gpui 0.3.0 documentation fixture
 	# This nested workspace bypasses the root workspace's vendored gpui path.
 	$(CARGO) check --locked --manifest-path \
-		tests/fixtures/published-gpui-0-2-2/Cargo.toml
+		tests/fixtures/published-gpui-api/Cargo.toml
 ```
 
 The fixture declares its own empty `[workspace]` table so that `gpui` resolves
@@ -3130,7 +3130,7 @@ from crates.io rather than inheriting the root workspace's path dependency. The
 root `Cargo.toml` pins the shim:
 
 ```toml
-gpui = { version = "0.2.2", path = "vendor/gpui", default-features = false, features = ["test-support"] }
+gpui = { version = "0.3.0", path = "vendor/gpui", default-features = false, features = ["test-support"] }
 ```
 
 so any crate inside the root workspace would otherwise pull it in. One
@@ -3140,7 +3140,7 @@ declares bare `#[given]`/`#[when]`/`#[then]` steps that take
 `#[from(rstest_bdd_harness_context)] context: &mut gpui::TestAppContext`
 directly.
 
-The fixture commits its own `tests/fixtures/published-gpui-0-2-2/Cargo.lock`,
+The fixture commits its own `tests/fixtures/published-gpui-api/Cargo.lock`,
 separate from the root workspace lockfile, and the target passes `--locked`, so
 the check is reproducible and a dependency bump has to be an explicit, reviewed
 lockfile change rather than a silent resolution drift.
@@ -3172,7 +3172,7 @@ stateful GPUI playbook through `rstest_bdd_harness_gpui::GpuiHarness`. In
 particular, `Reconstruct visual context from durable handles` opens a published
 GPUI window, mutates its `Entity<CounterView>` through a reconstructed
 `VisualTestContext`, and asserts both the incremented value and durable handle
-identity. It therefore verifies the published `gpui 0.2.2` runtime behaviour,
+identity. It therefore verifies the published `gpui 0.3.0` runtime behaviour,
 rather than only compiling the documented call shapes.
 
 Run the gate with:
@@ -3224,19 +3224,26 @@ staged macros (`E0432` unresolved import). Do not remove the `-m` flag; the
 behavioural guard `scripts/tests/test_published_gpui_staging_mtime.py` stages a
 stand-in archive with the 2006 mtime and fails if the staged files do not carry
 a fresh mtime. Cargo removes workspace path dependencies when packaging, so the
-staged GPUI harness manifest keeps `gpui = "0.2.2"` without the `vendor/gpui`
+staged GPUI harness manifest keeps `gpui = "0.3.0"` without the `vendor/gpui`
 path. The fixture's `[patch.crates-io]` table points only the rstest-bdd crates
 at those extracted artefacts; its own `gpui` dependency remains the crates.io
-package.
+package. After extraction, `stage-published-gpui-e2e` runs
+`scripts/check_staged_gpui_dependency.py` over the normalized harness
+manifest, which rejects a missing caret `0.3.0` requirement, enabled defaults,
+a feature list other than `["test-support"]`, a path or Git override, or an
+enabled `stacker` feature.
 
 The fixture has an empty `[workspace]` table and a local `rust-toolchain.toml`
-pinned to `nightly-2026-08-07`. The target changes into the fixture before
-running `cargo test --locked`, allowing rustup to discover that local override.
-This is deliberately separate from `make test`: the root workspace remains
-stable-Rust compatible and continues to use the vendored shim for ordinary
-runtime coverage. Continuous Integration installs the same nightly plus the
-Wayland, X11, and xkbcommon development libraries only in the `published-gpui`
-job, which installs them once for both published-GPUI checks.
+pinned to `nightly-2026-12-03`, the workspace pin. GPUI 0.3.0 uses unstable
+`trim_prefix_suffix` and `slice_as_array` APIs that earlier nightlies reject,
+so the fixture shares the build pin rather than an older date. The target
+changes into the fixture before running `cargo test --locked`, allowing rustup
+to discover that local override. This is deliberately separate from
+`make test`: the root workspace remains stable-Rust compatible and continues to
+use the vendored shim for ordinary runtime coverage. Continuous Integration
+installs the same nightly plus the Wayland, X11, and xkbcommon development
+libraries only in the `published-gpui` job, which installs them once for both
+published-GPUI checks.
 
 Its committed `Cargo.lock` is refreshed with
 `make update-published-gpui-e2e-lock`, which stages the artefacts first and
@@ -3249,6 +3256,21 @@ keeping the staged lockfile inside both the validation and the Dependabot
 refresh sets. A dependency bump that stales the fixture fails
 `cargo metadata --locked` in the check target before any behavioural suite can
 mask it.
+
+The fixture also declares `gpui-component = "1.0.0"` as an optional normal
+dependency behind the non-default `component-compat` feature, with the lockfile
+pinned to component 1.0.0.
+`scripts/tests/test_published_gpui_e2e_lockfile_contract.py` prepares the
+staged fixture and its committed lockfile online, then runs
+`cargo metadata --locked --offline --format-version 1 --features component-compat`
+from the fixture. `scripts/published_gpui_graph.py` walks the resolved graph
+by package ID and requires the fixture, the staged 0.7.0 harness, and
+`gpui-component >= 1.0.0` each to reach the same single crates.io `gpui 0.3.x`
+node with `test-support` enabled and `stacker` disabled. It also rejects any
+`stacksafe`, `stacksafe-macro`, `proc-macro-error2`, or
+`proc-macro-error-attr2` package. The default `make e2e-published-gpui` run
+leaves `component-compat` off, so the executable scenario keeps its smaller
+graph.
 
 ## Vendored GPUI test shim (`vendor/gpui`)
 
@@ -3676,10 +3698,10 @@ packages in `crates/cargo-bdd/tests/fixtures/minimal`,
 `crates/rstest-bdd/tests/fixtures/feature_addition`,
 `crates/rstest-bdd/tests/fixtures/rebuild_invalidation`,
 `crates/rstest-bdd/tests/fixtures_macros`, `crates/rstest-bdd/tests/ui_macros`,
-`crates/rstest-bdd/tests/ui_lints`, and `tests/fixtures/published-gpui-0-2-2`.
-It runs daily, and its `minor-and-patch` group matches every dependency but
-only minor and patch updates, so those arrive across every scanned directory in
-one grouped pull request. A narrow `rstest-bdd` group (`rstest-bdd*`) is listed
+`crates/rstest-bdd/tests/ui_lints`, and `tests/fixtures/published-gpui-api`. It
+runs daily, and its `minor-and-patch` group matches every dependency but only
+minor and patch updates, so those arrive across every scanned directory in one
+grouped pull request. A narrow `rstest-bdd` group (`rstest-bdd*`) is listed
 before it, so the published crates the fixtures depend on move together even
 across a 0.x minor, which Cargo counts as a major. Other major updates are
 deliberately left ungrouped, following the estate Dependabot policy, so each
@@ -3699,7 +3721,9 @@ Each standalone fixture manifest must declare the workspace MSRV with
 `rust-version = "1.88"`. Keep these declarations synchronized with
 `workspace.package.rust-version` when the repository MSRV changes; otherwise,
 the fixture resolvers can accept different dependency versions and split a
-cross-directory update.
+cross-directory update. `rstest-bdd-harness-gpui` is the deliberate exception:
+it declares `rust-version = "1.100"`, the measured stable floor of GPUI 0.3.0,
+and the `msrv` CI job checks that floor in its own leg.
 
 ## Spelling policy
 
@@ -4165,7 +4189,7 @@ subsection states "if a snippet drifts, the suite wins"), matching the
 third-party harness cookbook convention rather than the doc↔doc parity scripts.
 The GPUI durable-handle specialization of the pattern is documented in prose
 and remains proven by the `stateful_window` binary above; keep the cookbook's
-GPUI snippets bridged to published `gpui 0.2.2` through the
+GPUI snippets bridged to published `gpui 0.3.0` through the
 vendored-to-published mapping table, and keep edits near that table and the
 `#[serial]`/nextest matrix green under `check_gpui_mapping_table.py` and
 `check_serial_nextest_matrix.py`.
@@ -6598,8 +6622,15 @@ whitaker-installer
 `make lint` then runs `make lint-whitaker` after Clippy, which invokes:
 
 ```bash
-RUSTFLAGS="-D warnings" whitaker --lib whitaker_suite -- --workspace --all-targets --all-features
+RUSTFLAGS="-D warnings" whitaker --lib whitaker_suite -- --workspace --all-targets --all-features --ignore-rust-version
 ```
+
+`--ignore-rust-version` is required because the suite's pinned nightly
+(`nightly-2026-05-28`, rustc 1.98) predates the `rust-version = "1.100"`
+declared by `rstest-bdd-harness-gpui` for GPUI 0.3.0, and Cargo otherwise
+refuses to check the workspace. The flag relaxes only the declared-floor check;
+the `msrv` CI job still enforces the real floors, and the workspace continues
+to build with the vendored GPUI shim under that nightly.
 
 The aggregated suite is named rather than reached with `--all`. `--all` loads
 every library the installed tree happens to hold, and that tree is written by a
@@ -6998,7 +7029,7 @@ pattern in `crates/rstest-bdd/tests/feature_rebuild_invalidation/`:
   legitimate addition — and two fixtures are exempt by path in
   `EXEMPT_FIXTURES`, each for a structural reason: `ui_lints` builds through
   its own `CARGO_TARGET_DIR` so its artefacts are isolated anyway, and
-  `published-gpui-0-2-2` exists to resolve `gpui` from crates.io instead of the
+  `published-gpui-api` exists to resolve `gpui` from crates.io instead of the
   workspace's vendored path. The regression pin is
   `test_the_repository_itself_is_aligned`, which fails with the duplicated
   packages when a bump re-forks a fixture.
@@ -7050,13 +7081,13 @@ pattern in `crates/rstest-bdd/tests/feature_rebuild_invalidation/`:
 - A refresh seeds each fixture's lockfile from the root `Cargo.lock` before
   re-resolving it, which is what keeps the result aligned: seeding pins every
   shared crate to the workspace's choice, leaving Cargo only the fixture's own
-  additions. `published-gpui-0-2-2` is listed in `SEED_EXCLUDED_FIXTURES` and
-  is re-resolved from its own lockfile instead. Seeding is categorically wrong
-  for it — its 568 crates.io-only packages exist to prove the published `gpui`
-  resolves without the workspace's vendored path, and a seed replaced them with
-  the workspace's resolution, so the fixture silently stopped testing what it
-  was written to test. Its `make update-published-gpui-0-2-2-lock` target owns
-  that lockfile. Seed exclusion is deliberately a separate set from
+  additions. `published-gpui-api` is listed in `SEED_EXCLUDED_FIXTURES` and is
+  re-resolved from its own lockfile instead. Seeding is categorically wrong for
+  it — its crates.io-only packages exist to prove the published `gpui` resolves
+  without the workspace's vendored path, and a seed replaced them with the
+  workspace's resolution, so the fixture silently stopped testing what it was
+  written to test. Its `make update-published-gpui-api-lock` target owns that
+  lockfile. Seed exclusion is deliberately a separate set from
   `EXEMPT_FIXTURES`: `ui_lints` is excluded from the alignment comparison but
   is still seeded, because aligning it costs nothing even though its isolated
   `CARGO_TARGET_DIR` means it cannot borrow the workspace's units.

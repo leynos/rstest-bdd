@@ -1,6 +1,6 @@
 [package]
 name = "gpui"
-version = "0.2.2"
+version = "0.3.0"
 edition = "2024"
 publish = false
 license = "Apache-2.0"
@@ -15,7 +15,7 @@ test-support = []
 
 [dependencies]
 futures = "0.3"
-gpui-macros = { path = "../gpui-macros", version = "0.2.2" }
+gpui-macros = { path = "../gpui-macros", version = "0.3.0" }
 
 [dev-dependencies]
 proptest.workspace = true

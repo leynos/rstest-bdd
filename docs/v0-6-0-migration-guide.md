@@ -648,7 +648,7 @@ https://doc.rust-lang.org/nomicon/borrow-splitting.html
 users-guide.md#stateful-gpui-scenarios-with-durable-handles
 
 [published-variants]:
-users-guide.md#published-gpui-022-stateful-step-variants
+users-guide.md#published-gpui-030-stateful-step-variants
 
 ### Adopt guard-based `StepContext` borrowing (v0.7.0)
 

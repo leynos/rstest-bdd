@@ -35,7 +35,7 @@ updates:
       - "/crates/rstest-bdd/tests/fixtures_macros"
       - "/crates/rstest-bdd/tests/ui_macros"
       - "/crates/rstest-bdd/tests/ui_lints"
-      - "/tests/fixtures/published-gpui-0-2-2"
+      - "/tests/fixtures/published-gpui-api"
     groups:
       # The rstest-bdd crates release in lockstep and one bumped alone does not
       # build. Cargo counts a 0.x minor as a major, which the catch-all leaves

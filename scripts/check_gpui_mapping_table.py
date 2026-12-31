@@ -3,7 +3,7 @@
 Validate that the duplicated GPUI mapping tables stay in step.
 
 The users' guide and the design document both explain how the vendored
-``gpui 0.2.2`` shim differs from the published crate with the same version.
+``gpui 0.3.0`` shim differs from the published crate with the same version.
 This script catches doc-vs-doc drift between those two copies. It deliberately
 does not prove either table against the real published ``gpui`` API: local
 workspace builds use ``vendor/gpui`` through a path dependency, so that external

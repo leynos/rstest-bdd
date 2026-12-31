@@ -181,7 +181,7 @@ def test_refresh_mode_regenerates_before_validating() -> None:
 
     assert exit_code == 0, "valid refreshed fixtures must pass the gate"
     assert is_seed_excluded(
-        REPO_ROOT / "tests/fixtures/published-gpui-0-2-2/Cargo.toml", REPO_ROOT
+        REPO_ROOT / "tests/fixtures/published-gpui-api/Cargo.toml", REPO_ROOT
     ), "this test leans on that fixture keeping its own resolution"
     assert events == expected_events, (
         "a seeded fixture must be regenerated before its locked-metadata "

@@ -258,14 +258,14 @@ def discover_fixture_manifests(root: Path) -> list[Path]:
 
 #: Fixtures no test route spawns Cargo against, by root-relative directory.
 #:
-#: ``published-gpui-0-2-2`` is validated by its own ``make`` targets and
+#: ``published-gpui-api`` is validated by its own ``make`` targets and
 #: resolves ``gpui`` from crates.io rather than the workspace's vendored path,
 #: so no test builds it. Prefetching it would spend a network round trip on
 #: packages nothing under test needs, and the Nextest setup list deliberately
 #: omits it. The workspace root is also absent from this set: the root manifest
 #: is not a fixture, but its test binaries do spawn Cargo, so it is added back
 #: explicitly by :func:`discover_prefetched_manifests`.
-UNSPAWNED_FIXTURES = frozenset({"tests/fixtures/published-gpui-0-2-2"})
+UNSPAWNED_FIXTURES = frozenset({"tests/fixtures/published-gpui-api"})
 
 
 def is_unspawned(manifest: Path, root: Path) -> bool:

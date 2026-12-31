@@ -29,6 +29,20 @@
   `failed to parse feature file <path>: source is too large` diagnostic; crates
   with previously accepted large feature files must reduce or split them before
   compiling. See issue 1138.
+- `rstest-bdd-harness-gpui` 0.7.0 now requires `gpui ^0.3.0` instead of
+  `gpui ^0.2.2`. GPUI 0.3.0 makes `stacksafe` optional behind its non-default
+  `stacker` feature, so consumers that enable only `test-support` drop the
+  `stacksafe` 0.1 line, `stacksafe-macro`, and the unmaintained
+  `proc-macro-error2` chain, and a consumer that also uses `gpui-component`
+  1.0.0 shares one crates.io `gpui` node with the harness. The generated
+  scenario attribute order and `GpuiHarness` execution semantics are unchanged.
+  The vendored `vendor/gpui` and `vendor/gpui-macros` shims stay aligned to the
+  GPUI 0.3.0 test surface (ADR-0044), and the published fixtures verify the
+  real crate. `rstest-bdd-harness-gpui` raises its declared minimum to Rust
+  1.100 after a clean consumer check showed GPUI 0.3.0's dependencies require
+  1.89 and its macros and utilities use unstable standard-library APIs until
+  1.100; the other library crates stay at 1.88 and `cargo-bdd` at 1.89. See the
+  v0.7.0 migration guide.
 
 - Generated scenario tests now append a localized source block to deferred
   non-skip step-failure panics. After the existing `ExecutionError` prefix, the

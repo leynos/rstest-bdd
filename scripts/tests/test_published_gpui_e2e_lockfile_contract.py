@@ -11,6 +11,7 @@ keeps that fixture inside the aggregate lockfile gates instead: a dedicated
 bump can never stale the fixture's `cargo test --locked` run.
 """
 
+import json
 import os
 import re
 import shutil
@@ -19,6 +20,8 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from public_api_bounded import run_bounded
+from published_gpui_graph import component_graph_violations
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MAKEFILE_PATH = REPO_ROOT / "Makefile"
@@ -316,3 +319,31 @@ def test_staged_fixture_gate_fails_when_the_lockfile_is_stale(
     assert gate_recipe_line.endswith(
         "$(CARGO) metadata --locked --format-version 1 >/dev/null"
     ), "the gate must keep validating through Cargo's --locked metadata check"
+
+
+def test_component_consumer_graph_unifies_gpui_and_excludes_stacker(
+    staged_fixture: None,
+) -> None:
+    """The staged harness and gpui-component 1.0 share one registry GPUI node."""
+    assert staged_fixture is None, "the staged fixture prepares the offline graph"
+    cargo = shutil.which("cargo") or "cargo"
+    result = run_bounded(
+        [
+            cargo,
+            "metadata",
+            "--locked",
+            "--offline",
+            "--format-version",
+            "1",
+            "--features",
+            "component-compat",
+        ],
+        cwd=REPO_ROOT / E2E_FIXTURE_DIR,
+        env={**os.environ, "CARGO_NET_OFFLINE": "true"},
+    )
+    assert result.returncode == 0, (
+        "the component compatibility graph must resolve offline with the "
+        f"committed lockfile; stderr:\n{result.stderr}"
+    )
+    violations = component_graph_violations(json.loads(result.stdout))
+    assert not violations, "\n".join(violations)

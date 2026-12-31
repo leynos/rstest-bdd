@@ -1,11 +1,11 @@
 [package]
-name = "published-gpui-0-2-2-fixture"
+name = "published-gpui-api-fixture"
 version = "0.0.0"
 edition = "2024"
 publish = false
 
 [dependencies]
-gpui = { version = "0.2.2", default-features = false, features = ["test-support"] }
+gpui = { version = "0.3.0", default-features = false, features = ["test-support"] }
 rstest-bdd = { path = "../../../crates/rstest-bdd" }
 rstest-bdd-macros = { path = "../../../crates/rstest-bdd-macros" }
 

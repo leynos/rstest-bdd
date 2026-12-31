@@ -215,6 +215,9 @@
   preparation][adr-0043] records the `cap_std::fs::Dir` boundary, handle-bound
   relative link targets and cycle identity, and the macOS execute-only-parent
   limitation.
+- [ADR 0044: retain the vendored GPUI test shims][adr-0044] records keeping
+  the workspace test shims aligned to GPUI 0.3.0 while the published fixtures
+  verify the real crate and its component dependency graph.
 
 ## Execution plans
 
@@ -258,6 +261,7 @@
 [adr-0041]: adrs/adr-0041-typed-harness-context-extractors.md
 [adr-0042]: adrs/adr-0042-scope-documentation-examples-to-public-api.md
 [adr-0043]: adrs/adr-0043-capability-scoped-preparation-filesystem-access.md
+[adr-0044]: adrs/adr-0044-retain-vendored-gpui-test-shims.md
 [complexity-guide]: complexity-antipatterns-and-refactoring-strategies.md
 [doc-standard]: developers-guide.md#canonical-documentation-standard-for-public-api
 [cucumber-async]: cucumber-rs-migration-and-async-patterns.md

@@ -5,7 +5,7 @@ VALE ?= vale
 .PHONY: nixie publish-check check-published-workspace-dependencies
 .PHONY: check-published-gpui stage-published-gpui-e2e e2e-published-gpui
 .PHONY: check-published-gpui-e2e-lock
-.PHONY: forbid-async-trait vale update-ui-lints-lock update-published-gpui-0-2-2-lock update-published-gpui-e2e-lock
+.PHONY: forbid-async-trait vale update-ui-lints-lock update-published-gpui-api-lock update-published-gpui-e2e-lock
 .PHONY: update-feature-rebuild-fixtures-lock
 .PHONY: check-fixture-lockfiles update-fixture-lockfiles prefetch-fixture-deps prepare-nested-fixtures nextest-run
 .PHONY: check-prepared-fixture-workflow check-variant-admission-workflow
@@ -289,7 +289,7 @@ update-public-api: build-python ## Record the current rstest-bdd public API surf
 # specification of lint" before any of this repository's code is checked.
 # Naming the suite keeps the gate independent of that pruning bug.
 lint-whitaker: ## Run the Whitaker Dylint suite with warnings denied
-	RUSTFLAGS="$(RUST_FLAGS)" $(WHITAKER) --lib whitaker_suite -- $(CARGO_FLAGS)
+	RUSTFLAGS="$(RUST_FLAGS)" $(WHITAKER) --lib whitaker_suite -- $(CARGO_FLAGS) --ignore-rust-version
 
 lint-python: build-python interrogate ## Run Python linters
 	$(RUFF) check $(PYTHON_TARGETS)
@@ -320,7 +320,7 @@ typecheck: build-python ## Run cargo and Python type checks with warnings denied
 	RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) check $(CARGO_FLAGS) $(BUILD_JOBS)
 	$(TY) check --python-version 3.14 $(PYTHON_TARGETS)
 
-PUBLISHED_GPUI_MANIFEST := tests/fixtures/published-gpui-0-2-2/Cargo.toml
+PUBLISHED_GPUI_MANIFEST := tests/fixtures/published-gpui-api/Cargo.toml
 PUBLISHED_GPUI_E2E_DIR := tests/fixtures/published-gpui-e2e
 PUBLISHED_GPUI_E2E_STAGE_DIR := target/published-gpui-e2e
 # `cargo package` writes `<target dir>/package`, and the target directory
@@ -344,7 +344,7 @@ PUBLISHED_GPUI_E2E_PACKAGES := \
 PUBLISHED_GPUI_E2E_PACKAGE_PATCHES := $(foreach package,$(PUBLISHED_GPUI_E2E_PACKAGES),\
 	--config 'patch.crates-io.$(package).path="$(CURDIR)/crates/$(package)"')
 
-check-published-gpui: ## Compile the published gpui 0.2.2 documentation fixture
+check-published-gpui: ## Compile the published gpui 0.3.0 documentation fixture
 	# This nested workspace bypasses the root workspace's vendored gpui path.
 	# CI exports RUSTFLAGS=-D warnings job-wide; set it here too so an unused
 	# import or dead helper fails locally rather than only on CI. Note this
@@ -373,12 +373,8 @@ stage-published-gpui-e2e: ## Package first-party crates for the published GPUI E
 		tar -xzmf "$(PUBLISHED_GPUI_E2E_PACKAGE_TARGET)/package/$$package-$(PUBLISHED_GPUI_E2E_VERSION).crate" \
 			-C $(PUBLISHED_GPUI_E2E_STAGE_DIR); \
 	done
-	@sed -n '/^\[dependencies\.gpui\]/,/^\[/p' \
-		$(PUBLISHED_GPUI_E2E_STAGE_DIR)/rstest-bdd-harness-gpui-$(PUBLISHED_GPUI_E2E_VERSION)/Cargo.toml \
-		| grep -q 'version = "0.2.2"'
-	@! sed -n '/^\[dependencies\.gpui\]/,/^\[/p' \
-		$(PUBLISHED_GPUI_E2E_STAGE_DIR)/rstest-bdd-harness-gpui-$(PUBLISHED_GPUI_E2E_VERSION)/Cargo.toml \
-		| grep -q '^path = '
+	$(PROJECT_PYTHON) scripts/check_staged_gpui_dependency.py \
+		$(PUBLISHED_GPUI_E2E_STAGE_DIR)/rstest-bdd-harness-gpui-$(PUBLISHED_GPUI_E2E_VERSION)/Cargo.toml
 
 e2e-published-gpui: stage-published-gpui-e2e ## Run the nightly published-GPUI stateful scenario
 	# `cd` lets rustup discover this fixture's pinned nightly override.
@@ -434,7 +430,7 @@ test-workflow-contracts: ## Validate the mutation-testing caller contract
 update-ui-lints-lock: ## Refresh ui_lints trybuild lockfile for `--locked` CI
 	$(CARGO) generate-lockfile --manifest-path crates/rstest-bdd/tests/ui_lints/Cargo.toml
 
-update-published-gpui-0-2-2-lock: ## Refresh the published GPUI 0.2.2 fixture lockfile
+update-published-gpui-api-lock: ## Refresh the published GPUI API fixture lockfile
 	$(CARGO) generate-lockfile --manifest-path $(PUBLISHED_GPUI_MANIFEST)
 
 update-published-gpui-e2e-lock: stage-published-gpui-e2e ## Refresh the published GPUI E2E fixture lockfile

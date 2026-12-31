@@ -935,7 +935,7 @@ dependencies = [
 
 [[package]]
 name = "gpui"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "futures",
  "gpui-macros",
@@ -955,7 +955,7 @@ dependencies = [
 
 [[package]]
 name = "gpui-macros"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "proc-macro2",
  "quote",

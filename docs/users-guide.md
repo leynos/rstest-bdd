@@ -25,9 +25,12 @@ owner, the developer, and the tester.
 
 The reusable `rstest-bdd` library crates target Rust 1.88 or newer. Building the
 `cargo-bdd` binary needs Rust 1.89, because its configuration dependency
-raises the floor. Each `Cargo.toml` declares its own `rust-version`, so `cargo`
-will refuse to compile a crate on a compiler older than that crate requires.
-The workspace uses the Rust 2024 edition.
+raises the floor. `rstest-bdd-harness-gpui` needs Rust 1.100 or newer: GPUI
+0.3.0 declares no `rust-version`, but its resolved dependencies require 1.89
+and its macros and utilities use unstable standard-library APIs until 1.100.
+Each `Cargo.toml` declares its own `rust-version`, so `cargo` will refuse to
+compile a crate on a compiler older than that crate requires. The workspace
+uses the Rust 2024 edition.
 
 The 1.88 floor describes the libraries' own requirements; a consuming lockfile
 must also resolve their dependencies to releases that keep it satisfied. A
@@ -2094,17 +2097,17 @@ against feature files. For a concrete regression example, see
 > The snippets below and the regression suite at
 > `crates/rstest-bdd-harness-gpui/tests/stateful_window.rs` are written
 > against the *vendored* gpui under `vendor/gpui`. Downstream crates using
-> the *published* `gpui 0.2.2` on crates.io encounter a different test API.
+> the *published* `gpui 0.3.0` on crates.io encounter a different test API.
 > The four shapes that differ are:
 >
-> | Operation | Vendored gpui | Published `gpui 0.2.2` |
+> | Operation | Vendored gpui | Published `gpui 0.3.0` |
 > | --- | --- | --- |
 > | `add_window_view` | one-argument closure; returns `(Entity<T>, VisualTestContext)` | two-argument closure; returns `(Entity<V>, &mut VisualTestContext)` |
 > | obtain window handle | `visual_cx.window_handle()` (inherent method on `VisualTestContext`) | `vcx.window_handle()` (same call, but `window_handle` is a `VisualContext` trait method, so add `use gpui::VisualContext;`) |
 > | `from_window` | `Option<VisualTestContext>` | `VisualTestContext` |
 > | read/update | `Option`/`Result` wrappers | direct `R` |
 >
-> *Table: Vendored-to-published gpui 0.2.2 API shape differences.*
+> *Table: Vendored-to-published gpui 0.3.0 API shape differences.*
 >
 > Adapt call sites when consuming the published crate. The harness itself
 > (which only deals in `TestAppContext`) is not affected by this divergence.
@@ -2125,7 +2128,7 @@ both `&mut TestAppContext` and shared mutable scenario state, which the v0.6
 
 `gpui::TestAppContext::add_window_view` creates a test window and returns the
 typed view entity plus a visual context. The vendored fork returns
-`(Entity<T>, VisualTestContext)` by value; published `gpui 0.2.2` returns
+`(Entity<T>, VisualTestContext)` by value; published `gpui 0.3.0` returns
 `(Entity<T>, &mut VisualTestContext)`. `Entity<T>` is the typed, durable handle
 to the stored view, and `VisualTestContext::window_handle()` returns the
 `AnyWindowHandle` that identifies the window itself. Both handles remain valid
@@ -2183,8 +2186,8 @@ these steps through the legacy `#[from(rstest_bdd_harness_context)]` spelling,
 which the snippets below also use. The typed extractor spelling documented under
 [Typed harness-context extractors](#typed-harness-context-extractors)
 generates the same wrapper and is the recommended form for new code. Projects
-consuming published `gpui 0.2.2` should use the parallel
-[published call-site variants](#published-gpui-022-stateful-step-variants)
+consuming published `gpui 0.3.0` should use the parallel
+[published call-site variants](#published-gpui-030-stateful-step-variants)
 instead.
 
 The first snippet declares the scenario-state container, the two reset helpers,
@@ -2347,9 +2350,9 @@ panic-on-invariant-violation `let … else { panic!(…) }` branches and
 `StepResult` within the same playbook reads ambiguously, so pick one shape per
 scenario.
 
-### Published gpui 0.2.2 stateful step variants
+### Published gpui 0.3.0 stateful step variants
 
-Projects that depend on `gpui = "0.2.2"` from crates.io can reuse the
+Projects that depend on `gpui = "0.3.0"` from crates.io can reuse the
 scenario-state container, reset helpers, cleanup fixture, and scenario
 functions above unchanged. Replace the vendored `#[given]`, `#[when]`, and
 `#[then]` call sites with the variants below. The published methods used here
@@ -2438,7 +2441,7 @@ fn durable_handles_identify_the_updated_view(
 ```
 
 These blocks use `rust,ignore` because this repository's doctest dependency is
-the vendored gpui shim. They reproduce the published `gpui 0.2.2` signatures;
+the vendored gpui shim. They reproduce the published `gpui 0.3.0` signatures;
 replace `CounterView::new` with the downstream view's constructor when copying
 the pattern.
 
@@ -2641,7 +2644,7 @@ state, explicit reset helpers, and a `Drop` cleanup guard because its
 is retained above for projects still on v0.6.x, but it is not the v0.7 model.
 
 Those GPUI snippets are written against the *vendored* gpui. Adopters on the
-published `gpui 0.2.2` — the audience migrating real suites — should adapt them
+published `gpui 0.3.0` — the audience migrating real suites — should adapt them
 using the vendored-to-published mapping table above (under "Durable handles
 versus visual context").
 
@@ -4702,7 +4705,8 @@ continues to work as well. There is no `--config-path` option or profile
 support. Help and command-line parse errors remain in English.
 
 Building `cargo-bdd` requires Rust 1.89 because of its configuration
-dependency. The reusable library crates retain their Rust 1.88 minimum.
+dependency. The reusable library crates retain their Rust 1.88 minimum, except
+`rstest-bdd-harness-gpui`, which requires Rust 1.100 for GPUI 0.3.0.
 
 ### Scenario report writers
 

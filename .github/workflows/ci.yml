@@ -1154,7 +1154,7 @@ jobs:
         run: make test-workflow-contracts
 
   # The published-GPUI fixtures compile a second dependency graph (the
-  # published gpui 0.2.2 and the packaged first-party crates), which no other
+  # published gpui 0.3.0 and the packaged first-party crates), which no other
   # step shares, so they run here, beside the paid build rather than inside it.
   # The job starts as soon as the classifier reports, needs nothing from
   # `build-test`, and runs on free GitHub-hosted compute. It is its own
@@ -1218,9 +1218,9 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            tests/fixtures/published-gpui-0-2-2/target
+            tests/fixtures/published-gpui-api/target
             tests/fixtures/published-gpui-e2e/target
-          key: published-gpui-v3-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'tests/fixtures/published-gpui-e2e/rust-toolchain.toml', 'tests/fixtures/published-gpui-0-2-2/Cargo.lock', 'tests/fixtures/published-gpui-e2e/Cargo.lock', 'Cargo.lock', 'crates/*/src/**', 'crates/*/Cargo.toml') }}
+          key: published-gpui-v3-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'tests/fixtures/published-gpui-e2e/rust-toolchain.toml', 'tests/fixtures/published-gpui-api/Cargo.lock', 'tests/fixtures/published-gpui-e2e/Cargo.lock', 'Cargo.lock', 'crates/*/src/**', 'crates/*/Cargo.toml') }}
           restore-keys: published-gpui-v3-${{ runner.os }}-
 
       - name: Check published GPUI documentation fixture
@@ -1238,9 +1238,9 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            tests/fixtures/published-gpui-0-2-2/target
+            tests/fixtures/published-gpui-api/target
             tests/fixtures/published-gpui-e2e/target
-          key: published-gpui-v3-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'tests/fixtures/published-gpui-e2e/rust-toolchain.toml', 'tests/fixtures/published-gpui-0-2-2/Cargo.lock', 'tests/fixtures/published-gpui-e2e/Cargo.lock', 'Cargo.lock', 'crates/*/src/**', 'crates/*/Cargo.toml') }}
+          key: published-gpui-v3-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'tests/fixtures/published-gpui-e2e/rust-toolchain.toml', 'tests/fixtures/published-gpui-api/Cargo.lock', 'tests/fixtures/published-gpui-e2e/Cargo.lock', 'Cargo.lock', 'crates/*/src/**', 'crates/*/Cargo.toml') }}
 
   # `published-gpui` has a static name, so a skip reports that name as passing,
   # but a required context should never rest on how a skipped job is reported.
@@ -1438,10 +1438,12 @@ jobs:
   msrv:
     # Each declared `rust-version`, exercised by a check and nothing more
     # (concordat RT-026): no tests, no lints, no formatter. The workspace
-    # declares 1.88 and `cargo-bdd` 1.89, so there are two legs. Libraries
-    # and binaries only: the dev-dependencies (`serial_test`) need a newer
-    # compiler than the published crates do. GitHub-hosted: a check takes a
-    # few minutes and these jobs need no Ubicloud cache.
+    # libraries declare 1.88, `cargo-bdd` declares 1.89, and the GPUI adapter
+    # declares 1.100 for GPUI 0.3.0, so there are three legs. The 1.88 leg
+    # excludes both higher-floor crates. Libraries and binaries only: the
+    # dev-dependencies (`serial_test`) need a newer compiler than the
+    # published crates do. GitHub-hosted: a check takes a few minutes and
+    # these jobs need no Ubicloud cache.
     name: MSRV (Rust ${{ matrix.version }})
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -1455,9 +1457,11 @@ jobs:
       matrix:
         include:
           - version: '1.88.0'
-            command: cargo +1.88.0 check --locked --workspace --exclude cargo-bdd --lib --bins
+            command: cargo +1.88.0 check --locked --workspace --exclude cargo-bdd --exclude rstest-bdd-harness-gpui --lib --bins
           - version: '1.89.0'
             command: cargo +1.89.0 check --locked -p cargo-bdd --bins
+          - version: '1.100.0'
+            command: cargo +1.100.0 check --locked -p rstest-bdd-harness-gpui --lib
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v5

@@ -41,7 +41,7 @@ MAKEFILE_PATH = ROOT / "Makefile"
 MANIFEST_PATHS = [
     "Cargo.toml",
     "crates/**/Cargo.toml",
-    "tests/fixtures/published-gpui-0-2-2/Cargo.toml",
+    "tests/fixtures/published-gpui-api/Cargo.toml",
     "tests/fixtures/published-gpui-e2e/Cargo.toml",
 ]
 

@@ -35,7 +35,7 @@ class CommentState(enum.Enum):
 
 # Lockfiles exempt from the ban, as repository-relative POSIX paths.
 #
-# Both standalone fixtures validate published ``gpui 0.2.2`` with tracked
+# Both standalone fixtures validate published ``gpui 0.3.0`` with tracked
 # lockfiles: the compile-only call-site fixture and the executable end-to-end
 # fixture. Published GPUI reaches ``async-trait`` transitively via
 # ``ashpd -> zbus``; neither fixture declares it. The root workspace lockfile
@@ -43,7 +43,7 @@ class CommentState(enum.Enum):
 # own dependencies. Only these two lockfiles are exempt: Rust sources and Cargo
 # manifests inside both fixtures are still scanned.
 EXCLUDED_LOCKFILES = frozenset({
-    "tests/fixtures/published-gpui-0-2-2/Cargo.lock",
+    "tests/fixtures/published-gpui-api/Cargo.lock",
     "tests/fixtures/published-gpui-e2e/Cargo.lock",
 })
 

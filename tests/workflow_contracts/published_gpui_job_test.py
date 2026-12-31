@@ -114,7 +114,7 @@ _PINS = (
 )
 #: The lockfiles the fixture cache key must cover besides the pins.
 _LOCKFILES = (
-    "tests/fixtures/published-gpui-0-2-2/Cargo.lock",
+    "tests/fixtures/published-gpui-api/Cargo.lock",
     "tests/fixtures/published-gpui-e2e/Cargo.lock",
     "Cargo.lock",
 )
