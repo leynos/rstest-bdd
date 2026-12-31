@@ -92,12 +92,13 @@ def _literal_end(text: str, index: int) -> int | None:
     if text.startswith('"', index):
         cursor = index + 1
         while cursor < len(text):
-            if text[cursor] == "\\":
-                cursor += 2
-            elif text[cursor] == '"':
-                return cursor + 1
-            else:
-                cursor += 1
+            match text[cursor]:
+                case "\\":
+                    cursor += 2
+                case '"':
+                    return cursor + 1
+                case _:
+                    cursor += 1
         return len(text)
     raw = _RAW_STRING.match(text, index)
     if raw is not None and not _is_ident_before(text, index):
