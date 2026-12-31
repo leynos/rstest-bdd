@@ -7,11 +7,11 @@ use rstest_bdd_patterns::{CandidateRank, CandidateResolution, MutexExt, resolve_
 use super::{
     CrateDefs,
     REGISTERED,
-    RegisteredStep,
     candidate_rank,
     current_crate_id,
     get_step_span,
     handle_validation_result,
+    registration::RegisteredStep,
     resolve_keywords,
 };
 use crate::{StepKeyword, parsing::feature::ParsedStep};
