@@ -200,6 +200,7 @@ fn best_candidate(rows: &[CandidateRank]) -> Option<(usize, CandidateRank)> {
     }
     let mut position: usize = 1;
     let mut best_index: usize = 0;
+    #[expect(clippy::indexing_slicing, reason = "the empty slice returned above")]
     let mut best = rows[0];
     #[cfg(verus_keep_ghost)]
     proof! {
