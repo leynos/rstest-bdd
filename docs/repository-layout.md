@@ -205,9 +205,9 @@ controls.
   is the third bridge check run by `make lint`. It verifies the
   step-resolution proof root imports the shipped `score.rs` and
   `resolution.rs`, that the contract attributes and Verus-native twins match
-  the shipped declarations, and that the seeded controls target the intended
-  file-and-line regions. It does not run Verus; use `make verus` and
-  `make verus-negative`.
+  the shipped declarations, and that no enclosing item conditionally compiles
+  the verified definitions. It does not run Verus or inspect the seeded
+  controls; use `make verus` and `make verus-negative` for those.
 
 ## Vendored support code
 

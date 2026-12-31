@@ -1,6 +1,7 @@
-//! Seeded negative control S2: a better candidate never replaces the best.
-
-//! Pure best-candidate resolution shared by runtime, macro validation and LSP.
+//! Seeded negative control S2: a strictly greater row does not replace the best.
+//!
+//! The proof modules are the real ones; only the seeded copy replaces
+//! `resolution`.
 //!
 //! Eligibility (keyword and closed step-library scope) belongs to each
 //! adapter. This module owns only the ranking decision over a slice of
@@ -99,6 +100,18 @@ pub struct CandidateRank {
 
 impl CandidateRank {
     /// Build a rank row for a raw exact-text match.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rstest_bdd_patterns::{CandidateRank, SpecificityScore};
+    ///
+    /// let row = CandidateRank::exact(SpecificityScore::default());
+    /// assert!(
+    ///     row.is_exact,
+    ///     "the exact constructor must set the exact flag"
+    /// );
+    /// ```
     #[must_use]
     pub const fn exact(score: SpecificityScore) -> Self {
         Self {
@@ -108,6 +121,18 @@ impl CandidateRank {
     }
 
     /// Build a rank row for a pattern match that is not raw exact text.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rstest_bdd_patterns::{CandidateRank, SpecificityScore};
+    ///
+    /// let row = CandidateRank::regex(SpecificityScore::default());
+    /// assert!(
+    ///     !row.is_exact,
+    ///     "the regex constructor must clear the exact flag"
+    /// );
+    /// ```
     #[must_use]
     pub const fn regex(score: SpecificityScore) -> Self {
         Self {
@@ -120,6 +145,26 @@ impl CandidateRank {
     ///
     /// The exact class is a single top class. Within the regex class, the
     /// shared [`SpecificityScore`] order applies.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::cmp::Ordering;
+    ///
+    /// use rstest_bdd_patterns::{CandidateRank, SpecificityScore};
+    ///
+    /// let exact = CandidateRank::exact(SpecificityScore::default());
+    /// let regex = CandidateRank::regex(SpecificityScore {
+    ///     literal_chars: 100,
+    ///     placeholder_count: 0,
+    ///     typed_placeholder_count: 0,
+    /// });
+    /// assert_eq!(
+    ///     exact.cmp_rank(&regex),
+    ///     Ordering::Greater,
+    ///     "an exact candidate must outrank every regex candidate",
+    /// );
+    /// ```
     #[cfg_attr(
         verus_keep_ghost,
         verus_spec(result => ensures crate::spec::cmp_contract(*self, *other, result))
@@ -127,111 +172,97 @@ impl CandidateRank {
     #[must_use]
     pub fn cmp_rank(&self, other: &Self) -> Ordering {
         match (self.is_exact, other.is_exact) {
-            (true, true) => return Ordering::Equal,
-            (true, false) => return Ordering::Greater,
-            (false, true) => return Ordering::Less,
-            (false, false) => return self.score.cmp_score(&other.score),
+            (true, true) => Ordering::Equal,
+            (true, false) => Ordering::Greater,
+            (false, true) => Ordering::Less,
+            (false, false) => self.score.cmp_score(&other.score),
         }
     }
 }
 
-/// Select the unique maximal candidate or retain every tied maximal identity.
+/// Find the first maximal candidate row.
 ///
-/// The comparison treats a raw exact candidate as strictly above every
-/// regex-only candidate. Within the regex class, [`SpecificityScore`] ordering
-/// applies. A single candidate has a unique maximum; equal maximal rows are
-/// returned as tied in input order. Row indices are the caller's identity
-/// positions.
-///
-/// # Examples
-///
-/// ```
-/// use rstest_bdd_patterns::{CandidateRank, CandidateResolution, resolve_candidates};
-///
-/// assert_eq!(resolve_candidates(&[]), CandidateResolution::Missing);
-/// let rows = [
-///     CandidateRank::exact(Default::default()),
-///     CandidateRank::exact(Default::default()),
-/// ];
-/// assert_eq!(
-///     resolve_candidates(&rows),
-///     CandidateResolution::Tied(vec![0, 1])
-/// );
-/// ```
+/// The returned index names a maximal row and its rank reports whether it is
+/// raw exact or regex-only. An empty slice has no candidate.
 #[cfg_attr(
     verus_keep_ghost,
-    verus_spec(result => ensures crate::spec::is_resolution_of(rows@, result))
+    verus_spec(result => ensures match result {
+        Some((idx, value)) => {
+            let i = idx as int;
+            0 <= i < rows@.len()
+                && value == rows@[i]
+                && crate::spec::all_below(rows@, value, rows@.len() as int)
+                && crate::spec::is_maximal(rows@, i)
+        },
+        None => rows@.len() == 0,
+    })
 )]
-#[must_use]
-pub fn resolve_candidates(rows: &[CandidateRank]) -> CandidateResolution {
-    let mut position: usize = 0;
-    let mut has_best = false;
+fn best_candidate(rows: &[CandidateRank]) -> Option<(usize, CandidateRank)> {
+    if rows.is_empty() {
+        return None;
+    }
+    let mut position: usize = 1;
     let mut best_index: usize = 0;
-    let mut best = CandidateRank {
-        is_exact: false,
-        score: SpecificityScore::default(),
-    };
+    let mut best = rows[0];
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(best == rows@[0]);
+        crate::fold_lemmas::lemma_all_below_zero(rows@, best);
+        crate::fold_lemmas::lemma_all_below_one(rows@, best, 0);
+    }
     #[cfg_attr(
         verus_keep_ghost,
         verus_spec(
             invariant
                 position <= rows.len(),
-                has_best <==> position > 0,
-                has_best ==> best_index < position,
-                has_best ==> best == rows@[best_index as int],
-                has_best ==> crate::spec::all_below(rows@, best, position as int),
-                !has_best ==> position == 0,
+                position >= 1,
+                best_index < position,
+                best == rows@[best_index as int],
+                crate::spec::all_below(rows@, best, position as int),
             decreases rows.len() - position,
         )
     )]
     while position < rows.len() {
         #[expect(clippy::indexing_slicing, reason = "`position` is in bounds")]
         let row = rows[position];
-        if !has_best {
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                crate::order_lemmas::lemma_rank_ge_refl(row);
-            }
-            best = row;
-            best_index = position;
-            has_best = true;
-        } else {
-            let order = row.cmp_rank(&best);
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert(order == Ordering::Greater <==> crate::spec::rank_gt(row, best));
-                assert(order == Ordering::Equal <==> crate::spec::rank_eq(row, best));
-                assert(row == rows@[position as int]);
-            }
-            match order {
-                // FAULT S2: a strictly greater row does not replace the best.
-                Ordering::Greater => {}
-                _ => {
-                    #[cfg(verus_keep_ghost)]
-                    proof! {
-                        assert(!crate::spec::rank_gt(row, best));
-                        crate::fold_lemmas::lemma_all_below_weaker(
-                            rows@, best, row, position as int,
-                        );
-                    }
+        let order = row.cmp_rank(&best);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(row == rows@[position as int]);
+            assert(order == Ordering::Greater <==> crate::spec::rank_gt(row, best));
+            assert(order == Ordering::Equal <==> crate::spec::rank_eq(row, best));
+        }
+        match order {
+            // FAULT S2: a strictly greater row does not replace the best.
+            Ordering::Greater => {}
+            Ordering::Less | Ordering::Equal => {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(!crate::spec::rank_gt(row, best));
+                    crate::fold_lemmas::lemma_all_below_weaker(
+                        rows@, best, row, position as int,
+                    );
                 }
             }
         }
         position += 1;
     }
-
-    if !has_best {
-        return CandidateResolution::Missing;
-    }
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(position == rows.len());
-        assert(best_index < rows.len());
-        assert(rows@[best_index as int] == best);
-        assert(crate::spec::all_below(rows@, best, rows.len() as int));
-        crate::fold_lemmas::lemma_best_is_maximal(rows@, best, best_index as int);
+        crate::fold_lemmas::lemma_best_complete(rows@, best, best_index as int);
     }
+    Some((best_index, best))
+}
 
+/// Collect every row index equal to the maximal `best` rank, in input order.
+#[cfg_attr(
+    verus_keep_ghost,
+    verus_spec(result => ensures crate::spec::loop_inv(
+        rows@, best, result@, rows@.len() as int,
+    ))
+)]
+fn maximal_indices(rows: &[CandidateRank], best: CandidateRank) -> Vec<usize> {
     let mut indices = Vec::new();
     let mut scan: usize = 0;
     #[cfg_attr(
@@ -239,9 +270,6 @@ pub fn resolve_candidates(rows: &[CandidateRank]) -> CandidateResolution {
         verus_spec(
             invariant
                 crate::spec::loop_inv(rows@, best, indices@, scan as int),
-                best_index < rows.len(),
-                rows@[best_index as int] == best,
-                crate::spec::is_maximal(rows@, best_index as int),
             decreases rows.len() - scan,
         )
     )]
@@ -266,7 +294,7 @@ pub fn resolve_candidates(rows: &[CandidateRank]) -> CandidateResolution {
                 }
                 indices.push(scan);
             }
-            _ => {
+            Ordering::Less | Ordering::Greater => {
                 #[cfg(verus_keep_ghost)]
                 proof! {
                     assert(!crate::spec::rank_eq(row, best));
@@ -278,6 +306,47 @@ pub fn resolve_candidates(rows: &[CandidateRank]) -> CandidateResolution {
         }
         scan += 1;
     }
+    indices
+}
+
+/// Select the unique maximal candidate or retain every tied maximal identity.
+///
+/// The comparison treats a raw exact candidate as strictly above every
+/// regex-only candidate. Within the regex class, [`SpecificityScore`] ordering
+/// applies. A single candidate has a unique maximum; equal maximal rows are
+/// returned as tied in input order. Row indices are the caller's identity
+/// positions.
+///
+/// # Examples
+///
+/// ```
+/// use rstest_bdd_patterns::{CandidateRank, CandidateResolution, resolve_candidates};
+///
+/// assert_eq!(
+///     resolve_candidates(&[]),
+///     CandidateResolution::Missing,
+///     "an empty row slice must resolve as missing",
+/// );
+/// let rows = [
+///     CandidateRank::exact(Default::default()),
+///     CandidateRank::exact(Default::default()),
+/// ];
+/// assert_eq!(
+///     resolve_candidates(&rows),
+///     CandidateResolution::Tied(vec![0, 1]),
+///     "two exact rows must retain both identities as a tie",
+/// );
+/// ```
+#[cfg_attr(
+    verus_keep_ghost,
+    verus_spec(result => ensures crate::spec::is_resolution_of(rows@, result))
+)]
+#[must_use]
+pub fn resolve_candidates(rows: &[CandidateRank]) -> CandidateResolution {
+    let Some((best_index, best)) = best_candidate(rows) else {
+        return CandidateResolution::Missing;
+    };
+    let indices = maximal_indices(rows, best);
     if indices.len() == 1 {
         #[cfg(verus_keep_ghost)]
         proof! {
@@ -291,7 +360,6 @@ pub fn resolve_candidates(rows: &[CandidateRank]) -> CandidateResolution {
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(indices.len() != 1);
-        crate::spec::loop_inv(rows@, best, indices@, scan as int);
         crate::fold_lemmas::lemma_max_indices_len(rows@, best, rows.len() as int);
         assert(indices@.len() <= rows.len() as int);
         assert(rows.len() <= usize::MAX);

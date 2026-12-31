@@ -430,9 +430,15 @@ raw pattern text equals the step text wins over every regex match. Otherwise
 the candidate with the highest specificity score wins: more literal characters,
 then fewer placeholders, then more typed placeholders. One maximum selects that
 definition; two or more maximal definitions tie and retain every tied identity
-in canonical order. No eligible match is reported as missing rather than as an
-error. Repeating a library in the scope is idempotent, and the same phrase in
-two selected libraries is a tie rather than a precedence decision.
+in canonical order. Zero eligible matches produce a missing resolution; each
+adapter keeps its own warning or error policy for that outcome. Repeating a
+library in the scope is idempotent, and the same phrase in two selected
+libraries is a tie rather than a precedence decision.
+
+Unscoped compile-time validation does not filter by a scenario scope: once its
+crate has visible definitions, every visible definition of the matching keyword
+is eligible. Scoped validation and runtime lookup apply the closed selected
+scope.
 
 This exact-text priority is a compatibility change where a literal definition
 and a regex match previously tied or scored differently: a raw exact definition

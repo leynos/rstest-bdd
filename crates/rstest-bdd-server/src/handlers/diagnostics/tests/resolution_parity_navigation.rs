@@ -5,10 +5,24 @@
 //! lower-ranked regex match, or a duplicate global spelling remains
 //! navigable even where runtime selection would refuse or choose.
 
-use super::resolution_parity::{EXACT_STEP, MISSING_STEP, TIE_STEP, TYPED_STEP, indexed_fixture};
+use rstest::rstest;
+
+use super::resolution_parity_fixture::{
+    DOCSTRING_STEP,
+    EXACT_STEP,
+    FixtureResult,
+    IndexedFixture,
+    MISMATCH_STEP,
+    MISSING_STEP,
+    TABLE_STEP,
+    TIE_STEP,
+    TYPED_STEP,
+    indexed_fixture,
+};
 use crate::{
     handlers::handle_implementation,
     lsp::{
+        Location,
         PartialResultParams,
         Position,
         TextDocumentIdentifier,
@@ -44,35 +58,51 @@ fn step_position(
     crate::handlers::util::span_to_lsp_range(feature_index.line_index(), step.span).start
 }
 
-fn implementation_uris(
+/// Return every implementation location as a `(path, start line)` pair.
+fn implementation_locations(
     state: &crate::server::ServerState,
     uri: Url,
     position: Position,
-) -> Vec<String> {
+) -> Vec<(std::path::PathBuf, u32)> {
     let response = handle_implementation(state, &navigation_params(uri, position))
         .expect("implementation request succeeds");
-    match response {
-        Some(GotoImplementationResponse::Array(locations)) => locations
-            .into_iter()
-            .map(|location| location.uri.to_string())
-            .collect(),
-        Some(GotoImplementationResponse::Scalar(location)) => vec![location.uri.to_string()],
+    let locations: Vec<Location> = match response {
+        Some(GotoImplementationResponse::Array(locations)) => locations,
+        Some(GotoImplementationResponse::Scalar(location)) => vec![location],
         None => Vec::new(),
         Some(GotoImplementationResponse::Link(_)) => {
             panic!("fixture expects array or scalar navigation response")
         }
-    }
+    };
+    locations
+        .into_iter()
+        .map(|location| {
+            let path = location
+                .uri
+                .to_file_path()
+                .expect("navigation URI must be a file path");
+            (path, location.range.start.line)
+        })
+        .collect()
 }
 
-#[test]
-fn implementation_navigation_returns_every_regex_match() {
-    let fixture = indexed_fixture();
+#[rstest]
+fn implementation_navigation_returns_every_regex_match(
+    indexed_fixture: FixtureResult<IndexedFixture>,
+) -> FixtureResult<()> {
+    let fixture = indexed_fixture?;
     let Ok(uri) = Url::from_file_path(&fixture.feature_path) else {
         panic!("feature path is not a file URI");
     };
     let count = |text: &str| {
         let position = step_position(&fixture.state, &fixture.feature_path, text);
-        implementation_uris(&fixture.state, uri.clone(), position).len()
+        implementation_locations(&fixture.state, uri.clone(), position).len()
+    };
+    let located = |text: &str| {
+        let position = step_position(&fixture.state, &fixture.feature_path, text);
+        let mut found = implementation_locations(&fixture.state, uri.clone(), position);
+        found.sort_unstable();
+        found
     };
     assert_eq!(
         count(TIE_STEP),
@@ -94,11 +124,37 @@ fn implementation_navigation_returns_every_regex_match() {
         0,
         "a missing phrase has no implementation location"
     );
+    let expected_locations = |lines: &[u32]| {
+        let mut expected: Vec<_> = lines
+            .iter()
+            .map(|line| (fixture.rust_path.clone(), *line))
+            .collect();
+        expected.sort_unstable();
+        expected
+    };
+    assert_eq!(
+        located(TABLE_STEP),
+        expected_locations(&[9, 15, 17]),
+        "table navigation must return the generic, typed and generic catch-all definitions"
+    );
+    assert_eq!(
+        located(DOCSTRING_STEP),
+        expected_locations(&[9, 19, 21]),
+        "docstring navigation must return the generic, typed and generic catch-all definitions"
+    );
+    assert_eq!(
+        located(MISMATCH_STEP),
+        expected_locations(&[9, 23, 25]),
+        "mismatch navigation must return the generic, typed and catch-all definitions"
+    );
+    Ok(())
 }
 
-#[test]
-fn implementation_navigation_keeps_global_tie_matches() {
-    let fixture = indexed_fixture();
+#[rstest]
+fn implementation_navigation_keeps_global_tie_matches(
+    indexed_fixture: FixtureResult<IndexedFixture>,
+) -> FixtureResult<()> {
+    let fixture = indexed_fixture?;
     let Ok(uri) = Url::from_file_path(&fixture.global_tie_feature) else {
         panic!("tie feature path is not a file URI");
     };
@@ -109,19 +165,15 @@ fn implementation_navigation_keeps_global_tie_matches() {
     let step = feature_index.steps.first().expect("tie feature step");
     let position =
         crate::handlers::util::span_to_lsp_range(feature_index.line_index(), step.span).start;
-    let uris = implementation_uris(&fixture.state, uri, position);
+    let mut expected = vec![
+        (fixture.global_tie_rust.clone(), 1),
+        (fixture.global_tie_rust.clone(), 3),
+    ];
+    expected.sort_unstable();
+    let located = implementation_locations(&fixture.state, uri, position);
     assert_eq!(
-        uris.len(),
-        2,
-        "both global definitions remain navigable: {uris:?}"
+        located, expected,
+        "both distinct global definitions must remain navigable"
     );
-    assert!(
-        uris.iter().all(|rendered| {
-            Url::parse(rendered)
-                .ok()
-                .and_then(|parsed| parsed.to_file_path().ok())
-                .is_some_and(|path| path == fixture.global_tie_rust)
-        }),
-        "navigation locations must point at the tie fixture source"
-    );
+    Ok(())
 }

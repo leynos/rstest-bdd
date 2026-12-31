@@ -17,18 +17,17 @@ use rstest_bdd::{
     StepText,
     execution::{StepExecutionRequest, execute_step},
     find_step_with_metadata_in_scope,
+    unused_steps,
 };
 use rstest_bdd_macros::{given, step_library};
 
 const TIE_STEP: &str = "scoped parity tie";
 const EXACT_STEP: &str = "scoped parity exact";
 const TYPED_STEP: &str = "scoped parity 7 value";
-const MISSING_STEP: &str = "scoped parity missing";
+const OVERLAPPING_STEP: &str = "scoped overlap apples today";
+const MISSING_STEP: &str = "no scoped definition matches this";
 
-static ACCOUNTS_TIE_CALLED: AtomicUsize = AtomicUsize::new(0);
-static FILESYSTEM_TIE_CALLED: AtomicUsize = AtomicUsize::new(0);
 static ACCOUNTS_EXACT_CALLED: AtomicUsize = AtomicUsize::new(0);
-static TYPED_CALLED: AtomicUsize = AtomicUsize::new(0);
 
 #[given("scoped parity {item}")]
 fn global_generic(_item: String) {}
@@ -38,13 +37,19 @@ mod scoped_parity_filesystem {
     //! Filesystem vocabulary registered first, so later definitions are added
     //! after it within the selected scope's iteration order.
 
-    use super::{Ordering, TYPED_CALLED, given};
+    use super::given;
 
     #[given("scoped parity tie")]
-    fn filesystem_tie() { super::FILESYSTEM_TIE_CALLED.fetch_add(1, Ordering::SeqCst); }
+    fn filesystem_tie() {}
 
     #[given("scoped parity {n:u32} value")]
-    fn filesystem_typed(_n: u32) { TYPED_CALLED.fetch_add(1, Ordering::SeqCst); }
+    fn filesystem_typed(_n: u32) {}
+
+    #[given("scoped overlap {item}")]
+    fn filesystem_overlap_generic(_item: String) {}
+
+    #[given("scoped overlap apples {tail}")]
+    fn filesystem_overlap_literal(_tail: String) {}
 }
 
 #[step_library]
@@ -54,10 +59,16 @@ mod scoped_parity_accounts {
     use super::{Ordering, given};
 
     #[given("scoped parity tie")]
-    fn accounts_tie() { super::ACCOUNTS_TIE_CALLED.fetch_add(1, Ordering::SeqCst); }
+    fn accounts_tie() {}
 
     #[given("scoped parity exact")]
     fn accounts_exact() { super::ACCOUNTS_EXACT_CALLED.fetch_add(1, Ordering::SeqCst); }
+
+    #[given("scoped parity {item}")]
+    fn accounts_generic(_item: String) {}
+
+    #[given("scoped overlap {item}")]
+    fn accounts_overlap_generic(_item: String) {}
 }
 
 const FILESYSTEM: StepLibraryId =
@@ -67,12 +78,7 @@ const ACCOUNTS: StepLibraryId =
 const UNKNOWN: StepLibraryId = StepLibraryId::new("unknown_library");
 
 fn reset_counters() {
-    for counter in [
-        &ACCOUNTS_TIE_CALLED,
-        &FILESYSTEM_TIE_CALLED,
-        &ACCOUNTS_EXACT_CALLED,
-        &TYPED_CALLED,
-    ] {
+    for counter in [&ACCOUNTS_EXACT_CALLED] {
         counter.store(0, Ordering::SeqCst);
     }
 }
@@ -85,21 +91,23 @@ fn look(
     find_step_with_metadata_in_scope(scope, keyword, StepText::from(text))
 }
 
+fn look_winner(scope: StepScope, text: &str) -> (&'static str, &'static str) {
+    let step = look(scope, StepKeyword::Given, text)
+        .expect("lookup is unambiguous")
+        .expect("definition exists");
+    (step.module_path, step.pattern.as_str())
+}
+
 #[test]
 fn overlapping_literal_and_typed_definitions_resolve_by_score() {
-    reset_counters();
     let scope = StepScope::new(&[FILESYSTEM, ACCOUNTS]);
-    let typed = look(scope, StepKeyword::Given, TYPED_STEP)
-        .expect("typed lookup is unambiguous")
-        .expect("typed definition exists");
     assert_eq!(
-        typed.pattern.as_str(),
-        "scoped parity {n:u32} value",
-        "scoped typed pattern must win the specific lookup"
-    );
-    assert!(
-        TYPED_CALLED.load(Ordering::SeqCst) == 0,
-        "pure lookups never execute"
+        look_winner(scope, TYPED_STEP),
+        (
+            concat!(module_path!(), "::scoped_parity_filesystem"),
+            "scoped parity {n:u32} value"
+        ),
+        "the typed definition must beat the generic definition in the same scope"
     );
 
     let over_generic = look(
@@ -115,7 +123,7 @@ fn overlapping_literal_and_typed_definitions_resolve_by_score() {
         "global generic pattern must resolve in the global library"
     );
     assert!(
-        over_generic.pattern.as_str() != typed.pattern.as_str(),
+        over_generic.pattern.as_str() != "scoped parity {n:u32} value",
         "the global and scoped winners must be distinct definitions"
     );
 
@@ -131,18 +139,24 @@ fn overlapping_literal_and_typed_definitions_resolve_by_score() {
         literal.module_path.ends_with("::scoped_parity_accounts"),
         "the unique account literal wins over the generic pattern"
     );
+    assert_eq!(
+        look_winner(scope, OVERLAPPING_STEP),
+        (
+            concat!(module_path!(), "::scoped_parity_filesystem"),
+            "scoped overlap apples {tail}"
+        ),
+        "the pattern with more literal characters must beat the generic pattern"
+    );
 }
 
 #[test]
 fn reversed_registration_and_scope_order_do_not_change_the_winner() {
     let forward = StepScope::new(&[FILESYSTEM, ACCOUNTS]);
     let reversed = StepScope::new(&[ACCOUNTS, FILESYSTEM]);
-    for text in [TYPED_STEP, EXACT_STEP] {
-        let first = look(forward, StepKeyword::Given, text).expect("unambiguous");
-        let second = look(reversed, StepKeyword::Given, text).expect("unambiguous");
+    for text in [TYPED_STEP, EXACT_STEP, OVERLAPPING_STEP] {
         assert_eq!(
-            first.map(|step| (step.module_path, step.pattern.as_str())),
-            second.map(|step| (step.module_path, step.pattern.as_str())),
+            look_winner(forward, text),
+            look_winner(reversed, text),
             "scope order must not decide the winner for {text:?}"
         );
     }
@@ -153,18 +167,13 @@ fn repeated_library_reference_is_idempotent_for_unique_and_tied_lookups() {
     let single_scope = StepScope::new(&[FILESYSTEM, ACCOUNTS]);
     let repeated_scope = StepScope::new(&[FILESYSTEM, FILESYSTEM, ACCOUNTS, FILESYSTEM]);
 
-    let single = look(single_scope, StepKeyword::Given, EXACT_STEP).expect("unambiguous");
-    let repeated = look(repeated_scope, StepKeyword::Given, EXACT_STEP).expect("unambiguous");
-    assert_eq!(
-        single.map(|step| step.pattern.as_str()),
-        repeated.map(|step| step.pattern.as_str()),
-        "repeating a library must not change the winning pattern"
-    );
-    assert_eq!(
-        single.map(|step| step.module_path),
-        repeated.map(|step| step.module_path),
-        "repeating a library must not change the winning module"
-    );
+    for text in [EXACT_STEP, OVERLAPPING_STEP] {
+        assert_eq!(
+            look_winner(single_scope, text),
+            look_winner(repeated_scope, text),
+            "repeating a library must not change the winner for {text:?}"
+        );
+    }
 
     let tied_single = look(single_scope, StepKeyword::Given, TIE_STEP).expect_err("tied");
     let tied_repeated = look(repeated_scope, StepKeyword::Given, TIE_STEP).expect_err("tied");
@@ -173,17 +182,16 @@ fn repeated_library_reference_is_idempotent_for_unique_and_tied_lookups() {
         2,
         "two distinct libraries tie once"
     );
+    let identities = |error: &rstest_bdd::StepLookupError| {
+        error
+            .candidates
+            .iter()
+            .map(|step| (step.module_path, step.pattern.as_str()))
+            .collect::<Vec<_>>()
+    };
     assert_eq!(
-        tied_single
-            .candidates
-            .iter()
-            .map(|step| (step.module_path, step.pattern.as_str()))
-            .collect::<Vec<_>>(),
-        tied_repeated
-            .candidates
-            .iter()
-            .map(|step| (step.module_path, step.pattern.as_str()))
-            .collect::<Vec<_>>(),
+        identities(&tied_single),
+        identities(&tied_repeated),
         "repeating a library must not multiply or reorder tied identities"
     );
 }
@@ -274,12 +282,12 @@ fn miss_and_wrong_keyword_are_absences_not_errors() {
 fn executing_a_scoped_step_marks_only_the_winning_definition_used() {
     reset_counters();
     let scope = StepScope::new(&[FILESYSTEM, ACCOUNTS]);
-    let step = look(scope, StepKeyword::Given, EXACT_STEP)
-        .expect("literal lookup is unambiguous")
-        .expect("literal definitions exist");
     assert_eq!(
-        step.pattern.as_str(),
-        EXACT_STEP,
+        look_winner(scope, EXACT_STEP),
+        (
+            concat!(module_path!(), "::scoped_parity_accounts"),
+            EXACT_STEP
+        ),
         "execution fixture must select the exact literal definition"
     );
     let request = StepExecutionRequest {
@@ -298,4 +306,36 @@ fn executing_a_scoped_step_marks_only_the_winning_definition_used() {
         accounts == 1,
         "execution must run the unique account winner: {accounts}"
     );
+    let winner = look(scope, StepKeyword::Given, EXACT_STEP)
+        .expect("literal lookup is unambiguous")
+        .expect("literal definitions exist");
+    let typed_loser = look(scope, StepKeyword::Given, TYPED_STEP)
+        .expect("typed lookup is unambiguous")
+        .expect("typed definition exists");
+    let tie_err = look(scope, StepKeyword::Given, TIE_STEP).expect_err("tie");
+    assert_eq!(
+        tie_err.candidates.len(),
+        2,
+        "the tie fixture must expose both tied definitions"
+    );
+    let Some(first_tie) = tie_err.candidates.first() else {
+        panic!("the tie fixture must expose both tied definitions");
+    };
+    let unused: Vec<_> = unused_steps()
+        .into_iter()
+        .map(|step| (step.module_path, step.pattern.as_str()))
+        .collect();
+    assert!(
+        !unused.contains(&(winner.module_path, winner.pattern.as_str())),
+        "the executed winner must be marked used: {unused:?}"
+    );
+    for loser in [
+        (typed_loser.module_path, typed_loser.pattern.as_str()),
+        (first_tie.module_path, first_tie.pattern.as_str()),
+    ] {
+        assert!(
+            unused.contains(&loser),
+            "the losing definition {loser:?} must stay unused: {unused:?}"
+        );
+    }
 }

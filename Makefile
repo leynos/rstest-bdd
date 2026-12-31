@@ -666,10 +666,10 @@ VERUS_NEGATIVE_CONTROLS ?= \
 	verus/source_admission/negative/main_n2.rs:verus/source_admission/negative/n2_kernel.rs:316-316 \
 	verus/source_admission/negative/main_n3.rs:verus/source_admission/negative/n3_kernel.rs:316-316 \
 	verus/step_resolution/negative/main_s0.rs:verus/step_resolution/negative/s0_probe.rs:16-21 \
-	verus/step_resolution/negative/main_s1.rs:verus/step_resolution/negative/s1_resolution.rs:246-251 \
-	verus/step_resolution/negative/main_s2.rs:verus/step_resolution/negative/s2_resolution.rs:179-183 \
-	verus/step_resolution/negative/main_s3.rs:verus/step_resolution/negative/s3_score.rs:94-96 \
-	verus/step_resolution/negative/main_s4.rs:verus/step_resolution/negative/s4_resolution.rs:124-126
+	verus/step_resolution/negative/main_s1.rs:verus/step_resolution/negative/s1_resolution.rs:279-282 \
+	verus/step_resolution/negative/main_s2.rs:verus/step_resolution/negative/s2_resolution.rs:219-222 \
+	verus/step_resolution/negative/main_s3.rs:verus/step_resolution/negative/s3_score.rs:98-101 \
+	verus/step_resolution/negative/main_s4.rs:verus/step_resolution/negative/s4_resolution.rs:168-171
 VERUS_TRUST_ROOTS ?= $(VERUS_PROOF_FILES) $(foreach control,$(VERUS_NEGATIVE_CONTROLS),$(firstword $(subst :, ,$(control))))
 
 # The prover-tools runner accepts `VERUS_BIN`/`INPUT_VERUS_BIN` as an override
