@@ -1378,7 +1378,10 @@ EP-M1 red:      <command> -> <failure text>
 EP-M1 green:    <command> -> <passed count>
 EP-M1 proof:    make verus-pipe-capture -> <verified-function count>, <errors>
 EP-M1 negative: <root> -> <rejected region>
-EP-M2 matrix:   cargo check --locked -p rstest-bdd-harness --lib --no-default-features (and three feature combinations) -> all STATUS:0 (/tmp/matrix-1145.out); cargo tree shows no process-wrap in the default graph and one edge with nested-cargo-process-tree
+EP-M2 matrix:   cargo check --locked -p rstest-bdd-harness --lib
+                --no-default-features (and three feature combinations) ->
+                all STATUS:0 (/tmp/matrix-1145.out); cargo tree shows no
+                process-wrap in the default graph and one edge with the tree feature
 EP-M3 public:   make update-public-api -> <diff summary>
 EP-M4 mutation: <command> -> <mutants>, <survivors>
 EP-M4 gates:    <log paths> -> <results>
