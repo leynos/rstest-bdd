@@ -93,10 +93,14 @@ fn assert_unimplemented_matches(outcome: &Outcome, text: &str, unordered: &[Diag
 /// remaining outcomes are read from the same eligibility and shared fold the
 /// unambiguous-hit diagnostics use.
 fn server_outcome(state: &ServerState, feature_path: &Path, text: &str) -> Outcome {
-    let feature_index = state.feature_index(feature_path).expect("feature index");
-    let candidates = state
-        .steps_for_feature_keyword_with_scores(feature_path, gherkin::StepType::Given)
-        .expect("non-conflicting fixture scope");
+    let Some(feature_index) = state.feature_index(feature_path) else {
+        panic!("fixture feature {feature_path:?} must be indexed");
+    };
+    let candidates =
+        match state.steps_for_feature_keyword_with_scores(feature_path, gherkin::StepType::Given) {
+            Ok(candidates) => candidates,
+            Err(error) => panic!("fixture scope must be non-conflicting: {error}"),
+        };
     let table = compute_table_docstring_mismatch_diagnostics(state, feature_index);
     let unordered = compute_unimplemented_step_diagnostics(state, feature_index);
     let expected_by_phrase: BTreeMap<&str, Outcome> = feature_index
@@ -210,9 +214,9 @@ fn assert_unused_definitions(state: &ServerState, fixture: &IndexedFixture) {
 
 /// Check the production attachment diagnostics and their source ranges.
 fn assert_production_attachment_diagnostics(state: &ServerState, fixture: &IndexedFixture) {
-    let feature_index = state
-        .feature_index(&fixture.feature_path)
-        .expect("feature index");
+    let Some(feature_index) = state.feature_index(&fixture.feature_path) else {
+        panic!("fixture feature must be indexed");
+    };
     let diagnostics = compute_table_docstring_mismatch_diagnostics(state, feature_index);
     let attachment: Vec<&Diagnostic> = diagnostics
         .iter()
@@ -228,10 +232,9 @@ fn assert_production_attachment_diagnostics(state: &ServerState, fixture: &Index
         1,
         "only the mismatch phrase must report an attachment diagnostic: {attachment:?}"
     );
-    let diagnostic = attachment
-        .first()
-        .copied()
-        .expect("one attachment diagnostic");
+    let Some(diagnostic) = attachment.first().copied() else {
+        panic!("expected one attachment diagnostic");
+    };
     assert_eq!(
         diagnostic.code,
         Some(rstest_bdd_server::lsp::NumberOrString::String(
@@ -244,18 +247,18 @@ fn assert_production_attachment_diagnostics(state: &ServerState, fixture: &Index
         "the diagnostic must explain the unexpected docstring: {}",
         diagnostic.message
     );
-    let step = feature_index
+    let Some(step) = feature_index
         .steps
         .iter()
         .find(|step| step.text == MISMATCH_STEP)
-        .expect("mismatch feature step");
-    let expected_range = crate::handlers::util::span_to_lsp_range(
-        feature_index.line_index(),
-        step.docstring
-            .as_ref()
-            .expect("mismatch step has a docstring")
-            .span,
-    );
+    else {
+        panic!("the fixture feature must contain the mismatch step");
+    };
+    let Some(docstring) = step.docstring.as_ref() else {
+        panic!("the mismatch step must carry a docstring");
+    };
+    let expected_range =
+        crate::handlers::util::span_to_lsp_range(feature_index.line_index(), docstring.span);
     assert_eq!(
         diagnostic.range, expected_range,
         "the diagnostic must cover the feature step docstring span"

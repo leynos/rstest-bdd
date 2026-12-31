@@ -234,12 +234,12 @@ fn scoped_validation_reports_equal_candidates_without_precedence() {
             && error.contains("  - filesystem: 'the domain is empty'"),
         "tied candidates must be listed in canonical library order: {error}"
     );
-    let accounts_entry = error
-        .find("\n  - accounts: 'the domain is empty'")
-        .expect("accounts candidate listed");
-    let filesystem_entry = error
-        .find("\n  - filesystem: 'the domain is empty'")
-        .expect("filesystem candidate listed");
+    let (Some(accounts_entry), Some(filesystem_entry)) = (
+        error.find("\n  - accounts: 'the domain is empty'"),
+        error.find("\n  - filesystem: 'the domain is empty'"),
+    ) else {
+        panic!("both tied candidates must be listed: {error}");
+    };
     assert!(
         accounts_entry < filesystem_entry,
         "candidate entries must be ordered canonically: {error}"
