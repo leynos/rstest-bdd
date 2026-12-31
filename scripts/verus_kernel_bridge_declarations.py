@@ -79,7 +79,13 @@ def strip_comments(text: str) -> str:
 
 
 def gated_block(text: str) -> str:
-    """Return the body of the kernel's `verus! { .. }` block."""
+    """Return the body of the first `cfg(verus_keep_ghost)` `verus! { .. }` block.
+
+    A file may mention `verus! {` in a doc comment or in an example; only the
+    block gated on `cfg(verus_keep_ghost)` is compiled by the proof build.
+    Comment-free text passed by the callers still contains doc comments, so
+    the gate is matched on the attribute directly above `verus! {`.
+    """
     start = text.find("verus! {")
     if start < 0:
         msg = "kernel file has no verus! block"
@@ -181,13 +187,34 @@ def attached_attributes(prefix: str) -> list[str]:
     return attributes
 
 
+def _gated_target(text: str) -> str:
+    """Return the first `verus! { .. }` block that follows the ghost gate.
+
+    Doc comments in a comment-free file can still contain the text
+    `verus! {`; the gate attribute identifies the block the proof build
+    compiles.
+    """
+    for match in re.finditer(r"#\[cfg\(verus_keep_ghost\)\]\s*verus!\s*\{", text):
+        depth = 0
+        for index in range(match.end() - 1, len(text)):
+            if text[index] == "{":
+                depth += 1
+            elif text[index] == "}":
+                depth -= 1
+                if depth == 0:
+                    return text[match.end() : index]
+        msg = "kernel file's verus! block is not closed"
+        raise BridgeError(msg)
+    return gated_block(text)
+
+
 def _items(text: str, *, gated: bool) -> list[Declaration]:
     """Parse top-level enum and struct declarations from one branch."""
     if gated:
-        target = gated_block(text)
+        target = _gated_target(text)
         pattern = re.compile(
             r"(?P<derives>(?:#\[derive\([^)]*\)\]\s*)*)"
-            r"pub\s+(?P<kind>enum|struct)\s+(?P<name>\w+)\s*\{",
+            r"pub\s+(?P<kind>enum|struct)\s+(?P<name>\w+)\s*(?:<[^>]*>)?\s*\{",
             flags=re.DOTALL,
         )
     else:
@@ -195,7 +222,7 @@ def _items(text: str, *, gated: bool) -> list[Declaration]:
         pattern = re.compile(
             r"#\[cfg\(not\(verus_keep_ghost\)\)\]\s*"
             r"(?P<derives>(?:#\[derive\([^)]*\)\]\s*)*)"
-            r"pub\s+(?P<kind>enum|struct)\s+(?P<name>\w+)\s*\{",
+            r"pub\s+(?P<kind>enum|struct)\s+(?P<name>\w+)\s*(?:<[^>]*>)?\s*\{",
             flags=re.DOTALL,
         )
     depths = brace_depths(target)

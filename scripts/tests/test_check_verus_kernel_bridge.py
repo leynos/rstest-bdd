@@ -58,6 +58,57 @@ pub fn first_harness_conflict(
 """
 
 
+SCANNER = Path("crates/rstest-bdd-patterns/src/examples/scanner.rs")
+BOUNDS = Path("crates/rstest-bdd-patterns/src/examples/bounds.rs")
+
+SCANNER_BODY = """\
+#[cfg(not(verus_keep_ghost))]
+#[derive(Debug)]
+pub struct RowScan<'a> {
+    row: &'a str,
+    separators: Vec<usize>,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+#[derive(Debug)]
+pub struct RowScan<'a> {
+    row: &'a str,
+    separators: Vec<usize>,
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    result => ensures
+        crate::spec::scan_contract(row.spec_bytes(), spec_separators(result)),
+))]
+pub fn scan_row(row: &str) -> RowScan<'_> {
+    let _ = row;
+    RowScan {
+        row,
+        separators: Vec::new(),
+    }
+}
+"""
+
+
+def write_scanner(root: Path, *, body: str | None = None) -> None:
+    """Write the scanner fixture the scanner proof root imports."""
+    scanner_path = root / SCANNER
+    scanner_path.parent.mkdir(parents=True, exist_ok=True)
+    scanner_path.write_text(SCANNER_BODY if body is None else body, encoding="utf-8")
+    (root / BOUNDS).write_text("// bounds fixture\n", encoding="utf-8")
+    proof_root = root / "verus/examples/main.rs"
+    proof_root.parent.mkdir(parents=True, exist_ok=True)
+    proof_root.write_text(
+        '#[path = "../../crates/rstest-bdd-patterns/src/examples/bounds.rs"]\n'
+        'mod bounds;\n'
+        '#[path = "../../crates/rstest-bdd-patterns/src/examples/scanner.rs"]\n'
+        'mod scanner;\n\nfn main() {}\n',
+        encoding="utf-8",
+    )
+
+
 def write_tree(
     root: Path, *, preamble: str | None = None, kernel: str | None = None
 ) -> Path:
@@ -74,6 +125,7 @@ def write_tree(
         f'#[path = "{relative}"]\nmod kernel;\n\nfn main() {{}}\n',
         encoding="utf-8",
     )
+    write_scanner(root)
     return kernel_path
 
 
@@ -380,4 +432,48 @@ def test_record_variant_drift_after_nested_braces_is_refused(tmp_path: Path) -> 
     write_tree(tmp_path, preamble=gated + "\n" + shipped)
 
     with pytest.raises(BridgeError, match="HarnessAccess declarations disagree"):
+        check_bridge(tmp_path)
+
+
+def test_scanner_contract_absence_is_refused(tmp_path: Path) -> None:
+    """A `scan_row` without the verified contract is refused."""
+    write_tree(tmp_path)
+    body = SCANNER_BODY.replace(
+        "#[cfg_attr(verus_keep_ghost, verus_spec(", "#[cfg(any())]\n#[cfg_attr(x, "
+    )
+    write_scanner(tmp_path, body=body)
+
+    with pytest.raises(BridgeError, match="does not attach the verified scanner contract"):
+        check_bridge(tmp_path)
+
+
+def test_scanner_row_scan_drift_is_refused(tmp_path: Path) -> None:
+    """A Verus-native `RowScan` that differs from the shipped one is refused."""
+    write_tree(tmp_path)
+    body = SCANNER_BODY.replace(
+        "#[cfg(verus_keep_ghost)]\nverus! {\n#[derive(Debug)]\npub struct RowScan<'a> {\n    row: &'a str,\n    separators: Vec<usize>,",
+        "#[cfg(verus_keep_ghost)]\nverus! {\n#[derive(Debug)]\npub struct RowScan<'a> {\n    row: &'a str,\n    separators: Vec<u32>,",
+    )
+    write_scanner(tmp_path, body=body)
+
+    with pytest.raises(BridgeError, match="RowScan declarations disagree"):
+        check_bridge(tmp_path)
+
+
+def test_scanner_proof_root_import_copy_is_refused(tmp_path: Path) -> None:
+    """A scanner proof root importing a copied scanner is refused."""
+    write_tree(tmp_path)
+    copy = tmp_path / "elsewhere/scanner.rs"
+    copy.parent.mkdir()
+    copy.write_text(SCANNER_BODY, encoding="utf-8")
+    proof_root = tmp_path / "verus/examples/main.rs"
+    proof_root.write_text(
+        '#[path = "../../crates/rstest-bdd-patterns/src/examples/bounds.rs"]\n'
+        'mod bounds;\n'
+        '#[path = "../../elsewhere/scanner.rs"]\n'
+        'mod scanner;\n\nfn main() {}\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(BridgeError, match="imports `scanner` from"):
         check_bridge(tmp_path)

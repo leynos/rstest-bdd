@@ -18,6 +18,8 @@ on:
     paths:
       - "verus/**"
       - "crates/rstest-bdd-macros/src/codegen/wrapper/args/harness_borrow/kernel.rs"
+      - "crates/rstest-bdd-patterns/src/examples/**"
+      - "scripts/verus_kernel_bridge_declarations.py"
       - "tools/verus/**"
       - "tools/rust-prover-tools/**"
       - "scripts/check_verus_kernel_bridge.py"
@@ -29,6 +31,8 @@ on:
     paths:
       - "verus/**"
       - "crates/rstest-bdd-macros/src/codegen/wrapper/args/harness_borrow/kernel.rs"
+      - "crates/rstest-bdd-patterns/src/examples/**"
+      - "scripts/verus_kernel_bridge_declarations.py"
       - "tools/verus/**"
       - "tools/rust-prover-tools/**"
       - "scripts/check_verus_kernel_bridge.py"

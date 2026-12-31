@@ -46,7 +46,7 @@ use super::bounds::{Bounds, trim_padding};
 
 /// The result of scanning one row for separators.
 #[cfg(not(verus_keep_ghost))]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct RowScan<'a> {
     row: &'a str,
     separators: Vec<usize>,
@@ -58,7 +58,10 @@ verus! {
 ///
 /// This is the Verus-native twin of the shipped struct above; the bridge
 /// check `scripts/check_verus_kernel_bridge.py` compares the two
-/// declarations.
+/// declarations; both carry only `Debug` so the proof twin does not depend
+/// on Verus-derived `Clone`/`PartialEq` specs. The gate attribute names this
+/// block so the bridge checker picks it rather than a doc-comment mention.
+#[derive(Debug)]
 pub struct RowScan<'a> {
     row: &'a str,
     separators: Vec<usize>,

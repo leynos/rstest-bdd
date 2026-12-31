@@ -29,6 +29,7 @@ VERSION_FILE = REPO_ROOT / "tools/verus/VERSION"
 SUMS_FILE = REPO_ROOT / "tools/verus/SHA256SUMS"
 WORKFLOW = REPO_ROOT / ".github/workflows/proofs.yml"
 PROOF_ROOT = "verus/harness_borrow/main.rs"
+PROOF_ROOT_FILES = [PROOF_ROOT, "verus/examples/main.rs"]
 
 
 # Make hands recipe words to its recipe shell, which on MinGW/MSYS is a POSIX
@@ -54,8 +55,7 @@ EXPECTED_VERUS_ARGUMENTS: list[tuple[str, ...]] = [
         ".",
         "--z3",
         "pinned",
-        "--proof-file",
-        PROOF_ROOT,
+        *[argument for root in PROOF_ROOT_FILES for argument in ("--proof-file", root)],
     )
 ]
 
