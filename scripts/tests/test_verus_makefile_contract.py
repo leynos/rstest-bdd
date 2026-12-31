@@ -12,7 +12,8 @@ import yaml
 if typ.TYPE_CHECKING:
     from pathlib import Path
 
-REPO_ROOT = fixtures.REPO_ROOT
+from verus_makefile_fixtures import REPO_ROOT
+
 REF_FILE = REPO_ROOT / "tools/rust-prover-tools/REF"
 VERSION_FILE = REPO_ROOT / "tools/verus/VERSION"
 SUMS_FILE = REPO_ROOT / "tools/verus/SHA256SUMS"

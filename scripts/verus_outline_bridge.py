@@ -200,22 +200,23 @@ def _shipped_outline_placeholder(text: str) -> Declaration:
         raise BridgeError(msg)
     depth = 0
     for index in range(match.end() - 1, len(active)):
-        if active[index] == "{":
-            depth += 1
-        elif active[index] == "}":
-            depth -= 1
-            if depth == 0:
-                derives = tuple(
-                    sorted(
-                        part.strip()
-                        for group in re.findall(
-                            r"#\[derive\(([^)]*)\)\]", match.group("derives")
+        match active[index]:
+            case "{":
+                depth += 1
+            case "}":
+                depth -= 1
+                if depth == 0:
+                    derives = tuple(
+                        sorted(
+                            part.strip()
+                            for group in re.findall(
+                                r"#\[derive\(([^)]*)\)\]", match.group("derives")
+                            )
+                            for part in group.split(",")
                         )
-                        for part in group.split(",")
                     )
-                )
-                body = " ".join(active[match.end() : index].split())
-                return Declaration("struct", "OutlinePlaceholder", derives, body)
+                    body = " ".join(active[match.end() : index].split())
+                    return Declaration("struct", "OutlinePlaceholder", derives, body)
     msg = "shipped OutlinePlaceholder body is not closed"
     raise BridgeError(msg)
 
