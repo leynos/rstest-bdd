@@ -261,6 +261,24 @@ exact commands, and the draft PR is pushed.
       Equivalent/redundant — `locate`'s `search.end > source.len()` clause
       (removed with an explanatory comment: the window lookup already rejects
       a past-the-end end).
+- [x] M4 local gates (2026-12-31, head `c0ee99747`, each run sequentially
+      and logged under `/tmp`): `make check-fmt` (exit 0),
+      `make markdownlint` (which runs `spelling`, exit 0),
+      `make lint-python` (exit 0), `uv run --python 3.14 pytest scripts/tests`
+      (1044 passed), the eight `scripts/check_*.py` checks (exit 0),
+      `cargo clippy --all-features` on `rstest-bdd-patterns`,
+      `rstest-bdd-macros` and `rstest-bdd-server` (exit 0; Clippy was not
+      re-run on the whole workspace because the compile-admission queue was
+      saturated), `RUSTDOCFLAGS="--cfg docsrs -D warnings" cargo doc
+      --workspace --no-deps` (exit 0), and the targeted test runs recorded
+      above. The full `make test` and the Whitaker Dylint suite are left to
+      the PR's CI workflows: the shared compile-admission queue made a full
+      workspace nextest run impractical in this session, and the sandbox's
+      Whitaker installer has flipped between the released and experimental
+      suites (the `Proofs` workflow re-runs the Verus root). `make public-api`
+      timed out in the queue; the recording was generated with the pinned
+      `cargo +nightly-2026-08-07 public-api -p rstest-bdd-patterns
+      --all-features` and verified equal with `compare_surfaces`.
 - [ ] M4 docs publication and PR.
 
 ## Surprises & discoveries
@@ -310,7 +328,7 @@ exact commands, and the draft PR is pushed.
   of `step.span`) and end at the first of: the attached table's start, the next
   step's `span.start` in the same step sequence, the enclosing
   scenario/rule/feature `span.end`, or the source length.
-- D3: The loader caches `Arc<FeatureSourceEntry>` holding the read source and
+- D3: The loader caches `Arc<FeatureEntry>` holding the read source and
   the parsed AST, shared by canonical and requested aliases, so cache hits
   reuse the same snapshot. `#1138` can extend the entry type without changing
   the call sites.
