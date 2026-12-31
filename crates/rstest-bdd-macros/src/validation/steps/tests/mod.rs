@@ -61,10 +61,10 @@ fn validates_strict_mode_errors(#[case] case: StrictCase<'_>) {
     pattern_b: "a step",
     text: "a step",
 })]
-#[case::placeholder(AmbiguousCase {
-    pattern_a: "I have {item}",
-    pattern_b: "I have {n:u32}",
-    text: "I have 1",
+#[case::equal_specificity(AmbiguousCase {
+    pattern_a: "ambiguity {left} tail",
+    pattern_b: "ambiguity head {right}",
+    text: "ambiguity head tail",
 })]
 #[serial]
 fn errors_when_step_ambiguous(#[case] case: AmbiguousCase<'_>) {
@@ -83,6 +83,32 @@ fn errors_when_step_ambiguous(#[case] case: AmbiguousCase<'_>) {
     assert!(err.contains(case.pattern_b));
     assert_bullet_count(&err, 2);
     assert!(validate_steps_exist(&steps, true).is_err());
+}
+
+#[rstest]
+#[case::typed_beats_generic("I have {item}", "I have {n:u32}", "I have 1")]
+#[case::exact_beats_regex("I have {item}", "I have 1", "I have 1")]
+#[case::more_literals_wins("overlap {item}", "overlap apples", "overlap apples")]
+#[serial]
+fn validation_uses_shared_resolution_precedence(
+    #[case] loser: &str,
+    #[case] winner: &str,
+    #[case] text: &str,
+) {
+    clear_registry();
+    let lit_loser = syn::LitStr::new(loser, proc_macro2::Span::call_site());
+    let lit_winner = syn::LitStr::new(winner, proc_macro2::Span::call_site());
+    register_step(StepKeyword::Given, &lit_loser);
+    register_step(StepKeyword::Given, &lit_winner);
+    let steps = [create_test_step(StepKeyword::Given, text)];
+    assert!(
+        validate_steps_exist(&steps, true).is_ok(),
+        "the uniquely ranked definition must validate in strict mode"
+    );
+    assert!(
+        validate_steps_exist(&steps, false).is_ok(),
+        "the uniquely ranked definition must validate in non-strict mode"
+    );
 }
 
 #[rstest]
@@ -114,7 +140,7 @@ fn aborts_on_invalid_step_pattern() {
 
 #[test]
 #[serial]
-fn errors_when_step_matches_three_definitions() {
+fn exact_definition_wins_among_three_matches() {
     clear_registry();
     let lit_a = syn::LitStr::new("I have {item}", proc_macro2::Span::call_site());
     let lit_b = syn::LitStr::new("I have {n:u32}", proc_macro2::Span::call_site());
@@ -123,16 +149,14 @@ fn errors_when_step_matches_three_definitions() {
     register_step(StepKeyword::Given, &lit_b);
     register_step(StepKeyword::Given, &lit_c);
     let steps = [create_test_step(StepKeyword::Given, "I have 1")];
-    let err = match validate_steps_exist(&steps, false) {
-        Err(e) => e.to_string(),
-        Ok(()) => panic!("expected ambiguous step error"),
-    };
-    assert!(err.contains("Ambiguous step definition"));
-    assert!(err.contains("I have {item}"));
-    assert!(err.contains("I have {n:u32}"));
-    assert!(err.contains("I have 1"));
-    assert_bullet_count(&err, 3);
-    assert!(validate_steps_exist(&steps, true).is_err());
+    assert!(
+        validate_steps_exist(&steps, true).is_ok(),
+        "raw exact text must win even when stricter definitions also match"
+    );
+    assert!(
+        validate_steps_exist(&steps, false).is_ok(),
+        "non-strict validation must accept the exact winner"
+    );
 }
 
 #[test]
@@ -205,8 +229,47 @@ fn scoped_validation_reports_equal_candidates_without_precedence() {
     });
     assert!(error.contains("Ambiguous step definition"));
     assert!(error.contains("Selected libraries: [accounts, filesystem]"));
-    assert!(error.contains("accounts"));
-    assert!(error.contains("filesystem"));
+    assert!(
+        error.contains("  - accounts: 'the domain is empty'")
+            && error.contains("  - filesystem: 'the domain is empty'"),
+        "tied candidates must be listed in canonical library order: {error}"
+    );
+    assert!(
+        error.find("accounts").expect("accounts listed")
+            < error.find("filesystem").expect("filesystem listed"),
+        "diagnostic order must not depend on selected-library declaration order: {error}"
+    );
+}
+
+#[test]
+#[serial]
+fn scoped_validation_treats_repeated_library_as_one_vocabulary() -> Result<(), String> {
+    clear_registry();
+    let pattern = syn::LitStr::new("the domain is empty", proc_macro2::Span::call_site());
+    register_step_in_library(StepKeyword::Given, &pattern, "accounts");
+    let steps = [create_test_step(StepKeyword::Given, "the domain is empty")];
+    let libraries = vec![Box::<str>::from("accounts"), Box::<str>::from("accounts")];
+    validate_steps_exist_in_scope(&steps, &libraries, true)
+        .map_err(|error| format!("repeated library must not create a tie: {error}"))
+}
+
+#[test]
+#[serial]
+fn scoped_validation_applies_exact_and_specificity_precedence() -> Result<(), String> {
+    clear_registry();
+    let generic = syn::LitStr::new("I have {item}", proc_macro2::Span::call_site());
+    let typed = syn::LitStr::new("I have {n:u32}", proc_macro2::Span::call_site());
+    let exact = syn::LitStr::new("I have 1", proc_macro2::Span::call_site());
+    register_step_in_library(StepKeyword::Given, &generic, "accounts");
+    register_step_in_library(StepKeyword::Given, &typed, "accounts");
+    register_step_in_library(StepKeyword::Given, &exact, "filesystem");
+    let steps = [create_test_step(StepKeyword::Given, "I have 1")];
+    let libraries = vec![Box::<str>::from("accounts"), Box::<str>::from("filesystem")];
+    validate_steps_exist_in_scope(&steps, &libraries, true)
+        .map_err(|error| format!("exact definition must win across selected libraries: {error}"))?;
+    let typed_steps = [create_test_step(StepKeyword::Given, "I have 7")];
+    validate_steps_exist_in_scope(&typed_steps, &libraries, true)
+        .map_err(|error| format!("typed definition must win over generic: {error}"))
 }
 
 fn registration_index_counts(

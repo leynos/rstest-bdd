@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use rstest_bdd_patterns::SpecificityScore;
+use rstest_bdd_patterns::{CandidateRank, CandidateResolution, resolve_candidates};
 
 use super::{
     CODE_AMBIGUOUS_STEP,
@@ -195,7 +195,7 @@ enum BestMatchingImplementation {
     /// Every definition tied at the highest specificity.
     Ambiguous(Vec<Arc<CompiledStepDefinition>>),
 }
-/// Find every highest-specificity Rust implementation for a feature step.
+/// Find the resolved winning Rust implementation(s) for a feature step.
 fn find_best_matching_implementation(
     state: &ServerState,
     feature_index: &FeatureFileIndex,
@@ -204,26 +204,37 @@ fn find_best_matching_implementation(
     // A conflict leaves no candidate to compare against. The warning belongs
     // to the indexing boundary, so this diagnostic read emits nothing.
     let candidates = state
-        .steps_for_feature_keyword(&feature_index.path, step.step_type)
+        .steps_for_feature_keyword_with_scores(&feature_index.path, step.step_type)
         .ok()?;
-    let matches: Vec<_> = candidates
+    let eligible: Vec<_> = candidates
         .into_iter()
-        .filter(|compiled| compiled.regex.is_match(&step.text))
-        .cloned()
-        .collect();
-    let top_specificity = matches
-        .iter()
-        .filter_map(|candidate| SpecificityScore::calculate(&candidate.pattern).ok())
-        .max()?;
-    let candidates: Vec<_> = matches
-        .into_iter()
-        .filter(|candidate| {
-            SpecificityScore::calculate(&candidate.pattern).ok() == Some(top_specificity)
+        .filter(|(compiled, _)| {
+            compiled.regex.is_match(&step.text) || compiled.pattern == step.text
         })
         .collect();
-    match candidates.as_slice() {
-        [implementation] => Some(BestMatchingImplementation::Unique(implementation.clone())),
-        _ => Some(BestMatchingImplementation::Ambiguous(candidates)),
+    let ranks: Vec<CandidateRank> = eligible
+        .iter()
+        .map(|(compiled, score)| {
+            if compiled.pattern == step.text {
+                CandidateRank::exact(*score)
+            } else {
+                CandidateRank::regex(*score)
+            }
+        })
+        .collect();
+    match resolve_candidates(&ranks) {
+        CandidateResolution::Missing => None,
+        CandidateResolution::Unique(index) => eligible
+            .get(index)
+            .map(|(compiled, _)| BestMatchingImplementation::Unique(Arc::clone(compiled))),
+        CandidateResolution::Tied(indices) => {
+            let ambiguous = indices
+                .iter()
+                .filter_map(|index| eligible.get(*index))
+                .map(|(compiled, _)| Arc::clone(compiled))
+                .collect();
+            Some(BestMatchingImplementation::Ambiguous(ambiguous))
+        }
     }
 }
 
@@ -235,7 +246,16 @@ fn build_ambiguous_step_diagnostic(
 ) -> Diagnostic {
     let mut definitions = candidates
         .iter()
-        .map(|candidate| format!("{} `{}`", candidate.library, candidate.pattern))
+        .map(|candidate| {
+            format!(
+                "{} `{}` ({}:{}:{})",
+                candidate.library,
+                candidate.pattern,
+                candidate.source_path.display(),
+                candidate.attribute_span.start_line,
+                candidate.attribute_span.start_column
+            )
+        })
         .collect::<Vec<_>>();
     definitions.sort_unstable();
     let definitions = definitions.join(", ");
@@ -244,9 +264,7 @@ fn build_ambiguous_step_diagnostic(
         step,
         DiagnosticSpec {
             code: CODE_AMBIGUOUS_STEP,
-            message: format!(
-                "Ambiguous step implementation: equally specific definitions in {definitions}"
-            ),
+            message: format!("Ambiguous step implementation: tied definitions in {definitions}"),
             custom_range: None,
         },
     )
