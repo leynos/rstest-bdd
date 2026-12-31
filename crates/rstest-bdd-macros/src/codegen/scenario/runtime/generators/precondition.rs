@@ -75,7 +75,6 @@ pub(in crate::codegen::scenario::runtime) fn generate_precondition_prelude(
                     &__rstest_bdd_precondition_tags,
                     __rstest_bdd_allow_skipped,
                     &__rstest_bdd_steps,
-                    __RSTEST_BDD_STEP_LINES,
                 );
             #path::__macro_support::finish_precondition(
                 &__rstest_bdd_precondition_plan,
