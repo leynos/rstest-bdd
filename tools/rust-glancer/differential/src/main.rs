@@ -35,6 +35,8 @@ use rg_tt::{
 };
 
 mod cli;
+mod project;
+mod surface;
 
 use cli::Arguments;
 
@@ -45,8 +47,35 @@ const PREFIX: &str = "test_input!{";
 
 fn main() -> Result<()> {
     let arguments = Arguments::parse()?;
+    if let Some(path) = &arguments.project {
+        return project_mode(path);
+    }
     let output = run(&arguments)?;
     println!("{output}");
+    Ok(())
+}
+
+/// Print the declaration projection of a Rust source file.
+///
+/// The harness feeds this the compiler's `-Zunpretty=expanded` output and the
+/// Glancer oracle's generated Rust, so both sides are reduced by one
+/// implementation and can be compared as multisets.
+fn project_mode(path: &std::path::Path) -> Result<()> {
+    let text = std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
+    let declarations = project::project_text(&text)?;
+    let json: Vec<_> = declarations
+        .iter()
+        .map(|decl| {
+            serde_json::json!({
+                "module": decl.module,
+                "owner": decl.owner,
+                "kind": decl.kind,
+                "name": decl.name,
+                "surface": decl.surface,
+            })
+        })
+        .collect();
+    println!("{}", serde_json::json!(json));
     Ok(())
 }
 

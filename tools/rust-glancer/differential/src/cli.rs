@@ -34,6 +34,8 @@ pub struct Arguments {
     pub position: String,
     /// Whether the caller renames the runtime dependency to `my_bdd`.
     pub rename_rstest_bdd: bool,
+    /// When set, project this Rust source file instead of expanding.
+    pub project: Option<PathBuf>,
 }
 
 impl Arguments {
@@ -51,6 +53,7 @@ impl Arguments {
         let mut owner = String::new();
         let mut position = "items".to_owned();
         let mut rename_rstest_bdd = false;
+        let mut project = None;
         let mut args = std::env::args().skip(1);
         while let Some(flag) = args.next() {
             let mut value = || -> Result<String> {
@@ -76,6 +79,7 @@ impl Arguments {
                 "--owner-file" => owner = std::fs::read_to_string(value()?)?,
                 "--position" => position = value()?,
                 "--rename-rstest-bdd" => rename_rstest_bdd = true,
+                "--project" => project = Some(PathBuf::from(value()?)),
                 other => bail!("unknown option {other}"),
             }
         }
@@ -92,6 +96,7 @@ impl Arguments {
             owner,
             position,
             rename_rstest_bdd,
+            project,
         })
     }
 

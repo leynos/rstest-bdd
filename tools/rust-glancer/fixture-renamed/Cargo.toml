@@ -1,0 +1,17 @@
+[package]
+name = "rstest-bdd-glancer-renamed-fixture"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# A consumer that renames both the runtime facade and the macro crate, so the
+# bundle's package-aware paths must follow the alias rather than a hard-coded
+# crate name.
+[dependencies]
+my_bdd = { package = "rstest-bdd", path = "../../../crates/rstest-bdd", features = ["diagnostics", "test-support"] }
+my_macros = { package = "rstest-bdd-macros", path = "../../../crates/rstest-bdd-macros" }
+
+[dev-dependencies]
+rstest = "0.26.1"
+
+[workspace]

@@ -1,0 +1,21 @@
+[package]
+name = "rstest-bdd-glancer-fixture"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Verification-only downstream consumer for the Rust Glancer bundle. It is a
+# standalone workspace so it never joins the main Cargo dependency graph.
+[dependencies]
+rstest-bdd = { path = "../../../crates/rstest-bdd", features = ["diagnostics", "test-support"] }
+rstest-bdd-macros = { path = "../../../crates/rstest-bdd-macros" }
+
+[dev-dependencies]
+rstest = "0.26.1"
+
+[features]
+default = []
+validation = ["rstest-bdd-macros/compile-time-validation"]
+strict = ["rstest-bdd-macros/strict-compile-time-validation"]
+
+[workspace]
