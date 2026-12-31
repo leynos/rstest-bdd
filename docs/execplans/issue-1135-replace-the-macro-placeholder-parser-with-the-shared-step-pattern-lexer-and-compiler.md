@@ -335,10 +335,12 @@ External assumptions: `regex` crate matching and compilation semantics;
   treated the cached `main`-version `rstest-bdd-patterns` rlib as fresh: the
   passing run reused both stale crates, and the failing run recompiled only the
   macros against the stale patterns rlib. The staging recipe now extracts with
-  `tar -xzmf` so every staged file carries the current time, with a contract
-  test (`test_staging_stamps_extracted_crates_with_the_current_time`) in
-  `scripts/tests/test_published_gpui_e2e_lockfile_contract.py`. CodeScene's
-  advisory findings on the branch were also cleared by refactor:
+  `tar -xzmf` so every staged file carries the current time, with a behavioural
+  test (`test_staging_stamps_extracted_crates_with_the_current_time` and the
+  seeded `-m`-stripped control in
+  `scripts/tests/test_published_gpui_staging_mtime.py`) that runs the real
+  staging target against a Cargo stand-in supplying an old-mtime archive.
+  CodeScene's advisory findings on the branch were also cleared by refactor:
   `scan_balanced_body` now uses a first-matching-arm `match` in both the
   shipped kernel and the Verus twin (bridge statement match and 69 verified
   proofs preserved), `build_spec` lost its diagnostics parameter, and the
@@ -348,7 +350,14 @@ External assumptions: `regex` crate matching and compilation semantics;
   `cargo test -p rstest-bdd-patterns --all-features` reports 93 + 3 + 4 + 18 +
   27 doctests passed (1 ignored), and
   `cargo test -p rstest-bdd-macros --all-features --lib characterization`
-  passes all 24 cases.
+  passes all 24 cases. The branch was later rebased onto `origin/main`
+  (`ee82c6892`, which adds `yamllint` and `actionlint` to `make lint`) and the
+  rebased head `f8f48511a` passed every GitHub check: `lint` (including
+  `make typecheck` and `make public-api`), `published-gpui`, `Verus proofs`,
+  both MSRV legs, all three `build-test` lanes and CodeScene. A local
+  CodeRabbit review of that head raised one finding: the staging contract
+  should test the behaviour rather than the recipe text. The behavioural test
+  and its seeded `-m` control were added in `dd7630ee7`.
 
 ## Surprises & discoveries
 
@@ -485,3 +494,7 @@ fresh in-place survivor re-check is queued behind the gate chain.
 - Updated 2026-12-31 after the `published-gpui` failure on `130b98dce`: recorded
   the stale-cache root cause, the `tar -xzmf` staging fix and its contract
   test, and the CodeScene advisory refactors that bring the three files to 10.0.
+- Updated 2027-01-01 after the rebase onto `origin/main` (`ee82c6892`): CI on
+  `f8f48511a` passed every check, CodeRabbit's local review round 4 found one
+  staging-test weakness, and `dd7630ee7` replaces the text check with a
+  behavioural staging run plus a seeded control.
