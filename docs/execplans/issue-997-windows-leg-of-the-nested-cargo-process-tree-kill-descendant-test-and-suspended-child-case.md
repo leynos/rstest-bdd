@@ -286,6 +286,14 @@ lines are additions minus deletions.
   test assert the call order rather than equal counts; the ordering test and the
   `wait_loop` property now record the `D`/`P` event sequence and assert `DP`
   alternation, which rejects a poll-before-drain mutant.
+- [x] (2026-12-31) Closed the coding plan's remaining native validations on a
+  throwaway branch (run `53011147861`; the branch and its worktree were deleted
+  after the run). Fault injection at the resume boundary, as well as the
+  job-setup boundary, left the suspended child running under `process-wrap`
+  9.1.1 and stopped it under 10.0.2 on native Windows. A direct-child-only
+  mutant made `run_bounded_kills_the_descendants_of_a_timed_out_child` fail
+  with the descendant still running. The `--no-default-features` check and
+  `cargo tree` probes passed on Windows and Linux.
 - [ ] `EP-M5` Pull request merged.
 
 ## Surprises & discoveries
@@ -879,6 +887,54 @@ because the leaked child held the runner's stdout pipe. That is recorded here
 because it is the reason the injection point is the job-setup boundary rather
 than the wrapper entry.
 
+### Extended validation (disposable, 2026-12-31)
+
+A second throwaway branch repeated the experiment with an environment-selected
+boundary, and added the direct-child-only negative control and the feature-off
+checks the coding plan asked for. It ran on `windows-latest` and
+`ubuntu-latest` (run `53011147861`, toolchain `nightly-2026-12-03`) and was
+deleted after recording the result:
+
+```plaintext
+running 4 tests
+test version_10_stops_the_child_after_job_setup_failure ...
+  RESULT boundary=job-setup version=10.0.2 pid=8280 stopped=true elapsed_ms=0
+test version_10_stops_the_child_after_resume_failure ...
+  RESULT boundary=resume version=10.0.2 pid=5556 stopped=true elapsed_ms=0
+test version_9_leaves_the_suspended_child_running_on_job_setup_failure ...
+  RESULT boundary=job-setup version=9.1.1 pid=1416 stopped=false elapsed_ms=15000
+test version_9_leaves_the_suspended_child_running_on_resume_failure ...
+  RESULT boundary=resume version=9.1.1 pid=7608 stopped=false elapsed_ms=15005
+test result: ok. 4 passed; 0 failed
+
+positive control (unmodified head):
+  test result: ok. 3 passed; 0 failed; finished in 20.07s
+
+negative control (tree kill reduced to the direct child):
+  the timed-out tree must stop both processes; still running: [3388]
+  test result: FAILED. 0 passed; 1 failed; 2 filtered out
+  RESULT negative-control failed-as-expected exit=101
+
+feature-off:
+  RESULT feature-off linux check=ok process-wrap=absent; positive-probe=present
+  RESULT feature-off windows check=ok process-wrap=absent; positive-probe=present
+```
+
+The resume-boundary injection fails inside `resume_threads` after job
+assignment succeeded, leaving the child suspended; the job-setup injection
+fails inside `make_job_object`. The 9.1.1 tests require the child to survive
+the 15 s observation window and then end it through an owned handle, so the run
+strands nothing; the 10.0.2 tests require it to stop. The negative control
+changed `if self.0.start_kill().is_err() {` to
+`if self.0.inner_mut().start_kill().is_err() {` in `bounded/tree.rs` and
+reverted it before the job ended. The feature-off checks ran
+`cargo check --locked -p rstest-bdd-harness --no-default-features --lib` and
+`cargo tree --locked -p rstest-bdd-harness --no-default-features -e normal`,
+with a `--features nested-cargo-process-tree` positive probe so an empty graph
+cannot pass silently. None of this instrumentation enters the pull request; the
+throwaway branch and worktree were deleted, and the shipped test uses the
+unmodified published crate.
+
 ## Interfaces and dependencies
 
 No public Rust interface changes. The bounded API stays
@@ -938,3 +994,7 @@ liveness, promote it then, not speculatively.
 - 2026-12-31: addressed CodeRabbit's two pre-merge warnings on `1bc6b2516` by
   adding `proptest` properties to `drain_tests.rs` and refreshing this plan. No
   requirement, invariant, or milestone changed.
+- 2026-12-31 (later): recorded the extended native validation (resume-boundary
+  injection, direct-child-only negative control, feature-off checks on Windows
+  and Linux) in Progress and "Extended validation"; no implementation or
+  milestone changed.
