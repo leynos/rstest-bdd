@@ -356,3 +356,28 @@ fn a_range_starting_inside_the_directive_line_resumes_at_the_next_line() {
         "the directive line is skipped, not rejected as a statement"
     );
 }
+
+#[rstest]
+#[case::unexpected(
+    DocStringScanError::UnexpectedStatement { offset: 17 },
+    "unexpected statement at byte 17 before a DocString",
+)]
+#[case::missing_quotes(
+    DocStringScanError::MissingClosingFence { opener: 9, fence: Fence::Quotes },
+    "DocString opened with \"\"\" at byte 9 has no closing fence in its range",
+)]
+#[case::missing_backticks(
+    DocStringScanError::MissingClosingFence { opener: 9, fence: Fence::Backticks },
+    "DocString opened with ``` at byte 9 has no closing fence in its range",
+)]
+#[case::invalid_range(
+    DocStringScanError::InvalidRange { start: 20, end: 10 },
+    "invalid DocString scan range 20..10",
+)]
+fn scan_error_display_names_the_problem(#[case] error: DocStringScanError, #[case] expected: &str) {
+    assert_eq!(
+        error.to_string(),
+        expected,
+        "the error message states the failure"
+    );
+}

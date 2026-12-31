@@ -58,13 +58,15 @@ EXPECTED_CONTRACTS: tuple[tuple[str, str, str], ...] = (
     (
         "range_bounds",
         "range_end_nat",
-        "result=>ensures"
-        "result.0asint==crate::spec::clamp_nat(step_endasint,source_lenasint),"
-        "result.0asint<=result.1asint,"
-        "result.1asint<=source_lenasint,"
-        "result.1asint==crate::spec::range_end_nat("
-        "source_lenasint,step_endasint,next_step_startasint,"
-        "table_startasint,container_limitasint,),",
+        (
+            "result=>ensures"
+            "result.0asint==crate::spec::clamp_nat(step_endasint,source_lenasint),"
+            "result.0asint<=result.1asint,"
+            "result.1asint<=source_lenasint,"
+            "result.1asint==crate::spec::range_end_nat("
+            "source_lenasint,step_endasint,next_step_startasint,"
+            "table_startasint,container_limitasint,),"
+        ),
     ),
     (
         "ranges_disjoint",
