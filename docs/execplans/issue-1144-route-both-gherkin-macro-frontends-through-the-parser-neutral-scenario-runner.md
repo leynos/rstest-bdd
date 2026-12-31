@@ -151,9 +151,25 @@ retained for this item; the survey below sets initial budgets.
   Installed pinned Verus 0.2026.11.02.8bf68ee and Z3 4.16.0 into the worktree
   cache; the existing harness-borrow proof verifies (43 verified, 0 errors).
 - [x] (2026-12-31 00:17Z) Drafted this ExecPlan.
-- [ ] `EP-M1` Plan scope on the builder and surviving `And`/`But` keywords.
-- [ ] `EP-M2` Runtime bridge for generated code; macro lowerings switched;
-  superseded generated executor deleted.
+- [x] (2026-12-31 00:45Z) `EP-M1` plan scope on the builder (`ScenarioPlanBuilder::scope`,
+  `ScenarioPlan::scope`, driver resolves through `plan.scope()`) and the plan
+  unit test; golden English failure-context fixtures pinned in
+  `tests/common/failure_context_support.rs`; alignment read of #1143's
+  uncommitted API. Formatting checked; focused plan test passed
+  (`runner::tests::plan`, 5 passed). Clippy for `-p rstest-bdd --lib` with
+  `--all-features` fails in the base `rstest-bdd-macros` crate
+  (`scenarios/step_validation.rs:39`, `unnecessary_wraps`, a cfg-gated
+  no-validation arm) under feature unification; left untouched as unrelated to
+  this change.
+- [x] (2026-12-31 01:42Z) Rebased onto #1143 (`7a781adce`), dropped the
+  temporary runtime port, restored the golden failure-context fixtures and plan
+  scope test. Runtime bridge (`context/runner_bridge.rs`) added and tested
+  against the committed #1143 base (3 unit tests pass, runtime crate compiles
+  cleanly with the pinned rustfmt). The bridge currently exposes
+  `FailureReporting`, `run_plan_sync`, `run_plan_async`, `run_plan_harness`
+  and `ScenarioRunMode` over #1143's `macro_plan`.
+- [ ] `EP-M2` Macro lowerings switched to the bridge; the generated executor,
+  skip handler and report guard are deleted.
 - [ ] `EP-M3` Differential fixtures, independent oracle, property tests and
   mutation evidence.
 - [ ] `EP-M4` Verus proof of the production outcome fold with negative controls
@@ -176,6 +192,21 @@ retained for this item; the survey below sets initial budgets.
 - Observation: `crates/rstest-bdd/src/execution/mod.rs` lookups use the request
   keyword verbatim, so generated code passing the resolved primary keyword is
   the only reason `And` steps resolve today.
+- Observation: #1143 has committed and pushed its branch at `7a781adce`.
+  Its macro runtime still routes generated step loops through the
+  `MacroStepBridge` stopgap (it assembles an outcome from generated step
+  results but keeps the generated loop, skip handler and report guard), and
+  it provides `macro_plan`, `publish_outcome_and_fold`, `finish_precondition`,
+  `MacroStepBridge`, `ScenarioPlan::scope`, `reporting::conversion::record_from`
+  and the precondition skip terminal. Impact: #1144 rebases onto it (D11) and
+  replaces the stopgap with `run_scenario`/`run_scenario_async` calls through
+  the bridge.
+- Observation: #1143's `convert_skipped` records the runner's *effective*
+  `allow_skipped` (`plan_allow || !fail_on_skipped`); the pre-existing skip
+  tests (`skip_policy_matrix`, `row_tags`, `collector`) still assert the
+  tag-derived flag. Impact: this is #1143's contract question; #1144 publishes
+  through `record_from` unchanged and does not mask the difference. Verify
+  when #1143's full test suite runs.
 
 ## Decision log
 
@@ -205,6 +236,37 @@ retained for this item; the survey below sets initial budgets.
   bridge and the promoted report conversion before fixture extraction, without
   calling a runner driver or the harness. Rationale: #1143 CodeRabbit plan
   Task 1; keeps precondition behaviour and bypass records.
+- D7. Decision: the macro bridge is designed against #1143's uncommitted
+  production API: `reporting::conversion::record_from(&ScenarioPlan, &ScenarioOutcome)`,
+  `runner::precondition_skip(plan, ScenarioScope, Option<String>)`,
+  `runner::engine::{absorb, assemble, step_outcome, Terminal, SkipPolicy}`,
+  `ScenarioSkip::{skip_index, is_precondition}`, `Terminal::PreconditionSkip`,
+  `FailureSite::ForcedPreconditionSkip`, and the hidden
+  `__macro_support` publisher (`publish_outcome`, `publish_outcome_and_fold`,
+  `finish_precondition`, `scenario_plan`, `RecordIdentity`,
+  `failure_context_line`). Rationale: #1143 is the prerequisite that promotes
+  the conversion; #1144 must reuse it rather than duplicate it, so the bridge
+  waits on or rebases onto #1143 rather than inventing a parallel seam. Date:
+  2026-12-31, implementing agent.
+- D8. Decision: the bridge publishes the record through
+  `reporting::conversion::record_from` unchanged and hands the runner and the
+  conversion the same plan. Rationale: #1143's conversion is the one
+  production projection and validates the plan/outcome pair; a second plan
+  would let the two disagree. The pre-existing `allow_skipped` semantics
+  question (effective permission vs tag-derived flag) is #1143's contract to
+  reconcile and is recorded as a discovery rather than masked here. Date:
+  2026-12-31, implementing agent.
+- D10. Decision: the runtime bridge lives in
+  `crates/rstest-bdd/src/context/runner_bridge.rs` re-exported from
+  `context::__macro_support` (the #1143 hidden seam), not in a new public
+  `runner::bridge` module. It exposes `FailureReporting`, `run_plan_sync`,
+  `run_plan_async`, `run_plan_harness` and `ScenarioRunMode`, and builds its
+  plan with #1143's `macro_plan` rather than a duplicate helper. Date:
+  2026-12-31, implementing agent.
+- D11. Decision: #1144 is based on #1143's committed branch (`7a781adce`),
+  not on `main`, because the bridge consumes the promoted conversion,
+  precondition skip bridge and `macro_plan` that #1143 introduces. Date:
+  2026-12-31, implementing agent.
 
 ## Outcomes & retrospective
 
@@ -432,9 +494,12 @@ checkpoint commit; every commit is independently gated.
 - `crate::runner::ScenarioPlanBuilder::scope(self, StepScope) -> Self`
   (additive), default `StepScope::global()`.
 - `crate::runner::ScenarioPlan::scope(&self) -> StepScope`.
-- `#[doc(hidden)] pub use runner::bridge::* as __rstest_bdd_runner` (or a
-  module re-export) used only by generated code through
-  `rstest_bdd_path()`.
+- `crate::__macro_support` (re-exported from `context::__macro_support`, hidden)
+  is the generated-code seam once #1143 lands: `publish_outcome`,
+  `publish_outcome_and_fold`, `finish_precondition`, `scenario_plan`,
+  `RecordIdentity`, `failure_context_line`, plus the step bridge.
+- `crate::reporting::conversion::record_from(&ScenarioPlan, &ScenarioOutcome)`
+  (from #1143) is the single plan-to-record conversion.
 - No new dependencies.
 
 ## Revision note
@@ -442,3 +507,10 @@ checkpoint commit; every commit is independently gated.
 - 2026-12-31: Initial draft written before implementation; #1143 not yet
   landed, so the report conversion interface in `Interfaces and dependencies`
   is provisional.
+- 2026-12-31: `EP-M1` implemented (`plan.scope()` and the failure-context
+  golden fixtures); later decisions D7 and D8 record the #1143 API alignment
+  and the effective `allow_skipped` mapping. Remaining work is the runtime
+  bridge, macro lowering and the verification evidence.
+- 2026-12-31 01:42Z: #1143 committed (`7a781adce`); branch rebased onto it,
+  temporary port dropped (D11), bridge implemented over `macro_plan` and
+  `record_from`, unit tests pass. Next: macro cutover.

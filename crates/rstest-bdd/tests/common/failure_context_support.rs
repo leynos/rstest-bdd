@@ -126,6 +126,7 @@ impl HarnessAdapter for FailureContextHarness {
             message, expected,
             "the panic must preserve the original error prefix and append the English context block",
         );
+        verify_golden_english_block(&scenario, &message);
         panic!("{VERIFIED}");
     }
 }
@@ -157,4 +158,31 @@ impl HarnessAdapter for FrenchFailureContextHarness {
         );
         panic!("{LOCALIZED_VERIFIED}");
     }
+}
+
+/// Pin the exact English context block against a golden fixture.
+///
+/// The harness locale is not the process default, so a mutation to an English
+/// Fluent template would not be caught by the full-message comparison alone.
+/// The golden file is stored under `tests/features/failure_context/` and
+/// compared after normalizing the Unicode direction markers.
+fn verify_golden_english_block(scenario: &str, message: &str) {
+    let root_dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/features/failure_context");
+    let Some(root_dir) = root_dir.to_str() else {
+        panic!("the failure-context fixture path should be UTF-8");
+    };
+    let Ok(root) = cap_std::fs::Dir::open_ambient_dir(root_dir, cap_std::ambient_authority())
+    else {
+        panic!("the failure-context fixture directory should open");
+    };
+    let file = format!("{}.expected", scenario.replace(' ', "_"));
+    let Ok(expected) = root.read_to_string(&file) else {
+        panic!("missing golden failure-context fixture {file}");
+    };
+    assert_eq!(
+        strip_directional_isolates(message),
+        strip_directional_isolates(expected.trim_end()),
+        "the English failure block must match the golden fixture for `{scenario}`",
+    );
 }

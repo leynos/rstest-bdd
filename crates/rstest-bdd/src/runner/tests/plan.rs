@@ -180,3 +180,25 @@ fn plan_is_clone_and_static() {
     let handle = std::thread::spawn(move || clone.steps().len());
     assert_eq!(handle.join().ok(), Some(1));
 }
+
+#[test]
+fn plan_scope_defaults_to_global_and_keeps_the_selection() {
+    use crate::{StepLibraryId, StepScope};
+
+    let default = ScenarioPlanBuilder::new("demo", "notes/demo.md").build();
+    assert_eq!(
+        default.scope(),
+        StepScope::global(),
+        "a plan that names no libraries must resolve against the global library",
+    );
+
+    static SELECTED: &[StepLibraryId] = &[StepLibraryId::new("selected::library")];
+    let scoped = ScenarioPlanBuilder::new("demo", "notes/demo.md")
+        .scope(StepScope::new(SELECTED))
+        .build();
+    assert_eq!(
+        scoped.scope().libraries(),
+        SELECTED,
+        "the builder must keep the frontend's closed library selection",
+    );
+}

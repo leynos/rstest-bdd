@@ -1,0 +1,6 @@
+Step failed at index 1: Given the value 42 is rejected - Panic in step 'the value {value} is rejected', function 'failure_context_value_rejected': value 42 rejected (feature: tests/features/failure_context/outline_failure.feature, scenario: Outline failure reports row and step source)
+  at tests/features/failure_context/outline_failure.feature:5
+  rule: Outline failure rules
+  scenario: Outline failure reports row and step source
+  example: value = "42"
+  step: And the value 42 is rejected

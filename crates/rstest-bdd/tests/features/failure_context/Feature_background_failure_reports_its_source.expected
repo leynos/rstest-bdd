@@ -1,0 +1,4 @@
+Step failed at index 1: Given the failure-context background fails - Panic in step 'the failure-context background fails', function 'failure_context_background_fails': failure-context background failed (feature: tests/features/failure_context/background_failure.feature, scenario: Feature background failure reports its source)
+  at tests/features/failure_context/background_failure.feature:4
+  scenario: Feature background failure reports its source
+  step: And the failure-context background fails

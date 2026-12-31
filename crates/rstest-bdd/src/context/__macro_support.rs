@@ -57,25 +57,15 @@ impl<'a, T: ?Sized> HarnessView for crate::context::HarnessMut<'a, T> {
     fn from_borrow(borrow: Self::Borrow) -> Self { crate::context::HarnessMut::new(borrow) }
 }
 
-pub use super::outcome_publisher::{
-    MacroPlanSpec,
-    MacroStepBridge,
-    finish_precondition,
-    macro_plan,
-    publish_outcome,
+pub use super::{
+    failure_context::FailureReporting,
+    outcome_publisher::{macro_plan, publish_outcome, publish_outcome_and_fold},
+    runner_bridge::{
+        PassRecorder,
+        ScenarioRunMode,
+        finish_precondition,
+        run_plan_async,
+        run_plan_harness,
+        run_plan_sync,
+    },
 };
-
-/// Convert one line of the step-failure context from generated code.
-///
-/// The generated failure-context builder pushes each localized line through
-/// the shared Fluent catalogue. This helper keeps that construction out of the
-/// public runtime surface while sharing one renderer between every scenario
-/// shape.
-#[must_use]
-pub fn failure_context_line(id: &str, args: &[(&str, &str)]) -> String {
-    crate::localization::message_with_args(id, |fluent| {
-        for (key, value) in args {
-            fluent.set((*key).to_owned(), (*value).to_owned());
-        }
-    })
-}
