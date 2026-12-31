@@ -10,8 +10,8 @@ Status: IN PROGRESS
 Branch:
 `issue-1141-use-one-checked-scenario-outline-substitution-plan-for-titles-steps-docstrings-and-cells`
 
-Roadmap item: none; issue #1141 of the NIH reduction programme tracked by
-issue #1134.
+Roadmap item: none; issue #1141 of the NIH reduction programme tracked by issue
+#1134.
 
 ## Purpose / big picture
 
@@ -28,12 +28,12 @@ it, and the step path panics. Each Examples row also re-discovers the same
 matches for the same template text, and each rendered string is sized from the
 template length rather than from the bytes it will actually emit.
 
-After this change there is one production owner for turn-template-into-text:
-a checked substitution plan in `rstest-bdd-macros` that discovers references
-once per template, computes the emitted byte length with checked arithmetic
-before reserving, splices each original gap and each owning row cell exactly
-once, and returns a single contextual `Result` error when a row does not supply
-a referenced cell. Titles, step text, DocStrings, and data-table cells all use
+After this change there is one production owner for turn-template-into-text: a
+checked substitution plan in `rstest-bdd-macros` that discovers references once
+per template, computes the emitted byte length with checked arithmetic before
+reserving, splices each original gap and each owning row cell exactly once, and
+returns a single contextual `Result` error when a row does not supply a
+referenced cell. Titles, step text, DocStrings, and data-table cells all use
 this one renderer. Row width is already enforced before rendering, so the
 renderer's missing-cell error is a defensive, contextual invariant rather than
 a routine failure.
@@ -59,8 +59,9 @@ still renders the title `Accept the pro plan` and substitutes `<plan>` and
 implement that rule and how a defensive missing-cell association is reported: a
 single diagnostic naming the field and the missing column, instead of one path
 silently dropping the token and the other panicking. A cell value that itself
-looks like `<plan>` stays verbatim, undeclared angle-bracket text stays literal,
-longest match wins, and the first equal header owns a duplicate reference.
+looks like `<plan>` stays verbatim, undeclared angle-bracket text stays
+literal, longest match wins, and the first equal header owns a duplicate
+reference.
 
 ## Context and orientation
 
@@ -74,8 +75,8 @@ The repository is a Rust workspace. The relevant crates are:
 - `crates/rstest-bdd-macros/src/parsing/examples.rs` and
   `parsing/examples/model.rs`: block-local lowering of `Examples:` blocks
   (`ExampleTable`, `ExampleBlock`, `BlockRow`). Each `BlockRow` carries its
-  cells, case label, rendered display name, and ordinal. This model arrives from
-  PR #1110 (block-local headers); this branch is based on it.
+  cells, case label, rendered display name, and ordinal. This model arrives
+  from PR #1110 (block-local headers); this branch is based on it.
 - `crates/rstest-bdd-macros/src/codegen/scenario/helpers/steps.rs`: step token
   processing, with `SubstitutionContext`, `substitute_text`,
   `substitute_table_placeholders`, and `substitute_step_content`.
@@ -167,8 +168,8 @@ The ExecPlan for the prerequisite block-local work is
   reopen #1015. Severity: high Likelihood: low Mitigation: keep the matcher
   untouched and pin the existing #1015 fixtures.
 - Risk: checked-length failure on a huge template or row could be untested.
-  Severity: medium Likelihood: low Mitigation: cover the checked arithmetic with
-  unit tests and a Kani bound at the counter boundary.
+  Severity: medium Likelihood: low Mitigation: cover the checked arithmetic
+  with unit tests and a Kani bound at the counter boundary.
 - Risk: compile-time and allocation regressions on large outlines. Severity:
   medium Likelihood: medium Mitigation: measure realistic and large outlines
   before and after and record the commands and results.
@@ -247,8 +248,8 @@ The ExecPlan for the prerequisite block-local work is
   dropping a duplicate function and keeping the five new compile-fail fixtures
   in `run_failing_macro_tests`.
 - The host compile-admission pool is heavily contended (request queues of
-  100+), so focused `cargo test` invocations take 1–3 minutes of queueing;
-  gate work proceeds in resumable stages.
+  100+), so focused `cargo test` invocations take 1–3 minutes of queueing; gate
+  work proceeds in resumable stages.
 - `prover-tools verus analyse-log --expect-failure` requires exactly one
   located error in the named region, so each Verus negative control copies the
   kernel with a single seeded fault rather than reusing one kernel for both
@@ -289,21 +290,24 @@ The ExecPlan for the prerequisite block-local work is
   wired in this repository (no pin, Make target, or `#[cfg(kani)]` convention),
   so the "if helpful" Kani suggestion is recorded as an obstacle below.
 - Invariant: inserted material is never revisited (single-pass replacement).
-  Method: `proptest` with reference-looking cell values; both macro entry
-  points (`bulk_renders_outline_values_without_rescanning_them`,
+  Method: `proptest` with reference-looking cell values; both macro entry points
+  (`bulk_renders_outline_values_without_rescanning_them`,
   `filtered_outline_ties_title_and_steps_to_the_surviving_row`); Verus; and the
   `negative/main_double_substitution.rs` control.
 - Invariant: accepted rendered size equals the emitted byte count, computed
   with checked arithmetic. Method: `proptest` comparing against the
-  interpreter's length; `rendered_buffer_reserves_exactly_the_accepted_length_once`
-  pinning the reserved capacity; Verus `lemma_full_out_len`.
+  interpreter's length;
+  `rendered_buffer_reserves_exactly_the_accepted_length_once` pinning the
+  reserved capacity; Verus `lemma_full_out_len`.
 - Invariant: row width is enforced before rendering and a missing cell yields
-  one contextual error. Method: `absent_row_renders_a_width_error_naming_the_field`,
+  one contextual error. Method:
+  `absent_row_renders_a_width_error_naming_the_field`,
   `kernel_rejects_a_reversed_reference_range`, `kernel_describes_each_refusal`,
   and the `negative/main_missing_cell.rs` control.
 - Invariant: title, tags, source, row labels, and emitted steps remain
-  associated after tag filtering. Method: existing `retained_row_payloads_stay_aligned`
-  property, both macro entry points, and `filtered_outline_ties_title_and_steps_to_the_surviving_row`.
+  associated after tag filtering. Method: existing
+  `retained_row_payloads_stay_aligned` property, both macro entry points, and
+  `filtered_outline_ties_title_and_steps_to_the_surviving_row`.
 - Invariant: the LSP surplus-column policy stays distinct from emission.
   Method: `surplus_policy_is_distinct_from_the_value_emitted`.
 - Method: `cargo-mutants` over the new renderer module with survivor
@@ -317,14 +321,14 @@ The ExecPlan for the prerequisite block-local work is
 The single production owner is `SubstitutionPlan` in
 `crates/rstest-bdd-macros/src/parsing/outline_substitution.rs`, executing the
 Verus-verified ordered-splice kernel `outline_substitution/kernel.rs` (with
-`kernel/fill.rs`). Migrated callers: `parsing/examples.rs` (`render_display_name`
-for titles), `codegen/scenario/helpers/steps.rs` (`process_outline_steps` for
-step text, DocStrings and table cells), and `codegen/scenario/outline.rs`
-(`substituted_outline_steps`, one plan per Examples block). Superseded
-implementations removed: the old `substitute_text` / `substitute_table_placeholders`
-/ `substitute_step_content` loop, the `StepText`/`Docstring`/`ExampleHeaders`/
-`ExampleRow` newtypes (`codegen/scenario/domain.rs` deleted), and the old
-`render_display_name` loop.
+`kernel/fill.rs`). Migrated callers: `parsing/examples.rs`
+(`render_display_name` for titles), `codegen/scenario/helpers/steps.rs`
+(`process_outline_steps` for step text, DocStrings and table cells), and
+`codegen/scenario/outline.rs` (`substituted_outline_steps`, one plan per
+Examples block). Superseded implementations removed: the old `substitute_text` /
+`substitute_table_placeholders` / `substitute_step_content` loop, the
+`StepText`/`Docstring`/`ExampleHeaders`/ `ExampleRow` newtypes
+(`codegen/scenario/domain.rs` deleted), and the old `render_display_name` loop.
 
 Verification evidence (all on this branch):
 
@@ -341,17 +345,17 @@ Verification evidence (all on this branch):
 - Python bridge/contract tests: 37 passed.
 - `cargo-mutants` (27.1.0) over
   `parsing/outline_substitution.rs`, `outline_substitution/kernel.rs`, and
-  `outline_substitution/kernel/fill.rs`, `--lib outline_substitution`:
-  35 mutants. First pass (crate's `-D warnings`): 14 caught, 19 unviable,
-  1 timeout, 1 missed (the `#[cfg(verus_keep_ghost)]` ghost `new_output`).
-  The 19 unviable were re-run with `--cap-lints true`: 12 caught, 4 missed
-  (`context` ×2, `diagnostic`, `accept_row -> Ok(())`), 3 still unviable
-  (`Default::default()` on types without `Default`). Commit `b81e3bda9`
-  added tests for the four, and the re-run caught all 6 covered mutants
-  (including both `accept_row` operators). The single remaining timeout
-  (`index += 1` -> `*= 1`, an infinite loop that fails nine tests) is
-  non-equivalent and detected. Dispositions: 1 equivalent ghost,
-  3 non-compiling (no `Default`), 1 detected-timeout, and the rest caught.
+  `outline_substitution/kernel/fill.rs`, `--lib outline_substitution`: 35
+  mutants. First pass (crate's `-D warnings`): 14 caught, 19 unviable, 1
+  timeout, 1 missed (the `#[cfg(verus_keep_ghost)]` ghost `new_output`). The 19
+  unviable were re-run with `--cap-lints true`: 12 caught, 4 missed (`context`
+  ×2, `diagnostic`, `accept_row -> Ok(())`), 3 still unviable
+  (`Default::default()` on types without `Default`). Commit `b81e3bda9` added
+  tests for the four, and the re-run caught all 6 covered mutants (including
+  both `accept_row` operators). The single remaining timeout (`index += 1` ->
+  `*= 1`, an infinite loop that fails nine tests) is non-equivalent and
+  detected. Dispositions: 1 equivalent ghost, 3 non-compiling (no `Default`), 1
+  detected-timeout, and the rest caught.
 
 Recorded assumptions and bounds:
 
@@ -365,18 +369,17 @@ Recorded assumptions and bounds:
   no specification for the allocator; the capacity contract is pinned by
   `rendered_buffer_reserves_exactly_the_accepted_length_once` instead.
 - Kani was considered for maximal counter boundaries and not used: the
-  repository has no Kani pin, Make target, or `#[cfg(kani)]` harness
-  convention (installed locally: Kani 0.68.0 / CBMC 6.11.0). The unbounded
-  Verus proof covers the counter invariants, and `checked_sub`/`checked_add`
-  are exercised by the kernel code; a Kani harness is a repository-wide
-  wiring follow-up.
+  repository has no Kani pin, Make target, or `#[cfg(kani)]` harness convention
+  (installed locally: Kani 0.68.0 / CBMC 6.11.0). The unbounded Verus proof
+  covers the counter invariants, and `checked_sub`/`checked_add` are exercised
+  by the kernel code; a Kani harness is a repository-wide wiring follow-up.
 - The large-outline time bound (60 s) is deliberately generous to tolerate a
-  contended host; the test's purpose is completion and per-row correctness,
-  not a precise timing gate.
+  contended host; the test's purpose is completion and per-row correctness, not
+  a precise timing gate.
 - `cargo-mutants` was run in-place against the workspace target tree on a
   contended host; the three production files were backed up and
-  checksum-compared before and after each pass, and no other gate ran during
-  a mutation pass.
+  checksum-compared before and after each pass, and no other gate ran during a
+  mutation pass.
 - Kani was not wired in; the Verus proof and mutant evidence carry the
   counter/boundary obligations.
 
@@ -387,5 +390,5 @@ its obstacle, compensating evidence, and follow-up.
 
 2026-12-31: recorded the `cargo-mutants` evidence, the four survivors it
 exposed, the commit that closed them, and the dispositions of the equivalent
-ghost mutant and the three non-compiling `Default::default()` mutants. This
-was the last item before documentation/gates and PR delivery.
+ghost mutant and the three non-compiling `Default::default()` mutants. This was
+the last item before documentation/gates and PR delivery.

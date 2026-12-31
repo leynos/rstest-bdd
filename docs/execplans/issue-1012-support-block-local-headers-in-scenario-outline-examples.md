@@ -11,8 +11,8 @@ formatting, lint, typecheck, Markdown, Mermaid, macro-library, and block-header
 behavioural gates pass, and the new Tokio compile-fail snapshot is verified
 (the revision note below records the evidence). The follow-up assessment's
 fourth reply reports no remaining in-scope defect. The branch has since been
-rebased onto current `main` inside the `#1141` branch and carries the
-follow-up review repairs; push, the next review, and merge remain.
+rebased onto current `main` inside the `#1141` branch and carries the follow-up
+review repairs; push, the next review, and merge remain.
 
 ## Date
 
@@ -34,8 +34,8 @@ block and retain a later block with reordered headers.
 
 ## Context and orientation
 
-The issue is <https://github.com/leynos/rstest-bdd/issues/1012>[^2]. The
-branch was based on `main` at `9eceb8d0eab2f3eeec61e883a313c6a0597858f1` and
+The issue is <https://github.com/leynos/rstest-bdd/issues/1012>[^2]. The branch
+was based on `main` at `9eceb8d0eab2f3eeec61e883a313c6a0597858f1` and
 implements the accepted Coding Plan posted as
 <https://github.com/leynos/rstest-bdd/issues/1012#issuecomment-7527106530>[^3].
 

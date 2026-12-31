@@ -4583,8 +4583,8 @@ belongs in one of these helpers rather than in a shape function.
 - **Ownership.** `step_to_tokens` and `ProcessedStepTokens` live in
   `crates/rstest-bdd-macros/src/codegen/scenario/helpers/steps.rs` and are
   module-private. `ProcessedStepTokens` is the return type of `process_steps`
-  and `process_outline_steps`; its `keyword_tokens`, `values`, `docstrings`,
-  and `tables` fields feed the executor, while `step_sources` holds one
+  and `process_outline_steps`; its `keyword_tokens`, `values`, `docstrings`, and
+  `tables` fields feed the executor, while `step_sources` holds one
   `(authored keyword, executed text)` pair per step for failure diagnostics.
   `scenario_metadata` and `emit_scenario_test` live in
   `crates/rstest-bdd-macros/src/codegen/scenario/emit.rs` and are `pub(super)`.
@@ -4628,8 +4628,8 @@ independently. These seams are internal; the crate stores them as `pub(crate)`.
   its `cells`, its allocated `case_name` (an `Option<String>`, `None` only for
   an all-empty row), its rendered `display_name`, and its within-block
   `ordinal`. `ExampleBlock` carries the block's own `headers`, `tags`, and
-  `rows`, so a row's cells, tags, label, and rendered title stay together in one
-  record and tag filtering cannot separate a row from its name.
+  `rows`, so a row's cells, tags, label, and rendered title stay together in
+  one record and tag filtering cannot separate a row from its name.
   `ExampleTable::retain_rows_by_tags` keeps whole records.
 - **Label allocation.** `CaseNamer` and `is_rust_keyword` live in
   `crates/rstest-bdd-macros/src/parsing/case_names.rs` and
@@ -4671,19 +4671,18 @@ parsing through this matcher.
 The single production owner for turning a template and an Examples row into
 rendered text is `SubstitutionPlan` in
 `crates/rstest-bdd-macros/src/parsing/outline_substitution.rs`, executing the
-verified ordered-splice kernel in `outline_substitution/kernel.rs` and its
-child `kernel/fill.rs`. Titles, step text, DocStrings, and data-table cells
-all render through it: it calls `find_outline_placeholders` once per template,
+verified ordered-splice kernel in `outline_substitution/kernel.rs` and its child
+`kernel/fill.rs`. Titles, step text, DocStrings, and data-table cells all
+render through it: it calls `find_outline_placeholders` once per template,
 enforces the row width before rendering, computes the emitted byte length with
-checked arithmetic before reserving the output buffer, and copies each
-original gap exactly once and each reference's owning cell once. Never rescan
-rendered output: a value such as `<second>` must reach the step verbatim. The
-language server's `scenario_outline` diagnostics call the same matcher to
-decide which declared headers are surplus, which keeps editor warnings and
-macro behaviour aligned. Surplus-column reporting is deliberately separate
-from choosing a value to emit: the server inspects step content only, so a
-column referenced solely by a template the server does not read is still
-reported surplus there.
+checked arithmetic before reserving the output buffer, and copies each original
+gap exactly once and each reference's owning cell once. Never rescan rendered
+output: a value such as `<second>` must reach the step verbatim. The language
+server's `scenario_outline` diagnostics call the same matcher to decide which
+declared headers are surplus, which keeps editor warnings and macro behaviour
+aligned. Surplus-column reporting is deliberately separate from choosing a
+value to emit: the server inspects step content only, so a column referenced
+solely by a template the server does not read is still reported surplus there.
 
 ## Canonical macro-argument parsing: `set_once_arg` and `combined_conflict_error`
 
@@ -5307,8 +5306,8 @@ each to `prover-tools verus run` as a repeated `--proof-file`.
   `well_formed` (each reference in bounds, on UTF-8 character boundaries, and
   ordered after the previous end; each header index inside the declared
   columns), `prefix_out`/`full_out` (each original gap copied once, each
-  reference replaced by its owning cell's encoded contents), and
-  `accepted_len` (template length minus replaced tokens plus inserted cells).
+  reference replaced by its owning cell's encoded contents), and `accepted_len`
+  (template length minus replaced tokens plus inserted cells).
 - `verus/outline_substitution/lemmas.rs` proves the boundary-shift, step, tail,
   and length lemmas the kernel body cites.
 - `verus/outline_substitution/witnesses.rs` instantiates the model on concrete
