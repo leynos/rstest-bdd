@@ -50,27 +50,6 @@ pub(crate) fn run_normalized_macro_diagnostics(
     normalized::run_macro_diagnostics(target_dir, Some(effective_root.as_str()))
 }
 
-/// Run selected feature-loader diagnostics with the same target-root path
-/// normalizer composition as [`run_normalized_macro_diagnostics`].
-///
-/// The redirected-root regression passes the missing-file fixture, and each
-/// comparison covers the complete diagnostic against its committed `.stderr`
-/// snapshot.
-///
-/// # Errors
-///
-/// Returns target-root resolution, snapshot I/O, or diagnostic mismatch errors.
-#[cfg(unix)]
-pub(crate) fn run_redirected_root_diagnostics(
-    target_directory: &Utf8Path,
-    target_dir: Option<&OsString>,
-    cases: &[&str],
-) -> io::Result<()> {
-    let _snapshot_guard = staging::stage_target_root_snapshots()?;
-    let effective_root = staging::effective_target_root(target_directory)?;
-    normalized::run_path_only_diagnostics(target_dir, Some(effective_root.as_str()), cases)
-}
-
 #[test]
 #[serial_test::serial(trybuild_target_directory)]
 fn step_macros_compile() -> io::Result<()> {

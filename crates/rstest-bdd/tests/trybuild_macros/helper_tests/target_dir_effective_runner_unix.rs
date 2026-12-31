@@ -14,7 +14,6 @@ mod unix {
         module_path!(),
         "::wrapper_target_symlink_missing_file_matches_committed_snapshot"
     );
-    const MISSING_FILE_FIXTURE: &str = "scenario_missing_file.rs";
     const SHIM_NAME: &str = "cargo-wrapper-shim.sh";
     /// Env var naming the already-warm nested trybuild target to reuse.
     const WARM_NESTED_TARGET: &str = "RSTEST_BDD_WARM_NESTED_TARGET";
@@ -105,10 +104,7 @@ CARGO_TARGET_DIR="$RSTEST_BDD_WARM_NESTED_TARGET" exec "$RSTEST_BDD_REAL_CARGO" 
             .map_err(|path| {
                 io::Error::other(format!("target dir is not UTF-8: {}", path.display()))
             })?;
-        runner::run_redirected_root_diagnostics(
-            &target_directory,
-            Some(&target_dir),
-            &[MISSING_FILE_FIXTURE],
-        )
+        let _snapshot_guard = staging::stage_target_root_snapshots()?;
+        runner::run_normalized_macro_diagnostics(&target_directory, Some(&target_dir))
     }
 }

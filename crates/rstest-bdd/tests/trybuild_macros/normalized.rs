@@ -24,12 +24,12 @@ const PATH_ONLY_FIXTURES: &[&str] = &[
     "scenarios_missing_dir.rs",
 ];
 
-/// Run selected path-only feature-loader diagnostics.
+/// Run path-only feature-loader diagnostics.
 ///
 /// Every comparison covers the complete diagnostic against its committed
-/// snapshot through the same path-only normalizer composition. The runner's
-/// redirected-root regression selects the missing-file fixture here, after
-/// resolving the wrapper root and staging the target-root snapshots.
+/// snapshot through the same path-only normalizer composition. The runner
+/// resolves the wrapper root and passes it here so the regression and the
+/// production test share one composition.
 ///
 /// # Errors
 ///
