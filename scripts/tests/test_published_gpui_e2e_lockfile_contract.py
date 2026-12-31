@@ -243,6 +243,23 @@ def test_staged_fixture_gate_stages_before_locked_metadata() -> None:
     )
 
 
+def test_staging_stamps_extracted_crates_with_the_current_time() -> None:
+    """Extract package tarballs with `-m` so Cargo rebuilds the staged crates.
+
+    `cargo package` tarballs carry a fixed 2006 modification time, so without
+    `-m` a restored fixture target cache treats the previous revision's staged
+    crate as fresh and links a stale rlib against the newly staged macros.
+    """
+    recipe = target_text(
+        MAKEFILE_PATH.read_text(encoding="utf-8"), "stage-published-gpui-e2e"
+    )
+
+    assert "tar -xzmf " in recipe, (
+        "staging must extract package tarballs with `-m` so the restored "
+        "fixture target cannot reuse a previous revision's staged build"
+    )
+
+
 def test_e2e_target_keeps_its_locked_test_command() -> None:
     """The end-to-end target still stages and runs `cargo test --locked`."""
     makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
