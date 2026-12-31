@@ -83,20 +83,19 @@ pub(crate) fn collect_registry_with(
 }
 
 /// Run `cargo metadata` under the supervisor and parse its complete output.
+///
+/// The command is built by [`cargo_metadata::MetadataCommand`] itself, so the
+/// argument list, environment and working-directory semantics stay exactly
+/// those of the previous direct `exec()` call; only the capture route changes.
 fn load_metadata(limits: RegistryLimits, timeout: Duration) -> Result<cargo_metadata::Metadata> {
-    let command = cargo_metadata::MetadataCommand::new();
-    let mut cmd = command.cargo_command();
+    let mut cmd = cargo_metadata::MetadataCommand::new().cargo_command();
     let capture = run_supervised(&mut cmd, limits, timeout).context("running `cargo metadata`")?;
-    let stdout = complete_or_incomplete(&capture, capture.stdout(), "`cargo metadata`")?;
-    parse_metadata(&command, stdout, limits.record_bytes)
+    let stdout = complete_or_incomplete(&capture, capture.stdout(), "`cargo metadata`", limits.stream_bytes)?;
+    parse_metadata(stdout, limits.record_bytes)
 }
 
 /// Parse complete `cargo metadata` stdout, bounding the selected JSON line.
-fn parse_metadata(
-    command: &cargo_metadata::MetadataCommand,
-    stdout: &[u8],
-    record_limit: usize,
-) -> Result<cargo_metadata::Metadata> {
+fn parse_metadata(stdout: &[u8], record_limit: usize) -> Result<cargo_metadata::Metadata> {
     let text = std::str::from_utf8(stdout)
         .wrap_err("`cargo metadata` emitted stdout that is not valid UTF-8")?;
     let Some(line) = text.lines().find(|line| line.starts_with('{')) else {
@@ -108,7 +107,6 @@ fn parse_metadata(
             line.len()
         );
     }
-    let _ = command;
     cargo_metadata::MetadataCommand::parse(line)
         .wrap_err("failed to parse `cargo metadata` JSON")
 }
@@ -123,22 +121,23 @@ fn run_supervised(
         .map_err(|error| eyre!("{error}"))
 }
 
-/// Return a stream's complete bytes, or an incomplete-stream error naming the
-/// child outcome and the stream's terminal reason.
+/// Return a stream's complete bytes through the shared decode gate, or an
+/// incomplete-stream error naming the child outcome and the stream's terminal
+/// reason (including the stream limit when the cap was exceeded).
 fn complete_or_incomplete<'a>(
     capture: &ProcessCapture,
     stream: &'a StreamCapture,
     subject: &str,
+    limit: usize,
 ) -> Result<&'a [u8]> {
-    if let Some(bytes) = stream.complete_bytes() {
-        return Ok(bytes);
+    match require_complete(stream, limit) {
+        Ok(bytes) => Ok(bytes),
+        Err(reason) => Err(eyre!(
+            "{subject} {}; stream was incomplete: {} ({reason})",
+            describe_child(capture.child()),
+            stream.terminal_description(),
+        )),
     }
-    let error = eyre!(
-        "{subject} {}; stream was incomplete: {}",
-        describe_child(capture.child()),
-        stream.terminal_description(),
-    );
-    Err(error)
 }
 
 /// Describe the child outcome for diagnostics.
@@ -273,7 +272,7 @@ fn classify_build(
     // Forward the bounded diagnostics before classifying the exit, matching
     // the previous direct-spawn behaviour where stderr reached the operator.
     forward_diagnostics(capture);
-    let stdout = complete_or_incomplete(capture, capture.stdout(), subject)?;
+    let stdout = complete_or_incomplete(capture, capture.stdout(), subject, limits.stream_bytes)?;
     let bins = decode_build_messages(stdout, subject, limits.record_bytes)?;
     if !status.success() {
         handle_build_failure(&package.name, &target.name)?;
@@ -337,7 +336,7 @@ impl Collector {
         cmd.arg("--dump-steps").env("RSTEST_BDD_DUMP_STEPS", "1");
         let capture = run_supervised(&mut cmd, self.limits, timeout)
             .with_context(|| format!("failed to run test binary {}", bin.display()))?;
-        let Some(stdout) = classify_binary(bin, &capture)? else {
+        let Some(stdout) = classify_binary(bin, &capture, self.limits)? else {
             return Ok(());
         };
         self.admit(bin, stdout)
@@ -391,11 +390,13 @@ fn admission_limits(limits: RegistryLimits) -> AdmissionLimits {
 fn classify_binary<'a>(
     bin: &Path,
     capture: &'a ProcessCapture,
+    limits: RegistryLimits,
 ) -> Result<Option<&'a [u8]>> {
     let subject = format!("test binary {}", bin.display());
     match capture.child() {
         ChildOutcome::Exited(status) if status.success() => {
-            let stdout = complete_or_incomplete(capture, capture.stdout(), &subject)?;
+            let stdout =
+                complete_or_incomplete(capture, capture.stdout(), &subject, limits.stream_bytes)?;
             Ok(Some(stdout))
         }
         ChildOutcome::Exited(_) => handle_binary_failure(bin, capture),
@@ -446,8 +447,3 @@ fn refusal_error(bin: &Path, refusal: AdmissionRefusal) -> eyre::Report {
     }
 }
 
-/// Compile-time check that the decode gate is reachable from the collector.
-#[cfg(test)]
-fn _uses_decode_gate(stream: &StreamCapture, limit: usize) -> bool {
-    require_complete(stream, limit).is_ok()
-}
