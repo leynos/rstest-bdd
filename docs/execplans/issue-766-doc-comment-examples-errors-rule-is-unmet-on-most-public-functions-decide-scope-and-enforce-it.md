@@ -298,13 +298,15 @@ onto `origin/main` at `5e0e93ae` and its pinned nightly toolchain.
   merely warned.
 - Error-lint negative control (`EP-M3`): on 2026-12-31 the `# Errors` section
   of `install_localization_loader` in
-  `crates/rstest-bdd-harness/src/localization.rs` was removed and
-  `cargo clippy -p rstest-bdd-harness --all-targets --all-features -- -D warnings`
-  failed with
+  `crates/rstest-bdd-harness/src/localization.rs` was removed and `make lint`
+  failed at its Clippy step with
   `error: docs for function returning Result missing # Errors section`
-  (`missing_errors_doc`, exit 101). Restoring the section restored the source.
-  This discharges the approved plan's throwaway-removal control that had not
-  been recorded on the 2026-12-08 revision.
+  (`missing_errors_doc`, `make` exit 2). Restoring the section restored the
+  source. A package-scoped run,
+  `cargo clippy -p rstest-bdd-harness --all-targets --all-features -- -D warnings`,
+  had reported the same diagnostic (exit 101). This discharges the approved
+  plan's throwaway-removal `make lint` control that had not been recorded on
+  the 2026-12-08 revision.
 
 ## Outcomes & retrospective
 

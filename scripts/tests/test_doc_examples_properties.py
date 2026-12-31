@@ -13,6 +13,7 @@ balanced inline item.
 import tempfile
 from pathlib import Path
 
+from doc_examples_docs import attribute_spans
 from doc_examples_masking import mask_source, mask_source_with_opaque_lines
 from doc_examples_parsing import SourceScanner
 from doc_examples_resolution import public_api_functions
@@ -257,7 +258,9 @@ def test_glob_never_displaces_a_reserved_name(data: st.DataObject) -> None:
 @st.composite
 def _doc_attributes(draw: st.DrawFn) -> tuple[list[str], list[str]]:
     """Build one attribute's source lines and the docs it must produce."""
-    kind = draw(st.sampled_from(["raw", "concat", "bracket"]))
+    kind = draw(
+        st.sampled_from(["raw", "concat", "bracket", "multibracket", "instring"])
+    )
     if kind == "raw":
         prefix = draw(st.from_regex(r"[A-Za-z ]{0,8}", fullmatch=True))
         inner = draw(st.from_regex(r"[A-Za-z ]{1,8}", fullmatch=True))
@@ -274,10 +277,40 @@ def _doc_attributes(draw: st.DrawFn) -> tuple[list[str], list[str]]:
             f'    "{second}"',
             ")]",
         ], [first, second]
+    if kind == "bracket":
+        # A literal bracket pair inside a string must not end the attribute.
+        word = draw(st.from_regex(r"[A-Za-z ]{1,6}", fullmatch=True))
+        return [
+            f'#[doc = concat!(stringify!([header]), " {word}")]',
+        ], [f" {word}"]
+    if kind == "instring":
+        # Brackets inside a string literal are masked and cannot end the attribute.
+        word = draw(st.from_regex(r"[A-Za-z ]{1,6}", fullmatch=True))
+        return [
+            f'#[doc = concat!(" [{word}] ", "tail")]',
+        ], [f" [{word}] tail"]
+    # A multi-line stringify! whose inner bracket sits on a continuation line.
     word = draw(st.from_regex(r"[A-Za-z ]{1,6}", fullmatch=True))
     return [
-        f'#[doc = concat!(stringify!([header]), " {word}")]',
+        "#[doc = concat!(",
+        "    stringify!([",
+        "        header",
+        "    ]),",
+        f'    " {word}"',
+        ")]",
     ], [f" {word}"]
+
+
+def _assert_attribute_run(text: str, attrs: list[str], lines: list[str]) -> None:
+    """Assert the attribute run's spans cover every attribute and end at its bracket."""
+    run = mask_source("\n".join([*attrs, *lines]))
+    spans = attribute_spans(run)
+    assert len(spans) == len(attrs) + 1, (
+        f"the run produced {len(spans)} spans for {len(attrs) + 1} attributes"
+    )
+    assert spans[-1][1] == len(run) - 1, (
+        f"the span ended at {spans[-1][1]}, not the final bracket {len(run) - 1}"
+    )
 
 
 @given(data=st.data())
@@ -291,7 +324,7 @@ def test_attribute_spans_keep_masked_and_original_lines_aligned(
     attrs = data.draw(
         st.lists(st.from_regex(r"#\[(?:inline|must_use)\]", fullmatch=True), max_size=2)
     )
-    lines = [f" {' ' * offset}{line}" for line in attribute_lines]
+    lines = [f"{' ' * offset}{line}" for line in attribute_lines]
     text = "\n".join([*attrs, *lines, "/// Doc.", "pub fn f() {}"]) + "\n"
 
     scanner = SourceScanner(Path("demo.rs"), text)
@@ -315,24 +348,27 @@ def test_attribute_spans_keep_masked_and_original_lines_aligned(
         len(masked) == len(original)
         for masked, original in zip(scanner.masked, scanner.lines, strict=True)
     ), "masked and original line offsets diverged"
+    _assert_attribute_run(text, attrs, lines)
 
 
-BRACE_TEXT = st.text(alphabet=st.characters(blacklist_characters='"\\\n\r'), max_size=8)
+BRACE_CONTENT = st.text(
+    alphabet=st.characters(blacklist_characters='"\\\n\r'), min_size=1, max_size=8
+).map(lambda text: text if "{" in text or "}" in text else f"{text}}}")
 
 
 @given(
     name=IDENTIFIERS,
     doc_body=st.text(alphabet=st.characters(blacklist_characters='"\n\r'), max_size=12),
-    literal=BRACE_TEXT,
-    comment=BRACE_TEXT,
+    literal=BRACE_CONTENT,
+    comment=BRACE_CONTENT,
 )
 @settings(deadline=None)
 def test_brace_depth_tracks_a_block_opened_by_an_inline_item(
     name: str, doc_body: str, literal: str, comment: str
 ) -> None:
     """A block opened on an attributed line hides its contents and then closes."""
-    # The generated string literal and comment carry arbitrary brace mixes.
-    # Counting raw text would close the function early and expose nested items.
+    # The generated string and comment each carry at least one brace, so raw
+    # counting would close the function early and expose the nested item.
     text = (
         f'#[doc = r" {doc_body}"] pub fn {name}() {{ let _ = "{literal}";\n'
         "pub fn nested() {}\n"
