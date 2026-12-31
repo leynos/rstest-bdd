@@ -1,4 +1,99 @@
 pub mod rstest_bdd_patterns
+pub mod rstest_bdd_patterns::docstring
+pub enum rstest_bdd_patterns::docstring::DocStringFence
+pub rstest_bdd_patterns::docstring::DocStringFence::Backticks
+pub rstest_bdd_patterns::docstring::DocStringFence::TripleQuotes
+impl rstest_bdd_patterns::docstring::DocStringFence
+pub const fn rstest_bdd_patterns::docstring::DocStringFence::delimiter(self) -> &'static str
+impl core::clone::Clone for rstest_bdd_patterns::docstring::DocStringFence
+pub fn rstest_bdd_patterns::docstring::DocStringFence::clone(&self) -> rstest_bdd_patterns::docstring::DocStringFence
+impl core::cmp::Eq for rstest_bdd_patterns::docstring::DocStringFence
+impl core::cmp::PartialEq for rstest_bdd_patterns::docstring::DocStringFence
+pub fn rstest_bdd_patterns::docstring::DocStringFence::eq(&self, &rstest_bdd_patterns::docstring::DocStringFence) -> bool
+impl core::fmt::Debug for rstest_bdd_patterns::docstring::DocStringFence
+pub fn rstest_bdd_patterns::docstring::DocStringFence::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for rstest_bdd_patterns::docstring::DocStringFence
+pub fn rstest_bdd_patterns::docstring::DocStringFence::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for rstest_bdd_patterns::docstring::DocStringFence
+impl core::marker::StructuralPartialEq for rstest_bdd_patterns::docstring::DocStringFence
+impl core::marker::Freeze for rstest_bdd_patterns::docstring::DocStringFence
+impl core::marker::Send for rstest_bdd_patterns::docstring::DocStringFence
+impl core::marker::Sync for rstest_bdd_patterns::docstring::DocStringFence
+impl core::marker::Unpin for rstest_bdd_patterns::docstring::DocStringFence
+impl core::marker::UnsafeUnpin for rstest_bdd_patterns::docstring::DocStringFence
+impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_patterns::docstring::DocStringFence
+impl core::panic::unwind_safe::UnwindSafe for rstest_bdd_patterns::docstring::DocStringFence
+impl<T, U> core::convert::Into<U> for rstest_bdd_patterns::docstring::DocStringFence where U: core::convert::From<T>
+pub fn rstest_bdd_patterns::docstring::DocStringFence::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_patterns::docstring::DocStringFence where U: core::convert::Into<T>
+pub type rstest_bdd_patterns::docstring::DocStringFence::Error = core::convert::Infallible
+pub fn rstest_bdd_patterns::docstring::DocStringFence::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_patterns::docstring::DocStringFence where U: core::convert::TryFrom<T>
+pub type rstest_bdd_patterns::docstring::DocStringFence::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_patterns::docstring::DocStringFence::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd_patterns::docstring::DocStringFence where T: core::clone::Clone
+pub type rstest_bdd_patterns::docstring::DocStringFence::Owned = T
+pub fn rstest_bdd_patterns::docstring::DocStringFence::clone_into(&self, &mut T)
+pub fn rstest_bdd_patterns::docstring::DocStringFence::to_owned(&self) -> T
+impl<T> core::any::Any for rstest_bdd_patterns::docstring::DocStringFence where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_patterns::docstring::DocStringFence::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_patterns::docstring::DocStringFence where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::docstring::DocStringFence::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_patterns::docstring::DocStringFence where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::docstring::DocStringFence::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd_patterns::docstring::DocStringFence where T: core::clone::Clone
+pub unsafe fn rstest_bdd_patterns::docstring::DocStringFence::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd_patterns::docstring::DocStringFence
+pub fn rstest_bdd_patterns::docstring::DocStringFence::from(T) -> T
+pub struct rstest_bdd_patterns::docstring::SourceDocString
+impl rstest_bdd_patterns::docstring::SourceDocString
+pub fn rstest_bdd_patterns::docstring::SourceDocString::annotation(&self) -> core::option::Option<&str>
+pub fn rstest_bdd_patterns::docstring::SourceDocString::body(&self) -> core::ops::range::Range<usize>
+pub fn rstest_bdd_patterns::docstring::SourceDocString::body_source<'a>(&'a self, &'a str) -> core::option::Option<&'a str>
+pub fn rstest_bdd_patterns::docstring::SourceDocString::closing(&self) -> core::ops::range::Range<usize>
+pub fn rstest_bdd_patterns::docstring::SourceDocString::complete(&self) -> core::ops::range::Range<usize>
+pub const fn rstest_bdd_patterns::docstring::SourceDocString::fence(&self) -> rstest_bdd_patterns::docstring::DocStringFence
+pub fn rstest_bdd_patterns::docstring::SourceDocString::indent(&self) -> &str
+pub const fn rstest_bdd_patterns::docstring::SourceDocString::is_inline(&self) -> bool
+pub fn rstest_bdd_patterns::docstring::SourceDocString::opening(&self) -> core::ops::range::Range<usize>
+impl core::clone::Clone for rstest_bdd_patterns::docstring::SourceDocString
+pub fn rstest_bdd_patterns::docstring::SourceDocString::clone(&self) -> rstest_bdd_patterns::docstring::SourceDocString
+impl core::cmp::Eq for rstest_bdd_patterns::docstring::SourceDocString
+impl core::cmp::PartialEq for rstest_bdd_patterns::docstring::SourceDocString
+pub fn rstest_bdd_patterns::docstring::SourceDocString::eq(&self, &rstest_bdd_patterns::docstring::SourceDocString) -> bool
+impl core::fmt::Debug for rstest_bdd_patterns::docstring::SourceDocString
+pub fn rstest_bdd_patterns::docstring::SourceDocString::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for rstest_bdd_patterns::docstring::SourceDocString
+impl core::marker::Freeze for rstest_bdd_patterns::docstring::SourceDocString
+impl core::marker::Send for rstest_bdd_patterns::docstring::SourceDocString
+impl core::marker::Sync for rstest_bdd_patterns::docstring::SourceDocString
+impl core::marker::Unpin for rstest_bdd_patterns::docstring::SourceDocString
+impl core::marker::UnsafeUnpin for rstest_bdd_patterns::docstring::SourceDocString
+impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_patterns::docstring::SourceDocString
+impl core::panic::unwind_safe::UnwindSafe for rstest_bdd_patterns::docstring::SourceDocString
+impl<T, U> core::convert::Into<U> for rstest_bdd_patterns::docstring::SourceDocString where U: core::convert::From<T>
+pub fn rstest_bdd_patterns::docstring::SourceDocString::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_patterns::docstring::SourceDocString where U: core::convert::Into<T>
+pub type rstest_bdd_patterns::docstring::SourceDocString::Error = core::convert::Infallible
+pub fn rstest_bdd_patterns::docstring::SourceDocString::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_patterns::docstring::SourceDocString where U: core::convert::TryFrom<T>
+pub type rstest_bdd_patterns::docstring::SourceDocString::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_patterns::docstring::SourceDocString::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd_patterns::docstring::SourceDocString where T: core::clone::Clone
+pub type rstest_bdd_patterns::docstring::SourceDocString::Owned = T
+pub fn rstest_bdd_patterns::docstring::SourceDocString::clone_into(&self, &mut T)
+pub fn rstest_bdd_patterns::docstring::SourceDocString::to_owned(&self) -> T
+impl<T> core::any::Any for rstest_bdd_patterns::docstring::SourceDocString where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_patterns::docstring::SourceDocString::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_patterns::docstring::SourceDocString where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::docstring::SourceDocString::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_patterns::docstring::SourceDocString where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::docstring::SourceDocString::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd_patterns::docstring::SourceDocString where T: core::clone::Clone
+pub unsafe fn rstest_bdd_patterns::docstring::SourceDocString::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd_patterns::docstring::SourceDocString
+pub fn rstest_bdd_patterns::docstring::SourceDocString::from(T) -> T
+pub fn rstest_bdd_patterns::docstring::find_doc_string(&str, core::ops::range::Range<usize>) -> core::option::Option<rstest_bdd_patterns::docstring::SourceDocString>
 pub mod rstest_bdd_patterns::pattern
 pub mod rstest_bdd_patterns::pattern::lexer
 pub enum rstest_bdd_patterns::pattern::lexer::Token

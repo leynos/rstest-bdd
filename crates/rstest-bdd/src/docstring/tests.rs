@@ -54,7 +54,10 @@ fn view_is_copy_and_round_trips_to_owned() {
 
 #[test]
 fn const_constructors_support_generated_static_arguments() {
-    const LOCATION: SourceLocation = SourceLocation::new_static("a.feature", 4, Some(7));
+    // The view borrows a `static`, mirroring the item generated inside a
+    // function body; a function-local `const` would trip E0493 because a
+    // `SourceLocation` carries a droppable `SourcePath::Shared` variant.
+    static LOCATION: SourceLocation = SourceLocation::new_static("a.feature", 4, Some(7));
     const VIEW: DocStringRef<'static> = DocStringRef::new("\nbody\n")
         .with_media_type("json")
         .at(&LOCATION);

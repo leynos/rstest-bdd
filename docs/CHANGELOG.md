@@ -17,7 +17,12 @@
   The low-level optional doc string argument on `StepFn`, `AsyncStepFn`,
   `StepDoc`, `StepExecutionRequest`, and generated wrappers changed from
   `Option<&str>` to `Option<DocStringRef<'_>>`; see the v0.8.0 migration
-  guide. See ADR-0032 and issue #1017.
+  guide. `StepError` is exported from the prelude, so `use rstest_bdd::prelude::*;`
+  now also reaches `StepError::DocStringDecode` through the enum. The recorded
+  `rstest-bdd` surface under `tools/public-api/rstest-bdd.api` was refreshed
+  with the new items and the changed signatures, and
+  `tools/public-api/rstest-bdd-patterns.api` with the shared `docstring`
+  module. See ADR-0032 and issue #1017.
 
 - Generated scenario tests now append a localized source block to deferred
   non-skip step-failure panics. After the existing `ExecutionError` prefix, the

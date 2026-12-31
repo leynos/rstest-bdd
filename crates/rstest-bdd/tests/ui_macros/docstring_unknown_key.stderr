@@ -1,0 +1,8 @@
+error: invalid step function signature: `#[docstring(...)]` accepts only `with = <callable>`
+
+         = help: Use a step attribute (such as `#[given]`) on `fn name(...args...)` with supported step arguments/fixtures (step attributes include `#[given]`, `#[when]`, and `#[then]`); remove `self` if present.
+
+  --> tests/ui_macros/docstring_unknown_key.rs:11:17
+   |
+11 |     #[docstring(format = decode)]
+   |                 ^^^^^^

@@ -1,0 +1,17 @@
+error[E0277]: expected `FnOnce(DocStringRef<'b>)` signature, found `usize`
+ --> tests/ui_macros/docstring_decoder_not_callable.rs:9:24
+  |
+7 | #[given("a step using a non-callable decoder")]
+  | ----------------------------------------------- required by a bound introduced by this call
+8 | fn step(
+9 |     #[docstring(with = DECODER)]
+  |                        ^^^^^^^ expected `FnOnce(DocStringRef<'b>)` signature, found `usize`
+  |
+  = help: the trait `for<'b> FnOnce(DocStringRef<'b>)` is not implemented for `usize`
+note: required by a bound in `rstest_bdd::docstring::decode_doc_string`
+ --> src/docstring.rs
+  |
+  | pub fn decode_doc_string<'a, F, T, E>(
+...
+  |     F: for<'b> FnOnce(DocStringRef<'b>) -> Result<T, E>,
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `decode_doc_string`

@@ -23,7 +23,7 @@ pub use rstest_bdd::submit
 pub use rstest_bdd::then
 pub use rstest_bdd::when
 pub mod rstest_bdd::async_step
-pub fn rstest_bdd::async_step::sync_to_async(rstest_bdd::StepFn) -> impl for<'ctx, 'fixtures> core::ops::function::FnOnce(&'ctx mut rstest_bdd::StepContext<'fixtures>, &'ctx str, core::option::Option<&'ctx str>, core::option::Option<&'ctx [&'ctx [&'ctx str]]>) -> rstest_bdd::StepFuture<'ctx>
+pub fn rstest_bdd::async_step::sync_to_async(rstest_bdd::StepFn) -> impl for<'ctx, 'fixtures, 'doc> core::ops::function::FnOnce(&'ctx mut rstest_bdd::StepContext<'fixtures>, &'ctx str, core::option::Option<rstest_bdd::docstring::DocStringRef<'doc>>, core::option::Option<&'ctx [&'ctx [&'ctx str]]>) -> rstest_bdd::StepFuture<'ctx>
 pub mod rstest_bdd::config
 pub fn rstest_bdd::config::clear_fail_on_skipped_override()
 pub fn rstest_bdd::config::fail_on_skipped() -> bool
@@ -420,6 +420,126 @@ pub fn rstest_bdd::datatable::reset_cache_miss_count()
 pub fn rstest_bdd::datatable::trimmed<T>(&str) -> core::result::Result<T, rstest_bdd::datatable::TrimmedParseError<<T as core::str::traits::FromStr>::Err>> where T: core::str::traits::FromStr, <T as core::str::traits::FromStr>::Err: core::error::Error + core::marker::Send + core::marker::Sync + 'static
 pub fn rstest_bdd::datatable::truthy_bool(&str) -> core::result::Result<bool, rstest_bdd::datatable::TruthyBoolError>
 pub type rstest_bdd::datatable::OwnedTableArc = alloc::sync::Arc<alloc::vec::Vec<alloc::vec::Vec<alloc::string::String>>>
+pub mod rstest_bdd::docstring
+pub struct rstest_bdd::docstring::DocString
+impl rstest_bdd::docstring::DocString
+pub fn rstest_bdd::docstring::DocString::as_ref(&self) -> rstest_bdd::docstring::DocStringRef<'_>
+pub fn rstest_bdd::docstring::DocString::at(self, rstest_bdd::runner::SourceLocation) -> Self
+pub fn rstest_bdd::docstring::DocString::content(&self) -> &str
+pub fn rstest_bdd::docstring::DocString::media_type(&self) -> core::option::Option<&str>
+pub fn rstest_bdd::docstring::DocString::new(impl core::convert::Into<alloc::borrow::Cow<'static, str>>) -> Self
+pub const fn rstest_bdd::docstring::DocString::source(&self) -> core::option::Option<&rstest_bdd::runner::SourceLocation>
+pub fn rstest_bdd::docstring::DocString::with_media_type(self, impl core::convert::Into<alloc::borrow::Cow<'static, str>>) -> Self
+impl core::clone::Clone for rstest_bdd::docstring::DocString
+pub fn rstest_bdd::docstring::DocString::clone(&self) -> rstest_bdd::docstring::DocString
+impl core::cmp::Eq for rstest_bdd::docstring::DocString
+impl core::cmp::PartialEq for rstest_bdd::docstring::DocString
+pub fn rstest_bdd::docstring::DocString::eq(&self, &rstest_bdd::docstring::DocString) -> bool
+impl core::fmt::Debug for rstest_bdd::docstring::DocString
+pub fn rstest_bdd::docstring::DocString::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for rstest_bdd::docstring::DocString
+pub fn rstest_bdd::docstring::DocString::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::StructuralPartialEq for rstest_bdd::docstring::DocString
+impl<'a> core::convert::From<&'a rstest_bdd::docstring::DocString> for rstest_bdd::docstring::DocStringRef<'a>
+pub fn rstest_bdd::docstring::DocStringRef<'a>::from(&'a rstest_bdd::docstring::DocString) -> Self
+impl core::marker::Freeze for rstest_bdd::docstring::DocString
+impl core::marker::Send for rstest_bdd::docstring::DocString
+impl core::marker::Sync for rstest_bdd::docstring::DocString
+impl core::marker::Unpin for rstest_bdd::docstring::DocString
+impl core::marker::UnsafeUnpin for rstest_bdd::docstring::DocString
+impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd::docstring::DocString
+impl core::panic::unwind_safe::UnwindSafe for rstest_bdd::docstring::DocString
+impl<Q, K> equivalent::Equivalent<K> for rstest_bdd::docstring::DocString where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
+pub fn rstest_bdd::docstring::DocString::equivalent(&self, &K) -> bool
+impl<T, U> core::convert::Into<U> for rstest_bdd::docstring::DocString where U: core::convert::From<T>
+pub fn rstest_bdd::docstring::DocString::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd::docstring::DocString where U: core::convert::Into<T>
+pub type rstest_bdd::docstring::DocString::Error = core::convert::Infallible
+pub fn rstest_bdd::docstring::DocString::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd::docstring::DocString where U: core::convert::TryFrom<T>
+pub type rstest_bdd::docstring::DocString::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd::docstring::DocString::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd::docstring::DocString where T: core::clone::Clone
+pub type rstest_bdd::docstring::DocString::Owned = T
+pub fn rstest_bdd::docstring::DocString::clone_into(&self, &mut T)
+pub fn rstest_bdd::docstring::DocString::to_owned(&self) -> T
+impl<T> core::any::Any for rstest_bdd::docstring::DocString where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd::docstring::DocString::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd::docstring::DocString where T: ?core::marker::Sized
+pub fn rstest_bdd::docstring::DocString::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd::docstring::DocString where T: ?core::marker::Sized
+pub fn rstest_bdd::docstring::DocString::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd::docstring::DocString where T: core::clone::Clone
+pub unsafe fn rstest_bdd::docstring::DocString::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd::docstring::DocString
+pub fn rstest_bdd::docstring::DocString::from(T) -> T
+impl<T> fluent_bundle::types::AnyEq for rstest_bdd::docstring::DocString where T: core::any::Any + core::cmp::PartialEq
+pub fn rstest_bdd::docstring::DocString::as_any(&self) -> &(dyn core::any::Any + 'static)
+pub fn rstest_bdd::docstring::DocString::equals(&self, &(dyn core::any::Any + 'static)) -> bool
+impl<T> tracing::instrument::Instrument for rstest_bdd::docstring::DocString
+impl<T> tracing::instrument::WithSubscriber for rstest_bdd::docstring::DocString
+impl<T> typenum::type_operators::Same for rstest_bdd::docstring::DocString
+pub type rstest_bdd::docstring::DocString::Output = T
+pub struct rstest_bdd::docstring::DocStringRef<'a>
+impl<'a> rstest_bdd::docstring::DocStringRef<'a>
+pub const fn rstest_bdd::docstring::DocStringRef<'a>::at(self, &'a rstest_bdd::runner::SourceLocation) -> Self
+pub const fn rstest_bdd::docstring::DocStringRef<'a>::content(&self) -> &'a str
+pub const fn rstest_bdd::docstring::DocStringRef<'a>::media_type(&self) -> core::option::Option<&'a str>
+pub const fn rstest_bdd::docstring::DocStringRef<'a>::new(&'a str) -> Self
+pub const fn rstest_bdd::docstring::DocStringRef<'a>::source(&self) -> core::option::Option<&'a rstest_bdd::runner::SourceLocation>
+pub fn rstest_bdd::docstring::DocStringRef<'a>::to_owned(&self) -> rstest_bdd::docstring::DocString
+pub const fn rstest_bdd::docstring::DocStringRef<'a>::with_media_type(self, &'a str) -> Self
+impl<'a> core::clone::Clone for rstest_bdd::docstring::DocStringRef<'a>
+pub fn rstest_bdd::docstring::DocStringRef<'a>::clone(&self) -> rstest_bdd::docstring::DocStringRef<'a>
+impl<'a> core::cmp::Eq for rstest_bdd::docstring::DocStringRef<'a>
+impl<'a> core::cmp::PartialEq for rstest_bdd::docstring::DocStringRef<'a>
+pub fn rstest_bdd::docstring::DocStringRef<'a>::eq(&self, &rstest_bdd::docstring::DocStringRef<'a>) -> bool
+impl<'a> core::convert::From<&'a rstest_bdd::docstring::DocString> for rstest_bdd::docstring::DocStringRef<'a>
+pub fn rstest_bdd::docstring::DocStringRef<'a>::from(&'a rstest_bdd::docstring::DocString) -> Self
+impl<'a> core::fmt::Debug for rstest_bdd::docstring::DocStringRef<'a>
+pub fn rstest_bdd::docstring::DocStringRef<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::hash::Hash for rstest_bdd::docstring::DocStringRef<'a>
+pub fn rstest_bdd::docstring::DocStringRef<'a>::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl<'a> core::marker::Copy for rstest_bdd::docstring::DocStringRef<'a>
+impl<'a> core::marker::StructuralPartialEq for rstest_bdd::docstring::DocStringRef<'a>
+impl<'a> core::marker::Freeze for rstest_bdd::docstring::DocStringRef<'a>
+impl<'a> core::marker::Send for rstest_bdd::docstring::DocStringRef<'a>
+impl<'a> core::marker::Sync for rstest_bdd::docstring::DocStringRef<'a>
+impl<'a> core::marker::Unpin for rstest_bdd::docstring::DocStringRef<'a>
+impl<'a> core::marker::UnsafeUnpin for rstest_bdd::docstring::DocStringRef<'a>
+impl<'a> core::panic::unwind_safe::RefUnwindSafe for rstest_bdd::docstring::DocStringRef<'a>
+impl<'a> core::panic::unwind_safe::UnwindSafe for rstest_bdd::docstring::DocStringRef<'a>
+impl<Q, K> equivalent::Equivalent<K> for rstest_bdd::docstring::DocStringRef<'a> where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
+pub fn rstest_bdd::docstring::DocStringRef<'a>::equivalent(&self, &K) -> bool
+impl<T, U> core::convert::Into<U> for rstest_bdd::docstring::DocStringRef<'a> where U: core::convert::From<T>
+pub fn rstest_bdd::docstring::DocStringRef<'a>::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd::docstring::DocStringRef<'a> where U: core::convert::Into<T>
+pub type rstest_bdd::docstring::DocStringRef<'a>::Error = core::convert::Infallible
+pub fn rstest_bdd::docstring::DocStringRef<'a>::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd::docstring::DocStringRef<'a> where U: core::convert::TryFrom<T>
+pub type rstest_bdd::docstring::DocStringRef<'a>::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd::docstring::DocStringRef<'a>::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd::docstring::DocStringRef<'a> where T: core::clone::Clone
+pub type rstest_bdd::docstring::DocStringRef<'a>::Owned = T
+pub fn rstest_bdd::docstring::DocStringRef<'a>::clone_into(&self, &mut T)
+pub fn rstest_bdd::docstring::DocStringRef<'a>::to_owned(&self) -> T
+impl<T> core::any::Any for rstest_bdd::docstring::DocStringRef<'a> where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd::docstring::DocStringRef<'a>::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd::docstring::DocStringRef<'a> where T: ?core::marker::Sized
+pub fn rstest_bdd::docstring::DocStringRef<'a>::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd::docstring::DocStringRef<'a> where T: ?core::marker::Sized
+pub fn rstest_bdd::docstring::DocStringRef<'a>::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd::docstring::DocStringRef<'a> where T: core::clone::Clone
+pub unsafe fn rstest_bdd::docstring::DocStringRef<'a>::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd::docstring::DocStringRef<'a>
+pub fn rstest_bdd::docstring::DocStringRef<'a>::from(T) -> T
+impl<T> fluent_bundle::types::AnyEq for rstest_bdd::docstring::DocStringRef<'a> where T: core::any::Any + core::cmp::PartialEq
+pub fn rstest_bdd::docstring::DocStringRef<'a>::as_any(&self) -> &(dyn core::any::Any + 'static)
+pub fn rstest_bdd::docstring::DocStringRef<'a>::equals(&self, &(dyn core::any::Any + 'static)) -> bool
+impl<T> tracing::instrument::Instrument for rstest_bdd::docstring::DocStringRef<'a>
+impl<T> tracing::instrument::WithSubscriber for rstest_bdd::docstring::DocStringRef<'a>
+impl<T> typenum::type_operators::Same for rstest_bdd::docstring::DocStringRef<'a>
+pub type rstest_bdd::docstring::DocStringRef<'a>::Output = T
 pub mod rstest_bdd::execution
 pub use rstest_bdd::execution::RuntimeMode
 pub use rstest_bdd::execution::TestAttributeHint
@@ -608,7 +728,7 @@ impl<T> tracing::instrument::WithSubscriber for rstest_bdd::MissingFixturesDetai
 impl<T> typenum::type_operators::Same for rstest_bdd::MissingFixturesDetails
 pub type rstest_bdd::MissingFixturesDetails::Output = T
 pub struct rstest_bdd::execution::StepExecutionRequest<'a>
-pub rstest_bdd::execution::StepExecutionRequest::docstring: core::option::Option<&'a str>
+pub rstest_bdd::execution::StepExecutionRequest::docstring: core::option::Option<rstest_bdd::docstring::DocStringRef<'a>>
 pub rstest_bdd::execution::StepExecutionRequest::feature_path: &'a str
 pub rstest_bdd::execution::StepExecutionRequest::index: usize
 pub rstest_bdd::execution::StepExecutionRequest::keyword: rstest_bdd_patterns::keyword::StepKeyword
@@ -758,6 +878,11 @@ impl<T> tracing::instrument::WithSubscriber for rstest_bdd::DataTableError
 impl<T> typenum::type_operators::Same for rstest_bdd::DataTableError
 pub type rstest_bdd::DataTableError::Output = T
 #[non_exhaustive] pub enum rstest_bdd::prelude::StepError
+pub rstest_bdd::prelude::StepError::DocStringDecode
+pub rstest_bdd::prelude::StepError::DocStringDecode::decoder: alloc::string::String
+pub rstest_bdd::prelude::StepError::DocStringDecode::function: alloc::string::String
+pub rstest_bdd::prelude::StepError::DocStringDecode::message: alloc::string::String
+pub rstest_bdd::prelude::StepError::DocStringDecode::pattern: alloc::string::String
 pub rstest_bdd::prelude::StepError::ExecutionError
 pub rstest_bdd::prelude::StepError::ExecutionError::function: alloc::string::String
 pub rstest_bdd::prelude::StepError::ExecutionError::message: alloc::string::String
@@ -1372,6 +1497,7 @@ pub fn rstest_bdd::reporting::snapshot() -> alloc::vec::Vec<rstest_bdd::reportin
 pub type rstest_bdd::reporting::ScenarioTags = alloc::sync::Arc<[alloc::string::String]>
 pub mod rstest_bdd::runner
 #[non_exhaustive] pub enum rstest_bdd::runner::FailureKind
+pub rstest_bdd::runner::FailureKind::Argument
 pub rstest_bdd::runner::FailureKind::Assertion
 pub rstest_bdd::runner::FailureKind::MissingFixture
 pub rstest_bdd::runner::FailureKind::Other
@@ -1748,6 +1874,8 @@ impl<T> typenum::type_operators::Same for rstest_bdd::runner::NoHooks
 pub type rstest_bdd::runner::NoHooks::Output = T
 pub struct rstest_bdd::runner::ScenarioFailure
 impl rstest_bdd::runner::ScenarioFailure
+pub fn rstest_bdd::runner::ScenarioFailure::argument_source(&self) -> core::option::Option<&rstest_bdd::runner::SourceLocation>
+pub fn rstest_bdd::runner::ScenarioFailure::diagnostic_source(&self) -> core::option::Option<&rstest_bdd::runner::SourceLocation>
 pub fn rstest_bdd::runner::ScenarioFailure::error(&self) -> core::option::Option<&rstest_bdd::ExecutionError>
 pub const fn rstest_bdd::runner::ScenarioFailure::scenario_line(&self) -> core::option::Option<u32>
 pub fn rstest_bdd::runner::ScenarioFailure::scenario_path(&self) -> &str
@@ -2198,11 +2326,13 @@ pub struct rstest_bdd::runner::StepInvocation
 impl rstest_bdd::runner::StepInvocation
 pub fn rstest_bdd::runner::StepInvocation::at(self, rstest_bdd::runner::SourceLocation) -> Self
 pub fn rstest_bdd::runner::StepInvocation::docstring(&self) -> core::option::Option<&str>
+pub fn rstest_bdd::runner::StepInvocation::docstring_argument(&self) -> core::option::Option<rstest_bdd::docstring::DocStringRef<'_>>
 pub const fn rstest_bdd::runner::StepInvocation::keyword(&self) -> rstest_bdd_patterns::keyword::StepKeyword
 pub fn rstest_bdd::runner::StepInvocation::new(rstest_bdd_patterns::keyword::StepKeyword, impl core::convert::Into<alloc::borrow::Cow<'static, str>>) -> Self
 pub const fn rstest_bdd::runner::StepInvocation::source(&self) -> core::option::Option<&rstest_bdd::runner::SourceLocation>
 pub fn rstest_bdd::runner::StepInvocation::table(&self) -> core::option::Option<&[alloc::vec::Vec<alloc::borrow::Cow<'static, str>>]>
 pub fn rstest_bdd::runner::StepInvocation::text(&self) -> &str
+pub fn rstest_bdd::runner::StepInvocation::with_attributed_docstring(self, rstest_bdd::docstring::DocString) -> Self
 pub fn rstest_bdd::runner::StepInvocation::with_docstring(self, impl core::convert::Into<alloc::borrow::Cow<'static, str>>) -> Self
 pub fn rstest_bdd::runner::StepInvocation::with_table(self, alloc::vec::Vec<alloc::vec::Vec<alloc::borrow::Cow<'static, str>>>) -> Self
 impl core::clone::Clone for rstest_bdd::runner::StepInvocation
@@ -2244,6 +2374,7 @@ impl<T> typenum::type_operators::Same for rstest_bdd::runner::StepInvocation
 pub type rstest_bdd::runner::StepInvocation::Output = T
 pub struct rstest_bdd::runner::StepOutcome
 impl rstest_bdd::runner::StepOutcome
+pub const fn rstest_bdd::runner::StepOutcome::argument_source(&self) -> core::option::Option<&rstest_bdd::runner::SourceLocation>
 pub fn rstest_bdd::runner::StepOutcome::error(&self) -> core::option::Option<&rstest_bdd::ExecutionError>
 pub fn rstest_bdd::runner::StepOutcome::failure_kind(&self) -> core::option::Option<rstest_bdd::runner::FailureKind>
 pub const fn rstest_bdd::runner::StepOutcome::index(&self) -> usize
@@ -2468,7 +2599,7 @@ pub mod rstest_bdd::test_support
 pub fn rstest_bdd::test_support::compiled(&'static str) -> rstest_bdd::StepPattern
 pub fn rstest_bdd::test_support::expect_placeholder_syntax(rstest_bdd::StepPattern) -> rstest_bdd::PlaceholderSyntaxError
 pub fn rstest_bdd::test_support::poll_step_future(rstest_bdd::StepFuture<'_>) -> rstest_bdd::StepExecution
-pub fn rstest_bdd::test_support::sync_to_async(rstest_bdd::StepFn) -> impl for<'ctx, 'fixtures> core::ops::function::FnOnce(&'ctx mut rstest_bdd::StepContext<'fixtures>, &'ctx str, core::option::Option<&'ctx str>, core::option::Option<&'ctx [&'ctx [&'ctx str]]>) -> rstest_bdd::StepFuture<'ctx>
+pub fn rstest_bdd::test_support::sync_to_async(rstest_bdd::StepFn) -> impl for<'ctx, 'fixtures, 'doc> core::ops::function::FnOnce(&'ctx mut rstest_bdd::StepContext<'fixtures>, &'ctx str, core::option::Option<rstest_bdd::docstring::DocStringRef<'doc>>, core::option::Option<&'ctx [&'ctx [&'ctx str]]>) -> rstest_bdd::StepFuture<'ctx>
 pub macro rstest_bdd::assert_scenario_skipped!
 pub macro rstest_bdd::assert_step_err!
 pub macro rstest_bdd::assert_step_ok!
@@ -2765,6 +2896,11 @@ impl<T> tracing::instrument::WithSubscriber for rstest_bdd::PlaceholderError
 impl<T> typenum::type_operators::Same for rstest_bdd::PlaceholderError
 pub type rstest_bdd::PlaceholderError::Output = T
 #[non_exhaustive] pub enum rstest_bdd::StepError
+pub rstest_bdd::StepError::DocStringDecode
+pub rstest_bdd::StepError::DocStringDecode::decoder: alloc::string::String
+pub rstest_bdd::StepError::DocStringDecode::function: alloc::string::String
+pub rstest_bdd::StepError::DocStringDecode::message: alloc::string::String
+pub rstest_bdd::StepError::DocStringDecode::pattern: alloc::string::String
 pub rstest_bdd::StepError::ExecutionError
 pub rstest_bdd::StepError::ExecutionError::function: alloc::string::String
 pub rstest_bdd::StepError::ExecutionError::message: alloc::string::String
@@ -3016,6 +3152,125 @@ impl<T> tracing::instrument::Instrument for rstest_bdd::BypassedScenario<'a>
 impl<T> tracing::instrument::WithSubscriber for rstest_bdd::BypassedScenario<'a>
 impl<T> typenum::type_operators::Same for rstest_bdd::BypassedScenario<'a>
 pub type rstest_bdd::BypassedScenario<'a>::Output = T
+pub struct rstest_bdd::DocString
+impl rstest_bdd::docstring::DocString
+pub fn rstest_bdd::docstring::DocString::as_ref(&self) -> rstest_bdd::docstring::DocStringRef<'_>
+pub fn rstest_bdd::docstring::DocString::at(self, rstest_bdd::runner::SourceLocation) -> Self
+pub fn rstest_bdd::docstring::DocString::content(&self) -> &str
+pub fn rstest_bdd::docstring::DocString::media_type(&self) -> core::option::Option<&str>
+pub fn rstest_bdd::docstring::DocString::new(impl core::convert::Into<alloc::borrow::Cow<'static, str>>) -> Self
+pub const fn rstest_bdd::docstring::DocString::source(&self) -> core::option::Option<&rstest_bdd::runner::SourceLocation>
+pub fn rstest_bdd::docstring::DocString::with_media_type(self, impl core::convert::Into<alloc::borrow::Cow<'static, str>>) -> Self
+impl core::clone::Clone for rstest_bdd::docstring::DocString
+pub fn rstest_bdd::docstring::DocString::clone(&self) -> rstest_bdd::docstring::DocString
+impl core::cmp::Eq for rstest_bdd::docstring::DocString
+impl core::cmp::PartialEq for rstest_bdd::docstring::DocString
+pub fn rstest_bdd::docstring::DocString::eq(&self, &rstest_bdd::docstring::DocString) -> bool
+impl core::fmt::Debug for rstest_bdd::docstring::DocString
+pub fn rstest_bdd::docstring::DocString::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for rstest_bdd::docstring::DocString
+pub fn rstest_bdd::docstring::DocString::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::StructuralPartialEq for rstest_bdd::docstring::DocString
+impl<'a> core::convert::From<&'a rstest_bdd::docstring::DocString> for rstest_bdd::docstring::DocStringRef<'a>
+pub fn rstest_bdd::docstring::DocStringRef<'a>::from(&'a rstest_bdd::docstring::DocString) -> Self
+impl core::marker::Freeze for rstest_bdd::docstring::DocString
+impl core::marker::Send for rstest_bdd::docstring::DocString
+impl core::marker::Sync for rstest_bdd::docstring::DocString
+impl core::marker::Unpin for rstest_bdd::docstring::DocString
+impl core::marker::UnsafeUnpin for rstest_bdd::docstring::DocString
+impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd::docstring::DocString
+impl core::panic::unwind_safe::UnwindSafe for rstest_bdd::docstring::DocString
+impl<Q, K> equivalent::Equivalent<K> for rstest_bdd::docstring::DocString where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
+pub fn rstest_bdd::docstring::DocString::equivalent(&self, &K) -> bool
+impl<T, U> core::convert::Into<U> for rstest_bdd::docstring::DocString where U: core::convert::From<T>
+pub fn rstest_bdd::docstring::DocString::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd::docstring::DocString where U: core::convert::Into<T>
+pub type rstest_bdd::docstring::DocString::Error = core::convert::Infallible
+pub fn rstest_bdd::docstring::DocString::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd::docstring::DocString where U: core::convert::TryFrom<T>
+pub type rstest_bdd::docstring::DocString::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd::docstring::DocString::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd::docstring::DocString where T: core::clone::Clone
+pub type rstest_bdd::docstring::DocString::Owned = T
+pub fn rstest_bdd::docstring::DocString::clone_into(&self, &mut T)
+pub fn rstest_bdd::docstring::DocString::to_owned(&self) -> T
+impl<T> core::any::Any for rstest_bdd::docstring::DocString where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd::docstring::DocString::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd::docstring::DocString where T: ?core::marker::Sized
+pub fn rstest_bdd::docstring::DocString::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd::docstring::DocString where T: ?core::marker::Sized
+pub fn rstest_bdd::docstring::DocString::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd::docstring::DocString where T: core::clone::Clone
+pub unsafe fn rstest_bdd::docstring::DocString::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd::docstring::DocString
+pub fn rstest_bdd::docstring::DocString::from(T) -> T
+impl<T> fluent_bundle::types::AnyEq for rstest_bdd::docstring::DocString where T: core::any::Any + core::cmp::PartialEq
+pub fn rstest_bdd::docstring::DocString::as_any(&self) -> &(dyn core::any::Any + 'static)
+pub fn rstest_bdd::docstring::DocString::equals(&self, &(dyn core::any::Any + 'static)) -> bool
+impl<T> tracing::instrument::Instrument for rstest_bdd::docstring::DocString
+impl<T> tracing::instrument::WithSubscriber for rstest_bdd::docstring::DocString
+impl<T> typenum::type_operators::Same for rstest_bdd::docstring::DocString
+pub type rstest_bdd::docstring::DocString::Output = T
+pub struct rstest_bdd::DocStringRef<'a>
+impl<'a> rstest_bdd::docstring::DocStringRef<'a>
+pub const fn rstest_bdd::docstring::DocStringRef<'a>::at(self, &'a rstest_bdd::runner::SourceLocation) -> Self
+pub const fn rstest_bdd::docstring::DocStringRef<'a>::content(&self) -> &'a str
+pub const fn rstest_bdd::docstring::DocStringRef<'a>::media_type(&self) -> core::option::Option<&'a str>
+pub const fn rstest_bdd::docstring::DocStringRef<'a>::new(&'a str) -> Self
+pub const fn rstest_bdd::docstring::DocStringRef<'a>::source(&self) -> core::option::Option<&'a rstest_bdd::runner::SourceLocation>
+pub fn rstest_bdd::docstring::DocStringRef<'a>::to_owned(&self) -> rstest_bdd::docstring::DocString
+pub const fn rstest_bdd::docstring::DocStringRef<'a>::with_media_type(self, &'a str) -> Self
+impl<'a> core::clone::Clone for rstest_bdd::docstring::DocStringRef<'a>
+pub fn rstest_bdd::docstring::DocStringRef<'a>::clone(&self) -> rstest_bdd::docstring::DocStringRef<'a>
+impl<'a> core::cmp::Eq for rstest_bdd::docstring::DocStringRef<'a>
+impl<'a> core::cmp::PartialEq for rstest_bdd::docstring::DocStringRef<'a>
+pub fn rstest_bdd::docstring::DocStringRef<'a>::eq(&self, &rstest_bdd::docstring::DocStringRef<'a>) -> bool
+impl<'a> core::convert::From<&'a rstest_bdd::docstring::DocString> for rstest_bdd::docstring::DocStringRef<'a>
+pub fn rstest_bdd::docstring::DocStringRef<'a>::from(&'a rstest_bdd::docstring::DocString) -> Self
+impl<'a> core::fmt::Debug for rstest_bdd::docstring::DocStringRef<'a>
+pub fn rstest_bdd::docstring::DocStringRef<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::hash::Hash for rstest_bdd::docstring::DocStringRef<'a>
+pub fn rstest_bdd::docstring::DocStringRef<'a>::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl<'a> core::marker::Copy for rstest_bdd::docstring::DocStringRef<'a>
+impl<'a> core::marker::StructuralPartialEq for rstest_bdd::docstring::DocStringRef<'a>
+impl<'a> core::marker::Freeze for rstest_bdd::docstring::DocStringRef<'a>
+impl<'a> core::marker::Send for rstest_bdd::docstring::DocStringRef<'a>
+impl<'a> core::marker::Sync for rstest_bdd::docstring::DocStringRef<'a>
+impl<'a> core::marker::Unpin for rstest_bdd::docstring::DocStringRef<'a>
+impl<'a> core::marker::UnsafeUnpin for rstest_bdd::docstring::DocStringRef<'a>
+impl<'a> core::panic::unwind_safe::RefUnwindSafe for rstest_bdd::docstring::DocStringRef<'a>
+impl<'a> core::panic::unwind_safe::UnwindSafe for rstest_bdd::docstring::DocStringRef<'a>
+impl<Q, K> equivalent::Equivalent<K> for rstest_bdd::docstring::DocStringRef<'a> where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
+pub fn rstest_bdd::docstring::DocStringRef<'a>::equivalent(&self, &K) -> bool
+impl<T, U> core::convert::Into<U> for rstest_bdd::docstring::DocStringRef<'a> where U: core::convert::From<T>
+pub fn rstest_bdd::docstring::DocStringRef<'a>::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd::docstring::DocStringRef<'a> where U: core::convert::Into<T>
+pub type rstest_bdd::docstring::DocStringRef<'a>::Error = core::convert::Infallible
+pub fn rstest_bdd::docstring::DocStringRef<'a>::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd::docstring::DocStringRef<'a> where U: core::convert::TryFrom<T>
+pub type rstest_bdd::docstring::DocStringRef<'a>::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd::docstring::DocStringRef<'a>::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd::docstring::DocStringRef<'a> where T: core::clone::Clone
+pub type rstest_bdd::docstring::DocStringRef<'a>::Owned = T
+pub fn rstest_bdd::docstring::DocStringRef<'a>::clone_into(&self, &mut T)
+pub fn rstest_bdd::docstring::DocStringRef<'a>::to_owned(&self) -> T
+impl<T> core::any::Any for rstest_bdd::docstring::DocStringRef<'a> where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd::docstring::DocStringRef<'a>::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd::docstring::DocStringRef<'a> where T: ?core::marker::Sized
+pub fn rstest_bdd::docstring::DocStringRef<'a>::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd::docstring::DocStringRef<'a> where T: ?core::marker::Sized
+pub fn rstest_bdd::docstring::DocStringRef<'a>::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd::docstring::DocStringRef<'a> where T: core::clone::Clone
+pub unsafe fn rstest_bdd::docstring::DocStringRef<'a>::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd::docstring::DocStringRef<'a>
+pub fn rstest_bdd::docstring::DocStringRef<'a>::from(T) -> T
+impl<T> fluent_bundle::types::AnyEq for rstest_bdd::docstring::DocStringRef<'a> where T: core::any::Any + core::cmp::PartialEq
+pub fn rstest_bdd::docstring::DocStringRef<'a>::as_any(&self) -> &(dyn core::any::Any + 'static)
+pub fn rstest_bdd::docstring::DocStringRef<'a>::equals(&self, &(dyn core::any::Any + 'static)) -> bool
+impl<T> tracing::instrument::Instrument for rstest_bdd::docstring::DocStringRef<'a>
+impl<T> tracing::instrument::WithSubscriber for rstest_bdd::docstring::DocStringRef<'a>
+impl<T> typenum::type_operators::Same for rstest_bdd::docstring::DocStringRef<'a>
+pub type rstest_bdd::docstring::DocStringRef<'a>::Output = T
 pub struct rstest_bdd::FixtureRef<'a, T>(_)
 impl<'a, T> rstest_bdd::FixtureRef<'a, T>
 pub fn rstest_bdd::FixtureRef<'a, T>::value(&self) -> &T
@@ -4196,10 +4451,10 @@ pub fn rstest_bdd::lookup_step_with_metadata(rstest_bdd_patterns::keyword::StepK
 pub fn rstest_bdd::record_bypassed_steps<'a, I>(rstest_bdd::BypassedScenario<'_>, I) where I: core::iter::traits::collect::IntoIterator<Item = (rstest_bdd_patterns::keyword::StepKeyword, &'a str)>
 pub fn rstest_bdd::skipped<T>(impl core::convert::Into<alloc::string::String>) -> rstest_bdd::StepResult<T>
 pub fn rstest_bdd::unused_steps() -> alloc::vec::Vec<&'static rstest_bdd::Step>
-pub type rstest_bdd::AsyncStepFn = for<'ctx, 'fixtures> fn(&'ctx mut rstest_bdd::StepContext<'fixtures>, &'ctx str, core::option::Option<&'ctx str>, core::option::Option<&'ctx [&'ctx [&'ctx str]]>) -> rstest_bdd::StepFuture<'ctx>
+pub type rstest_bdd::AsyncStepFn = for<'ctx, 'fixtures> fn(&'ctx mut rstest_bdd::StepContext<'fixtures>, &'ctx str, core::option::Option<rstest_bdd::docstring::DocStringRef<'ctx>>, core::option::Option<&'ctx [&'ctx [&'ctx str]]>) -> rstest_bdd::StepFuture<'ctx>
 pub type rstest_bdd::StepCtx<'ctx, 'fixtures> = &'ctx mut rstest_bdd::StepContext<'fixtures>
-pub type rstest_bdd::StepDoc<'ctx> = core::option::Option<&'ctx str>
-pub type rstest_bdd::StepFn = for<'a> fn(&mut rstest_bdd::StepContext<'a>, &str, core::option::Option<&str>, core::option::Option<&[&[&str]]>) -> core::result::Result<rstest_bdd::StepExecution, rstest_bdd::StepError>
+pub type rstest_bdd::StepDoc<'ctx> = core::option::Option<rstest_bdd::docstring::DocStringRef<'ctx>>
+pub type rstest_bdd::StepFn = for<'a, 'doc> fn(&mut rstest_bdd::StepContext<'a>, &str, core::option::Option<rstest_bdd::docstring::DocStringRef<'doc>>, core::option::Option<&[&[&str]]>) -> core::result::Result<rstest_bdd::StepExecution, rstest_bdd::StepError>
 pub type rstest_bdd::StepFuture<'a> = core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::result::Result<rstest_bdd::StepExecution, rstest_bdd::StepError>> + 'a)>>
 pub type rstest_bdd::StepResult<T, E> = core::result::Result<T, E>
 pub type rstest_bdd::StepTable<'ctx> = core::option::Option<&'ctx [&'ctx [&'ctx str]]>

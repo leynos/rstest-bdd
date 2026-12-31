@@ -685,14 +685,15 @@ macro has a distinct role in the compile-time orchestration of the BDD tests.
 
 - Doc strings: A multi-line text block immediately following a step is
   exposed to the step function through an optional `docstring` parameter of type
-  `String`. The runner passes the raw block to the wrapper as `Option<&str>`,
-  and the wrapper clones it into an owned `String` before calling the step
-  function. As with data tables, the parameter must use this exact name and
-  concrete type for detection. The wrapper fails at runtime if the docstring is
-  absent. A data table must precede any docstring parameter, and feature files
-  may delimit the block using either triple double-quotes or triple backticks.
-  Section 2.8 specifies the proposed extension for attributed DocStrings and
-  caller-provided decoding; its APIs are not yet implemented.
+  `String`. The runner passes the raw block to the wrapper as
+  `Option<DocStringRef<'_>>`, and the wrapper clones its content into an owned
+  `String` before calling the step function. As with data tables, the parameter
+  must use this exact name and concrete type for detection. The wrapper fails
+  at runtime if the docstring is absent. A data table must precede any docstring
+  parameter, and feature files may delimit the block using either triple
+  double-quotes or triple backticks. Section 2.8 specifies the attributed
+  DocString and caller-provided decoding extension, implemented by the
+  `#[docstring]` and `#[docstring(with = decode)]` markers.
 
 Macro attribute expansion relies on `rstest-bdd-macros::MacroPattern` to
 compile and cache regular expressions during macro execution. The helper
@@ -2934,9 +2935,9 @@ Update both the current generated execution path and the parser-neutral runner.
 Macro migration under roadmap 13.2.1 must then preserve this same contract;
 attributed DocStrings do not require that migration to finish first.
 
-This is a source-breaking change for direct low-level callers. Existing
-function aliases, public registry fields, and registration macros expose
-`Option<&str>` today. The implementation must use a declared breaking release,
+This is a source-breaking change for direct low-level callers. Earlier
+releases exposed `Option<&str>` through the function aliases, public registry
+fields, and registration macros. The implementation must use a declared breaking release,
 coordinate workspace crate versions, and provide migration examples that project
 `document.content()` where handlers previously consumed a string. Do not
 conceal the change with ambient `StepContext` metadata or parallel
@@ -4062,8 +4063,9 @@ the wrapper will run the conversion after materializing the nested vectors. The
 `datatable::Rows<T>` path will map any `DataTableError` into `StepError`,
 preserving formatted row and column context.
 
-The runner forwards the raw doc string as `Option<&str>` and the wrapper
-converts it into an owned `String` before invoking the step function. The
+The runner forwards the raw doc string as `Option<DocStringRef<'_>>` and the
+wrapper converts its content into an owned `String` before invoking the step
+function. The
 sequence below summarizes how the runner locates and executes steps when
 placeholders are present:
 
