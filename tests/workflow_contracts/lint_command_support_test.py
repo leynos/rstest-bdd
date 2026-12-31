@@ -1,0 +1,42 @@
+"""Regression cases for executable shell constructs in the lint command matcher."""
+
+import pytest
+from lint_command_support import direct_make_commands
+
+_LINT = "make lint"
+_TYPECHECK = "make typecheck"
+
+
+@pytest.mark.parametrize(
+    ("script", "expected"),
+    [
+        ("printf 'start\\n'; { make lint; }", [_LINT]),
+        ("if true; then { make typecheck; }; fi", [_TYPECHECK]),
+        ('result="$(make typecheck)"', [_TYPECHECK]),
+        ('echo "make typecheck"', []),
+        ('echo "make lint $(true)"', []),
+        ("result=`make typecheck`", [_TYPECHECK]),
+        ('echo "`make lint`"', [_LINT]),
+        ("cat <<EOF\n$(make lint)\nEOF\n", [_LINT]),
+        ("cat <<'EOF'\n$(make lint)\nEOF\n", []),
+        ("cat <<EOF\n\\$(make lint)\nEOF\n", []),
+        ("cat <<EOF\n$(\nmake lint\n)\nEOF\n", [_LINT]),
+        ("cat <<EOF\n`make lint`\nEOF\n", [_LINT]),
+        ("cat <<'EOF'\n`make lint`\nEOF\n", []),
+        ("echo '{make lint}'", []),
+        ("{make lint;}", []),
+    ],
+)
+def test_paid_job_command_matcher_handles_executable_shell_constructs(
+    script: str, expected: list[str]
+) -> None:
+    """Brace groups and substitutions stay visible while quoted data is ignored.
+
+    Parameters
+    ----------
+    script : str
+        Shell script text to scan.
+    expected : list[str]
+        Forbidden ``make`` commands the script should yield.
+    """
+    assert direct_make_commands(script) == expected, script

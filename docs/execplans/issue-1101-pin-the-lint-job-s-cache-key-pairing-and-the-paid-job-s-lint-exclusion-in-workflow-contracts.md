@@ -14,7 +14,9 @@ Strengthen `tests/workflow_contracts/lint_job_test.py` so:
 
 ## Scope
 
-- Modify only `tests/workflow_contracts/lint_job_test.py` for implementation.
+- Implement the workflow contracts in `tests/workflow_contracts/`, keeping
+  the shell matcher in focused support modules if a module would exceed the
+  repository's 400-line limit.
 - Do not mutate `.github/workflows/ci.yml` in the committed diff.
 - Verify each regression against disposable workflow mutations, requiring the
   intended assertion to fail.
@@ -78,3 +80,10 @@ make check-fmt
   retention across continuations. The matcher now lives in
   `tests/workflow_contracts/lint_command_support.py` so the test module stays
   below 400 lines.
+- Assessment follow-up: the issue and ExecPlan reviews found three shell
+  constructs that keep `make lint` or `make typecheck` executable while hiding
+  them from the matcher. Added brace-group boundaries; executable `$(...)` and
+  backtick substitutions in double-quoted text and unquoted heredocs; and
+  regression tests separating those from quoted diagnostics and quoted
+  heredocs. Moved substitution parsing to `lint_command_substitutions.py` so
+  both support modules stay below 400 lines and above CodeScene 9.00.

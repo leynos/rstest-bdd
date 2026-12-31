@@ -10,9 +10,15 @@ then matches complete ``make`` target words at command boundaries.
 
 import re
 
-_QUOTED = re.compile(r"""(?s)'(?:[^']*)'|"(?:\\.|[^"\\])*" """.strip())
+from lint_command_substitutions import (
+    QUOTED,
+    backtick_end,
+    neutralize_quotes,
+    substitution_forms,
+)
+
 _FORBIDDEN = re.compile(
-    r"(?m)(?:^|[;&|()\n])[ \t]*"
+    r"(?m)(?:^|[;&|()`\n]|\{[\s])[ \t]*"
     r"(?:(?:if|then|elif|else|do|while|until|!|[A-Za-z_]\w*=[^\s;&|()<>]*)[ \t]+)*"
     r"make[ \t]+(lint|typecheck)(?=$|[\s;&|()<>])"
 )
@@ -170,6 +176,7 @@ class _Scanner:
         self._index = 0
         self._out: list[str] = []
         self._pending: list[tuple[str, bool, bool]] = []
+        self._body: list[str] = []
         self._quote = ""
         self._at_start = True
         self._word_start = True
@@ -184,6 +191,10 @@ class _Scanner:
                 self._consume_quoted()
             else:
                 self._consume_unquoted()
+        if self._body:
+            self._out.append(
+                substitution_forms("\n".join(self._body), _neutralize_inner)
+            )
         return "".join(self._out)
 
     def _consume_body(self) -> None:
@@ -191,8 +202,16 @@ class _Scanner:
         delimiter, tabs, quoted = self._pending[0]
         content, index, count = _body_chunk(self._script, self._index, quoted=quoted)
         self._index = index
-        if (content.lstrip("\t") if tabs else content) == delimiter:
+        closed = (content.lstrip("\t") if tabs else content) == delimiter
+        if closed:
             self._pending.pop(0)
+            if not quoted:
+                self._out.append(
+                    substitution_forms("\n".join(self._body), _neutralize_inner)
+                )
+            self._body.clear()
+        elif not quoted:
+            self._body.append(content)
         self._out.append("\n" * count)
         self._at_start = self._word_start = True
 
@@ -254,15 +273,36 @@ class _Scanner:
     def _consume_unquoted(self) -> None:
         """Consume one character in unquoted executable shell text."""
         char = self._script[self._index]
-        if char == "$" and self._script.startswith("$((", self._index):
-            self._consume_arithmetic()
-            return
-        if char == "<" and self._consume_heredoc():
-            return
-        if char == "#" and self._word_start:
-            self._consume_comment()
+        if self._consume_special(char):
             return
         self._consume_quoted_or_escaped(char)
+
+    def _consume_special(self, char: str) -> bool:
+        """Consume a construct that needs scanning before ordinary text."""
+        if char == "$" and self._script.startswith("$((", self._index):
+            self._consume_arithmetic()
+            return True
+        if char == "#" and self._word_start:
+            self._consume_comment()
+            return True
+        return self._consume_substitution_or_heredoc(char)
+
+    def _consume_substitution_or_heredoc(self, char: str) -> bool:
+        """Consume a backtick substitution or a heredoc opener."""
+        if char == "`" and self._consume_backticks():
+            return True
+        return char == "<" and self._consume_heredoc()
+
+    def _consume_backticks(self) -> bool:
+        """Consume an unquoted backtick command substitution."""
+        end = backtick_end(self._script, self._index + 1)
+        if end == -1:
+            return False
+        body = self._script[self._index + 1 : end]
+        self._out.append(f"({_neutralize_inner(body)})")
+        self._index = end + 1
+        self._at_start = self._word_start = False
+        return True
 
     def _consume_heredoc(self) -> bool:
         """Consume a heredoc opener when *self._index* starts one."""
@@ -291,10 +331,17 @@ class _Scanner:
         self._word_start = char in _WORD_STOP
 
 
-def _neutralize_quotes(match: re.Match[str]) -> str:
-    """Keep quoted command words, blanking quoted text."""
-    value = match.group(0)[1:-1]
-    return value if value in _TARGETS else "_"
+def _neutralize_inner(text: str) -> str:
+    """Blank quotes and comments in an executable fragment."""
+    return _neutralize_text(_Scanner(text).strip())
+
+
+def _neutralize_text(text: str) -> str:
+    """Neutralize quoted spans in an already-scanned fragment."""
+    return QUOTED.sub(
+        lambda match: neutralize_quotes(match, _neutralize_inner, _TARGETS),
+        text,
+    )
 
 
 def direct_make_commands(script: str) -> list[str]:
@@ -310,5 +357,5 @@ def direct_make_commands(script: str) -> list[str]:
     list[str]
         Each forbidden command found, such as ``make lint``.
     """
-    text = _QUOTED.sub(_neutralize_quotes, _Scanner(script).strip())
+    text = _neutralize_text(_Scanner(script).strip())
     return [f"make {target}" for target in _FORBIDDEN.findall(text)]
