@@ -92,7 +92,11 @@ fn overlapping_literal_and_typed_definitions_resolve_by_score() {
     let typed = look(scope, StepKeyword::Given, TYPED_STEP)
         .expect("typed lookup is unambiguous")
         .expect("typed definition exists");
-    assert_eq!(typed.pattern.as_str(), "scoped parity {n:u32} value");
+    assert_eq!(
+        typed.pattern.as_str(),
+        "scoped parity {n:u32} value",
+        "scoped typed pattern must win the specific lookup"
+    );
     assert!(
         TYPED_CALLED.load(Ordering::SeqCst) == 0,
         "pure lookups never execute"
@@ -105,13 +109,24 @@ fn overlapping_literal_and_typed_definitions_resolve_by_score() {
     )
     .expect("generic lookup is unambiguous")
     .expect("generic definition exists");
-    assert_eq!(over_generic.pattern.as_str(), "scoped parity {item}");
-    assert!(over_generic.pattern.as_str() != typed.pattern.as_str());
+    assert_eq!(
+        over_generic.pattern.as_str(),
+        "scoped parity {item}",
+        "global generic pattern must resolve in the global library"
+    );
+    assert!(
+        over_generic.pattern.as_str() != typed.pattern.as_str(),
+        "the global and scoped winners must be distinct definitions"
+    );
 
     let literal = look(scope, StepKeyword::Given, EXACT_STEP)
         .expect("literal lookup is unambiguous")
         .expect("literal definitions exist");
-    assert_eq!(literal.pattern.as_str(), EXACT_STEP);
+    assert_eq!(
+        literal.pattern.as_str(),
+        EXACT_STEP,
+        "raw exact literal must win the exact-phrase lookup"
+    );
     assert!(
         literal.module_path.ends_with("::scoped_parity_accounts"),
         "the unique account literal wins over the generic pattern"
@@ -142,11 +157,13 @@ fn repeated_library_reference_is_idempotent_for_unique_and_tied_lookups() {
     let repeated = look(repeated_scope, StepKeyword::Given, EXACT_STEP).expect("unambiguous");
     assert_eq!(
         single.map(|step| step.pattern.as_str()),
-        repeated.map(|step| step.pattern.as_str())
+        repeated.map(|step| step.pattern.as_str()),
+        "repeating a library must not change the winning pattern"
     );
     assert_eq!(
         single.map(|step| step.module_path),
-        repeated.map(|step| step.module_path)
+        repeated.map(|step| step.module_path),
+        "repeating a library must not change the winning module"
     );
 
     let tied_single = look(single_scope, StepKeyword::Given, TIE_STEP).expect_err("tied");
@@ -185,7 +202,11 @@ fn tie_diagnostics_list_every_candidate_canonically() {
         TIE_STEP,
     )
     .expect_err("the same spelling in two libraries ties");
-    assert_eq!(first.candidates.len(), 2);
+    assert_eq!(
+        first.candidates.len(),
+        2,
+        "the tie must retain both candidate definitions"
+    );
     let candidates_of = |error: &rstest_bdd::StepLookupError| {
         error
             .candidates
@@ -254,7 +275,11 @@ fn executing_a_scoped_step_marks_only_the_winning_definition_used() {
     let step = look(scope, StepKeyword::Given, EXACT_STEP)
         .expect("literal lookup is unambiguous")
         .expect("literal definitions exist");
-    assert_eq!(step.pattern.as_str(), EXACT_STEP);
+    assert_eq!(
+        step.pattern.as_str(),
+        EXACT_STEP,
+        "execution fixture must select the exact literal definition"
+    );
     let request = StepExecutionRequest {
         scope,
         index: 0,
