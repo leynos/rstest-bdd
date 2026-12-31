@@ -172,10 +172,13 @@ fn run_libtest(
     if let Some(label) = failure_label {
         command.env(FAILURE_MARKER, label);
     }
-    let capture = nested_cargo::run_bounded_capture(&mut command, CHILD_RUN_TIMEOUT, usize::MAX)
-        .unwrap_or_else(|error| {
-            panic!("the test binary should start and finish within {CHILD_RUN_TIMEOUT:?}: {error}")
-        });
+    let capture =
+        match nested_cargo::run_bounded_capture(&mut command, CHILD_RUN_TIMEOUT, usize::MAX) {
+            Ok(capture) => capture,
+            Err(error) => panic!(
+                "the test binary should start and finish within {CHILD_RUN_TIMEOUT:?}: {error}"
+            ),
+        };
     let child = capture.child();
     assert!(
         child.exit_status().is_some(),

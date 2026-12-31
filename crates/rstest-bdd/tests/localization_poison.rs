@@ -81,9 +81,12 @@ fn spawn_child(qualified_test: &str) -> ProcessCapture {
         .args(["--exact", libtest_name(qualified_test), "--nocapture"])
         .env(CHILD_MARKER, "1")
         .env_remove("RUST_BACKTRACE");
-    run_bounded_capture(&mut child, CHILD_TIMEOUT, usize::MAX).unwrap_or_else(|error| {
-        panic!("the isolated localization child should complete within its bound: {error}")
-    })
+    match run_bounded_capture(&mut child, CHILD_TIMEOUT, usize::MAX) {
+        Ok(capture) => capture,
+        Err(error) => {
+            panic!("the isolated localization child should complete within its bound: {error}")
+        }
+    }
 }
 
 /// Render a fallible localization result as a stable report token.

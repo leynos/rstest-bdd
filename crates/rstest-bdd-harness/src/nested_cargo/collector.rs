@@ -242,6 +242,11 @@ enum ReadEvent<'a> {
     Error(io::Error),
 }
 
+/// Whether the observation arrived no later than the collection cutoff.
+fn is_timely(cutoff: Option<Instant>, now: Instant) -> bool {
+    cutoff.is_none_or(|deadline| now <= deadline)
+}
+
 /// Publish one read observation, stamping terminal events against the cutoff.
 fn publish(shared: &Arc<Shared>, kind: StreamKind, event: ReadEvent<'_>) {
     let mut state = shared.lock(kind);
@@ -264,23 +269,26 @@ fn publish(shared: &Arc<Shared>, kind: StreamKind, event: ReadEvent<'_>) {
             shared.condvar.notify_all();
         }
         ReadEvent::Eof => {
-            let timely = cutoff.is_none_or(|deadline| now <= deadline);
-            state.retention.finish_eof(timely);
+            state.retention.finish_eof(is_timely(cutoff, now));
             state.terminal = Some(state.retention.terminal().unwrap_or(Terminal::Deadline));
             shared.condvar.notify_all();
         }
         ReadEvent::Error(error) => {
-            let timely = cutoff.is_none_or(|deadline| now <= deadline);
-            if timely {
-                state.retention.finish_read_error();
-                state.terminal = Some(Terminal::ReadError);
-                state.read_error = Some(error);
-            } else {
-                state.retention.finish_deadline();
-                state.terminal = Some(Terminal::Deadline);
-            }
+            publish_error(&mut state, error, is_timely(cutoff, now));
             shared.condvar.notify_all();
         }
+    }
+}
+
+/// Record a read error as a read-error or deadline terminal, according to timeliness.
+fn publish_error(state: &mut StreamState, error: io::Error, is_timely: bool) {
+    if is_timely {
+        state.retention.finish_read_error();
+        state.terminal = Some(Terminal::ReadError);
+        state.read_error = Some(error);
+    } else {
+        state.retention.finish_deadline();
+        state.terminal = Some(Terminal::Deadline);
     }
 }
 
