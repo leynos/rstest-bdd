@@ -211,6 +211,8 @@ fn a_link_chain_counts_the_stamp_link_itself_against_the_bound() -> io::Result<(
         within_target,
         "the operating system resolves a stamp link followed by 39 further links"
     );
+    input_hash(std::slice::from_ref(&within_stamp))
+        .expect("a stamp link followed by 39 further links must hash its target");
 
     let (_, beyond_stamp) = stamp_over_chain(&root, "beyond", 40)?;
 

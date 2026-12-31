@@ -39,10 +39,11 @@ mod resolver;
 // identity query are children so no file crosses the line budget on its own.
 pub(super) use identity::{DirectoryIdentity, directory_identity};
 #[cfg(windows)]
+pub(super) use resolver::canonical_path_requiring_directory;
+#[cfg(windows)]
 pub(super) use resolver::volume_root;
 pub(super) use resolver::{
     canonical_path,
-    canonical_path_requiring_directory,
     exists_error,
     link_traversed,
     loop_error,

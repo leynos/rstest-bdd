@@ -69,16 +69,10 @@ fn canonical_path_counting(path: &Path, traversals: &mut usize) -> io::Result<Pa
     Resolver::new(path, traversals)?.resolve()
 }
 
-/// Resolve `path` to its canonical location and report whether it named a
-/// directory by its spelling.
-///
-/// The resolved path is [`canonical_path_counting`]'s answer. The flag says
-/// the target, or a final link target in its chain, ended in a trailing
-/// separator (or, on Unix, a final `.`), so a caller that resolves the
-/// directory to a name below its parent must keep requiring a directory when
-/// it opens that name. The flag is read after the whole chain has been walked,
-/// because following a final link can set it. `traversals` is the caller's
-/// running count of links already followed, the target's own link included.
+/// Resolve a link target to its canonical location and report whether the
+/// target or a final link in its chain ended in a trailing separator (or, on
+/// Unix, a final `.`). `traversals` carries the caller's running link count.
+#[cfg(any(windows, test))]
 pub(in crate::nested_cargo::preparation) fn canonical_path_requiring_directory(
     path: &Path,
     traversals: &mut usize,

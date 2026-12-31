@@ -139,35 +139,36 @@ pub(super) fn resolve_root_relative(
 ///
 /// The baseline resolved such a target with the operating system's own rules
 /// and then opened it; that position is the link's own meaning rather than the
-/// listing directory's, and the authority boundary owns that expansion. When
-/// `directory_target` is [`DirectoryTarget::Named`] the target is named below
-/// its open parent instead of opened, carrying the spelling's directory
-/// requirement (a trailing separator, or on Unix a final `.`) into that read.
-/// On Unix a named target walks from its volume root through the same
-/// handle-bound walk, so a final `.` keeps the search check it performs.
+/// listing directory's, and the authority boundary owns that expansion. On
+/// Unix every rooted target walks from its volume root through the same
+/// handle-bound walk as a relative target, so a final `.` keeps the search
+/// check it performs for opened and named targets alike. On Windows the
+/// authority resolver canonicalizes the target; a named target is named below
+/// its open parent, carrying the spelling's directory requirement (a trailing
+/// separator) into that read.
 pub(super) fn resolve_rooted(
     target: &Path,
     traversals: &mut usize,
     directory_target: DirectoryTarget,
 ) -> io::Result<Target> {
     #[cfg(unix)]
-    if matches!(directory_target, DirectoryTarget::Named) {
-        // A named read must preserve the search check a final `.` performs
-        // through symbolic-link targets as well, so it walks from the volume
-        // root through the shared handle-bound walk. The authority expansion
-        // still decides where the root is.
+    {
         let policy = FinalPolicy::for_target(target, directory_target);
-        return resolve_from_root(target, traversals, policy);
+        resolve_from_root(target, traversals, policy)
     }
-    let (resolved, requires_directory) =
-        authority::canonical_path_requiring_directory(target, traversals)?;
-    match directory_target {
-        DirectoryTarget::Opened => opened_rooted(&resolved),
-        DirectoryTarget::Named => named_rooted(&resolved, requires_directory),
+    #[cfg(not(unix))]
+    {
+        let (resolved, requires_directory) =
+            authority::canonical_path_requiring_directory(target, traversals)?;
+        match directory_target {
+            DirectoryTarget::Opened => opened_rooted(&resolved),
+            DirectoryTarget::Named => named_rooted(&resolved, requires_directory),
+        }
     }
 }
 
 /// Open an already-canonicalized rooted target, naming a file below its parent.
+#[cfg(not(unix))]
 fn opened_rooted(resolved: &Path) -> io::Result<Target> {
     match authority::open_dir(resolved) {
         Ok(directory) => Ok(Target::Directory(directory)),
@@ -186,9 +187,10 @@ fn opened_rooted(resolved: &Path) -> io::Result<Target> {
 /// Name an already-canonicalized rooted target below its open parent.
 ///
 /// A filesystem root has no final component, so it stays an opened directory.
-/// `requires_directory` keeps a trailing-separator or final-`.` requirement
-/// from the target's spelling, so a named read still refuses a regular file
-/// that replaced the directory after resolution.
+/// `requires_directory` keeps a trailing-separator requirement from the
+/// target's spelling, so a named read still refuses a regular file that
+/// replaced the directory after resolution.
+#[cfg(not(unix))]
 fn named_rooted(resolved: &Path, requires_directory: bool) -> io::Result<Target> {
     match authority::open_parent(resolved) {
         Ok((parent, name)) => Ok(Target::Entry {
@@ -205,9 +207,9 @@ fn named_rooted(resolved: &Path, requires_directory: bool) -> io::Result<Target>
 
 /// Resolve a rooted target by walking from its volume root through handles.
 ///
-/// A named read routes here on Unix so a final `.` keeps its search check
-/// through every symbolic link in the target, exactly as a relative target
-/// does. The authority boundary supplies the volume root and its expansion.
+/// Every rooted target routes here on Unix so a final `.` keeps its search
+/// check through every symbolic link in the target, exactly as a relative
+/// target does. The authority boundary supplies the volume root.
 ///
 /// # Errors
 ///

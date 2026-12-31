@@ -17,16 +17,15 @@
 //! logical path.
 //!
 //! A link whose target is rooted or absolute has no position relative to the
-//! listing directory: its meaning is the path itself, which is what Cargo reads
-//! at build time. Absolute targets are routed through the authority boundary
-//! unchanged, exactly as the baseline resolved them. A relative chain that
-//! reaches an absolute link re-anchors at that link's volume root for the same
-//! reason. On Windows a target with a root and no drive prefix (`\foo`) is a
-//! root-relative link: it is anchored at the root of the volume containing the
-//! link, read from the open handle's own path rather than the process's drive,
-//! both for a top-level target and for a link reached inside a chain. A target
-//! with a drive prefix but no root (`C:foo`) is routed with the rooted forms
-//! and expanded by [`std::path::absolute`], as the baseline resolved it.
+//! listing directory: its meaning is the path itself, which is what Cargo reads.
+//! On Unix every rooted target walks from its volume root through the same
+//! handle-bound walk, so a final `.` keeps its search check for opened and
+//! named targets alike; on Windows the authority boundary canonicalizes the
+//! target and opens or names it below its parent. A relative chain reaching an
+//! absolute link re-anchors at that root. A Windows target with a root and no
+//! drive prefix (`\foo`) anchors at the root of the listing's volume, read from
+//! that handle, not the process drive; one with a drive prefix but no root
+//! (`C:foo`) is expanded by [`std::path::absolute`], as the baseline did.
 //!
 //! Every failure propagates as the operating system reports it; there is no
 //! logical-path fallback, so a target that cannot be bound is refused rather
@@ -380,11 +379,11 @@ fn finish_directory(current: Dir, component: &OsStr, policy: FinalPolicy) -> io:
 ///
 /// Opening a capability does not search the directory, so a readable but
 /// non-searchable `locked` would be accepted for `locked/.` or a rooted target
-/// ending in `.`. Listing through the handle searches it without reopening a
-/// replaceable name and reports `EACCES` when search is denied, as the path
-/// walk does. Windows cancels `.`; errors are the operating system's.
+/// ending in `.`. Asking the handle for `.`, without reopening a replaceable
+/// name, requires search permission only and reports `EACCES` when search is
+/// denied, as the path walk does. Windows cancels `.`.
 #[cfg(unix)]
-fn search_through(directory: &Dir) -> io::Result<()> { directory.entries().map(drop) }
+fn search_through(directory: &Dir) -> io::Result<()> { directory.metadata(".").map(drop) }
 
 /// Windows performs no search check for a final `.`, which it cancels.
 #[cfg(not(unix))]

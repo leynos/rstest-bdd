@@ -777,6 +777,27 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
       reason, and the 2026-12-13 plan entry no longer uses first-person
       wording. Locally `cargo check` and `cargo test -p rstest-bdd-harness
       --lib --all-features` passed 433 tests.
+- [x] 2026-12-31: round 39 (assessment of head `5126a6956`). The final-`.`
+  search check now asks the opened handle for its own metadata
+  (`directory.metadata(".")`) instead of listing the directory, because a
+  listing needs read permission as well as search and would have excluded a
+  searchable but unlistable `0111` directory that `Path::is_dir` accepted. On
+  Unix every rooted target now walks from its volume root through the same
+  handle-bound walk as a relative target, so an absolute `locked/.` on a
+  non-searchable `0444` directory keeps the search check for opened and named
+  targets alike; the non-Unix branch keeps the authority canonicalizer with
+  `opened_rooted` and `named_rooted`, and `canonical_path_requiring_directory`
+  is compiled for Windows and tests only. `layout::record_link_tests` now
+  probes the permission mode before restoring it and compares the resolver with
+  `Path::is_dir` for relative and absolute targets at modes `0444` (search
+  denied: the dotted link is excluded) and `0111` (searchable, unlistable: the
+  dotted link stays a record directory). The 40-link positive control in
+  `input_hash::link_tests::a_link_chain_counts_the_stamp_link_itself_against_the_bound`
+  now also asserts `input_hash` succeeds on the stamp link, so the refusal at
+  41 links is proved to come from the bound rather than the fixture. Locally
+  `cargo test -p rstest-bdd-harness --lib --all-features` passed 436 tests and
+  `cargo clippy -p rstest-bdd-harness --all-targets --all-features -- -D warnings`
+  was clean.
 
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 

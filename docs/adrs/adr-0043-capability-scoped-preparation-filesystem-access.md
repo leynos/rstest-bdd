@@ -182,11 +182,14 @@ are kept without giving every caller ambient access.
   final `.` lexically before the filesystem sees it, so there the resolver does
   not impose the requirement; both answers are pinned against
   `std::fs::canonicalize`. `link_target` records a final `.` for every
-  directory target, opened and named alike, and enforces it by searching the
-  opened directory handle (a `.` read), so an unprivileged Linux caller's
-  record link to `../locked/.` on a non-searchable `locked` (mode `0444`) is
-  excluded as `Path::is_dir` excluded it, while `../locked` stays a record
-  directory
+  directory target, opened and named alike, and enforces it by asking the
+  opened directory handle for its own metadata (a `.` lookup, which requires
+  search permission but not a directory listing). On Unix every rooted target
+  walks from its volume root through the same handle walk, so an absolute
+  target keeps the check too. An unprivileged Linux caller's record link to
+  `../locked/.` or the absolute `locked/.` on a non-searchable `locked` (mode
+  `0444`) is excluded as `Path::is_dir` excluded it, while `../locked` and a
+  searchable but unlistable `locked` (mode `0111`) stay record directories
   (`layout::record_link_tests::a_dot_spelled_record_target_requires_search_permission`).
 - Fresh raw-link resolutions share one traversal budget that counts the link
   holding the target: callers read that link through their listing capability
@@ -380,11 +383,20 @@ answer could differ from the baseline:
   follows whether it is opened or named, so `link_target` records the final `.`
   for every directory target and enforces it through the opened handle; an
   unprivileged Linux caller's record link to `../locked/.` on a non-searchable
-  `locked` is excluded again, while `../locked` stays a record directory.
+  `locked` is excluded again, while `../locked` stays a record directory. The
+  check asks the opened handle for its own metadata
+  (`directory.metadata(".")`), never for a listing: a directory listing needs
+  read permission as well as search, which would wrongly exclude a searchable
+  but unlistable `0111` directory that `Path::is_dir` accepted. Every Unix
+  rooted target walks from its volume root through the same handle walk, so an
+  absolute `locked/.` on a `0444` directory is excluded as the baseline
+  excluded it.
 - A fresh raw-link resolution counts the link the caller already read as the
   first traversal, so 39 further links resolve and 40 report the loop as
   `std::fs::canonicalize` does on the link; stamp-directory creation keeps its
-  caller-owned count.
+  caller-owned count. The 40-link positive control asserts `input_hash`
+  succeeds as well as the baseline `std::fs::canonicalize`, so the refusal at
+  41 links is proved to come from the bound.
 - `authority::read_to_string` reads a path that canonicalizes to a filesystem
   root through the root's own capability, keeping the operating system's
   refusal for a configuration link to `/`.
@@ -394,3 +406,10 @@ answer could differ from the baseline:
   difference is recorded as a limitation alongside the execute-only parent
   limitation above. The Windows normalized-spelling test now requires the
   handle query by flipping the case of a mixed-case directory.
+
+The final-`.` check, the rooted Unix targets and the permission-mode witness
+were corrected after assessment of the first implementation: the check no
+longer lists the directory, rooted Unix targets use the handle walk instead of
+the authority canonicalizer (which skipped the check for opened absolute
+targets), and the permission-mode tests probe under the active mode for both
+`0444` and `0111`.
