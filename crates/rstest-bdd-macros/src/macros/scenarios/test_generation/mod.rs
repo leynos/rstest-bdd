@@ -6,7 +6,7 @@
 
 mod signature;
 
-use std::{collections::HashSet, path::Path};
+use std::path::Path;
 
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{format_ident, quote};
@@ -27,7 +27,11 @@ use crate::{
     macros::scenario::paths::render_feature_path,
     parsing::{examples::ExampleTable, feature::ScenarioData, tags::TagExpression},
     return_classifier::{ReturnKind, classify_return_type},
-    utils::{ident::sanitize_ident, result_type::try_extract_result_error_type},
+    utils::{
+        ident::sanitize_ident,
+        name_allocation::{NameAllocationError, ScenarioNameAllocator},
+        result_type::try_extract_result_error_type,
+    },
 };
 
 /// Context for generating a scenario test, capturing the feature file stem,
@@ -268,17 +272,22 @@ fn resolve_scenario_return_kind(
 /// Generate an rstest-backed test for a single scenario within a feature.
 ///
 /// Derives a unique function using `ctx` to build stable identifiers and
-/// feature paths, updating `used_names` to avoid collisions. When
+/// feature paths, allocating any unreserved name from `name_allocator`. When
 /// `ctx.fixtures` is non-empty, the generated function includes fixture
 /// parameters resolved via `#[fixture]` and `#[expect(unused_variables)]`
 /// because fixture variables are consumed via `StepContext`.
+///
+/// # Errors
+///
+/// Returns [`NameAllocationError`] when an unreserved name's suffix space is
+/// exhausted; the allocator is left unchanged by the failed allocation.
 pub(super) fn generate_scenario_test(
     ctx: &ScenarioTestContext<'_>,
-    used_names: &mut HashSet<String>,
+    name_allocator: &mut ScenarioNameAllocator,
     data: ScenarioData,
     reserved_name: Option<&str>,
-) -> TokenStream2 {
-    let fn_ident = resolve_test_ident(ctx, &data, used_names, reserved_name);
+) -> Result<TokenStream2, NameAllocationError> {
+    let fn_ident = resolve_test_ident(ctx, &data, name_allocator, reserved_name)?;
     let ScenarioData {
         name,
         rule_name,
@@ -298,7 +307,7 @@ pub(super) fn generate_scenario_test(
         effective_runtime,
     } = match build_scenario_signature(ctx, &fn_ident, examples.as_ref()) {
         Ok(signature) => signature,
-        Err(error) => return error,
+        Err(error) => return Ok(error),
     };
     let harness_ref = ctx.effective_harness;
 
@@ -340,12 +349,12 @@ pub(super) fn generate_scenario_test(
         fallback_diagnostics: None,
         scope: ctx.scope.clone(),
     };
-    generate_scenario_code(
+    Ok(generate_scenario_code(
         &config,
         fixture_setup.prelude.into_iter(),
         fixture_setup.ctx_inserts.into_iter(),
         fixture_setup.postlude.into_iter(),
-    )
+    ))
 }
 
 #[cfg(test)]

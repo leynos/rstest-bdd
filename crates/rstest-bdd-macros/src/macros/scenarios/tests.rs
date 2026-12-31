@@ -1,7 +1,6 @@
 //! Unit tests for the `scenarios!` macro entry point.
 
 use std::{
-    collections::HashSet,
     fs,
     path::{Path, PathBuf},
 };
@@ -37,6 +36,7 @@ use crate::{
 use crate::{
     codegen::SharedPolicyDiagnostics,
     parsing::{feature::parse_and_load_feature, tags::TagExpression},
+    utils::name_allocation::ScenarioNameAllocator,
 };
 
 pub(super) fn write_feature(contents: &str) -> std::io::Result<(TempDir, std::path::PathBuf)> {
@@ -99,12 +99,12 @@ fn test_context(args: TestContextArgs<'_>) -> ScenarioTestContext<'_> {
 fn process_first(
     feature: &gherkin::Feature,
     ctx: &ScenarioTestContext<'_>,
-    used_names: &mut HashSet<String>,
+    names: &mut ScenarioNameAllocator,
 ) -> Result<Option<proc_macro2::TokenStream>, proc_macro2::TokenStream> {
     ScenarioProcessor {
         feature,
         ctx,
-        used_names,
+        name_allocator: names,
         reserved_names: &[],
     }
     .process(0)
@@ -242,7 +242,7 @@ fn process_scenario_skips_filtered_out_scenarios() -> Result<(), String> {
         library_validation_names: None,
         resolutions: &resolutions,
     });
-    let mut names = HashSet::new();
+    let mut names = ScenarioNameAllocator::new();
 
     let result =
         process_first(&feature, &context, &mut names).map_err(|error| error.to_string())?;
@@ -276,7 +276,7 @@ fn process_scenario_returns_validation_errors_without_generating_a_test() -> Res
         library_validation_names: Some(&libraries),
         resolutions: &resolutions,
     });
-    let mut names = HashSet::new();
+    let mut names = ScenarioNameAllocator::new();
 
     let result = process_first(&feature, &context, &mut names);
     let error = result
@@ -317,7 +317,7 @@ fn process_scenario_generates_a_test_when_validation_succeeds() -> Result<(), St
         library_validation_names: None,
         resolutions: &resolutions,
     });
-    let mut names = HashSet::new();
+    let mut names = ScenarioNameAllocator::new();
 
     let generated = process_first(&feature, &context, &mut names)
         .map_err(|error| error.to_string())?

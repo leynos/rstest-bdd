@@ -1,0 +1,288 @@
+//! Entry-point property tests for `scenarios!` test-name allocation.
+//!
+//! Each generated property writes feature files into a temporary directory,
+//! expands the directory through `expand_scenarios_tokens`, extracts the
+//! generated test function names from the token text, and compares the
+//! complete sequence against an independent first-free oracle over the
+//! documented scenario rules: sanitized feature stem, optional rule
+//! qualification, suffixes starting at `_1`, expansion-wide feature-level
+//! reservation before rule-owned names, and distinct feature namespaces.
+//!
+//! The generated features share one rule block so every case follows the
+//! same production path the reservation pass exercises: feature-level cases
+//! are reserved across all files first, then rule-owned names are allocated in
+//! sorted file order.
+
+use std::{collections::HashSet, fmt::Write as _, fs, path::Path};
+
+use proc_macro2::Span;
+use proptest::prelude::*;
+use rstest_bdd_policy::RuntimeMode;
+use syn::LitStr;
+use tempfile::TempDir;
+
+use super::super::{expand_scenarios_tokens, macro_args::ScenariosArgs};
+use crate::utils::ident::sanitize_ident;
+#[cfg(feature = "compile-time-validation")]
+use crate::{
+    StepKeyword,
+    validation::steps::{clear_registered_steps_for_tests, register_step},
+};
+
+/// Restores the step registry after a compile-time-validation test.
+#[cfg(feature = "compile-time-validation")]
+struct RegistryGuard;
+
+#[cfg(feature = "compile-time-validation")]
+impl Drop for RegistryGuard {
+    fn drop(&mut self) { clear_registered_steps_for_tests(); }
+}
+
+/// Register the fixture's single step when compile-time validation is active.
+#[cfg(feature = "compile-time-validation")]
+fn register_fixture_step() -> RegistryGuard {
+    clear_registered_steps_for_tests();
+    register_step(
+        StepKeyword::Given,
+        &LitStr::new("the system works", Span::call_site()),
+    );
+    RegistryGuard
+}
+
+/// One generated scenario case: its title and tags.
+type GeneratedCase = (String, Vec<String>);
+
+/// One generated feature file: its stem, feature-level cases, and optional
+/// named rule with its rule-owned cases.
+type GeneratedFeature = (
+    String,
+    Vec<GeneratedCase>,
+    Option<(String, Vec<GeneratedCase>)>,
+);
+
+/// A slow first-free allocator that restarts at suffix `1` on every call.
+#[derive(Default)]
+struct FirstFreeOracle {
+    /// Names handed out or reserved so far.
+    used: HashSet<String>,
+}
+
+impl FirstFreeOracle {
+    /// Reserve `raw` or mint the first free `{raw}_suffix`.
+    fn allocate(&mut self, raw: &str) -> String {
+        if self.used.insert(raw.to_owned()) {
+            return raw.to_owned();
+        }
+        let mut suffix = 1usize;
+        loop {
+            let candidate = format!("{raw}_{suffix}");
+            if self.used.insert(candidate.clone()) {
+                return candidate;
+            }
+            suffix += 1;
+        }
+    }
+}
+
+/// Derive the scenario base name independently of the production helper.
+fn oracle_base(stem: &str, rule: Option<&str>, scenario: &str) -> String {
+    let scenario = sanitize_ident(scenario);
+    rule.map_or_else(
+        || format!("{stem}_{scenario}"),
+        |rule| format!("{stem}_{}_{scenario}", sanitize_ident(rule)),
+    )
+}
+
+/// Render one case as a Gherkin scenario at `indent`.
+fn render_case(case: &GeneratedCase, indent: &str) -> String {
+    let (title, tags) = case;
+    let mut text = String::new();
+    if !tags.is_empty() {
+        let _ = writeln!(text, "{indent}{}", tags.join(" "));
+    }
+    let _ = writeln!(text, "{indent}Scenario: {title}");
+    let _ = writeln!(text, "{indent}  Given the system works");
+    text
+}
+
+/// Render one feature file into Gherkin text.
+fn render_feature(feature: &GeneratedFeature) -> String {
+    let (stem, feature_cases, rule) = feature;
+    let mut text = format!("Feature: {stem}\n");
+    for case in feature_cases {
+        text.push_str(&render_case(case, ""));
+    }
+    if let Some((rule_name, rule_cases)) = rule {
+        let _ = writeln!(text, "Rule: {rule_name}");
+        for case in rule_cases {
+            text.push_str(&render_case(case, "  "));
+        }
+    }
+    text
+}
+
+/// Extract the generated scenario test names from expanded token text.
+///
+/// Scenario tests are emitted with the resolved rstest attribute; helper
+/// functions inside the generated body carry names such as `__rstest_bdd_*`
+/// and are not scenario identifiers, so only the rstest-attributed names are
+/// collected.
+fn generated_names(tokens: &str) -> Vec<String> {
+    let marker = "[rstest :: rstest] fn ";
+    let mut names = Vec::new();
+    let mut rest = tokens;
+    while let Some((_, after)) = rest.split_once(marker) {
+        let end = after
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(after.len());
+        let (name, tail) = after.split_at(end);
+        if !name.is_empty() {
+            names.push(name.to_owned());
+        }
+        rest = tail;
+    }
+    names
+}
+
+/// Generate a valid scenario title.
+fn title_strategy() -> impl Strategy<Value = String> {
+    prop_oneof![
+        Just("Pay".to_owned()),
+        Just("Shared case".to_owned()),
+        Just("5 apples".to_owned()),
+        Just("type".to_owned()),
+        Just("Crème brûlée".to_owned()),
+        Just("Pay invoice".to_owned()),
+    ]
+}
+
+/// Generate tags from the finite vocabulary.
+fn tags_strategy() -> impl Strategy<Value = Vec<String>> {
+    proptest::collection::vec(
+        prop_oneof![Just("@keep".to_owned()), Just("@drop".to_owned())],
+        0..3,
+    )
+}
+
+/// Generate a non-empty list of cases.
+fn cases_strategy() -> impl Strategy<Value = Vec<GeneratedCase>> {
+    proptest::collection::vec((title_strategy(), tags_strategy()), 1..4)
+}
+
+/// Generate an optional rule name paired with its rule-owned cases.
+fn rule_strategy() -> impl Strategy<Value = Option<(String, Vec<GeneratedCase>)>> {
+    let names = prop_oneof![
+        Just("Late".to_owned()),
+        Just("Late fees".to_owned()),
+        Just("type".to_owned()),
+    ];
+    prop_oneof![Just(None), (names, cases_strategy()).prop_map(Some),]
+}
+
+/// The feature-file stems a generated expansion may use.
+const STEMS: [&str; 3] = ["billing", "billing_late", "billing_extra"];
+
+/// Generate one feature without its stem; the caller assigns a unique stem.
+fn feature_body_strategy()
+-> impl Strategy<Value = (Vec<GeneratedCase>, Option<(String, Vec<GeneratedCase>)>)> {
+    (cases_strategy(), rule_strategy())
+}
+
+/// Generate a list of features with distinct stems so filenames stay unique.
+fn features_strategy() -> impl Strategy<Value = Vec<GeneratedFeature>> {
+    proptest::collection::vec(feature_body_strategy(), 1..4).prop_map(|bodies| {
+        bodies
+            .into_iter()
+            .enumerate()
+            .map(|(index, (cases, rule))| {
+                let stem = STEMS
+                    .get(index)
+                    .copied()
+                    .unwrap_or("billing_extra")
+                    .to_owned();
+                (stem, cases, rule)
+            })
+            .collect()
+    })
+}
+
+/// Build a temporary feature directory containing the generated features.
+fn write_fixtures(features: &[GeneratedFeature]) -> Result<TempDir, String> {
+    let temp =
+        tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).map_err(|error| error.to_string())?;
+    for feature in features {
+        let (stem, ..) = feature;
+        let path = temp.path().join(format!("{stem}.feature"));
+        fs::write(path, render_feature(feature)).map_err(|error| error.to_string())?;
+    }
+    Ok(temp)
+}
+
+/// Expand a feature directory with no filter.
+fn expand(dir: &Path) -> String {
+    let args = ScenariosArgs {
+        dir: LitStr::new(&dir.display().to_string(), Span::call_site()),
+        tag_filter: None,
+        fixtures: Vec::new(),
+        runtime: RuntimeMode::Sync,
+        harness: None,
+        attributes: None,
+        libraries: None,
+    };
+    expand_scenarios_tokens(args).to_string()
+}
+
+/// The names the oracle expects for one expansion.
+fn expected_names(features: &[GeneratedFeature]) -> Vec<String> {
+    // Production discovers feature files in sorted path order. Filenames are
+    // `<stem>.feature`, so sorting by stem reproduces that order.
+    let mut ordered: Vec<&GeneratedFeature> = features.iter().collect();
+    ordered.sort_by(|left, right| left.0.cmp(&right.0));
+    let mut oracle = FirstFreeOracle::default();
+    // 1. Reserve every feature-level name across all files first.
+    let mut names = Vec::new();
+    for (stem, feature_cases, _) in &ordered {
+        for (title, _) in feature_cases {
+            names.push(oracle.allocate(&oracle_base(stem, None, title)));
+        }
+    }
+    // 2. Then allocate rule-owned names in file and source order.
+    for (stem, _, rule) in &ordered {
+        if let Some((rule_name, rule_cases)) = rule {
+            for (title, _) in rule_cases {
+                names.push(oracle.allocate(&oracle_base(stem, Some(rule_name), title)));
+            }
+        }
+    }
+    names
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(24))]
+
+    /// Expansion produces exactly the oracle's names for colliding titles,
+    /// rules, keywords and numeric prefixes across feature files.
+    #[test]
+    #[cfg_attr(feature = "compile-time-validation", serial_test::serial)]
+    fn expansion_matches_the_slow_first_free_oracle(
+        features in features_strategy(),
+    ) {
+        #[cfg(feature = "compile-time-validation")]
+        let _guard = register_fixture_step();
+        let temp = write_fixtures(&features).expect("fixture directory should be writable");
+        let tokens = expand(temp.path());
+        prop_assert!(
+            !tokens.contains("compile_error"),
+            "generated features must not produce compile errors: {tokens}",
+        );
+        let mut actual = generated_names(&tokens);
+        let mut expected = expected_names(&features);
+        actual.sort();
+        expected.sort();
+        prop_assert_eq!(
+            actual,
+            expected,
+            "generated names must match the first-free oracle",
+        );
+    }
+}

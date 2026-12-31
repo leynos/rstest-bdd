@@ -14,16 +14,22 @@
 //! own.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     path::{Path, PathBuf},
 };
+
+use proc_macro2::{Span, TokenStream as TokenStream2};
 
 use crate::{
     parsing::{
         feature::{extract_scenario_steps, parse_and_load_feature, scenario_view::iter_scenarios},
         tags::TagExpression,
     },
-    utils::ident::sanitize_ident,
+    utils::{
+        errors::error_to_tokens,
+        ident::sanitize_ident,
+        name_allocation::{NameAllocationError, ScenarioNameAllocator},
+    },
 };
 
 /// Derive the undeduplicated test function name for a scenario.
@@ -55,16 +61,13 @@ pub(super) fn scenario_test_base_name(
     )
 }
 
-/// Deduplicate a generated name against every name already used.
-pub(super) fn dedupe_name(base: &str, used: &mut HashSet<String>) -> String {
-    let mut name = base.to_owned();
-    let mut counter = 1usize;
-    while used.contains(&name) {
-        name = format!("{base}_{counter}");
-        counter += 1;
-    }
-    used.insert(name.clone());
-    name
+/// Render an allocation failure as proc-macro error tokens.
+///
+/// Exhaustion is a configuration defect in the feature set (every suffix up
+/// to `usize::MAX` is in use), so it is reported as a compile error rather
+/// than allowed to wrap a counter.
+pub(super) fn allocation_error_tokens(error: &NameAllocationError) -> TokenStream2 {
+    error_to_tokens(&syn::Error::new(Span::call_site(), error.to_string()))
 }
 
 /// Resolve a discovered feature file to its manifest-relative path.
@@ -84,6 +87,38 @@ pub(super) fn feature_stem(rel_path: &Path) -> String {
     )
 }
 
+/// Reserve the feature-level name of one scenario entry.
+///
+/// Rule-owned entries, entries whose steps cannot be extracted, and entries
+/// excluded by `tag_filter` reserve nothing and return `Ok(None)`. A matching
+/// feature-level entry allocates its base name and returns the reserved name.
+fn reserve_feature_level_entry(
+    feature: &gherkin::Feature,
+    index: usize,
+    stem: &str,
+    tag_filter: Option<&TagExpression>,
+    names: &mut ScenarioNameAllocator,
+) -> Result<Option<String>, TokenStream2> {
+    let Some(entry) = iter_scenarios(feature).nth(index) else {
+        return Ok(None);
+    };
+    if entry.rule_name().is_some() {
+        return Ok(None);
+    }
+    let Ok(mut data) = extract_scenario_steps(feature, Some(index)) else {
+        return Ok(None);
+    };
+    let matches = tag_filter.is_none_or(|filter| data.filter_by_tags(filter));
+    if !matches {
+        return Ok(None);
+    }
+    let base = scenario_test_base_name(stem, None, &entry.scenario().name);
+    names
+        .allocate(&base)
+        .map(Some)
+        .map_err(|error| allocation_error_tokens(&error))
+}
+
 /// Reserve every feature-level test name before rule-owned names are assigned.
 ///
 /// Returns the reserved name for each feature-level case, keyed by the
@@ -93,12 +128,17 @@ pub(super) fn feature_stem(rel_path: &Path) -> String {
 /// reserves nothing, preserving names when a filter removes it. A feature that
 /// fails to parse is skipped here because the generation pass reports its
 /// error.
+///
+/// # Errors
+///
+/// Returns proc-macro error tokens when a feature-level name cannot be
+/// allocated because its suffix space is exhausted.
 pub(super) fn reserve_feature_level_names(
     feature_paths: &[PathBuf],
     manifest_dir: &Path,
     tag_filter: Option<&TagExpression>,
-    used_names: &mut HashSet<String>,
-) -> HashMap<PathBuf, Vec<Option<String>>> {
+    names: &mut ScenarioNameAllocator,
+) -> Result<HashMap<PathBuf, Vec<Option<String>>>, TokenStream2> {
     let mut reserved = HashMap::new();
     for abs_path in feature_paths {
         let rel_path = manifest_relative_path(abs_path, manifest_dir);
@@ -107,21 +147,10 @@ pub(super) fn reserve_feature_level_names(
         };
         let feature = &entry.feature;
         let stem = feature_stem(&rel_path);
-        let names = iter_scenarios(feature)
-            .enumerate()
-            .map(|(index, entry)| {
-                if entry.rule_name().is_some() {
-                    return None;
-                }
-                let mut data = extract_scenario_steps(feature, Some(index)).ok()?;
-                let matches = tag_filter.is_none_or(|filter| data.filter_by_tags(filter));
-                matches.then(|| {
-                    let base = scenario_test_base_name(&stem, None, &entry.scenario().name);
-                    dedupe_name(&base, used_names)
-                })
-            })
-            .collect();
-        reserved.insert(rel_path, names);
+        let entries = (0..iter_scenarios(feature).count())
+            .map(|index| reserve_feature_level_entry(feature, index, &stem, tag_filter, names))
+            .collect::<Result<Vec<_>, _>>()?;
+        reserved.insert(rel_path, entries);
     }
-    reserved
+    Ok(reserved)
 }

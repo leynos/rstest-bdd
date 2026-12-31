@@ -16,10 +16,7 @@ mod path_resolution;
 mod step_validation;
 mod test_generation;
 
-use std::{
-    collections::HashSet,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 use proc_macro::TokenStream;
 use proc_macro2::{Span, TokenStream as TokenStream2};
@@ -40,7 +37,12 @@ use self::{
         runtime_compatibility_alias,
     },
     module_emission::generate_scenarios_module,
-    naming::{feature_stem, manifest_relative_path, reserve_feature_level_names},
+    naming::{
+        allocation_error_tokens,
+        feature_stem,
+        manifest_relative_path,
+        reserve_feature_level_names,
+    },
     step_validation::validate_steps_compile_time,
     test_generation::{ScenarioTestContext, generate_scenario_test, resolve_harness_path},
 };
@@ -49,7 +51,10 @@ use crate::{
         feature::{extract_scenario_steps, parse_and_load_feature, scenario_view::scenario_count},
         tags::TagExpression,
     },
-    utils::errors::{error_to_tokens, normalized_dir_read_error},
+    utils::{
+        errors::{error_to_tokens, normalized_dir_read_error},
+        name_allocation::ScenarioNameAllocator,
+    },
 };
 
 /// Internal data used by the macros implementation.
@@ -108,8 +113,8 @@ struct ScenarioProcessor<'feature, 'ctx> {
     feature: &'feature gherkin::Feature,
     /// Generation settings shared by every case in the file.
     ctx: &'ctx ScenarioTestContext<'ctx>,
-    /// Names already used by the whole expansion.
-    used_names: &'ctx mut HashSet<String>,
+    /// Scenario namespace shared by the whole expansion.
+    name_allocator: &'ctx mut ScenarioNameAllocator,
     /// Reserved names indexed by flattened case position.
     reserved_names: &'ctx [Option<String>],
 }
@@ -129,12 +134,9 @@ impl ScenarioProcessor<'_, '_> {
             .map_err(|error| error_to_tokens(&error))?;
         let reserved_name = self.reserved_names.get(index).and_then(Option::as_deref);
 
-        Ok(Some(generate_scenario_test(
-            self.ctx,
-            self.used_names,
-            data,
-            reserved_name,
-        )))
+        generate_scenario_test(self.ctx, self.name_allocator, data, reserved_name)
+            .map(Some)
+            .map_err(|error| allocation_error_tokens(&error))
     }
 }
 
@@ -142,7 +144,7 @@ impl ScenarioProcessor<'_, '_> {
 fn process_scenarios(
     feature: &gherkin::Feature,
     ctx: &ScenarioTestContext<'_>,
-    used_names: &mut HashSet<String>,
+    name_allocator: &mut ScenarioNameAllocator,
     reserved_names: &[Option<String>],
 ) -> (Vec<TokenStream2>, Vec<TokenStream2>) {
     let mut tests = Vec::new();
@@ -150,7 +152,7 @@ fn process_scenarios(
     let mut processor = ScenarioProcessor {
         feature,
         ctx,
-        used_names,
+        name_allocator,
         reserved_names,
     };
 
@@ -168,7 +170,7 @@ fn process_scenarios(
 fn process_feature_file(
     abs_path: &Path,
     ctx: &FeatureProcessingContext<'_>,
-    used_names: &mut HashSet<String>,
+    name_allocator: &mut ScenarioNameAllocator,
     reserved_names: &[Option<String>],
 ) -> (Vec<TokenStream2>, Vec<TokenStream2>) {
     let rel_path = manifest_relative_path(abs_path, ctx.manifest_dir);
@@ -193,7 +195,7 @@ fn process_feature_file(
         resolutions: ctx.resolutions,
     };
 
-    process_scenarios(&feature, &test_ctx, used_names, reserved_names)
+    process_scenarios(&feature, &test_ctx, name_allocator, reserved_names)
 }
 
 /// Provides the internal `generate_tests_from_features` operation.
@@ -201,15 +203,18 @@ fn generate_tests_from_features(
     feature_paths: &[PathBuf],
     ctx: &FeatureProcessingContext<'_>,
 ) -> (Vec<TokenStream2>, Vec<TokenStream2>) {
-    let mut used_names = HashSet::new();
+    let mut name_allocator = ScenarioNameAllocator::new();
     // Reserve every feature-level name first: an earlier rule-owned name must
     // not displace a feature-level test declared in a later file.
-    let reservations = reserve_feature_level_names(
+    let reservations = match reserve_feature_level_names(
         feature_paths,
         ctx.manifest_dir,
         ctx.tag_filter,
-        &mut used_names,
-    );
+        &mut name_allocator,
+    ) {
+        Ok(reservations) => reservations,
+        Err(error) => return (Vec::new(), vec![error]),
+    };
     let mut tests = Vec::new();
     let mut errors = Vec::new();
 
@@ -220,7 +225,7 @@ fn generate_tests_from_features(
             .map(Vec::as_slice)
             .unwrap_or_default();
         let (mut t, mut errs) =
-            process_feature_file(abs_path.as_path(), ctx, &mut used_names, reserved_names);
+            process_feature_file(abs_path.as_path(), ctx, &mut name_allocator, reserved_names);
         tests.append(&mut t);
         errors.append(&mut errs);
     }

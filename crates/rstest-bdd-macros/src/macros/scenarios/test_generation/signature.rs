@@ -3,15 +3,13 @@
 //! Naming, signature construction, and test emission are separate stages.
 //! Keeping this stage apart keeps each one small enough to review.
 
-use std::collections::HashSet;
-
 use proc_macro2::TokenStream as TokenStream2;
 use quote::format_ident;
 
 use super::{
     super::{
         macro_args::{RuntimeMode, runtime_compatibility_alias},
-        naming::{dedupe_name, scenario_test_base_name},
+        naming::scenario_test_base_name,
     },
     ScenarioTestContext,
     build_example_params,
@@ -23,7 +21,10 @@ use super::{
 use crate::{
     codegen::scenario::ScenarioReturnKind,
     parsing::{examples::ExampleTable, feature::ScenarioData},
-    utils::fixtures::{FixtureBindingCode, bind_wildcard_fixtures, extract_function_fixtures},
+    utils::{
+        fixtures::{FixtureBindingCode, bind_wildcard_fixtures, extract_function_fixtures},
+        name_allocation::{NameAllocationError, ScenarioNameAllocator},
+    },
 };
 
 /// Signature materials resolved for one generated scenario test.
@@ -39,21 +40,29 @@ pub(super) struct ScenarioSignature {
 }
 
 /// Resolve the generated test identifier, honouring a reserved name.
+///
+/// A reserved feature-level name was already allocated during the expansion's
+/// reservation pass, so it is returned verbatim and consumes no further name.
+/// Every other scenario allocates from the expansion's scenario namespace.
+///
+/// # Errors
+///
+/// Returns [`NameAllocationError`] when an unreserved name's suffix space is
+/// exhausted.
 pub(super) fn resolve_test_ident(
     ctx: &ScenarioTestContext<'_>,
     data: &ScenarioData,
-    used_names: &mut HashSet<String>,
+    name_allocator: &mut ScenarioNameAllocator,
     reserved_name: Option<&str>,
-) -> syn::Ident {
-    let fn_name = reserved_name.map_or_else(
-        || {
-            let base_name =
-                scenario_test_base_name(ctx.feature_stem, data.rule_name.as_deref(), &data.name);
-            dedupe_name(&base_name, used_names)
-        },
-        str::to_owned,
-    );
-    format_ident!("{}", fn_name)
+) -> Result<syn::Ident, NameAllocationError> {
+    let fn_name = if let Some(reserved) = reserved_name {
+        reserved.to_owned()
+    } else {
+        let base_name =
+            scenario_test_base_name(ctx.feature_stem, data.rule_name.as_deref(), &data.name);
+        name_allocator.allocate(&base_name)?
+    };
+    Ok(format_ident!("{}", fn_name))
 }
 
 /// Build the signature, return kind, and fixture setup for one scenario test.

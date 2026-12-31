@@ -1,6 +1,6 @@
 //! Unit tests for scenario test generation helpers.
 
-use std::{collections::HashSet, path::Path};
+use std::path::Path;
 
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
@@ -62,7 +62,10 @@ fn generated_scenario_metadata_uses_portable_feature_separators() {
         line: 1,
     };
 
-    let generated = generate_scenario_test(&ctx, &mut HashSet::new(), data, None).to_string();
+    let mut names = crate::utils::name_allocation::ScenarioNameAllocator::new();
+    let generated = generate_scenario_test(&ctx, &mut names, data, None)
+        .expect("short scenario names never exhaust")
+        .to_string();
     assert!(generated.contains("tests/x.feature"), "{generated}");
     assert!(!generated.contains(r"tests\x.feature"), "{generated}");
 }

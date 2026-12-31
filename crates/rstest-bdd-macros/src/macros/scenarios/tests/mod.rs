@@ -43,3 +43,5 @@ mod symlink_discovery {
 fn collects_symlinked_feature_files_without_following_directory_loops() {
     assert!(cfg!(not(unix)));
 }
+
+mod name_allocation_properties;

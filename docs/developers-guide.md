@@ -4330,11 +4330,24 @@ iteration must go through this view; do not read `Feature::scenarios` or
 
 `crates/rstest-bdd-macros/src/macros/scenarios/naming.rs` derives generated
 identifiers. Rule-owned names are `{feature_stem}_{rule}_{scenario}`;
-feature-level names keep their existing form. Because one `used_names` set
-spans the whole expansion, the reservation pass runs before any rule-owned name
-is assigned: every tag-eligible feature-level name across all discovered files
-is reserved first, so a rule-owned name can only take a numeric suffix and
-cannot rename an existing feature-level test.
+feature-level names keep their existing form. Both the scenario namespace and
+the outline-row namespace allocate through the shared first-free allocator in
+`crates/rstest-bdd-macros/src/utils/name_allocation/`; its
+`ScenarioNameAllocator` adapter keeps the sanitized base name and starts
+collision suffixes at `_1`. Because one allocator spans the whole expansion,
+the reservation pass runs before any rule-owned name is assigned: every
+tag-eligible feature-level name across all discovered files is reserved first,
+so a rule-owned name can only take a numeric suffix and cannot rename an
+existing feature-level test. The shared kernel lives in
+`utils/name_allocation/kernel.rs` and is the verified unit for the
+`verus/name_allocation/` proof root (see "Proof inventory"); only generated
+scenario identifiers and outline row labels may call it, and the two namespaces
+must never share one allocator instance. The test-only slow first-free oracle
+and shared generators live in `utils/name_allocation/oracle.rs`; they are
+compiled under `cfg(test)` and must stay out of shipped code. `with_max_suffix`
+bounds the eligible suffix range for tests and bounded harnesses, while
+production adapters pass `usize::MAX` and an exhausted range returns
+`NameAllocationError::Exhausted` without wrapping the cursor.
 
 ### Wrapper argument model
 
@@ -4633,12 +4646,14 @@ independently. These seams are internal; the crate stores them as `pub(crate)`.
   `crates/rstest-bdd-macros/src/parsing/case_names.rs` and
   `crates/rstest-bdd-macros/src/utils/ident.rs`. `CaseNamer` joins the
   sanitized Examples block name and first cell, then applies the internal
-  sanitization and collision rules: a leading digit gains `v_`, a Rust or
-  edition-2024 keyword gains a trailing `_`, an empty result becomes `row`, and
-  repeats gain `_2`, `_3`. `CaseNamer` remembers the next suffix per base label
-  so duplicate-heavy tables allocate in linear time, while the global `used`
-  set still catches a label such as `same_3` that another row took first. Keep
-  those rules in that module only; `is_rust_keyword` stays a
+  sanitization rules: a leading digit gains `v_`, a Rust or edition-2024
+  keyword gains a trailing `_`, an empty result becomes `row`. Collision
+  suffixes are allocated by the shared allocator in
+  `crates/rstest-bdd-macros/src/utils/name_allocation/` through its
+  `OutlineRowNameAllocator` adapter (initial suffix `_2`, stem with trailing
+  keyword underscores trimmed), while the allocator's global `used` set still
+  catches a label such as `same_3` that another row took first. Keep the
+  row-specific naming rules in `case_names.rs` only; `is_rust_keyword` stays a
   behaviour-preserving extraction from `sanitize_ident`'s catalogue.
 - **Validation.** `validate_row_width` in
   `crates/rstest-bdd-macros/src/validation/examples.rs` replaces
@@ -5138,8 +5153,9 @@ verified-function count is a revision measurement recorded in the ExecPlan's
 transcripts: a silent drop means part of the proof stopped being checked. The
 roots are named by `VERUS_PROOF_FILE` (`verus/harness_borrow/main.rs`),
 `VERUS_DOCSTRING_PROOF_FILE` (`verus/docstring_location/main.rs`), and
-`VERUS_EXTRA_PROOF_FILES` (`verus/source_admission/main.rs`), which
-`VERUS_PROOF_FILES` combines for `make verus` and `make verus-trust-audit`.
+`VERUS_EXTRA_PROOF_FILES` (`verus/source_admission/main.rs`,
+`verus/name_allocation/main.rs`), which `VERUS_PROOF_FILES` combines for
+`make verus` and `make verus-trust-audit`.
 `VERUS_NEGATIVE_CONTROLS` lists every seeded control root and its named
 diagnostic region, and `VERUS_TRUST_ROOTS` is `VERUS_PROOF_FILES` plus each
 control root.
@@ -5182,6 +5198,38 @@ control root.
   preservation and reader refinement are recorded as outstanding claims in the
   ExecPlan, with the whole-buffer `proptest` oracle, boundary tests, mutation
   sweeps and code inspection as compensating evidence.
+- `verus/name_allocation/main.rs` is the second proof root. It imports the
+  production allocator kernel
+  (`crates/rstest-bdd-macros/src/utils/name_allocation/kernel.rs`) with
+  `#[path]`, and `spec.rs` defines the decimal rendering, the allocator
+  invariant, the least-free-suffix predicate, and the allocation contract.
+  `witnesses.rs` instantiates the contract on concrete states.
+- `verus/name_allocation/spec.rs` proves the three allocation properties over
+  arbitrary sequences of bases, collision stems, and used sets: freshness (the
+  emitted name is absent from the prior used set and the post state adds
+  exactly that name), preservation (the post state extends the prior used set
+  and every other cursor is unchanged), and least-eligible-suffix selection
+  (the emitted suffix is the least free suffix from the stem's cursor onward,
+  and the cursor advances to just past it, clamped at `max_suffix`); exhaustion
+  returns `Exhausted` with both the used set and the cursors unchanged and
+  never wraps the counter.
+- `verus/name_allocation/negative/` holds five committed roots: A0 is a
+  vacuity probe, and A1–A4 each replace exactly one defect in a copied
+  allocator body (A1 omits recording the minted name, A2 discards prior
+  reservations, A3 leaves the cursor on the minted suffix, A4 reports success
+  when the suffix range is full). Each must be rejected at its named region.
+
+The name-allocation proof covers the production kernel body through
+`scripts/check_verus_kernel_bridge.py`, which refuses a copied kernel, a drifted
+`verus_spec` contract, or mismatched `NameAllocationError` and `NameAllocator`
+declarations between the shipped and Verus branches. The wrapper collections
+(`StringHashSet`, `StringHashMap`) are `vstd`'s trusted interface boundary and
+are recorded as a modelled assumption rather than a repository admission;
+sanitization, keyword handling, and rustc acceptance stay covered by unit
+tests, property tests, and compile fixtures. Kani is not wired into this
+repository (no `tools/kani/VERSION` or Make target), so bounded exhaustion is
+checked by the unit tests with a synthetic `max_suffix` and by the unbounded
+Verus exhaustion theorem rather than a Kani harness.
 
 The five properties are:
 

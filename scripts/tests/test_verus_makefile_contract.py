@@ -31,6 +31,7 @@ WORKFLOW = REPO_ROOT / ".github/workflows/proofs.yml"
 PROOF_ROOT = "verus/harness_borrow/main.rs"
 DOCSTRING_PROOF_ROOT = "verus/docstring_location/main.rs"
 EXTRA_PROOF_ROOT = "verus/source_admission/main.rs"
+NAME_ALLOCATION_PROOF_ROOT = "verus/name_allocation/main.rs"
 
 
 # Make hands recipe words to its recipe shell, which on MinGW/MSYS is a POSIX
@@ -62,6 +63,8 @@ EXPECTED_VERUS_ARGUMENTS: list[tuple[str, ...]] = [
         DOCSTRING_PROOF_ROOT,
         "--proof-file",
         EXTRA_PROOF_ROOT,
+        "--proof-file",
+        NAME_ALLOCATION_PROOF_ROOT,
     )
 ]
 

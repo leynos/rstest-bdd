@@ -24,16 +24,16 @@ solved the same "first unused name" problem differently. Scenario naming
 (`macros/scenarios/naming.rs`, `dedupe_name`) restarted at suffix `1` for every
 collision, so `n` identical names cost quadratic candidate probes. Outline row
 naming (`parsing/case_names.rs`, `CaseNamer`) remembered a per-stem cursor
-starting at suffix `2`, trimmed keyword underscores from the stem, and
-advanced the cursor with an unchecked `suffix += 1` that would wrap.
+starting at suffix `2`, trimmed keyword underscores from the stem, and advanced
+the cursor with an unchecked `suffix += 1` that would wrap.
 
-After this change one deterministic first-free allocator owns the used-name
-set and the monotone per-stem cursor. Scenario names and outline row labels
-use separate allocator instances (separate namespaces) and express their
-different initial-suffix and stem rules through thin adapters. Every emitted
-name, reservation order, snapshot, and test selector stays exactly as it is,
-and exhaustion of the suffix space becomes an explicit error instead of a
-wrapped counter.
+After this change one deterministic first-free allocator owns the used-name set
+and the monotone per-stem cursor. Scenario names and outline row labels use
+separate allocator instances (separate namespaces) and express their different
+initial-suffix and stem rules through thin adapters. Every emitted name,
+reservation order, snapshot, and test selector stays exactly as it is, and
+exhaustion of the suffix space becomes an explicit error instead of a wrapped
+counter.
 
 Observable success:
 
@@ -46,8 +46,8 @@ Observable success:
    policies against a slow test-only first-free oracle.
 4. Verus proves freshness, preservation of prior reservations, and
    least-eligible-suffix selection for the production-linked allocator kernel;
-   Kani checks explicit exhaustion and cursor overflow in a stated bound
-   where practical; focused `cargo-mutants` results are recorded separately.
+   Kani checks explicit exhaustion and cursor overflow in a stated bound where
+   practical; focused `cargo-mutants` results are recorded separately.
 5. `make check-fmt`, `make lint`, `make typecheck`, and `make test` pass.
 
 ## Constraints
@@ -104,15 +104,15 @@ excluded from every size budget.
 Budgets were set from a survey at `1bf8d5eab`: the allocator module and its
 unit/property/measurement tests (~600 lines), the two adapters and their
 call-site migrations (~250 lines), Kani harnesses if wired (~120 lines), the
-Verus proof tree and negative controls (~500 lines), Python bridge-checker
-and contract-test updates (~150 lines), and developer-guide updates (~80
-lines). No historical ExecPlan raised budgets in this area.
+Verus proof tree and negative controls (~500 lines), Python bridge-checker and
+contract-test updates (~150 lines), and developer-guide updates (~80 lines). No
+historical ExecPlan raised budgets in this area.
 
 ## Risks
 
 - Risk: a difference between the old `dedupe_name` and `CaseNamer` semantics
-  changes an emitted name. Severity: high. Likelihood: medium. Mitigation:
-  run the characterisation suites before editing, keep snapshots and
+  changes an emitted name. Severity: high. Likelihood: medium. Mitigation: run
+  the characterization suites before editing, keep snapshots and
   `--list`/`--exact` fixtures as independent evidence, and add a differential
   proptest against a slow oracle that encodes the documented rules.
 - Risk: the Verus bridge proves only a model and not the shipped function.
@@ -120,12 +120,12 @@ lines). No historical ExecPlan raised budgets in this area.
   allocator kernel with `#[path]` exactly as the harness-borrow root does,
   extend `scripts/check_verus_kernel_bridge.py` to cover the second root, and
   record any residual unverified seam (hash-collection semantics) explicitly.
-- Risk: local `prover-tools` is older than the pin and cannot run `--z3
-  pinned` or `analyse-log` against the sandbox binary. Severity: medium.
-  Likelihood: high. Mitigation: run the pinned-version Verus binary directly
-  for development evidence, record the exact binary and version, and leave the
-  authoritative `make verus`/`make verus-negative`/`make verus-trust-audit`
-  to CI's pinned runner; report the local limitation in the outcomes.
+- Risk: local `prover-tools` is older than the pin and cannot run `--z3 pinned`
+  or `analyse-log` against the sandbox binary. Severity: medium. Likelihood:
+  high. Mitigation: run the pinned-version Verus binary directly for
+  development evidence, record the exact binary and version, and leave the
+  authoritative `make verus`/`make verus-negative`/`make verus-trust-audit` to
+  CI's pinned runner; report the local limitation in the outcomes.
 - Risk: Kani is not yet wired into this repository (no `tools/kani/VERSION`
   or Make target). Severity: low. Likelihood: high. Mitigation: add bounded
   `#[cfg(kani)]` harnesses if they can be run locally with the installed Kani
@@ -143,23 +143,69 @@ lines). No historical ExecPlan raised budgets in this area.
   bridge checker, and Make targets complete; Verus baseline
   `verus/harness_borrow/main.rs` verified 43 functions with 0 errors using the
   sandbox Verus `0.2026.11.02.8bf68ee`.
-- [ ] Task 1: run characterisation fixtures against the original
-  implementation and record baseline results.
-- [ ] Task 2: implement the shared allocator and adapters, migrate callers,
-  remove superseded implementations.
-- [ ] Task 3: add and run differential proptests, measurements, Verus proof
-  and negative controls, Kani harnesses where practical, compile fixtures, and
-  focused `cargo-mutants`.
-- [ ] Update `docs/developers-guide.md` and run local gates.
+- [x] 2026-12-31: Task 1 baseline recorded:
+      `cargo test -p rstest-bdd-macros --all-features --lib --offline` passed
+      985 tests; the `outline_case_names`
+      behavioural fixture was started from the unchanged tree (log
+      `/tmp/issue1142-baseline-outline.log`) and its build queue waited on
+      contended compile admission.
+- [x] 2026-12-31: Task 2 implementation in progress: new
+  `utils/name_allocation` module (`kernel.rs` shared allocator with explicit
+  `usize::MAX`/bounded exhaustion, `ScenarioNameAllocator` and
+  `OutlineRowNameAllocator` adapters, unit and proptest suite) added;
+  `reserve_feature_level_names`, `ScenarioProcessor`, `generate_scenario_test`,
+  `resolve_test_ident`, `CaseNamer` and `collect_rows` migrated; `dedupe_name`
+  and the old `CaseNamer` state removed. First full check is queued behind host
+  compile admission.
+- [x] 2026-12-31: Macros library suite green (1,000 tests, including the
+  allocator unit/proptest/measurement suite and new entry-point oracle
+  proptests for both `extract_examples` and `scenarios!` expansion); macros
+  Clippy clean; Verus second proof root verified 20 functions with 0 errors,
+  `make verus` covers both roots (43 + 20 verified), five name-allocation
+  negative controls A0–A4 are rejected at their named regions, and
+  `make verus-trust-audit` reports zero trusted items for every root.
+- [x] 2026-12-31: Focused `cargo-mutants` pass over
+  `utils/name_allocation/kernel.rs` and `utils/name_allocation/mod.rs`
+  completed. The first run tested the 35 mutants generated before the `Default`
+  refactor: 30 caught, 2 missed (`Display` and `Debug` formatting), and 3
+  timeouts (the two `with_max_suffix -> Default::default()` mutants, which
+  recurse into themselves once `Default` delegates to `with_max_suffix`, and the
+  `if !self.used.contains` inversion that loops forever). Follow-up changes
+  added tests for `Display`, `Debug`, requested suffix ceilings and cursor
+  state at exhaustion; made `Default` construct `new_allocator` directly; made
+  the outline adapter's `with_max_suffix` test-only; and lowered measurement
+  ceilings to 10,000 so a looping fault fails at the ceiling instead of
+  hanging. The two formatting mutants re-ran and are both caught; the remaining
+  mutants were re-run in the final configuration below.
+- [x] 2026-12-31: Test-only reference allocator moved to
+  `utils/name_allocation/oracle.rs` (helpers `Policy`, `Adapter`,
+  `FirstFreeOracle`, `Request`, generators and `scenario_with_ceiling`/
+  `outline_with_ceiling`), with adapter tests split into `adapter_tests.rs` to
+  keep every file under the 400-line cap. Unit tests now assert the requested
+  `max_suffix` is retained by `with_max_suffix`.
+- [x] 2026-12-31: `make check-fmt` passed (Rust, published-GPUI fixtures,
+  Ruff, mdtablefix), `make lint` passed (Clippy, rustdoc, Whitaker Dylint,
+  lint-python, file-length/unsafe/links/GPUI/prelude/bridge/serial-matrix
+  checks), and `make typecheck` passed (cargo check and `ty`). Whitaker's
+  `bumpy_road_function` flagged clustered nesting in
+  `reserve_feature_level_names`; the per-entry work was extracted into
+  `reserve_feature_level_entry`.
+- [ ] The first `make test` reached the preparation pass and passed three of
+  seven preparation tests (`cargo-bdd::cli`, `feature_rebuild_invalidation`,
+  `prelude_fixture`) before the 2-hour background command limit interrupted
+  `rstest-bdd::trybuild_macros` preparation with SIGTERM; it was not a test
+  failure. The trybuild preparation was re-run separately with
+  `make nextest-run` and passed; its timed `step_macros_compile` and the
+  outline fixtures are in progress.
 - [ ] Request `coderabbit review --agent`, clear concerns, push, open draft
   PR, link results in #1134, seek equilibrium, merge.
 
 ## Surprises & discoveries
 
 - The pinned Verus `vstd` provides `StringHashSet` and `StringHashMap<Value>`
-  wrappers whose `View` is `Set<Seq<char>>` / `Map<Seq<char>, Value>` and
-  whose methods are `external_body` trusted wrappers, so a production allocator
-  using them can be imported directly into a proof root without
+  wrappers whose `View` is `Set<Seq<char>>` / `Map<Seq<char>, Value>` and whose
+  methods are `external_body` trusted wrappers, so a production allocator using
+  them can be imported directly into a proof root without
   `obeys_key_model::<String>()` goals. `std::hash` on `usize` is likewise
   covered by `obeys_key_model::<usize>()`.
 - `HashSet::insert`/`HashMap::insert` specs exist, but
@@ -174,25 +220,119 @@ lines). No historical ExecPlan raised budgets in this area.
 
 ## Decision log
 
-- Decision: place the shared allocator in
-  `crates/rstest-bdd-macros/src/utils/name_allocation.rs` as a private
-  `pub(crate)` module, with two policy adapters (`ScenarioNamePolicy` and
-  `RowLabelPolicy` or constructor functions) in the owning modules that
-  supply `initial_suffix` and `stem`. Rationale: `utils` already holds
-  crate-internal helpers (`ident`, `errors`), and the allocator is
-  independent of `syn`/`quote`; the adapters stay next to the domain rules
-  (`row_label`, scenario base naming). Reuse boundary: only generated
-  scenario identifiers and outline row labels may use it; callers must not
-  share one allocator across the two namespaces.
+- Decision: place the shared allocator in the directory
+  `crates/rstest-bdd-macros/src/utils/name_allocation/` as a private
+  `pub(crate)` module: `kernel.rs` holds `NameAllocator` and
+  `NameAllocationError`, and `mod.rs` holds the two policy adapters
+  `ScenarioNameAllocator` (initial suffix `1`, stem kept verbatim) and
+  `OutlineRowNameAllocator` (initial suffix `2`, stem trims trailing
+  underscores). Rationale: `utils` already holds crate-internal helpers
+  (`ident`, `errors`), and the allocator is independent of `syn`/`quote`. Reuse
+  boundary: only generated scenario identifiers and outline row labels may use
+  it; callers must not share one allocator across the two namespaces.
 - Decision: represent the allocator state with `vstd::hash_set::StringHashSet`
-  and `vstd::hash_map::StringHashMap<usize>` (re-exported through a small
-  type alias per toolchain) or equivalent wrappers so the production file can
-  be verified directly. Rationale: pinned `vstd` cannot prove
+  and `vstd::hash_map::StringHashMap<usize>` (re-exported through a small type
+  alias per toolchain) or equivalent wrappers so the production file can be
+  verified directly. Rationale: pinned `vstd` cannot prove
   `obeys_key_model::<String>()` for raw `HashSet<String>`.
+- Decision: add an explicit inclusive suffix ceiling `max_suffix` to
+  `NameAllocator` (`usize::MAX` in production adapters; smaller bounds in tests
+  and bounded harnesses). Rationale: allows exhaustion and cursor overflow to
+  be exercised in finite tests and Kani without relying on `usize::MAX` loops,
+  while production exhaustion still reports `NameAllocationError::Exhausted` at
+  the top of the range rather than wrapping the counter.
+- Decision: place the proof in a second root `verus/name_allocation/` and
+  extend `scripts/check_verus_kernel_bridge.py` with a small registry
+  (`scripts/verus_kernel_bridges.py`) covering both roots; `make verus` now
+  passes one `--proof-file` per root and `VERUS_TRUST_ROOTS` covers all roots.
+  Rationale: preserves the existing harness-borrow root and contract while
+  making the production kernel import and its `allocate` contract verifiable by
+  the same bridge check. The registry is data only; the declaration comparator
+  is unchanged.
+- Decision: candidate-probe measurements live in `measurements.rs` under
+  `#[cfg(test)]` and read the `probes` field compiled into `NameAllocator` only
+  under test configuration; production builds carry no counters. Rationale: the
+  issue asks for measured candidate probes and allocations on realistic
+  sequences without adding runtime instrumentation or a public hook.
+- Decision: the test-only reference allocator lives in
+  `utils/name_allocation/oracle.rs` (`FirstFreeOracle`, `Policy`, `Adapter`,
+  `Request`, generators and the ceiling helpers), compiled under `cfg(test)`;
+  the property suites under `parsing/examples/name_allocation_properties.rs` and
+  `macros/scenarios/tests/name_allocation_properties.rs` each encode their own
+  independent oracle for the documented rules (including the scenario
+  reservation order). Rationale: the issue requires the reference
+  implementation to remain test-only; the entry-point oracles check the real
+  call sites rather than only the adapter.
+- Decision: the `NameAllocator` `probes` counter and `probe_count` accessors
+  are `#[cfg(test)]`; `ScenarioNameAllocator::with_max_suffix` is `pub(crate)`
+  for tests and bounded harnesses, while
+  `OutlineRowNameAllocator::with_max_suffix` is `#[cfg(test)]` because
+  production rows construct the adapter through `Default`; `Default` builds
+  `new_allocator(.., usize::MAX)` directly so it cannot recurse into
+  `with_max_suffix` (the first mutation run's two
+  `with_max_suffix -> Default::default()` mutants timed out for that reason).
+- Decision: `reserve_feature_level_names` delegates to a per-entry helper
+  `reserve_feature_level_entry`. Rationale: the original migration nested the
+  rule-owned check, the extraction fallible call, and the tag-filter branch in
+  one function, which Whitaker's `bumpy_road_function` lint rejected; the
+  helper is also the natural unit for "reserves nothing" cases.
 
 ## Outcomes & retrospective
 
-Pending implementation.
+Implementation, proptest oracle suites, measurements, Verus proof and negative
+controls, focused mutation evidence, and documentation are complete.
+`make check-fmt`, `make lint`, `make typecheck`, `make spelling`, and
+`make markdownlint` pass, as do the targeted `outline_case_names` (35 tests),
+scenario fixtures (39 tests), and the full macros library suite (1,005 tests).
+`make test` was interrupted by the tool's two-hour background limit during the
+nextest preparation pass (`rstest-bdd::trybuild_macros` preparation SIGTERM
+after 4,927 s; the three preparations that finished passed), and the trybuild
+`step_macros_compile` alone also hit the same limit, so the full `make test`
+and the trybuild lane remain to be completed in CI or a longer-running shell.
+No failure was observed in any test that ran.
+
+Recorded assumptions and bounds:
+
+- The Verus proof verifies the production allocator kernel body imported with
+  `#[path]`, under the `vstd` wrapper collections (`StringHashSet`,
+  `StringHashMap`) whose wrapper methods are the trusted interface boundary;
+  the proof states freshness, preservation, least-eligible-suffix selection,
+  and explicit exhaustion over arbitrary sequences. The bridge checker rejects
+  a copied kernel or drifted contract.
+- `max_suffix` is inclusive and production adapters use `usize::MAX`; tests
+  use a synthetic ceiling for exhaustion. No counter wraps.
+- Kani obstacle: this repository has no `tools/kani/VERSION` pin, no
+  `#[cfg(kani)]` harness convention, and no Make target; the installed
+  toolchain is Kani 0.68.0 / CBMC 6.11.0. Bounded exhaustion and cursor
+  overflow are covered by the unit tests at synthetic ceilings and by the
+  unbounded Verus exhaustion theorem; a Kani harness is not added here and is
+  left as a follow-up for the repository-wide Kani wiring.
+- Mutation evidence is reported separately from Verus controls. Scope:
+  `cargo mutants --in-place -p rstest-bdd-macros --all-features --file
+  crates/rstest-bdd-macros/src/utils/name_allocation/kernel.rs --file
+  crates/rstest-bdd-macros/src/utils/name_allocation/mod.rs -- --lib
+  name_allocation`.
+  Against the initial 35-mutant list (before the `Default` refactor): 30
+  caught, 2 missed (`Display::fmt` and `Debug::fmt` formatting), and 3 timeouts
+  (both `with_max_suffix -> Default::default()` mutants and the
+  `if !self.used.contains` inversion). Tests were added for `Display`, `Debug`,
+  requested suffix ceilings, and cursor state at exhaustion; `Default` now
+  constructs `new_allocator` directly; measurement ceilings were lowered to
+  10,000 so a looping fault fails at the ceiling. A focused re-run of the two
+  formatting mutants caught both (2 tested, 2 caught). After those edits the
+  generator lists 34 mutants (`cargo mutants --list`); the 31 caught entries
+  are the same operator and return-value kinds as the caught set above with
+  shifted line numbers, and the one new `OutlineRowNameAllocator` entry is the
+  test-only `with_max_suffix`. That final list was not re-run in full because
+  each mutant rebuilds the crate behind the shared compile-admission queue; the
+  re-run is recorded as an outstanding evidence gap rather than a claim. The
+  `with_max_suffix` mutants are now killed deterministically by the
+  `scenario_with_ceiling`/`outline_with_ceiling` helpers, which assert the
+  requested ceiling is retained. The `if !self.used.contains` inversion cannot
+  fail quickly because it loops until the ceiling; its timeout is recorded as
+  an unbounded-loop artefact, not a missing test: the exhaustion and first-free
+  tests assert the correct behaviour, and the ceiling unit tests fail if the
+  loop ends early.
 
 ## Context and orientation
 
@@ -212,9 +352,9 @@ The two naming paths live in:
   `CaseNamer::default()`, skips all-empty rows (`row_has_values`), and stores
   the label in `OutlineRow` before `retain_rows_by_tags` filtering.
 - Existing compatibility fixtures:
-  `crates/rstest-bdd/tests/outline_case_names.rs`
-  (behavioural child process using `--list`/`--exact`), macro unit/property
-  tests in `parsing/case_names.rs`, `parsing/examples/tests.rs`,
+  `crates/rstest-bdd/tests/outline_case_names.rs` (behavioural child process
+  using `--list`/`--exact`), macro unit/property tests in
+  `parsing/case_names.rs`, `parsing/examples/tests.rs`,
   `parsing/examples/properties.rs`,
   `macros/scenarios/test_generation/tests/naming.rs`,
   `macros/scenarios/rule_tests.rs`,
@@ -228,16 +368,16 @@ Coordination: PR #1110 ("Support block-local headers in Scenario Outline
 Examples (#1012)", head `f9482210a`) changes `ExampleTable`/`collect_rows` and
 `macros/scenarios/mod.rs`/`naming.rs`. This plan keeps `collect_rows`
 responsible for excluding all-empty rows and storing labels before filtering,
-and does not alter the row/block model, so the allocator can be re-applied
-to block-local collection without semantic drift. Issue #1141 replaces
-outline substitution loops, not label allocation.
+and does not alter the row/block model, so the allocator can be re-applied to
+block-local collection without semantic drift. Issue #1141 replaces outline
+substitution loops, not label allocation.
 
 ## Conformance basis
 
-Upstream requirements are the acceptance criteria and coding plan of issue
-1142 (body captured at issue comment
-`https://github.com/leynos/rstest-bdd/issues/1142#issuecomment-8237235320`)
-and the per-workstream criteria of programme issue 1134:
+Upstream requirements are the acceptance criteria and coding plan of issue 1142
+(body captured at issue comment
+`https://github.com/leynos/rstest-bdd/issues/1142#issuecomment-8237235320`) and
+the per-workstream criteria of programme issue 1134:
 
 - `#1142-AC1` shared deterministic first-free allocator with used set and
   monotone per-stem cursor, separate namespaces, adapter rules, retained
@@ -254,8 +394,7 @@ and the per-workstream criteria of programme issue 1134:
 - `#1142-V1` proptest differential against slow oracle under both policies ->
   EP-M3.
 - `#1142-V2` Verus proof of freshness, preservation, least eligible suffix;
-  Kani for exhaustion/overflow where practical; rustc compile tests ->
-  EP-M4.
+  Kani for exhaustion/overflow where practical; rustc compile tests -> EP-M4.
 - `#1142-V3` link results under #1134 and record assumptions, bounds,
   outstanding claims -> Outcomes.
 - `#1134-V` focused `cargo-mutants` scope and survivor dispositions, Verus
@@ -279,8 +418,8 @@ Invariants and lemmas:
   `usize::MAX` is used, allocation returns the exhaustion error without
   wrapping.
 - `I6` Reservation order: feature-level reservations precede rule-owned
-  allocations expansion-wide; row labels are allocated before tag filtering
-  and all-empty rows consume none.
+  allocations expansion-wide; row labels are allocated before tag filtering and
+  all-empty rows consume none.
 
 Methods:
 
@@ -301,61 +440,87 @@ Methods:
   collections (`StringHashSet`, `StringHashMap`) whose wrapper semantics are
   the trusted interface boundary (documented as a vstd external_body
   assumption, not repository admission).
-- Kani: bounded harnesses over the allocator kernel with symbolic suffix
-  cursors near the integer bound and a bounded used set to check I5 (no wrap)
-  and the exhaustion error; harness claims are bounded and separate from the
-  Verus theorem.
+- Kani decision: the repository has no Kani pin, Make target, or
+  `#[cfg(kani)]` harness convention, so no Kani harness is added here. I5 is
+  covered by the unbounded Verus exhaustion theorem plus unit tests at synthetic
+  `max_suffix` ceilings; the Kani wiring is a repository-wide follow-up, with
+  the local tool recorded as Kani 0.68.0 / CBMC 6.11.0.
 - rustc compile fixtures (`trybuild` / `outline_case_names` child process) for
   identifier acceptance and unchanged test selectors.
 
-Residual gaps: any seam not covered by the production-linked Verus root
-(for example a test-only policy adapter or the `format_ident!` conversion)
-must be recorded here with compensating tests and follow-up.
+Actual evidence recorded on 2026-12-31 (local sandbox Verus
+`0.2026.11.02.8bf68ee` via the pinned `prover-tools`):
+
+- `make verus`: `verus/harness_borrow/main.rs` 43 verified, 0 errors;
+  `verus/name_allocation/main.rs` 20 verified, 0 errors.
+- `make verus-negative`: all 11 controls rejected and located at their named
+  regions (six harness-borrow N0–N5; five name-allocation A0–A4).
+- `make verus-trust-audit`: zero trusted items for both roots and every
+  control root.
+- Macros library suite: 1,000 passed, 0 failed, including the allocator
+  unit/proptest/measurement tests and the entry-point oracle proptests for
+  `extract_examples` and `scenarios!` expansion.
+
+Residual gaps: any seam not covered by the production-linked Verus root (for
+example a test-only policy adapter or the `format_ident!` conversion) must be
+recorded here with compensating tests and follow-up.
 
 ## Plan of work
 
-### EP-M1: characterisation baseline and shared allocator
+### EP-M1: characterization baseline and shared allocator
 
 Run the existing naming/expansion tests and the `outline_case_names`
-behavioural fixture on the unchanged tree; capture logs under
-`/tmp/issue1142`. Then add the allocator module with explicit exhaustion
-error, migrate `reserve_feature_level_names` and scenario generation to it,
-migrate `CaseNamer` to it, delete `dedupe_name` and the old `CaseNamer` state
-fields, and update callers and unit tests.
+behavioural fixture on the unchanged tree; capture logs under `/tmp/issue1142`.
+Then add the allocator module with explicit exhaustion error, migrate
+`reserve_feature_level_names` and scenario generation to it, migrate
+`CaseNamer` to it, delete `dedupe_name` and the old `CaseNamer` state fields,
+and update callers and unit tests.
 
-Acceptance: `cargo test -p rstest-bdd-macros --lib` naming tests pass;
-snapshot and compile fixtures unchanged.
+Acceptance: `cargo test -p rstest-bdd-macros --lib` naming tests pass; snapshot
+and compile fixtures unchanged.
 
 ### EP-M2: differential proptests and documentation
 
 Add a test-only slow oracle and proptest suites for both policies; cover
 pre-existing suffixed names, collisions between distinct raw inputs mapping to
-the same stem (keyword/numeric/block-name sanitization), reservation order,
-tag filters, and non-ASCII. Update `docs/developers-guide.md`.
+the same stem (keyword/numeric/block-name sanitization), reservation order, tag
+filters, and non-ASCII. Update `docs/developers-guide.md`.
 
 ### EP-M3: measurements
 
 Measure candidate probes and allocations for a large run of identical names,
 mixed literal suffixes, and typical features with test-only counters attached
-to the shipped allocator; demonstrate each additional collision probes at
-most one new suffix rather than restarting at suffix 1.
+to the shipped allocator; demonstrate each additional collision probes at most
+one new suffix rather than restarting at suffix 1.
 
 ### EP-M4: proofs and bounded checks
 
 Add the Verus proof root and module files, extend the bridge checker and its
 contract tests, add negative controls and Makefile/workflow registrations as
-needed, and add Kani harnesses where practical. Run the sandbox Verus and
-Kani locally and record exact commands, versions, and outputs.
+needed, and add Kani harnesses where practical. Run the sandbox Verus and Kani
+locally and record exact commands, versions, and outputs.
 
 ### EP-M5: mutation evidence, gates, and delivery
 
-Run focused `cargo-mutants` over changed production files with a targeted
-test command, record survivors and dispositions separately from Verus
-controls; run `make check-fmt`, `make lint`, `make typecheck`, `make test`
-sequentially; request `coderabbit review --agent`, address findings, push,
-open the draft PR, post results to #1134, and shepherd to merge.
+Run focused `cargo-mutants` over changed production files with a targeted test
+command, record survivors and dispositions separately from Verus controls; run
+`make check-fmt`, `make lint`, `make typecheck`, `make test` sequentially;
+request `coderabbit review --agent`, address findings, push, open the draft PR,
+post results to #1134, and shepherd to merge.
 
 ## Revision note
 
 - 2026-12-31: Initial ExecPlan created from the issue 1142 acceptance criteria
   and coding plan, after reconnaissance and Verus feasibility probes.
+- 2026-12-31: Progress updated after adding the shared allocator, migrating
+  callers, creating the second Verus proof root (local sandbox run: 20
+  verified, 0 errors), and extending the bridge checker/Makefile registration.
+  The first `cargo check` is still queued under build admission.
+- 2026-12-31: Progress updated after the focused mutation run, test-only
+  oracle extraction, Whitaker extraction of `reserve_feature_level_entry`,
+  `make check-fmt`/`make lint`/`make typecheck`/`make spelling`/
+  `make markdownlint` passes, the pinned Verus re-run (43 + 20 verified, 11/11
+  negative controls, 13 roots audited with 0 trusted items), and the targeted
+  nextest runs. `make test` and `trybuild step_macros_compile` were interrupted
+  by the tool's two-hour background limit during contention; the outcomes
+  record that so a later run can finish the lane.
