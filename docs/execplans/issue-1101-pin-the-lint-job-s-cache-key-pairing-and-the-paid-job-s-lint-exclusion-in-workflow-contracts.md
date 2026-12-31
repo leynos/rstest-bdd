@@ -102,3 +102,6 @@ make check-fmt
   substitution, and replaced shell separators in adjacent quoted fragments so
   `printf '%s\n' note"; make lint;"` remains a diagnostic rather than a command
   boundary.
+- Fifth assessment follow-up: stopped treating `=` as a shell comment
+  boundary, so an unquoted `#` inside a word such as `name=#value` no longer
+  hides a following `make typecheck` inside a substitution.

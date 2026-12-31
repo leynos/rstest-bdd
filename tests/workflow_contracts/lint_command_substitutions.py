@@ -66,7 +66,7 @@ def _comment_start(text: str, index: int) -> bool:
     """Report whether *index* begins a shell comment."""
     if text[index] != "#" or index == 0:
         return index == 0
-    return text[index - 1] in " \t\r\n;&|()<>{}=,"
+    return text[index - 1] in " \t\r\n;&|()<>"
 
 
 def matching_paren(text: str, start: int) -> tuple[str, int] | None:

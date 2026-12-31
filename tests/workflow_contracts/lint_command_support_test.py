@@ -17,6 +17,7 @@ _TYPECHECK = "make typecheck"
             "result=\"$(printf '%s' start # ) is a comment\nmake typecheck)\"",
             [_TYPECHECK],
         ),
+        ('result="$(printf %s name=#value; make typecheck)"', [_TYPECHECK]),
         ("printf '%s\\n' note\"; make lint;\"", []),
         ("make li'nt'", [_LINT]),
         ("'ma'ke lint", [_LINT]),
