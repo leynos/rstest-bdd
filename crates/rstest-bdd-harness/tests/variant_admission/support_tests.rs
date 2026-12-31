@@ -1,8 +1,9 @@
 //! Guard behaviour that needs no compile and waits no clock.
 //!
-//! A zero-length `Deadline` is spent by construction, and an unspawnable
-//! program would surface a spawn error if the guard were bypassed, so the
-//! `TimedOut` result proves the guard refuses before spawning.
+//! A zero-length `Deadline` is spent by construction. The refusal must carry
+//! the deadline guard's own message, which only `Deadline::cap` produces; a
+//! timeout from a spawned child would not name the expired preparation
+//! deadline, so the message check proves the guard refuses before spawning.
 
 use std::time::Duration;
 
@@ -39,6 +40,12 @@ fn a_spent_deadline_refuses_before_spawning_cargo() {
         error.kind(),
         std::io::ErrorKind::TimedOut,
         "an exhausted budget must report a timeout, not a spawn failure: {error}"
+    );
+    let message = error.to_string();
+    assert!(
+        message.contains("preparation deadline expired before"),
+        "the refusal must be the deadline guard's own message, not a child \
+         timeout; got: {message}"
     );
 }
 

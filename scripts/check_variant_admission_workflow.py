@@ -86,7 +86,13 @@ class Runner:
     """
 
     def __init__(self, target_dir: Path) -> None:
-        """Bind the runner to one isolated target root."""
+        """Bind the runner to one isolated target root.
+
+        Parameters
+        ----------
+        target_dir : Path
+            The isolated target root every step shares.
+        """
         self.target_dir = target_dir
 
     def step(
@@ -95,7 +101,20 @@ class Runner:
         *,
         env_overrides: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        """Run one step and return its completed result."""
+        """Run one step and return its completed result.
+
+        Parameters
+        ----------
+        argv : list[str]
+            The command and its arguments.
+        env_overrides : dict[str, str] | None
+            Extra environment values for the step.
+
+        Returns
+        -------
+        subprocess.CompletedProcess[str]
+            The captured result.
+        """
         return run_step(argv, target_dir=self.target_dir, env_overrides=env_overrides)
 
     def reports(self) -> list[CommandReport]:
@@ -110,7 +129,13 @@ class Runner:
 
     @staticmethod
     def note(message: str) -> None:
-        """Write one progress line."""
+        """Write one progress line.
+
+        Parameters
+        ----------
+        message : str
+            The progress line to print.
+        """
         report(sys.stderr, message)
 
 
@@ -120,8 +145,19 @@ def _assert_no_reports(runner: Runner, message: str) -> None:
         raise StepFailureError(message)
 
 
+def _assert_no_new_reports(runner: Runner, before: int, message: str) -> None:
+    """Fail with *message* when the boundary recorded commands after *before*."""
+    if len(runner.reports()) != before:
+        raise StepFailureError(message)
+
+
 def find_record(target_dir: Path) -> Path:
     """Locate the published variant-admission record under *target_dir*.
+
+    Parameters
+    ----------
+    target_dir : Path
+        The isolated target root to search.
 
     Returns
     -------
@@ -144,7 +180,18 @@ def find_record(target_dir: Path) -> Path:
 
 
 def run_workflow(runner: Runner) -> None:
-    """Drive the workflow's steps through *runner*."""
+    """Drive the workflow's steps through *runner*.
+
+    Parameters
+    ----------
+    runner : Runner
+        The step runner and report reader for the isolated target root.
+
+    Notes
+    -----
+    Each judgement raises [`StepFailureError`] when a step produces the wrong
+    outcome.
+    """
     runner.note("step 1/8: nextest assertion-only must refuse an empty tree")
     expect_refusal(runner.step(nextest_run_argv()))
     _assert_no_reports(
@@ -201,9 +248,21 @@ def run_workflow(runner: Runner) -> None:
     original = record.read_bytes()
     try:
         record.write_bytes(b'{"format":1,')
+        before = len(runner.reports())
         expect_refusal(runner.step(nextest_run_argv()))
+        _assert_no_new_reports(
+            runner,
+            before,
+            "a corrupt-record refusal must record zero fixture commands",
+        )
         record.unlink()
+        before = len(runner.reports())
         expect_refusal(runner.step(nextest_run_argv()))
+        _assert_no_new_reports(
+            runner,
+            before,
+            "a missing-record refusal must record zero fixture commands",
+        )
     finally:
         record.parent.mkdir(parents=True, exist_ok=True)
         record.write_bytes(original)
@@ -215,7 +274,18 @@ def report(stream: typ.TextIO, message: str) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Drive the workflow steps and report the outcome."""
+    """Drive the workflow steps and report the outcome.
+
+    Parameters
+    ----------
+    argv : list[str] | None
+        Command-line arguments, or None to read ``sys.argv``.
+
+    Returns
+    -------
+    int
+        Zero when every step held, one otherwise.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--keep",

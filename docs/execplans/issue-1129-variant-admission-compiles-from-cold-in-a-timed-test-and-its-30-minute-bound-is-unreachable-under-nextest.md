@@ -8,7 +8,10 @@ be kept up to date as work proceeds.
 Status: IN PROGRESS
 
 Branch:
-`issue-1129-variant-admission-compiles-from-cold-in-a-timed-test-and-its-30-minute-bound-is-unreachable-under-nextest`
+
+```plaintext
+issue-1129-variant-admission-compiles-from-cold-in-a-timed-test-and-its-30-minute-bound-is-unreachable-under-nextest
+```
 
 Roadmap item: none. This work closes
 [issue 1129](https://github.com/leynos/rstest-bdd/issues/1129).
@@ -185,14 +188,14 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
   preparation test 80 minutes; the contract verifies that the preparation
   override wins over the binary override and leaves at least five minutes above
   the 75-minute shared budget under the default profile.
-- Risk:
-  `prepare-nested-fixtures PREPARE_FLAGS='-p rstest-bdd-harness --test variant_admission'`
-  writes a stamp and record under the same target directory that `make test`
-  uses, and may change what other tests read. Severity: low Likelihood: low
-  Mitigation: the record and stamps live under distinct variant-admission
-  directories inside the resolved target directory; the focused preparation
-  uses the same flags the assertion cases use; the full `make test` re-prepares
-  before each pass.
+- Risk: the focused `prepare-nested-fixtures` command with
+  `PREPARE_FLAGS='-p rstest-bdd-harness --test variant_admission'` writes a
+  stamp and record under the same target directory that `make test` uses, and
+  may change what other tests read. Severity: low Likelihood: low Mitigation:
+  the record and stamps live under distinct variant-admission directories
+  inside the resolved target directory; the focused preparation uses the same
+  flags the assertion cases use; the full `make test` re-prepares before each
+  pass.
 - Risk: both experiments compete for the `cargo-spawning` group or run
   concurrently because they are inside one test body. Severity: low Likelihood:
   low Mitigation: one `#[test]` function runs both experiments sequentially in
@@ -254,7 +257,7 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
   preparation's own environment and working directory; the probe working
   directory must be the harness crate directory (not the workspace root) so a
   relative toolchain configuration resolves as the nested build does, and
-  `CARGO_TARGET_TMPDIR` must be excluded from or normalised in the key because
+  `CARGO_TARGET_TMPDIR` must be excluded from or normalized in the key because
   it names a scratch path that differs between runners and isolated target
   roots. Evidence: the first assertion-only rerun after preparation reported
   the record stale; excluding `CARGO_TARGET_TMPDIR` from `build_settings` and
@@ -329,6 +332,19 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
   constant, which nextest's assertion period could never reach and which no
   longer matches the shared cap. Date/Author: 2026-12-31, agent implementing
   issue 1129.
+
+- D5. Decision: after the first CodeRabbit review, require zero
+  additional fixture commands for the corrupt-record and missing-record
+  refusals in step 8 of `check_variant_admission_workflow`, assert the deadline
+  guard's own message in the spent-deadline test (so a bypassed guard cannot
+  pass via a child timeout), test the format-version guard with the matching
+  key, complete structured docstrings on the new Python helpers, and wrap the
+  ExecPlan's long lines. Rationale: each finding is a real gap in the evidence
+  the change claims — an assertion path that compiled before failing would have
+  passed the old refusal check; a kind-only assertion could not distinguish the
+  pre-spawn guard from a spawned child's timeout; and the format check was
+  masked by the key check. Date/Author: 2026-12-31, agent implementing issue
+  1129.
 
 ## Outcomes & retrospective
 
@@ -418,10 +434,10 @@ The #1127 precedent is
 an `Experiment` enum, a `Record<T> { key, outcome }`, `discard` before
 preparation, `write`/`read` JSON, `prepare_and_record` under one 75-minute
 budget, `recorded` for timed readers with a `make prepare-nested-fixtures`
-remedy, `run_here` for plain Cargo in that suite, and an
-`EXPERIMENT_WINDOW = PREPARATION_COMMAND_TIMEOUT * 3`. The current issue
-deliberately does not use `run_here`: Design Choice 2 requires the focused
-preparation command under both runners.
+remedy, `run_here` for plain Cargo in that suite, and an `EXPERIMENT_WINDOW` of
+`PREPARATION_COMMAND_TIMEOUT * 3`. The current issue deliberately does not use
+`run_here`: Design Choice 2 requires the focused preparation command under both
+runners.
 
 `Makefile` targets: `prepare-nested-fixtures` (runs
 `cargo nextest run --profile $(PREPARE_PROFILE) --offline $(PREPARE_FLAGS) -E
@@ -485,7 +501,8 @@ Trace links:
 
 ```plaintext
 REQ-prep -> EP-M1 -> nested_fixture_preparation records both experiments
-REQ-reader -> EP-M1 -> two_feature_variants_... and an_unchanged_request_... read record
+REQ-reader -> EP-M1 -> two_feature_variants_... and
+  an_unchanged_request_... read record
 REQ-bound -> EP-M2 -> shared 75-minute Deadline + TimedOut tests
 REQ-config -> EP-M2 -> nextest_config preparation precedence contract
 REQ-cold -> EP-M3 -> cold-path validation script/stubs + Rust seam tests
@@ -642,10 +659,11 @@ pointing at the recorded root), compute the current key, read the record, and
 apply the original assertions to the recorded hashes, paths, stamp bytes,
 callback state, refusal, compile counts and restored admission. On missing,
 stale, or malformed record, fail with the focused
-`make prepare-nested-fixtures PREPARE_FLAGS='-p rstest-bdd-harness --test variant_admission'`
-message under both runners. The reader path must not create fixture source
-files, run `clean_package`, or run any build. Run focused tests under both
-`cargo test` and nextest.
+`make prepare-nested-fixtures` command
+(`PREPARE_FLAGS='-p rstest-bdd-harness --test variant_admission'`) under both
+runners. The reader path must not create fixture source files, run
+`clean_package`, or run any build. Run focused tests under both `cargo test`
+and nextest.
 
 ### `EP-M2` Deadline and nextest contract
 
@@ -711,15 +729,23 @@ Decision log, Surprises, and Outcomes.
 Working directory: repository root.
 
 ```plaintext
-Red (EP-M1): cargo test --locked --offline -p rstest-bdd-harness --test variant_admission -- --skip nested_fixture_preparation
+Red (EP-M1):
+  cargo test --locked --offline -p rstest-bdd-harness --test variant_admission \
+    -- --skip nested_fixture_preparation
   -> assertion cases fail naming the focused make prepare-nested-fixtures command
-Green (EP-M1): make prepare-nested-fixtures PREPARE_FLAGS='-p rstest-bdd-harness --test variant_admission'
-  then make nextest-run CARGO_FLAGS='-p rstest-bdd-harness --test variant_admission'
+Green (EP-M1):
+  make prepare-nested-fixtures PREPARE_FLAGS='-p rstest-bdd-harness --test variant_admission'
+  then make nextest-run CARGO_FLAGS='-p rstest-bdd-harness --test variant_admission' \
     EXPR='binary_id(rstest-bdd-harness::variant_admission) & not test(=nested_fixture_preparation)'
   -> preparation compiles in the hook; assertion cases pass with zero builds
-Green (EP-M2): cargo test --locked --offline -p rstest-bdd --test nextest_config
+Green (EP-M2):
+  cargo test --locked --offline -p rstest-bdd --test nextest_config
   -> nextest contract passes
-Green (EP-M3): make test-workflow-contracts; make check-fmt; make lint; make test
+Green (EP-M3):
+  make test-workflow-contracts
+  make check-fmt
+  make lint
+  make test
 ```
 
 Use `/tmp` only for logs, not build targets; run gates sequentially.
@@ -749,7 +775,8 @@ Initial reconnaissance (2026-12-31, base `1bf8d5eab`):
 - `.config/nextest.toml`: preparation override first (80 m/240 m/480 m,
   priority 100, `cargo-spawning`);
   `binary_id(rstest-bdd-harness::variant_admission)` override at 600 s/150 m.
-- `crates/rstest-bdd/tests/feature_rebuild_invalidation/harness/preparation/record.rs`
+- `crates/rstest-bdd/tests/feature_rebuild_invalidation/harness/\
+  preparation/record.rs`
   (270 lines) and `harness/process.rs` show the #1127 record and deadline
   pattern; commit `bc5310a53` is the comparable.
 

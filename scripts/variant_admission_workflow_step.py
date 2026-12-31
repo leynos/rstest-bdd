@@ -130,6 +130,11 @@ def fixture_builds(reports: list[CommandReport]) -> list[CommandReport]:
     command is not a build. Only lines written by the fixture helper appear in
     the report, so outer test-binary compilation is never included.
 
+    Parameters
+    ----------
+    reports : list[CommandReport]
+        The command-boundary reports recorded so far.
+
     Returns
     -------
     list[CommandReport]
@@ -139,12 +144,29 @@ def fixture_builds(reports: list[CommandReport]) -> list[CommandReport]:
 
 
 def fixture_cleans(reports: list[CommandReport]) -> list[CommandReport]:
-    """Return the fixture ``cargo clean`` invocations in *reports*."""
+    """Return the fixture ``cargo clean`` invocations in *reports*.
+
+    Parameters
+    ----------
+    reports : list[CommandReport]
+        The command-boundary reports recorded so far.
+
+    Returns
+    -------
+    list[CommandReport]
+        The clean invocations among *reports*.
+    """
     return [report for report in reports if report.verb == "clean"]
 
 
 def preparation_argv() -> list[str]:
-    """Return the focused preparation command through the Makefile."""
+    """Return the focused preparation command through the Makefile.
+
+    Returns
+    -------
+    list[str]
+        The ``make prepare-nested-fixtures`` argv with the focused flags.
+    """
     return [
         "make",
         "prepare-nested-fixtures",
@@ -202,7 +224,13 @@ def default_nextest_argv() -> list[str]:
 
 
 def plain_cargo_argv() -> list[str]:
-    """Return the assertion selection under plain ``cargo test``."""
+    """Return the assertion selection under plain ``cargo test``.
+
+    Returns
+    -------
+    list[str]
+        The ``cargo test`` argv selecting the assertion cases.
+    """
     return [
         "cargo",
         "test",

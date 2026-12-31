@@ -209,8 +209,8 @@ mod tests {
         object.insert("format".to_owned(), serde_json::json!(0));
         fs::write(&path, serde_json::to_vec(&value).expect("json")).expect("write");
         assert!(
-            matches!(load(&path, "key"), Err(RecordMiss::Stale)),
-            "a record for another format must report as stale"
+            matches!(load(&path, "old"), Err(RecordMiss::Stale)),
+            "a record for another format must report as stale even with its own key"
         );
     }
 

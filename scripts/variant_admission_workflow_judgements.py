@@ -50,6 +50,11 @@ def parse_report_lines(text: str) -> list[CommandReport]:
     guessed at: the grammar is the contract with the Rust writer, and a
     malformed line cannot be counted as a fixture command.
 
+    Parameters
+    ----------
+    text : str
+        The report file's contents.
+
     Returns
     -------
     list[CommandReport]
@@ -132,7 +137,7 @@ def expect_preparation_commands(
     ``cargo clean -p`` and a direct rebuild; the stamp refresh after
     invalidation contributes one more preparation build. The two deliberate
     rebuilds must report compiling units, which is what proves the forced
-    recompiles happened in the hook rather than being optimised away.
+    recompiles happened in the hook rather than being optimized away.
 
     Parameters
     ----------
@@ -263,7 +268,18 @@ def expect_assertion_pass_without_commands(
 
 
 def reports_text(reports: list[CommandReport]) -> str:
-    """Render reports in the on-disk grammar, for tests and diagnostics."""
+    """Render reports in the on-disk grammar, for tests and diagnostics.
+
+    Parameters
+    ----------
+    reports : list[CommandReport]
+        The reports to render.
+
+    Returns
+    -------
+    str
+        One on-disk report line per report, in order.
+    """
     return "".join(
         f"{VARIANT_ADMISSION_MARKER} step={report.step} verb={report.verb} "
         f"compiling={report.compiling}\n"
