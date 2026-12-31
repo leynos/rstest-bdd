@@ -188,17 +188,38 @@ historical ExecPlan raised budgets in this area.
   lint-python, file-length/unsafe/links/GPUI/prelude/bridge/serial-matrix
   checks), and `make typecheck` passed (cargo check and `ty`). Whitaker's
   `bumpy_road_function` flagged clustered nesting in
-  `reserve_feature_level_names`; the per-entry work was extracted into
-  `reserve_feature_level_entry`.
+  `reserve_feature_level_names`; the per-entry work now lives on the
+  `FeatureReservation` context type.
 - [ ] The first `make test` reached the preparation pass and passed three of
   seven preparation tests (`cargo-bdd::cli`, `feature_rebuild_invalidation`,
   `prelude_fixture`) before the 2-hour background command limit interrupted
   `rstest-bdd::trybuild_macros` preparation with SIGTERM; it was not a test
   failure. The trybuild preparation was re-run separately with
   `make nextest-run` and passed; its timed `step_macros_compile` and the
-  outline fixtures are in progress.
-- [ ] Request `coderabbit review --agent`, clear concerns, push, open draft
-  PR, link results in #1134, seek equilibrium, merge.
+  outline fixtures remain in progress.
+- [x] 2026-12-31: Draft PR #1164 opened with the session link, `Closes #1142`,
+  and a `## References` section; results linked in #1134 (comment 8258380780).
+  Two `coderabbit review --agent` rounds ran: the first produced seven findings
+  (all addressed in commit `670c30328`), the second produced none.
+- [x] 2026-12-31: Hosted `CodeScene Code Health Review (main)` failed on the PR
+  head for one critical finding (`expected_owned_cases` Bumpy Road Ahead) and
+  eight advisory findings (`Complex Method`/`Large Method` on `allocate` and
+  the four regenerated negative controls, `String Heavy Function Arguments`,
+  `Code Duplication` in `case_names.rs`, and
+  `Excess Number of Function Arguments` on the reservation helper). All were
+  cleared by refactoring (details in the decision log); `cs check` reports
+  10.00 for every touched file. Verus re-verified 43 + 25 functions, all 11
+  negative controls matched at their updated regions, and the trust audit
+  reports zero trusted items across 13 roots;
+  `scripts/check_rs_file_lengths.py` and `cargo fmt --check` pass.
+- [x] 2026-12-31: After the CodeScene refactor, `make lint` (Clippy,
+  rustdoc, Whitaker Dylint, Python linters, and the script checks) and
+  `make typecheck` passed again;
+  `cargo test -p rstest-bdd-macros --all-features --lib` passed 1,005 tests,
+  `make check-fmt`, `make spelling`, and `make markdownlint` passed, and
+  `cs delta origin/main` reported no findings.
+- [ ] Commit and push the CodeScene refactor (rebased onto the current
+  `origin/main`), then seek equilibrium and merge.
 
 ## Surprises & discoveries
 
@@ -271,11 +292,38 @@ historical ExecPlan raised budgets in this area.
   `new_allocator(.., usize::MAX)` directly so it cannot recurse into
   `with_max_suffix` (the first mutation run's two
   `with_max_suffix -> Default::default()` mutants timed out for that reason).
-- Decision: `reserve_feature_level_names` delegates to a per-entry helper
-  `reserve_feature_level_entry`. Rationale: the original migration nested the
+- Decision: `reserve_feature_level_names` delegates per-entry reservation to
+  a `FeatureReservation` context type (`feature`, `stem`, `tag_filter`) rather
+  than a five-argument helper. Rationale: the original migration nested the
   rule-owned check, the extraction fallible call, and the tag-filter branch in
   one function, which Whitaker's `bumpy_road_function` lint rejected; the
-  helper is also the natural unit for "reserves nothing" cases.
+  extracted entry helper then exceeded CodeScene's four-argument advisory
+  limit, and grouping the per-feature inputs removes the parameter list without
+  changing behaviour.
+- Decision: simplify the allocator loop for CodeScene rather than suppressing
+  its findings. The collision search's loop invariant moved into
+  `verus::spec::allocate_loop_invariant`, and the two proof-call clusters into
+  `lemma_allocate_success` and `lemma_allocate_exhausted`; the candidate
+  spelling and cursor advance live in `candidate_name` and `next_cursor`.
+  Rationale: the verified kernel's cyclomatic complexity (11) and length (97
+  lines) came from Verus specification text inside the counted range, so hiding
+  it behind a CodeScene directive would have hidden the real verified
+  procedure; the spec functions remain in the proof tree with unchanged
+  obligations. The regenerated negative controls A1–A4 apply the same
+  decomposition plus their seeded fault, keeping the controls attributable;
+  their Makefile diagnostic regions moved with the new line numbers
+  (`a1_kernel.rs:240`, `a2_kernel.rs:202`, `a3_kernel.rs:240`,
+  `a4_kernel.rs:257`). The `#[expect(clippy::option_if_let_else)]` moved with
+  the `match` into `collision_start`, because Verus rejects `Option::map_or` on
+  that lookup and the match must stay.
+- Decision: clear the remaining CodeScene test-module findings by refactoring
+  rather than scoped overrides: the duplicated `case_names.rs` dedupe tests
+  became one `#[rstest]` table over `dedupes_labels`; the scenario property
+  test's `expected_owned_cases` extracted `rule_owned_cases` (clearing Bumpy
+  Road Ahead) and the module passes `&Path` to `feature_file_key` to bring its
+  string-argument share under the advisory threshold. Rationale: the
+  repository's CodeScene policy asks for the narrowest real refactor first;
+  these changes preserve every assertion.
 
 ## Outcomes & retrospective
 
@@ -452,7 +500,9 @@ Actual evidence recorded on 2026-12-31 (local sandbox Verus
 `0.2026.11.02.8bf68ee` via the pinned `prover-tools`):
 
 - `make verus`: `verus/harness_borrow/main.rs` 43 verified, 0 errors;
-  `verus/name_allocation/main.rs` 20 verified, 0 errors.
+  `verus/name_allocation/main.rs` 25 verified, 0 errors (after the CodeScene
+  refactor extracted `collision_start`, `next_cursor`, `candidate_name`,
+  `lemma_allocate_success`, and `lemma_allocate_exhausted`).
 - `make verus-negative`: all 11 controls rejected and located at their named
   regions (six harness-borrow N0–N5; five name-allocation A0–A4).
 - `make verus-trust-audit`: zero trusted items for both roots and every
@@ -526,10 +576,22 @@ post results to #1134, and shepherd to merge.
   corrected. Verus re-verified 43 + 20 functions, the 11 negative controls
   matched, and the trust audit reports zero items.
 - 2026-12-31: Progress updated after the focused mutation run, test-only
-  oracle extraction, Whitaker extraction of `reserve_feature_level_entry`,
+  oracle extraction, Whitaker extraction of the per-entry reservation helper,
   `make check-fmt`/`make lint`/`make typecheck`/`make spelling`/
   `make markdownlint` passes, the pinned Verus re-run (43 + 20 verified, 11/11
   negative controls, 13 roots audited with 0 trusted items), and the targeted
   nextest runs. `make test` and `trybuild step_macros_compile` were interrupted
   by the tool's two-hour background limit during contention; the outcomes
   record that so a later run can finish the lane.
+- 2026-12-31: Cleared all hosted CodeScene findings by refactoring:
+  `NameAllocator::allocate` now delegates its cursor, candidate-name, and
+  loop-invariant/proof obligations to `collision_start`, `candidate_name`,
+  `next_cursor`, `allocate_loop_invariant`, `lemma_allocate_success`, and
+  `lemma_allocate_exhausted`, with negative controls A1-A4 regenerated at their
+  updated regions; `FeatureReservation` carries the reservation arguments;
+  `expected_owned_cases` extracts `rule_owned_cases` and takes a `&Path` key
+  helper; and the duplicated `case_names` tests became an `rstest` table. Verus
+  re-verified 43 + 25 functions, all 11 negative controls matched, the trust
+  audit found zero trusted items, and `make lint`, `make typecheck`,
+  `make check-fmt`, `make spelling`, `make markdownlint`, and the macros
+  library suite (1,005 tests) passed after the refactor.

@@ -87,36 +87,49 @@ pub(super) fn feature_stem(rel_path: &Path) -> String {
     )
 }
 
-/// Reserve the feature-level name of one scenario entry.
-///
-/// Rule-owned entries, entries whose steps cannot be extracted, and entries
-/// excluded by `tag_filter` reserve nothing and return `Ok(None)`. A matching
-/// feature-level entry allocates its base name and returns the reserved name.
-fn reserve_feature_level_entry(
-    feature: &gherkin::Feature,
-    index: usize,
-    stem: &str,
-    tag_filter: Option<&TagExpression>,
-    names: &mut ScenarioNameAllocator,
-) -> Result<Option<String>, TokenStream2> {
-    let Some(entry) = iter_scenarios(feature).nth(index) else {
-        return Ok(None);
-    };
-    if entry.rule_name().is_some() {
-        return Ok(None);
+/// The per-feature context shared by every feature-level reservation.
+struct FeatureReservation<'a> {
+    /// Parsed feature whose entries are reserved.
+    feature: &'a gherkin::Feature,
+    /// Sanitized feature stem used in generated names.
+    stem: &'a str,
+    /// Optional tag expression deciding which entries reserve a name.
+    tag_filter: Option<&'a TagExpression>,
+}
+
+impl FeatureReservation<'_> {
+    /// Reserve the feature-level name of one scenario entry.
+    ///
+    /// Rule-owned entries, entries whose steps cannot be extracted, and entries
+    /// excluded by `tag_filter` reserve nothing and return `Ok(None)`. A
+    /// matching feature-level entry allocates its base name and returns the
+    /// reserved name.
+    fn reserve_entry(
+        &self,
+        index: usize,
+        names: &mut ScenarioNameAllocator,
+    ) -> Result<Option<String>, TokenStream2> {
+        let Some(entry) = iter_scenarios(self.feature).nth(index) else {
+            return Ok(None);
+        };
+        if entry.rule_name().is_some() {
+            return Ok(None);
+        }
+        let Ok(mut data) = extract_scenario_steps(self.feature, Some(index)) else {
+            return Ok(None);
+        };
+        let matches = self
+            .tag_filter
+            .is_none_or(|filter| data.filter_by_tags(filter));
+        if !matches {
+            return Ok(None);
+        }
+        let base = scenario_test_base_name(self.stem, None, &entry.scenario().name);
+        names
+            .allocate(&base)
+            .map(Some)
+            .map_err(|error| allocation_error_tokens(&error))
     }
-    let Ok(mut data) = extract_scenario_steps(feature, Some(index)) else {
-        return Ok(None);
-    };
-    let matches = tag_filter.is_none_or(|filter| data.filter_by_tags(filter));
-    if !matches {
-        return Ok(None);
-    }
-    let base = scenario_test_base_name(stem, None, &entry.scenario().name);
-    names
-        .allocate(&base)
-        .map(Some)
-        .map_err(|error| allocation_error_tokens(&error))
 }
 
 /// Reserve every feature-level test name before rule-owned names are assigned.
@@ -147,8 +160,13 @@ pub(super) fn reserve_feature_level_names(
         };
         let feature = &entry.feature;
         let stem = feature_stem(&rel_path);
+        let reservation = FeatureReservation {
+            feature,
+            stem: &stem,
+            tag_filter,
+        };
         let entries = (0..iter_scenarios(feature).count())
-            .map(|index| reserve_feature_level_entry(feature, index, &stem, tag_filter, names))
+            .map(|index| reservation.reserve_entry(index, names))
             .collect::<Result<Vec<_>, _>>()?;
         reserved.insert(rel_path, entries);
     }

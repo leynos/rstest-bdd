@@ -150,71 +150,51 @@ mod tests {
         );
     }
 
-    #[test]
-    fn dedupes_labels_and_skips_allocated_suffixes() {
+    /// Allocate one label for each row built from `cells`, in source order.
+    fn allocate_labels(examples_name: Option<&str>, cells: &[&[&str]]) -> Vec<String> {
         let mut namer = CaseNamer::default();
-        let allocated: Vec<_> = [&["same"][..], &["Same"], &[""], &[""], &["same_2"]]
+        cells
             .iter()
-            .copied()
-            .map(|cells| namer.name(None, &row(cells)))
+            .map(|row_cells| namer.name(examples_name, &row(row_cells)))
             .collect::<Result<Vec<_>, _>>()
-            .expect("short label runs never exhaust");
-        assert_eq!(
-            allocated,
-            ["same", "same_2", "row", "row_2", "same_2_2"],
-            "duplicate labels must gain the first unused numeric suffix",
-        );
+            .expect("short label runs never exhaust")
     }
 
-    #[test]
-    fn dedupes_keywords_without_doubling_underscores() {
-        let mut namer = CaseNamer::default();
-        let allocated: Vec<_> = ["type", "Type", "gen", "gen"]
-            .iter()
-            .copied()
-            .map(|cell| namer.name(None, &row(&[cell])))
-            .collect::<Result<Vec<_>, _>>()
-            .expect("short label runs never exhaust");
-        assert_eq!(
-            allocated,
-            ["type_", "type_2", "gen_", "gen_2"],
-            "keyword labels must not gain a second underscore before the suffix",
-        );
-    }
-
-    #[test]
-    fn suffix_search_skips_a_naturally_allocated_label() {
-        // A row whose cell is literally `same_3` takes that label first, so the
-        // third `same` row must still find a free suffix even though the
-        // remembered cursor for `same` has only reached 2.
-        let mut namer = CaseNamer::default();
-        let allocated: Vec<_> = ["same_3", "same", "same", "same"]
-            .iter()
-            .copied()
-            .map(|cell| namer.name(None, &row(&[cell])))
-            .collect::<Result<Vec<_>, _>>()
-            .expect("short label runs never exhaust");
-        assert_eq!(
-            allocated,
-            ["same_3", "same", "same_2", "same_4"],
-            "the search must skip labels another row already took",
-        );
-    }
-
-    #[test]
-    fn dedupes_across_blocks_with_the_same_name() {
-        let mut namer = CaseNamer::default();
-        let allocated: Vec<_> = ["same", "same"]
-            .iter()
-            .copied()
-            .map(|cell| namer.name(Some("Repeated"), &row(&[cell])))
-            .collect::<Result<Vec<_>, _>>()
-            .expect("short label runs never exhaust");
-        assert_eq!(
-            allocated,
-            ["repeated_same", "repeated_same_2"],
-            "collisions must be resolved across every Examples block of the outline",
-        );
+    #[rstest]
+    #[case::skips_allocated_suffixes(
+        None,
+        &[&["same"][..], &["Same"], &[""], &[""], &["same_2"]],
+        &["same", "same_2", "row", "row_2", "same_2_2"],
+        "duplicate labels must gain the first unused numeric suffix",
+    )]
+    #[case::keywords_without_doubling_underscores(
+        None,
+        &[&["type"][..], &["Type"], &["gen"], &["gen"]],
+        &["type_", "type_2", "gen_", "gen_2"],
+        "keyword labels must not gain a second underscore before the suffix",
+    )]
+    // A row whose cell is literally `same_3` takes that label first, so the
+    // third `same` row must still find a free suffix even though the
+    // remembered cursor for `same` has only reached 2.
+    #[case::suffix_search_skips_a_natural_label(
+        None,
+        &[&["same_3"][..], &["same"], &["same"], &["same"]],
+        &["same_3", "same", "same_2", "same_4"],
+        "the search must skip labels another row already took",
+    )]
+    #[case::across_blocks_with_the_same_name(
+        Some("Repeated"),
+        &[&["same"][..], &["same"]],
+        &["repeated_same", "repeated_same_2"],
+        "collisions must be resolved across every Examples block of the outline",
+    )]
+    fn dedupes_labels(
+        #[case] examples_name: Option<&str>,
+        #[case] cells: &[&[&str]],
+        #[case] expected: &[&str],
+        #[case] message: &str,
+    ) {
+        assert_eq!(allocate_labels(examples_name, cells), expected, "{message}");
     }
 
     /// Whether a label is safe to append to rstest's `case_<n>_` prefix.

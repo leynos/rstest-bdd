@@ -1,7 +1,6 @@
 //! Seeded negative control A3: the stem cursor is stored at the minted suffix instead of advancing past it.
 
 use std::fmt;
-
 #[cfg(not(verus_keep_ghost))]
 use std::collections::{HashMap, HashSet};
 
@@ -9,8 +8,7 @@ use std::collections::{HashMap, HashSet};
 #[cfg(not(verus_keep_ghost))]
 #[derive(Debug, PartialEq, Eq)]
 pub enum NameAllocationError {
-    /// Every suffix candidate from the stem's cursor through `max_suffix` is
-    /// already used.
+    /// Every suffix from the stem's cursor through `max_suffix` is already used.
     Exhausted {
         /// Collision stem whose suffix space is full.
         stem: String,
@@ -56,9 +54,7 @@ pub struct NameAllocator {
     pub cursors: NameCursors,
     /// Number of candidate names formatted and checked by `allocate`.
     ///
-    /// Compiled only under `cfg(test)` so measurements can assert the
-    /// allocator's probe behaviour without affecting production builds or the
-    /// verified kernel.
+    /// Compiled under `cfg(test)` so measurements can assert probe behaviour.
     #[cfg(test)]
     pub probes: usize,
 }
@@ -92,8 +88,7 @@ verus! {
 /// `scripts/check_verus_kernel_bridge.py` compares the two declarations.
 #[derive(Debug, PartialEq, Eq)]
 pub enum NameAllocationError {
-    /// Every suffix candidate from the stem's cursor through `max_suffix` is
-    /// already used.
+    /// Every suffix from the stem's cursor through `max_suffix` is already used.
     Exhausted {
         /// Collision stem whose suffix space is full.
         stem: String,
@@ -124,9 +119,7 @@ pub struct NameAllocator {
     pub cursors: NameCursors,
     /// Number of candidate names formatted and checked by `allocate`.
     ///
-    /// Compiled only under `cfg(test)` so measurements can assert the
-    /// allocator's probe behaviour without affecting production builds or the
-    /// verified kernel.
+    /// Compiled under `cfg(test)` so measurements can assert probe behaviour.
     #[cfg(test)]
     pub probes: usize,
 }
@@ -137,6 +130,25 @@ impl NameAllocator {
     /// Whether no name has been allocated in this namespace.
     #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool { self.used.is_empty() }
+
+    /// Return the first suffix a collision search for `stem` probes.
+    #[expect(
+        clippy::option_if_let_else,
+        reason = "Verus cannot decode Option::map_or on this iterator-free lookup"
+    )]
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures result == if self.cursors@.contains_key(stem@) {
+            self.cursors@[stem@]
+        } else {
+            self.initial_suffix
+        },
+    ))]
+    fn collision_start(&self, stem: &str) -> usize {
+        match self.cursors.get(stem) {
+            Some(value) => *value,
+            None => self.initial_suffix,
+        }
+    }
 
     /// Allocate the next free name for raw `base`, whose collision stem is
     /// `stem`.
@@ -155,10 +167,6 @@ impl NameAllocator {
     /// Returns [`NameAllocationError::Exhausted`] when every suffix from the
     /// cursor through `max_suffix` is already used; the used-name set and all
     /// cursors are left unchanged.
-    #[expect(
-        clippy::option_if_let_else,
-        reason = "the explicit match keeps the Verus spec context readable"
-    )]
     #[cfg_attr(verus_keep_ghost, verus_spec(result =>
         requires
             crate::spec::allocator_invariant(
@@ -190,89 +198,59 @@ impl NameAllocator {
             self.used.insert(base.to_owned());
             return Ok(base.to_owned());
         }
-        let initial = self.initial_suffix;
-        let max_suffix = self.max_suffix;
-        let start = match self.cursors.get(stem) {
-            Some(value) => *value,
-            None => initial,
-        };
+        let start = self.collision_start(stem);
         let mut suffix = start;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
-                crate::spec::allocator_invariant(
+                crate::spec::allocate_loop_invariant(
                     self.initial_suffix,
                     self.max_suffix,
+                    old(self).used@,
+                    old(self).cursors@,
                     self.used@,
                     self.cursors@,
+                    stem@,
+                    base@,
+                    start,
+                    suffix,
                 ),
-                self.initial_suffix == initial,
-                self.max_suffix == max_suffix,
-                start == (if old(self).cursors@.contains_key(stem@) {
-                    old(self).cursors@[stem@]
-                } else {
-                    old(self).initial_suffix
-                }),
-                self.initial_suffix <= start && start <= suffix && suffix <= self.max_suffix,
-                self.used@ == old(self).used@,
-                self.used@.contains(base@),
-                self.cursors@ == old(self).cursors@,
-                forall|s: usize|
-                    self.initial_suffix <= s && s < suffix
-                    ==> #[trigger] self.used@.contains(crate::spec::candidate(stem@, s)),
-            decreases (max_suffix - suffix) as nat,
+            decreases (self.max_suffix - suffix) as nat,
         ))]
         loop {
             #[cfg(test)]
             {
                 self.probes += 1;
             }
-            let mut name = stem.to_owned();
-            name.push('_');
-            push_decimal(&mut name, suffix);
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert(name@ == crate::spec::candidate(stem@, suffix));
-            }
+            let name = candidate_name(stem, suffix);
             if !self.used.contains(name.as_str()) {
                 #[cfg(verus_keep_ghost)]
                 proof! {
-                    crate::spec::lemma_least_free_suffix_is_some(
+                    crate::spec::lemma_allocate_success(
                         old(self).used@,
                         stem@,
                         start,
                         suffix,
-                        max_suffix,
+                        self.max_suffix,
                     );
                 }
                 self.used.insert(name.clone());
-                // FAULT A3: the cursor is stored at the minted suffix rather
-                // than just past it, so the contract's cursor update fails.
-                let next_suffix = suffix;
-                self.cursors.insert(stem.to_owned(), next_suffix);
+                // FAULT A3: the cursor is stored at the minted suffix.
+                self.cursors.insert(stem.to_owned(), suffix);
                 #[cfg(verus_keep_ghost)]
-                proof! {
-                    assert(self.cursors@ == old(self).cursors@.insert(
-                        stem@,
-                        if suffix < max_suffix { (suffix + 1) as usize } else { max_suffix },
-                    ));
-                }
+                proof! { assert(self.cursors@ == old(self).cursors@.insert(
+                    stem@, if suffix < self.max_suffix { (suffix + 1) as usize } else { self.max_suffix },
+                )); }
                 return Ok(name);
             }
-            if suffix == max_suffix {
+            if suffix == self.max_suffix {
                 #[cfg(verus_keep_ghost)]
                 proof! {
-                    crate::spec::lemma_combined_all_used(
+                    crate::spec::lemma_allocate_exhausted(
                         old(self).used@,
                         stem@,
                         start,
                         suffix,
-                        max_suffix,
-                    );
-                    crate::spec::lemma_all_used_no_suffix(
-                        old(self).used@,
-                        stem@,
-                        start,
-                        max_suffix,
+                        self.max_suffix,
                     );
                 }
                 return Err(NameAllocationError::Exhausted {
@@ -284,6 +262,7 @@ impl NameAllocator {
         }
     }
 }
+
 
 /// Create an empty allocator whose eligible suffix range is the inclusive
 /// interval `[initial_suffix, max_suffix]`.
@@ -326,6 +305,18 @@ pub(crate) fn new_allocator(initial_suffix: usize, max_suffix: usize) -> NameAll
         #[cfg(test)]
         probes: 0,
     }
+}
+
+/// Build the candidate name `{stem}_{suffix}` for one collision probe.
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    ensures
+        result@ == crate::spec::candidate(stem@, suffix),
+))]
+fn candidate_name(stem: &str, suffix: usize) -> String {
+    let mut name = stem.to_owned();
+    name.push('_');
+    push_decimal(&mut name, suffix);
+    name
 }
 
 /// Append the decimal representation of `value` to `out`.

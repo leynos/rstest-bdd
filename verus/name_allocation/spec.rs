@@ -151,6 +151,80 @@ pub open spec fn allocate_contract(
 }
 
 
+/// Loop invariant for the collision search of [`allocate_contract`].
+///
+/// It combines the allocator invariant with the search state: the saved
+/// `start` suffix matches the stem's cursor (or `initial`), `suffix` has not
+/// passed `max`, the used set and cursors are still the pre-call state, the
+/// requested `base` is already used, and every suffix strictly below `suffix`
+/// from `start` onward is used as a full candidate name.
+pub open spec fn allocate_loop_invariant(
+    initial: usize,
+    max: usize,
+    before_used: Set<Seq<char>>,
+    before_cursors: Map<Seq<char>, usize>,
+    used: Set<Seq<char>>,
+    cursors: Map<Seq<char>, usize>,
+    stem: Seq<char>,
+    base: Seq<char>,
+    start: usize,
+    suffix: usize,
+) -> bool {
+    allocator_invariant(initial, max, used, cursors)
+    && start == (if before_cursors.contains_key(stem) {
+        before_cursors[stem]
+    } else {
+        initial
+    })
+    && initial <= start && start <= suffix && suffix <= max
+    && used == before_used
+    && used.contains(base)
+    && cursors == before_cursors
+    && (forall|s: usize|
+        initial <= s && s < suffix
+        ==> #[trigger] used.contains(candidate(stem, s)))
+}
+
+/// A free candidate at `suffix` is the least free suffix from `start`.
+pub proof fn lemma_allocate_success(
+    used: Set<Seq<char>>,
+    stem: Seq<char>,
+    start: usize,
+    suffix: usize,
+    max: usize,
+)
+    requires
+        start <= suffix,
+        suffix <= max,
+        !used.contains(candidate(stem, suffix)),
+        forall|s: usize| start <= s && s < suffix ==> #[trigger] used.contains(candidate(stem, s)),
+    ensures
+        least_free_suffix(used, stem, start, max) == Some(suffix),
+{
+    lemma_least_free_suffix_is_some(used, stem, start, suffix, max);
+}
+
+/// A used candidate at `max` means every eligible suffix is used.
+pub proof fn lemma_allocate_exhausted(
+    used: Set<Seq<char>>,
+    stem: Seq<char>,
+    start: usize,
+    suffix: usize,
+    max: usize,
+)
+    requires
+        start <= suffix,
+        suffix == max,
+        used.contains(candidate(stem, suffix)),
+        forall|s: usize| start <= s && s < suffix ==> #[trigger] used.contains(candidate(stem, s)),
+    ensures
+        forall|s: usize| start <= s && s <= max ==> #[trigger] used.contains(candidate(stem, s)),
+        least_free_suffix(used, stem, start, max) is None,
+{
+    lemma_combined_all_used(used, stem, start, suffix, max);
+    lemma_all_used_no_suffix(used, stem, start, max);
+}
+
 /// If every eligible suffix from `from` through `max` is used, no free suffix
 /// exists.
 pub proof fn lemma_all_used_no_suffix(

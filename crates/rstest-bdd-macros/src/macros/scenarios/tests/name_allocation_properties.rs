@@ -242,6 +242,24 @@ fn generated_associations(tokens: &str) -> Vec<(String, String)> {
     associations
 }
 
+/// Allocate the rule-owned cases of one feature, if it has a rule.
+fn rule_owned_cases(
+    oracle: &mut FirstFreeOracle,
+    stem: &str,
+    rule: Option<&(String, Vec<GeneratedCase>)>,
+) -> Vec<OwnedCase> {
+    let Some((rule_name, rule_cases)) = rule else {
+        return Vec::new();
+    };
+    rule_cases
+        .iter()
+        .map(|(title, _)| OwnedCase {
+            feature: stem.to_owned(),
+            name: oracle.allocate(&oracle_base(stem, Some(rule_name), title)),
+        })
+        .collect()
+}
+
 /// The cases the oracle expects for one expansion, keyed by owning feature.
 fn expected_owned_cases(features: &[GeneratedFeature]) -> Vec<OwnedCase> {
     // Production discovers feature files in sorted path order. Filenames are
@@ -252,36 +270,24 @@ fn expected_owned_cases(features: &[GeneratedFeature]) -> Vec<OwnedCase> {
     // 1. Reserve every feature-level name across all files first.
     let mut cases = Vec::new();
     for (stem, feature_cases, _) in &ordered {
-        for (title, _) in feature_cases {
-            cases.push(OwnedCase {
-                feature: stem.clone(),
-                name: oracle.allocate(&oracle_base(stem, None, title)),
-            });
-        }
+        cases.extend(feature_cases.iter().map(|(title, _)| OwnedCase {
+            feature: (*stem).clone(),
+            name: oracle.allocate(&oracle_base(stem, None, title)),
+        }));
     }
     // 2. Then allocate rule-owned names in file and source order.
     for (stem, _, rule) in &ordered {
-        if let Some((rule_name, rule_cases)) = rule {
-            for (title, _) in rule_cases {
-                cases.push(OwnedCase {
-                    feature: stem.clone(),
-                    name: oracle.allocate(&oracle_base(stem, Some(rule_name), title)),
-                });
-            }
-        }
+        cases.extend(rule_owned_cases(&mut oracle, stem, rule.as_ref()));
     }
     cases
 }
 
-/// The feature path a generated test body embeds, relative to the fixture
-/// directory. The generated literal is absolute, so compare only the file
-/// name.
-fn feature_file_key(path: &str) -> String {
-    Path::new(path)
-        .file_stem()
+/// The feature path a generated test body embeds, reduced to its file name.
+/// The generated literal is absolute, so compare only the file name.
+fn feature_file_key(path: &Path) -> String {
+    path.file_stem()
         .and_then(|stem| stem.to_str())
-        .unwrap_or(path)
-        .to_owned()
+        .map_or_else(|| path.display().to_string(), str::to_owned)
 }
 
 proptest! {
@@ -304,7 +310,7 @@ proptest! {
         );
         let mut actual: Vec<(String, String)> = generated_associations(&tokens)
             .into_iter()
-            .map(|(feature, name)| (feature_file_key(&feature), name))
+            .map(|(feature, name)| (feature_file_key(Path::new(&feature)), name))
             .collect();
         let mut expected: Vec<(String, String)> = expected_owned_cases(&features)
             .into_iter()
