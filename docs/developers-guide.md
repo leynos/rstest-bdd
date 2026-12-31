@@ -3828,8 +3828,12 @@ libtest probe, the rule-skip control, the Clippy diagnostics, the localization
 poison child report, and the macro-compile and variant-admission builds — uses
 `run_bounded_capture` with an explicit completeness gate. The three legacy
 helpers remain as projections for callers that only print a capture, and the
-library's own tests exercise the projections directly. `cargo-bdd`'s production
-build and registry lookups are deliberately separated into issue #1146.
+library's own tests exercise the projections directly. `cargo-bdd`'s registry
+collection is the last migrated caller (issue #1146): metadata, each
+`cargo test --no-run` target build, and each test binary's `--dump-steps`
+output run through `run_bounded_capture`, and the bounded adapters in
+`crates/cargo-bdd/src/registry/` decode only after
+`StreamCapture::complete_bytes()` succeeds.
 
 #### Completion and tree termination are separate guarantees
 
