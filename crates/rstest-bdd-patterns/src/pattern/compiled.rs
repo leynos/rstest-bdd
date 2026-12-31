@@ -183,4 +183,14 @@ mod tests {
         assert!(CompiledPattern::compile("broken}").is_err());
         assert!(CompiledPattern::compile("broken {").is_err());
     }
+
+    #[test]
+    fn reports_the_specificity_of_the_compiled_pattern() {
+        let compiled =
+            CompiledPattern::compile("I have {count:u32} apples").expect("pattern should compile");
+        let score =
+            SpecificityScore::calculate("I have {count:u32} apples").expect("pattern should score");
+        assert_eq!(compiled.specificity(), score);
+        assert_ne!(score, SpecificityScore::default());
+    }
 }
