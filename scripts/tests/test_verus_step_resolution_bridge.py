@@ -1,5 +1,6 @@
 """Failure-driven coverage for the Verus step-resolution bridge check."""
 
+import dataclasses
 from pathlib import Path
 
 import pytest
@@ -110,30 +111,42 @@ pub fn resolve_candidates(rows: &[CandidateRank]) -> CandidateResolution {
 """
 
 
-def write_tree(
-    root: Path,
-    *,
-    score_types: str | None = None,
-    score_functions: str | None = None,
-    resolution_types: str | None = None,
-    resolution_functions: str | None = None,
-    proof_root: str | None = None,
-) -> None:
+@dataclasses.dataclass(slots=True)
+class TreeOverrides:
+    """Optional replacement fragments for one generated proof tree."""
+
+    score_types: str | None = None
+    score_functions: str | None = None
+    resolution_types: str | None = None
+    resolution_functions: str | None = None
+    proof_root: str | None = None
+
+
+def write_tree(root: Path, overrides: TreeOverrides | None = None) -> None:
     """Write a minimal proof tree mirroring the real bridge layout."""
+    overrides = overrides or TreeOverrides()
     score_path = root / SCORE_PATH
     score_path.parent.mkdir(parents=True)
     score_path.write_text(
-        (SCORE_TYPES if score_types is None else score_types)
-        + (SCORE_FUNCTIONS if score_functions is None else score_functions),
+        (SCORE_TYPES if overrides.score_types is None else overrides.score_types)
+        + (
+            SCORE_FUNCTIONS
+            if overrides.score_functions is None
+            else overrides.score_functions
+        ),
         encoding="utf-8",
     )
     resolution_path = root / RESOLUTION_PATH
     resolution_path.write_text(
-        (RESOLUTION_TYPES if resolution_types is None else resolution_types)
+        (
+            RESOLUTION_TYPES
+            if overrides.resolution_types is None
+            else overrides.resolution_types
+        )
         + (
             RESOLUTION_FUNCTIONS
-            if resolution_functions is None
-            else resolution_functions
+            if overrides.resolution_functions is None
+            else overrides.resolution_functions
         ),
         encoding="utf-8",
     )
@@ -142,7 +155,7 @@ def write_tree(
     score_rel = Path("../..") / SCORE_PATH
     resolution_rel = Path("../..") / RESOLUTION_PATH
     proof.write_text(
-        proof_root
+        overrides.proof_root
         or (
             f'#[path = "{score_rel}"]\nmod score;\n'
             f'#[path = "{resolution_rel}"]\nmod resolution;\n\n'
@@ -165,7 +178,7 @@ def test_tautological_resolution_contract_is_refused(tmp_path: Path) -> None:
         "crate::spec::is_resolution_of(rows@, result)",
         "true || crate::spec::is_resolution_of(rows@, result)",
     )
-    write_tree(tmp_path, resolution_functions=functions)
+    write_tree(tmp_path, TreeOverrides(resolution_functions=functions))
 
     with pytest.raises(BridgeError, match="verified contract"):
         check_step_resolution_bridge(tmp_path)
@@ -177,7 +190,7 @@ def test_missing_cmp_rank_contract_is_refused(tmp_path: Path) -> None:
         "crate::spec::cmp_contract(*self, *other, result)",
         "true",
     )
-    write_tree(tmp_path, resolution_functions=functions)
+    write_tree(tmp_path, TreeOverrides(resolution_functions=functions))
 
     with pytest.raises(BridgeError, match="verified contract"):
         check_step_resolution_bridge(tmp_path)
@@ -189,7 +202,7 @@ def test_missing_score_contract_is_refused(tmp_path: Path) -> None:
         "verus_spec(result => ensures result == crate::spec::score_cmp(*self, *other))",
         "verus_spec(result => ensures true)",
     )
-    write_tree(tmp_path, score_functions=functions)
+    write_tree(tmp_path, TreeOverrides(score_functions=functions))
 
     with pytest.raises(BridgeError, match="verified contract"):
         check_step_resolution_bridge(tmp_path)
@@ -201,7 +214,7 @@ def test_commented_contract_is_refused(tmp_path: Path) -> None:
         "verus_spec(result => ensures result == crate::spec::score_cmp(*self, *other))",
         "// result == crate::spec::score_cmp(*self, *other)",
     )
-    write_tree(tmp_path, score_functions=functions)
+    write_tree(tmp_path, TreeOverrides(score_functions=functions))
 
     with pytest.raises(BridgeError, match="verified contract"):
         check_step_resolution_bridge(tmp_path)
@@ -213,7 +226,7 @@ def test_conditional_definition_is_refused(tmp_path: Path) -> None:
         "    #[must_use]\n    pub fn cmp_score",
         "    #[cfg(any())]\n    #[must_use]\n    pub fn cmp_score",
     )
-    write_tree(tmp_path, score_functions=functions)
+    write_tree(tmp_path, TreeOverrides(score_functions=functions))
 
     with pytest.raises(BridgeError, match="conditionally compiles"):
         check_step_resolution_bridge(tmp_path)
@@ -240,8 +253,12 @@ def test_missing_score_import_is_refused(tmp_path: Path) -> None:
     """A proof root that does not import score is refused."""
     write_tree(
         tmp_path,
-        proof_root='#[path = "../../crates/rstest-bdd-patterns/src/resolution.rs"]\n'
-        "mod resolution;\n\nfn main() {}\n",
+        TreeOverrides(
+            proof_root=(
+                '#[path = "../../crates/rstest-bdd-patterns/src/resolution.rs"]\n'
+                "mod resolution;\n\nfn main() {}\n"
+            ),
+        ),
     )
 
     with pytest.raises(BridgeError, match="does not import a module named score"):
@@ -270,8 +287,8 @@ def test_enum_variant_drift_is_refused(tmp_path: Path) -> None:
         "    Unique(usize),\n    Tied(Vec<usize>),\n}\n\n#[derive(Clone, Copy",
         "    Unique(usize),\n    TiedTogether(Vec<usize>),\n}\n\n#[derive(Clone, Copy",
     )
-    assert gated != RESOLUTION_TYPES
-    write_tree(tmp_path, resolution_types=gated)
+    assert gated != RESOLUTION_TYPES, "fixture replacement must change the twin"
+    write_tree(tmp_path, TreeOverrides(resolution_types=gated))
 
     with pytest.raises(BridgeError, match="CandidateResolution declarations disagree"):
         check_step_resolution_bridge(tmp_path)
@@ -283,7 +300,7 @@ def test_field_drift_is_refused(tmp_path: Path) -> None:
         "    pub typed_placeholder_count: usize,\n}\n\n}\n",
         "    pub typed_placeholder_count: u64,\n}\n\n}\n",
     )
-    write_tree(tmp_path, score_types=gated)
+    write_tree(tmp_path, TreeOverrides(score_types=gated))
 
     with pytest.raises(BridgeError, match="SpecificityScore declarations disagree"):
         check_step_resolution_bridge(tmp_path)
