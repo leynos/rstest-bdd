@@ -30,7 +30,7 @@ step!(
 fn bypassed_step(
     _ctx: &mut StepContext<'_>,
     _text: &str,
-    _docstring: Option<&str>,
+    _docstring: Option<bdd::DocStringRef<'_>>,
     _table: Option<&[&[&str]]>,
 ) -> Result<StepExecution, bdd::StepError> {
     Ok(StepExecution::Continue { value: None })
@@ -52,7 +52,7 @@ fn bypassed_step_async<'ctx>(
 fn forced_bypass(
     _ctx: &mut StepContext<'_>,
     _text: &str,
-    _docstring: Option<&str>,
+    _docstring: Option<bdd::DocStringRef<'_>>,
     _table: Option<&[&[&str]]>,
 ) -> Result<StepExecution, bdd::StepError> {
     Ok(StepExecution::Continue { value: None })
