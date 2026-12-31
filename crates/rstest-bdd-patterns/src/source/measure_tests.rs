@@ -1,0 +1,74 @@
+//! Resource-characterization tests for the bounded reader.
+
+use std::io::{self, Cursor, Read};
+
+use super::super::{
+    MAX_FEATURE_RAW_BYTES,
+    SCRATCH_BYTES,
+    SERVER_FEATURE_SOURCE_LIMITS,
+    read_feature_source,
+};
+
+/// Reader that records each call and the bytes it observed.
+struct CountingReader {
+    /// Underlying reader supplying the scripted source bytes.
+    inner: Cursor<Vec<u8>>,
+    /// Number of `read` calls made, including the zero-byte EOF probe.
+    calls: usize,
+    /// Bytes returned across all calls.
+    observed: usize,
+}
+
+impl CountingReader {
+    /// Wrap a byte buffer and start the counters at zero.
+    fn new(bytes: Vec<u8>) -> Self {
+        Self {
+            inner: Cursor::new(bytes),
+            calls: 0,
+            observed: 0,
+        }
+    }
+}
+
+impl Read for CountingReader {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.calls = self.calls.saturating_add(1);
+        let count = self.inner.read(buffer)?;
+        self.observed = self.observed.saturating_add(count);
+        Ok(count)
+    }
+}
+
+#[test]
+fn small_and_large_sources_use_one_chunk_per_scratch_and_an_eof_probe() {
+    let small = b"Feature: small\n".to_vec();
+    let mut small_reader = CountingReader::new(small.clone());
+    let admitted_small = read_feature_source(&mut small_reader, SERVER_FEATURE_SOURCE_LIMITS)
+        .expect("small feature is admitted");
+    assert_eq!(admitted_small.len(), small.len());
+    assert_eq!(
+        small_reader.calls, 2,
+        "small source: one data read plus one zero-byte probe"
+    );
+    assert_eq!(
+        small_reader.observed,
+        small.len(),
+        "small source bytes observed"
+    );
+
+    let mut large = vec![b'a'; MAX_FEATURE_RAW_BYTES - 1];
+    large.push(b'\n');
+    let mut large_reader = CountingReader::new(large);
+    let admitted_large = read_feature_source(&mut large_reader, SERVER_FEATURE_SOURCE_LIMITS)
+        .expect("source at the inclusive raw cap is admitted");
+    assert_eq!(admitted_large.len(), MAX_FEATURE_RAW_BYTES);
+    assert_eq!(
+        large_reader.calls,
+        MAX_FEATURE_RAW_BYTES / SCRATCH_BYTES + 1,
+        "large source uses fixed scratch reads plus the EOF probe"
+    );
+    assert_eq!(
+        large_reader.observed, MAX_FEATURE_RAW_BYTES,
+        "large source bytes observed"
+    );
+}

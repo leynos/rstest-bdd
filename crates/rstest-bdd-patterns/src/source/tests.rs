@@ -373,3 +373,6 @@ fn simulated_maximal_counters_do_not_allocate_or_wrap() {
         "simulated maximal counters overflow without wrapping"
     );
 }
+
+#[path = "measure_tests.rs"]
+mod measure_tests;
