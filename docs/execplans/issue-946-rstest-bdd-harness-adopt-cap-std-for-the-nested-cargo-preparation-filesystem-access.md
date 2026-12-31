@@ -889,6 +889,34 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
   the replacement, so a path-returning resolver would fail it. Locally
   `cargo test -p rstest-bdd-harness --lib --all-features` passed 440 tests.
 
+- [x] 2026-12-31: round 44 (assessment of head `8c7b0da3f`, replies
+  `8262328038` and `8262397201`). Both assessments confirmed the round-43
+  capability binding and raised two findings. First, `Resolver::descend`
+  classified a component with `symlink_metadata` and then opened it with
+  `Dir::open_dir`, which follows a link: a directory replaced by a link in that
+  window was followed without charging the walk's traversal count, so a Linux
+  replacement chain of 40 links plus an entry link could hash a file the
+  baseline refuses with `ELOOP`. The resolver now opens every directory
+  component with `cap_fs_ext::DirExt::open_dir_nofollow` (new workspace
+  dependency cap-fs-ext 4.0.3, matching cap-std 4.0.3). A replaced link is
+  refused by the open and then followed through `Resolver::follow`, charging
+  the walk's budget; a relative replacement is followed, an absolute one is
+  refused by the capability's sandbox. New `authority::resolver::open_tests`
+  cases use a test-only `before_open` hook (compiled out of library builds) to
+  replace the component between classification and opening and check the count
+  and the past-budget loop; a mutation replacing the no-follow open with
+  `Dir::open_dir` made both fail. Second, on Windows the requested final
+  directory opened by `resolve_dir_counting` had its `NotADirectory` converted
+  to `NotFound`; that conversion now applies only to interior components, where
+  `std::fs::canonicalize` reports a missing descendant of a file as absence,
+  while the requested directory keeps `NotADirectory` as the baseline `file/`
+  lookup does. New
+  `authority::resolver::windows_tests::a_directory_spelled_file_keeps_not_a_directory`
+  covers both kinds; it was not run locally because Windows is not available
+  here. ADR 0043 and the developers' guide record the round-44 decisions. The
+  macOS bounds remain unverified on a macOS host. Locally
+  `cargo test -p rstest-bdd-harness --lib --all-features` passed 442 tests.
+
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries

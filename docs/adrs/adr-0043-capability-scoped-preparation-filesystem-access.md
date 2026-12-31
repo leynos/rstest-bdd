@@ -480,3 +480,29 @@ child module `authority/resolver/steps.rs` to stay within the line budget.
 `input_hash::parent_tests` replaces the resolved parent's spelling after the
 count and checks the returned capability still reads the original tree, not the
 replacement.
+
+### 2026-12-31: no-follow directory opens and the directory-spelling error kind
+
+A component the resolver opens was classified with `symlink_metadata` and then
+opened with `Dir::open_dir`, which follows a symbolic link. A directory
+replaced by a link between those two calls was followed without being charged
+to the walk's traversal count: on Linux a replacement chain of 40 links
+followed by an entry link could hash a file the baseline lookup refuses with
+`ELOOP`. The resolver now opens each directory component with
+`cap_fs_ext::DirExt::open_dir_nofollow` (cap-fs-ext 4.0.3, matching cap-std),
+so a link replacing a classified directory is refused by the open and then
+followed through `Resolver::follow`, which charges the walk's own count. A
+relative replacement link is followed as the baseline lookup would; an absolute
+replacement is refused by the capability's sandbox, an accepted limit of the
+capability boundary. `authority::resolver::open_tests` installs the test-only
+`before_open` hook to replace the component in the classification-to-open
+window and checks the link is counted and past-budget links report the loop; a
+mutation replacing the no-follow open with `Dir::open_dir` fails both tests.
+The hook is compiled out of library builds. On Windows, opening the requested
+final directory through `resolve_dir_counting` previously converted its
+`NotADirectory` to `NotFound`; the conversion remains for interior components,
+where `std::fs::canonicalize` reports a missing descendant of a file as
+absence, and the requested directory keeps the operating system's
+`NotADirectory`, matching the baseline `file/` refusal.
+`authority::resolver::windows_tests::a_directory_spelled_file_keeps_not_a_directory`
+covers both kinds (not run locally, as Windows is not available here).

@@ -114,9 +114,23 @@ struct Resolver<'a> {
     ///
     /// [`canonical_path`] answers for files as well as directories, so it
     /// leaves the final component unopened. A caller that wants the directory
-    /// capability itself sets this, and [`enter`](Self::enter) opens the
-    /// final component so the returned handle is always on `resolved`.
+    /// capability itself sets this, and the walk opens the final component so
+    /// the returned handle is always on `resolved`.
     open_final: bool,
+    /// Whether the final component is the directory the caller asked to open,
+    /// rather than the last interior component of a longer path.
+    ///
+    /// A non-directory interior component is reported as absence on Windows,
+    /// matching the baseline lookup of a descendant of a file, while the
+    /// requested directory keeps the operating system's `NotADirectory`.
+    requested_directory: bool,
+    /// A test-only hook run immediately before a component is opened.
+    ///
+    /// The replacement race cannot be scheduled deterministically from
+    /// outside the resolver, so a test installs this hook to substitute the
+    /// component in the open window. It is compiled out of library builds.
+    #[cfg(test)]
+    before_open: Option<Box<dyn FnMut() -> io::Result<()>>>,
     /// The components still to resolve, stored so the walk pops from the end.
     pending: Vec<OsString>,
     /// How many symbolic links have been traversed so far.
@@ -164,6 +178,9 @@ impl<'a> Resolver<'a> {
             volume,
             directory,
             open_final: false,
+            requested_directory: false,
+            #[cfg(test)]
+            before_open: None,
             pending,
             traversals,
             limit,
@@ -184,9 +201,10 @@ impl<'a> Resolver<'a> {
         Self::new(path, traversals, MAX_SYMLINK_TRAVERSALS)
     }
 
-    /// Ask [`enter`](Self::enter) to open the final component as a directory.
-    pub(super) fn open_final(mut self) -> Self {
+    /// Ask the walk to open the final component as the requested directory.
+    pub(super) fn require_directory(mut self) -> Self {
         self.open_final = true;
+        self.requested_directory = true;
         self
     }
 
@@ -246,7 +264,8 @@ impl<'a> Resolver<'a> {
     }
 
     /// Resolve every remaining component, returning the handle on the
-    /// resolved directory. The caller must have asked for `open_final`.
+    /// resolved directory. The caller must have asked for
+    /// [`require_directory`](Self::require_directory).
     ///
     /// # Errors
     ///
@@ -290,6 +309,8 @@ impl<'a> Resolver<'a> {
     }
 }
 
+#[cfg(all(test, unix))]
+mod open_tests;
 #[cfg(all(test, unix))]
 mod requirement_tests;
 #[cfg(windows)]

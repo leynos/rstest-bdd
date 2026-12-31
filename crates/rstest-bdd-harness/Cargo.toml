@@ -37,6 +37,7 @@ localization = [
 ]
 
 [dependencies]
+cap-fs-ext.workspace = true
 cap-std.workspace = true
 cargo_metadata = { workspace = true, optional = true }
 fluent = { workspace = true, optional = true }

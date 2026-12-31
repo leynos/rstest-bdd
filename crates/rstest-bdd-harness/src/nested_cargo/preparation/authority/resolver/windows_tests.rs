@@ -152,3 +152,43 @@ fn a_final_dot_does_not_require_a_directory() {
         "both separators are equivalent on Windows"
     );
 }
+
+/// A directory-spelled file keeps `NotADirectory` at the requested component.
+///
+/// The input walk sends a root spelled `file/` to `resolve_dir_counting`,
+/// which opens the final component as the requested directory. Windows
+/// reports a missing descendant of a file as absence, so interior components
+/// keep that conversion, but the baseline lookup of the directory spelling
+/// itself is refused with `NotADirectory` and that refusal must stand.
+#[test]
+fn a_directory_spelled_file_keeps_not_a_directory() {
+    use std::io::ErrorKind;
+
+    let directory = tempfile::tempdir().expect("temp dir");
+    let root = fs::canonicalize(directory.path()).expect("canonical root");
+    let file = root.join("file");
+    fs::write(&file, b"x").expect("write the file");
+
+    let mut traversals = 0;
+    let error = super::resolve_dir_counting(
+        &PathBuf::from(format!("{}/", file.display())),
+        &mut traversals,
+    )
+    .err()
+    .expect("a file spelled as a directory must be refused");
+    assert_eq!(
+        error.kind(),
+        ErrorKind::NotADirectory,
+        "the directory spelling must keep the operating system's refusal: {error}"
+    );
+
+    let mut traversals = 0;
+    let nested = super::resolve_dir_counting(&file.join("nested"), &mut traversals)
+        .err()
+        .expect("a descendant of a file cannot be opened");
+    assert_eq!(
+        nested.kind(),
+        ErrorKind::NotFound,
+        "an interior non-directory must keep the Windows absence kind: {nested}"
+    );
+}

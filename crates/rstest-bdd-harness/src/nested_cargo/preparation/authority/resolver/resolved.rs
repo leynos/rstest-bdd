@@ -27,7 +27,7 @@ pub(in crate::nested_cargo::preparation) fn resolve_dir_counting(
     path: &Path,
     traversals: &mut usize,
 ) -> io::Result<Dir> {
-    let resolver = Resolver::for_lookup(path, traversals)?.open_final();
+    let resolver = Resolver::for_lookup(path, traversals)?.require_directory();
     resolver.resolve_dir()
 }
 

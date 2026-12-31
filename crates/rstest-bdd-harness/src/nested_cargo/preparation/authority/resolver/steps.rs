@@ -7,6 +7,8 @@
 
 use std::{ffi::OsStr, io, path::Path};
 
+use cap_fs_ext::DirExt;
+
 #[cfg(windows)]
 use super::volume_root;
 use super::{
@@ -48,49 +50,106 @@ impl Resolver<'_> {
 
     /// Visit a named component, following it when it is a symbolic link.
     ///
+    /// A component the walk must open is opened without following links, so
+    /// a replacement that arrives after this step began cannot be followed
+    /// without being counted. The final component of a canonicalizing walk is
+    /// not opened, which answers for files as well as directories.
+    ///
+    /// # Errors
+    ///
+    /// Returns the read error when the component cannot be examined, and the
+    /// operating system's error when a component cannot be opened as a
+    /// directory.
+    pub(super) fn descend(&mut self, component: &OsStr) -> io::Result<()> {
+        if self.pending.is_empty() && !self.open_final {
+            return self.record_unopened(component);
+        }
+        self.open_component(component)
+    }
+
+    /// Classify a final component the walk does not need to open.
+    ///
+    /// Only a symbolic link needs an answer here; any other entry records its
+    /// name, and a missing one is the read error the baseline lookup reports.
+    ///
     /// # Errors
     ///
     /// Returns the read error when the component cannot be examined.
-    pub(super) fn descend(&mut self, component: &OsStr) -> io::Result<()> {
+    fn record_unopened(&mut self, component: &OsStr) -> io::Result<()> {
         if self
             .directory
             .symlink_metadata(component)?
             .file_type()
             .is_symlink()
         {
-            self.follow(component)
-        } else {
-            self.enter(component)
+            return self.follow(component);
         }
+        self.resolved.push(component);
+        Ok(())
     }
 
-    /// Record a non-link component, opening it when more components follow or
-    /// the caller asked for the resolved directory capability.
+    /// Open a component as a directory without following a symbolic link.
     ///
-    /// The final component is not opened for canonicalization, which answers
-    /// for files as well as directories.
+    /// `Dir::open_dir` follows a link that replaces a directory between this
+    /// walk's classification and the open, charging that link to a fresh
+    /// kernel budget rather than to this walk's count. Refusing links in the
+    /// open makes the opened entry the one the walk classified; a link found
+    /// at the open is followed through [`follow`](Self::follow) instead, so
+    /// it is counted like every other link.
     ///
     /// # Errors
     ///
-    /// Returns the operating system's error when a component followed by more
-    /// cannot be opened as a directory.
-    pub(super) fn enter(&mut self, component: &OsStr) -> io::Result<()> {
-        self.resolved.push(component);
-        if !self.pending.is_empty() || self.open_final {
-            self.directory = match self.directory.open_dir(component) {
-                Ok(directory) => directory,
-                // `std::fs::canonicalize` reports a missing descendant of a
-                // file as absence on Windows, while opening that file as a
-                // directory reports `NotADirectory`. Match the operating
-                // system's kind; the failure is a refusal either way.
-                #[cfg(windows)]
-                Err(error) if error.kind() == io::ErrorKind::NotADirectory => {
-                    return Err(io::Error::new(io::ErrorKind::NotFound, error));
-                }
-                Err(error) => return Err(error),
-            };
+    /// Returns the operating system's error when the component is not a
+    /// directory.
+    fn open_component(&mut self, component: &OsStr) -> io::Result<()> {
+        #[cfg(test)]
+        if let Some(mut before_open) = self.before_open.take() {
+            before_open()?;
         }
-        Ok(())
+        match self.directory.open_dir_nofollow(component) {
+            Ok(directory) => {
+                self.resolved.push(component);
+                self.directory = directory;
+                Ok(())
+            }
+            Err(open_error) => self.reclassify_failed_open(component, open_error),
+        }
+    }
+
+    /// Follow a link the refused open discovered, or report the open error.
+    ///
+    /// The failed open may have found a link substituted after an earlier
+    /// classification; a link is followed and counted. `std::fs::canonicalize`
+    /// reports a missing descendant of a file as absence on Windows, while
+    /// opening that file as a directory reports `NotADirectory`; the
+    /// conversion applies to interior components only, so the requested
+    /// directory keeps the operating system's `NotADirectory`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the open error when the component is not a directory, and the
+    /// loop error when following the link exceeds the walk's bound.
+    fn reclassify_failed_open(
+        &mut self,
+        component: &OsStr,
+        open_error: io::Error,
+    ) -> io::Result<()> {
+        let is_symlink = self
+            .directory
+            .symlink_metadata(component)
+            .is_ok_and(|metadata| metadata.file_type().is_symlink());
+        if is_symlink {
+            return self.follow(component);
+        }
+        #[cfg(windows)]
+        if open_error.kind() == io::ErrorKind::NotADirectory {
+            // An interior component keeps the canonicalize-compatible absence
+            // kind; the requested directory keeps the operating system's.
+            if !self.pending.is_empty() || !self.requested_directory {
+                return Err(io::Error::new(io::ErrorKind::NotFound, open_error));
+            }
+        }
+        Err(open_error)
     }
 
     /// Queue a symbolic link's target in place of the link.

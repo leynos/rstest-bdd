@@ -3706,10 +3706,19 @@ links split between the ancestor path and the final entry are refused past the
 lookup bound. The walk binds the count to the capability the resolver reached
 (`resolve_parent_counting` and `resolve_dir_counting` return the handle, not a
 spelling reopened by name), and the resolver's `..` step resolves from the open
-handle through `authority::open_parent_dir`. Stamp-directory creation keeps its
-caller-owned count. A path that canonicalizes to a filesystem root, such as a
-configuration link to `/`, is read through the root's own capability and keeps
-the operating system's refusal. On a case-insensitive macOS volume
+handle through `authority::open_parent_dir`. Each directory component the
+resolver opens is opened without following links
+(`cap_fs_ext::DirExt::open_dir_nofollow`), so a link that replaces a classified
+directory in the open window is discovered by the refused open and followed
+through the resolver's own counter instead of being followed by the kernel for
+free; a link replaced by a relative target is followed and counted, while an
+absolute replacement is refused by the capability's sandbox. The requested
+final directory (`resolve_dir_counting`) keeps the operating system's
+`NotADirectory` on Windows, where a non-directory interior component is still
+reported as absence to match `std::fs::canonicalize`. Stamp-directory creation
+keeps its caller-owned count. A path that canonicalizes to a filesystem root,
+such as a configuration link to `/`, is read through the root's own capability
+and keeps the operating system's refusal. On a case-insensitive macOS volume
 `canonical_path` returns the supplied component spelling where `realpath` would
 return the stored case; ADR 0043 records this as an accepted limitation
 alongside the execute-only parent limitation. New filesystem work in this
