@@ -28,7 +28,10 @@ REF_FILE = REPO_ROOT / "tools/rust-prover-tools/REF"
 VERSION_FILE = REPO_ROOT / "tools/verus/VERSION"
 SUMS_FILE = REPO_ROOT / "tools/verus/SHA256SUMS"
 WORKFLOW = REPO_ROOT / ".github/workflows/proofs.yml"
-PROOF_ROOT = "verus/harness_borrow/main.rs"
+PROOF_ROOTS = (
+    "verus/harness_borrow/main.rs",
+    "verus/step_resolution/main.rs",
+)
 
 
 # Make hands recipe words to its recipe shell, which on MinGW/MSYS is a POSIX
@@ -45,7 +48,8 @@ def _shell_path(path: Path | str) -> str:
     return reference
 
 
-# The exact argument vector `make verus` must hand to the pinned tool.
+# The exact argument vectors `make verus` must hand to the pinned tool, one
+# per registered proof root in Makefile order.
 EXPECTED_VERUS_ARGUMENTS: list[tuple[str, ...]] = [
     (
         "verus",
@@ -55,8 +59,9 @@ EXPECTED_VERUS_ARGUMENTS: list[tuple[str, ...]] = [
         "--z3",
         "pinned",
         "--proof-file",
-        PROOF_ROOT,
+        proof_root,
     )
+    for proof_root in PROOF_ROOTS
 ]
 
 FAKE = """\
@@ -237,6 +242,18 @@ def test_verus_negative_runs_and_locates_every_control(tmp_path: Path) -> None:
         assert run[-1] == root, run
         assert "--expect-failure" in analysis, analysis
         assert analysis[analysis.index("--expect-failure") + 1] == region, analysis
+
+
+def test_every_registered_proof_root_has_negative_controls() -> None:
+    """Each proof root named by `make verus` is exercised by a control."""
+    roots = make_variable_with_continuations("VERUS_PROOF_FILES").split()
+    controls = make_variable_with_continuations("VERUS_NEGATIVE_CONTROLS").split()
+    control_roots = {control.split(":", 1)[0] for control in controls}
+    for root in roots:
+        prefix = root.removesuffix("/main.rs") + "/negative/"
+        assert any(control_root.startswith(prefix) for control_root in control_roots), (
+            f"{root} has no negative control under {prefix}"
+        )
 
 
 def test_verus_negative_fails_when_a_control_verifies(tmp_path: Path) -> None:

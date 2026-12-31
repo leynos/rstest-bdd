@@ -260,6 +260,7 @@ lint: ## Run Clippy and the Whitaker Dylint suite with warnings denied
 	$(PROJECT_PYTHON) scripts/check_example_imports.py
 	$(PROJECT_PYTHON) scripts/check_prelude_exports.py
 	$(PROJECT_PYTHON) scripts/check_verus_kernel_bridge.py --repo-root .
+	$(PROJECT_PYTHON) scripts/verus_step_resolution_bridge.py --repo-root .
 	$(PROJECT_PYTHON) scripts/check_serial_nextest_matrix.py
 	$(PROJECT_PYTHON) scripts/check_doc_examples.py
 
@@ -606,7 +607,12 @@ else
 override PROVER_TOOLS := $(UV_ENV) $(UV) tool run --python 3.14 --from "$(PROVER_TOOLS_SOURCE)" prover-tools
 endif
 
-VERUS_PROOF_FILE ?= verus/harness_borrow/main.rs
+VERUS_PROOF_FILES ?= verus/harness_borrow/main.rs verus/step_resolution/main.rs
+# Single-root override kept for the historical `make verus VERUS_PROOF_FILE=...`
+# debugging workflow; when set it replaces VERUS_PROOF_FILES.
+ifneq ($(origin VERUS_PROOF_FILE),undefined)
+override VERUS_PROOF_FILES := $(VERUS_PROOF_FILE)
+endif
 VERUS_FLAGS ?=
 VERUS_INSTALL_FLAGS ?=
 # Each entry is `<proof root>:<diagnostic region>`; the region names the file
@@ -617,8 +623,13 @@ VERUS_NEGATIVE_CONTROLS ?= \
 	verus/harness_borrow/negative/main_n2.rs:verus/harness_borrow/negative/n2_kernel.rs:111-117 \
 	verus/harness_borrow/negative/main_n3.rs:verus/harness_borrow/negative/n3_kernel.rs:109-115 \
 	verus/harness_borrow/negative/main_n4.rs:verus/harness_borrow/negative/n4_kernel.rs:82-88 \
-	verus/harness_borrow/negative/main_n5.rs:verus/harness_borrow/negative/../model_lemmas.rs:88-98
-VERUS_TRUST_ROOTS ?= $(VERUS_PROOF_FILE) $(foreach control,$(VERUS_NEGATIVE_CONTROLS),$(firstword $(subst :, ,$(control))))
+	verus/harness_borrow/negative/main_n5.rs:verus/harness_borrow/negative/../model_lemmas.rs:88-98 \
+	verus/step_resolution/negative/main_s0.rs:verus/step_resolution/negative/s0_probe.rs:16-21 \
+	verus/step_resolution/negative/main_s1.rs:verus/step_resolution/negative/s1_resolution.rs:246-251 \
+	verus/step_resolution/negative/main_s2.rs:verus/step_resolution/negative/s2_resolution.rs:179-183 \
+	verus/step_resolution/negative/main_s3.rs:verus/step_resolution/negative/s3_score.rs:94-96 \
+	verus/step_resolution/negative/main_s4.rs:verus/step_resolution/negative/s4_resolution.rs:124-126
+VERUS_TRUST_ROOTS ?= $(VERUS_PROOF_FILES) $(foreach control,$(VERUS_NEGATIVE_CONTROLS),$(firstword $(subst :, ,$(control))))
 
 # The prover-tools runner accepts `VERUS_BIN`/`INPUT_VERUS_BIN` as an override
 # of the verifier it runs. An ambient value would let a proof target verify
@@ -632,8 +643,10 @@ install-verus: ## Install the pinned Verus release and Z3
 	$(PROVER_TOOLS) verus install --repo-root . $(VERUS_INSTALL_FLAGS)
 	$(PROVER_TOOLS) z3 install --repo-root .
 
-verus: ## Run the pinned Verus proof root
-	$(PROVER_TOOLS) verus run --repo-root . --z3 pinned --proof-file "$(VERUS_PROOF_FILE)" $(VERUS_FLAGS)
+verus: ## Run every pinned Verus proof root
+	@set -e; for root in $(VERUS_PROOF_FILES); do \
+		$(PROVER_TOOLS) verus run --repo-root . --z3 pinned --proof-file "$$root" $(VERUS_FLAGS); \
+	done
 
 verus-negative: ## Reject every seeded negative control and locate its failure
 	@set -e; for entry in $(VERUS_NEGATIVE_CONTROLS); do \
