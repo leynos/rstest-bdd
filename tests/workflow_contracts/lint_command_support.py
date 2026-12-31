@@ -172,9 +172,25 @@ class _Scanner:
         # text so apostrophes there cannot pair with later quotes.
         cleaned: list[str] = []
         word_start = False
+        quote = ""
         index = 0
         while index < len(chunk):
             char = chunk[index]
+            if quote:
+                cleaned.append(char)
+                index += 1
+                if char == quote:
+                    quote = ""
+                continue
+            if char == "\\" and index + 1 < len(chunk):
+                cleaned.append(chunk[index : index + 2])
+                index += 2
+                continue
+            if char in "'\"":
+                quote = char
+                cleaned.append(char)
+                index += 1
+                continue
             if char == "#" and word_start:
                 newline = chunk.find("\n", index)
                 index = len(chunk) if newline == -1 else newline
