@@ -40,7 +40,7 @@
 
 #![cfg(feature = "diagnostics")]
 
-#[path = "reporting_conversion_props/junit_parse.rs"]
+#[path = "reporting_conversion_props/junit_parse/mod.rs"]
 mod junit_parse;
 #[path = "reporting_conversion_props/oracle/mod.rs"]
 mod oracle;
