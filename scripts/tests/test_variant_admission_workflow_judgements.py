@@ -21,6 +21,7 @@ import check_variant_admission_workflow as driver
 import variant_admission_workflow_judgements as judge
 import variant_admission_workflow_step as step
 from variant_admission_workflow_judgements import StepFailureError
+from variant_admission_workflow_step import CommandReport
 
 
 def a_result(
@@ -30,7 +31,7 @@ def a_result(
     return subprocess.CompletedProcess(["step"], returncode, stdout, stderr)
 
 
-def write_reports(target_dir: Path, reports: list[step.CommandReport]) -> None:
+def write_reports(target_dir: Path, reports: list[CommandReport]) -> None:
     """Append *reports* to the command-boundary report under *target_dir*."""
     path = step.report_path(target_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -53,16 +54,16 @@ def cargo_passing_lines(names: tuple[str, ...]) -> str:
     return "".join(f"test {name} ... ok\n" for name in names)
 
 
-def a_passing_preparation() -> list[step.CommandReport]:
+def a_passing_preparation() -> list[CommandReport]:
     """Return the six fixture builds, one clean and both compiling rebuilds."""
     return [
-        step.CommandReport("prepare-None", "build", 3),
-        step.CommandReport('prepare-Some("variant-b")', "build", 2),
-        step.CommandReport("first-rebuild", "build", 1),
-        step.CommandReport("prepare-None", "build", 4),
-        step.CommandReport("control-clean", "clean", 0),
-        step.CommandReport("control-rebuild", "build", 2),
-        step.CommandReport("prepare-None", "build", 1),
+        CommandReport("prepare-None", "build", 3),
+        CommandReport('prepare-Some("variant-b")', "build", 2),
+        CommandReport("first-rebuild", "build", 1),
+        CommandReport("prepare-None", "build", 4),
+        CommandReport("control-clean", "clean", 0),
+        CommandReport("control-rebuild", "build", 2),
+        CommandReport("prepare-None", "build", 1),
     ]
 
 
@@ -78,7 +79,7 @@ def test_the_report_parser_reads_only_the_written_grammar() -> None:
     )
     reports = judge.parse_report_lines(text)
     assert reports == [
-        step.CommandReport(step="first-rebuild", verb="build", compiling=3)
+        CommandReport(step="first-rebuild", verb="build", compiling=3)
     ], f"the parser must keep only well-formed report lines, got {reports}"
 
 
@@ -150,50 +151,50 @@ def test_preparation_requires_its_case_to_report_passing(tmp_path: Path) -> None
     [
         pytest.param(
             [
-                step.CommandReport("prepare-None", "build", 3),
-                step.CommandReport('prepare-Some("variant-b")', "build", 2),
-                step.CommandReport("first-rebuild", "build", 1),
-                step.CommandReport("prepare-None", "build", 4),
-                step.CommandReport("control-clean", "clean", 0),
-                step.CommandReport("control-rebuild", "build", 2),
+                CommandReport("prepare-None", "build", 3),
+                CommandReport('prepare-Some("variant-b")', "build", 2),
+                CommandReport("first-rebuild", "build", 1),
+                CommandReport("prepare-None", "build", 4),
+                CommandReport("control-clean", "clean", 0),
+                CommandReport("control-rebuild", "build", 2),
             ],
             "at least six",
             id="too-few-builds",
         ),
         pytest.param(
             [
-                step.CommandReport("prepare-None", "build", 3),
-                step.CommandReport('prepare-Some("variant-b")', "build", 2),
-                step.CommandReport("first-rebuild", "build", 1),
-                step.CommandReport("prepare-None", "build", 4),
-                step.CommandReport("control-rebuild", "build", 1),
-                step.CommandReport("prepare-None", "build", 1),
+                CommandReport("prepare-None", "build", 3),
+                CommandReport('prepare-Some("variant-b")', "build", 2),
+                CommandReport("first-rebuild", "build", 1),
+                CommandReport("prepare-None", "build", 4),
+                CommandReport("control-rebuild", "build", 1),
+                CommandReport("prepare-None", "build", 1),
             ],
             "exactly one",
             id="no-clean",
         ),
         pytest.param(
             [
-                step.CommandReport("prepare-None", "build", 3),
-                step.CommandReport('prepare-Some("variant-b")', "build", 2),
-                step.CommandReport("first-rebuild", "build", 0),
-                step.CommandReport("prepare-None", "build", 3),
-                step.CommandReport("control-clean", "clean", 0),
-                step.CommandReport("control-rebuild", "build", 2),
-                step.CommandReport("prepare-None", "build", 1),
+                CommandReport("prepare-None", "build", 3),
+                CommandReport('prepare-Some("variant-b")', "build", 2),
+                CommandReport("first-rebuild", "build", 0),
+                CommandReport("prepare-None", "build", 3),
+                CommandReport("control-clean", "clean", 0),
+                CommandReport("control-rebuild", "build", 2),
+                CommandReport("prepare-None", "build", 1),
             ],
             "evicted variant",
             id="rebuild-uncompiled",
         ),
         pytest.param(
             [
-                step.CommandReport("prepare-None", "build", 3),
-                step.CommandReport('prepare-Some("variant-b")', "build", 2),
-                step.CommandReport("first-rebuild", "build", 1),
-                step.CommandReport("prepare-None", "build", 3),
-                step.CommandReport("control-clean", "clean", 0),
-                step.CommandReport("control-rebuild", "build", 0),
-                step.CommandReport("prepare-None", "build", 1),
+                CommandReport("prepare-None", "build", 3),
+                CommandReport('prepare-Some("variant-b")', "build", 2),
+                CommandReport("first-rebuild", "build", 1),
+                CommandReport("prepare-None", "build", 3),
+                CommandReport("control-clean", "clean", 0),
+                CommandReport("control-rebuild", "build", 0),
+                CommandReport("prepare-None", "build", 1),
             ],
             "clean control",
             id="clean-rebuild-uncompiled",
@@ -202,7 +203,7 @@ def test_preparation_requires_its_case_to_report_passing(tmp_path: Path) -> None
 )
 def test_preparation_rejects_missing_or_uncompiled_commands(
     tmp_path: Path,
-    reports: list[step.CommandReport],
+    reports: list[CommandReport],
     expected_failure: str,
 ) -> None:
     """A preparation missing a command or a forced recompile must fail."""
@@ -218,7 +219,7 @@ def test_preparation_rejects_missing_or_uncompiled_commands(
 
 def test_assertion_runs_must_not_append_commands(tmp_path: Path) -> None:
     """A pass with no new report lines is accepted; a command is not."""
-    write_reports(tmp_path, [step.CommandReport("first-rebuild", "build", 1)])
+    write_reports(tmp_path, [CommandReport("first-rebuild", "build", 1)])
     before = len(
         judge.parse_report_lines(step.report_path(tmp_path).read_text("utf-8"))
     )
@@ -227,7 +228,7 @@ def test_assertion_runs_must_not_append_commands(tmp_path: Path) -> None:
         target_dir=tmp_path,
         reports_before=before,
     )
-    write_reports(tmp_path, [step.CommandReport("control-clean", "clean", 0)])
+    write_reports(tmp_path, [CommandReport("control-clean", "clean", 0)])
     with pytest.raises(StepFailureError) as captured:
         judge.expect_assertion_pass_without_commands(
             a_result(),
@@ -369,7 +370,7 @@ def test_the_driver_runs_every_route_and_requires_clean_refusals(
                 return a_result(stdout=passing_lines(step.ASSERTION_CASES))
             return a_result()
 
-        def reports(self) -> list[step.CommandReport]:
+        def reports(self) -> list[CommandReport]:
             """Return the reports currently written under the target root."""
             path = step.report_path(tmp_path)
             return (
@@ -388,7 +389,8 @@ def test_the_driver_runs_every_route_and_requires_clean_refusals(
     record_dir.mkdir(parents=True)
     (record_dir / ".variant-admission-record.json").write_text("{}", encoding="utf-8")
 
-    driver.run_workflow(FakeRunner())  # type: ignore[arg-type] - duck-typed runner
+    runner = typ.cast("driver.Runner", FakeRunner())
+    driver.run_workflow(runner)
     assert seen[0] == step.nextest_run_argv(), "the first step must be nextest-only"
     assert seen[1] == step.plain_cargo_argv(), "the second step must be plain Cargo"
     assert seen[2] == step.preparation_argv(), "the third step must be preparation"
