@@ -6,8 +6,13 @@ declaration is never hidden by an optional one and that hyphenated renamed
 aliases resolve to their declaration so their floor is judged.
 """
 
+import typing as typ
+
 from release_graph_support import _meta, _node, _pkg
 from release_metadata import parse_metadata, too_new_active
+
+if typ.TYPE_CHECKING:
+    from release_graph import CargoGraph
 
 
 def test_required_declaration_wins_over_optional_same_key() -> None:
@@ -153,7 +158,7 @@ def test_hyphenated_renamed_alias_stays_active() -> None:
     )
 
 
-def _never_active_required_graph(enabled: list[str]) -> object:
+def _never_active_required_graph(enabled: list[str]) -> CargoGraph:
     """Build a graph with required ``cfg(any())`` and optional ``cfg(unix)``."""
     return parse_metadata(
         _meta(
