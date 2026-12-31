@@ -48,10 +48,21 @@ fn exact_limit_with_eof_is_complete_and_over_limit_is_marked() {
     collector.set_cutoff(Instant::now() + Duration::from_secs(10));
     let stdout = collector.collect(StreamKind::Stdout);
     let stderr = collector.collect(StreamKind::Stderr);
-    assert_eq!(stdout.complete_bytes(), Some(&b"abcd"[..]));
-    assert_eq!(stderr.complete_bytes(), None);
-    assert_eq!(stderr.bytes(), b"abcd");
-    assert!(stderr.discarded_excess());
+    assert_eq!(
+        stdout.complete_bytes(),
+        Some(&b"abcd"[..]),
+        "an exact-limit stdout at EOF is complete"
+    );
+    assert_eq!(
+        stderr.complete_bytes(),
+        None,
+        "an over-limit stderr is incomplete"
+    );
+    assert_eq!(stderr.bytes(), b"abcd", "the exact prefix is retained");
+    assert!(
+        stderr.discarded_excess(),
+        "the over-limit stderr records discarded excess"
+    );
 }
 
 #[test]
@@ -66,7 +77,11 @@ fn interrupted_read_is_retried_without_losing_bytes() {
     drop(other_writer);
     collector.set_cutoff(Instant::now() + Duration::from_secs(10));
     let stdout = collector.collect(StreamKind::Stdout);
-    assert_eq!(stdout.complete_bytes(), Some(&b"ok"[..]));
+    assert_eq!(
+        stdout.complete_bytes(),
+        Some(&b"ok"[..]),
+        "an interrupted read is retried without losing bytes"
+    );
 }
 
 #[test]
@@ -82,11 +97,18 @@ fn read_error_is_reported_separately_from_deadline() {
     drop(other_writer);
     collector.set_cutoff(Instant::now() + Duration::from_secs(10));
     let stdout = collector.collect(StreamKind::Stdout);
-    assert!(matches!(
-        stdout.terminal(),
-        CollectionTerminal::ReadError(error) if error.to_string().contains("synthetic")
-    ));
-    assert_eq!(stdout.complete_bytes(), None);
+    assert!(
+        matches!(
+            stdout.terminal(),
+            CollectionTerminal::ReadError(error) if error.to_string().contains("synthetic")
+        ),
+        "a read error is reported as a read error terminal"
+    );
+    assert_eq!(
+        stdout.complete_bytes(),
+        None,
+        "a read error makes the stream incomplete"
+    );
 }
 
 #[test]
@@ -98,12 +120,16 @@ fn deadline_keeps_the_prefix_while_the_pipe_stays_open() {
     collector.set_cutoff(Instant::now() + Duration::from_millis(50));
     let stdout = collector.collect(StreamKind::Stdout);
     let stderr = collector.collect(StreamKind::Stderr);
-    assert_eq!(stdout.bytes(), b"part");
-    assert!(matches!(
-        stdout.terminal(),
-        CollectionTerminal::CollectionDeadline
-    ));
-    assert_eq!(stderr.complete_bytes(), None);
+    assert_eq!(stdout.bytes(), b"part", "the deadline keeps the prefix");
+    assert!(
+        matches!(stdout.terminal(), CollectionTerminal::CollectionDeadline),
+        "the open pipe ends at the collection deadline"
+    );
+    assert_eq!(
+        stderr.complete_bytes(),
+        None,
+        "the open stderr is incomplete at the deadline"
+    );
     drop(stdout_writer);
     drop(stderr_writer);
 }
@@ -120,6 +146,14 @@ fn streams_are_independent_under_one_cutoff() {
     collector.set_cutoff(Instant::now() + Duration::from_secs(10));
     let stdout = collector.collect(StreamKind::Stdout);
     let stderr = collector.collect(StreamKind::Stderr);
-    assert_eq!(stdout.complete_bytes(), Some(&b"out"[..]));
-    assert_eq!(stderr.complete_bytes(), Some(&b"err"[..]));
+    assert_eq!(
+        stdout.complete_bytes(),
+        Some(&b"out"[..]),
+        "stdout is complete"
+    );
+    assert_eq!(
+        stderr.complete_bytes(),
+        Some(&b"err"[..]),
+        "stderr is complete"
+    );
 }

@@ -38,20 +38,37 @@ fn an_exact_cap_followed_by_eof_is_complete() {
 #[test]
 fn zero_cap_marks_every_byte_as_discarded() {
     let mut retention = Retention::new(0);
-    assert_eq!(retention.admit(1), 0);
-    assert!(retention.discarded_excess());
+    assert_eq!(retention.admit(1), 0, "a zero cap retains nothing");
+    assert!(
+        retention.discarded_excess(),
+        "the zero cap discards every byte"
+    );
     retention.finish_eof(true);
-    assert!(!retention.is_complete());
+    assert!(
+        !retention.is_complete(),
+        "discarded bytes keep a stream incomplete"
+    );
 }
 
 #[test]
 fn max_limit_keeps_everything() {
     let mut retention = Retention::new(usize::MAX);
-    assert_eq!(retention.admit(usize::MAX), usize::MAX);
-    assert!(!retention.discarded_excess());
+    assert_eq!(
+        retention.admit(usize::MAX),
+        usize::MAX,
+        "the maximum limit admits the maximum read"
+    );
+    assert!(
+        !retention.discarded_excess(),
+        "the maximum limit discards nothing"
+    );
     retention.finish_eof(true);
-    assert!(retention.is_complete());
-    assert_eq!(retention.complete_bytes_len(), Some(usize::MAX));
+    assert!(retention.is_complete(), "a maximum-limit EOF is complete");
+    assert_eq!(
+        retention.complete_bytes_len(),
+        Some(usize::MAX),
+        "the maximum retained length is complete"
+    );
 }
 
 #[test]
@@ -94,7 +111,10 @@ fn the_three_terminal_reasons_are_distinct() {
             "terminal {terminal:?} must report complete={complete}",
         );
     }
-    assert!(!is_complete(Some(Terminal::Eof), true));
+    assert!(
+        !is_complete(Some(Terminal::Eof), true),
+        "a timely EOF with discarded excess is incomplete"
+    );
 }
 
 #[test]
@@ -102,8 +122,12 @@ fn a_late_eof_is_recorded_as_a_deadline() {
     let mut retention = Retention::new(4);
     retention.admit(2);
     retention.finish_eof(false);
-    assert_eq!(retention.terminal(), Some(Terminal::Deadline));
-    assert!(!retention.is_complete());
+    assert_eq!(
+        retention.terminal(),
+        Some(Terminal::Deadline),
+        "a late EOF is recorded as a deadline"
+    );
+    assert!(!retention.is_complete(), "a late EOF is incomplete");
 }
 
 /// An independent reference model for a sequence of reads and one terminal.

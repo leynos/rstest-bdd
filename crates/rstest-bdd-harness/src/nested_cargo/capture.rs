@@ -290,21 +290,34 @@ mod tests {
     #[test]
     fn complete_bytes_rejects_incomplete_terminals_and_discard() {
         let stream = StreamCapture::new(b"complete".to_vec(), false, CollectionTerminal::Eof);
-        assert_eq!(stream.complete_bytes(), Some(&b"complete"[..]));
+        assert_eq!(
+            stream.complete_bytes(),
+            Some(&b"complete"[..]),
+            "a timely EOF with no discarded excess is complete"
+        );
         let truncated = StreamCapture::new(b"short".to_vec(), true, CollectionTerminal::Eof);
-        assert!(truncated.complete_bytes().is_none());
+        assert!(
+            truncated.complete_bytes().is_none(),
+            "discarded excess makes a stream incomplete"
+        );
         let errored = StreamCapture::new(
             b"part".to_vec(),
             false,
             CollectionTerminal::ReadError(io::Error::other("boom")),
         );
-        assert!(errored.complete_bytes().is_none());
+        assert!(
+            errored.complete_bytes().is_none(),
+            "a read error makes a stream incomplete"
+        );
         let timed = StreamCapture::new(
             b"part".to_vec(),
             false,
             CollectionTerminal::CollectionDeadline,
         );
-        assert!(timed.complete_bytes().is_none());
+        assert!(
+            timed.complete_bytes().is_none(),
+            "a collection deadline makes a stream incomplete"
+        );
     }
 
     #[test]
@@ -314,27 +327,46 @@ mod tests {
             false,
             CollectionTerminal::CollectionDeadline,
         );
-        assert_eq!(stream.bytes(), b"partial");
-        assert!(matches!(
-            stream.terminal(),
-            CollectionTerminal::CollectionDeadline
-        ));
-        assert!(!stream.is_complete());
+        assert_eq!(
+            stream.bytes(),
+            b"partial",
+            "the deadline prefix is preserved"
+        );
+        assert!(
+            matches!(stream.terminal(), CollectionTerminal::CollectionDeadline),
+            "the terminal reason is the collection deadline"
+        );
+        assert!(!stream.is_complete(), "a deadline capture is incomplete");
     }
 
     #[test]
     fn into_complete_bytes_and_terminal_description_follow_completeness() {
         let complete = StreamCapture::new(b"all".to_vec(), false, CollectionTerminal::Eof);
-        assert_eq!(complete.terminal_description(), "reached EOF");
-        assert_eq!(complete.into_complete_bytes(), Some(b"all".to_vec()));
+        assert_eq!(
+            complete.terminal_description(),
+            "reached EOF",
+            "a complete stream names its terminal"
+        );
+        assert_eq!(
+            complete.into_complete_bytes(),
+            Some(b"all".to_vec()),
+            "consuming a complete capture yields its bytes"
+        );
 
         let errored = StreamCapture::new(
             b"part".to_vec(),
             false,
             CollectionTerminal::ReadError(io::Error::other("boom")),
         );
-        assert!(errored.terminal_description().contains("boom"));
-        assert_eq!(errored.into_complete_bytes(), None);
+        assert!(
+            errored.terminal_description().contains("boom"),
+            "the terminal description keeps the read error text"
+        );
+        assert_eq!(
+            errored.into_complete_bytes(),
+            None,
+            "an errored capture yields no complete bytes"
+        );
     }
 
     #[test]
@@ -349,7 +381,11 @@ mod tests {
             ),
         );
         let message = capture.timeout_error(std::time::Duration::from_secs(3));
-        assert_eq!(message.kind(), io::ErrorKind::TimedOut);
+        assert_eq!(
+            message.kind(),
+            io::ErrorKind::TimedOut,
+            "the legacy timeout error keeps its kind"
+        );
         let text = message.to_string();
         assert!(
             text.contains("incomplete; 3 bytes retained and excess discarded"),
