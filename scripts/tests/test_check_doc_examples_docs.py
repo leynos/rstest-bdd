@@ -226,7 +226,7 @@ pub fn exposed() {}
 def test_parse_source_splits_only_on_newline_for_offset_alignment(
     tmp_path: Path,
 ) -> None:
-    """A form feed inside a doc literal must not desynchronise the line index."""
+    """A form feed inside a doc literal must keep the line index aligned."""
     source = tmp_path / "lib.rs"
     source.write_text(
         '#[doc = r" Example.\n```rust\n'
