@@ -243,8 +243,14 @@ and normalization" section.
       placeholder claims with the decision table; `evidence/role_props.rs`
       compares `StepParameterEvidence::classify` and the indexed
       `derive_bindings` + `arity_check` outcome with the role table.
-- [ ] Milestone M4: mutation checks, public-API recording refresh, full gates,
-      CodeRabbit, and #1134 evidence note.
+- [x] 2026-12-31: rebased onto the updated #1135 tip `1ab533a99` (which added
+      the kernel Clippy fixes) and force-pushed. `make check-fmt`,
+      `make lint` and `make typecheck` pass on the branch; `make test` was
+      started but the nested-fixture preparation stage (trybuild compile
+      fixtures) was killed by the 2-hour background limit on a contended host,
+      and `make prepare-nested-fixtures` is being resumed in stages.
+- [ ] Milestone M4 remaining: complete `make test`, `make public-api` and the
+      Verus proof gates; CodeRabbit; #1134 evidence note; draft PR and merge.
 
 ### Milestone M1 detail
 
