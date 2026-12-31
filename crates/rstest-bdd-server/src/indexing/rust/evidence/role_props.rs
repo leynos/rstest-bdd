@@ -109,11 +109,11 @@ proptest! {
                 ParameterRole::Excluded | ParameterRole::GherkinArgument => {}
                 ParameterRole::Bundle => has_bundle = true,
                 ParameterRole::NamedCapture => {
-                    if let Some(key) = &param.key
-                        && placeholders.iter().any(|name| name == key)
-                        && !claimed.contains(key)
-                    {
-                        claimed.push(key.clone());
+                    if let Some(key) = &param.key {
+                        let named = placeholders.iter().any(|name| name == key);
+                        if named && !claimed.contains(key) {
+                            claimed.push(key.clone());
+                        }
                     }
                 }
             }
