@@ -23,8 +23,8 @@ use super::{
         extract_step_struct_attribute,
         harness_extractor::{self, ParamLabel},
     },
+    compare_key,
     harness_borrow,
-    normalize_param_name,
     ungroup_type,
 };
 
@@ -234,7 +234,7 @@ fn reserved_key_on_reference(arg: &syn::PatType, ty: &syn::Type) -> bool {
     let named_reserved = matches!(
         &*arg.pat,
         syn::Pat::Ident(pattern)
-            if normalize_param_name(&pattern.ident.to_string())
+            if compare_key(&pattern.ident.to_string())
                 == rstest_bdd_policy::HARNESS_CONTEXT_FIXTURE
     );
     has_marker || has_reserved_from || named_reserved

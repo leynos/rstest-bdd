@@ -4313,6 +4313,11 @@ Public APIs are re‑exported from `lib.rs`, so consumers continue to import fro
   - `PlaceholderSpec`
   - `parse_placeholder`
 
+- `step_pattern` — Shared spelling and name-comparison policy used by both the
+  macros and the language server:
+  - `Spelling`, `spell_step_pattern`, `infer_step_pattern`
+  - `compare_key`, `keys_match`
+
 - `context.rs` — Fixture context:
   - `StepContext`
 

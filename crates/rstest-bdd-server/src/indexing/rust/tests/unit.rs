@@ -72,6 +72,41 @@ fn indexes_step_definitions_and_infers_patterns() {
 }
 
 #[test]
+fn raw_identifier_inference_matches_macro_spelling() {
+    let source = concat!(
+        "#[when]\n",
+        "fn r#type_logs_in() {}\n",
+        "\n",
+        "#[given(\"   \")]\n",
+        "fn r#match_logs_in() {}\n",
+        "\n",
+        "#[when()]\n",
+        "fn r#loop_again() {}\n",
+    );
+
+    let index = index_rust_source(PathBuf::from("steps.rs"), source).expect("index rust source");
+    let by_name = |name: &str| {
+        index
+            .step_definitions
+            .iter()
+            .find(|step| step.function.name == name)
+            .unwrap_or_else(|| panic!("expected indexed step for {name}"))
+    };
+
+    let bare = by_name("r#type_logs_in");
+    assert_eq!(bare.pattern, "type logs in", "raw prefix must be removed");
+    assert!(bare.pattern_inferred, "missing literal infers");
+
+    let whitespace = by_name("r#match_logs_in");
+    assert_eq!(whitespace.pattern, "match logs in");
+    assert!(whitespace.pattern_inferred);
+
+    let empty_parens = by_name("r#loop_again");
+    assert_eq!(empty_parens.pattern, "loop again");
+    assert!(empty_parens.pattern_inferred);
+}
+
+#[test]
 fn indexes_parameter_expectations_for_tables_and_docstrings() {
     let source = concat!(
         "use rstest_bdd_macros::when;\n",

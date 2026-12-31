@@ -6,8 +6,10 @@
 //!
 //! The indexer intentionally mirrors the macro behaviour:
 //!
-//! - Missing attribute arguments infer the pattern from the function name by replacing underscores
-//!   with spaces.
+//! - Pattern spelling, including when a pattern is inferred from the function name, is delegated to
+//!   the shared [`spell_step_pattern`] policy in `rstest-bdd-patterns`.
+//! - Missing attribute arguments infer the pattern from the function name, removing a raw
+//!   identifier prefix (`r#`) and replacing underscores with spaces.
 //! - A string literal containing only whitespace also triggers inference.
 //! - The literal empty string (`""`) registers an empty pattern and does not infer.
 //! - A data table is expected when a parameter is named `datatable` or has a `#[datatable]`
@@ -18,6 +20,7 @@
 use std::path::PathBuf;
 
 use gherkin::StepType;
+use rstest_bdd_patterns::step_pattern::spell_step_pattern;
 use syn::spanned::Spanned;
 
 use super::{
@@ -281,17 +284,20 @@ fn extract_attribute_span(
 }
 
 /// Parse a step pattern, inferring it when the attribute has no value.
+///
+/// The decoded literal value (or `None` when the attribute carries no literal)
+/// is resolved through the shared spelling policy, so the indexer reports the
+/// same pattern and inferred flag the macro expansion registers. Syntax errors
+/// in the attribute arguments are reported locally, as before.
 fn parse_step_pattern(
     attr: &syn::Attribute,
     function_ident: &syn::Ident,
     attribute: &'static str,
 ) -> Result<(String, bool), RustStepIndexDiagnostic> {
-    match &attr.meta {
-        syn::Meta::Path(_) => Ok((infer_pattern(function_ident), true)),
-        syn::Meta::List(meta_list) => {
-            if meta_list.tokens.is_empty() {
-                return Ok((infer_pattern(function_ident), true));
-            }
+    let literal = match &attr.meta {
+        syn::Meta::Path(_) => None,
+        syn::Meta::List(meta_list) if meta_list.tokens.is_empty() => None,
+        syn::Meta::List(_) => {
             let pattern_lit = attr.parse_args::<syn::LitStr>().map_err(|err| {
                 RustStepIndexDiagnostic::InvalidStepAttributeArguments {
                     function: function_ident.to_string(),
@@ -299,10 +305,7 @@ fn parse_step_pattern(
                     message: err.to_string(),
                 }
             })?;
-            Ok(interpret_pattern_literal(
-                function_ident,
-                pattern_lit.value(),
-            ))
+            Some(pattern_lit.value())
         }
         syn::Meta::NameValue(name_value) => {
             let syn::Expr::Lit(expr_lit) = &name_value.value else {
@@ -319,25 +322,12 @@ fn parse_step_pattern(
                     message: "expected string literal value".to_owned(),
                 });
             };
-            Ok(interpret_pattern_literal(function_ident, lit.value()))
+            Some(lit.value())
         }
-    }
-}
-
-/// Interpret a literal pattern and report whether it was inferred.
-fn interpret_pattern_literal(function_ident: &syn::Ident, raw: String) -> (String, bool) {
-    if raw.is_empty() {
-        return (raw, false);
-    }
-    if raw.trim().is_empty() {
-        return (infer_pattern(function_ident), true);
-    }
-    (raw, false)
-}
-
-/// Infer a human-readable step pattern from a function identifier.
-fn infer_pattern(function_ident: &syn::Ident) -> String {
-    function_ident.to_string().replace('_', " ")
+    };
+    let spelling = spell_step_pattern(&function_ident.to_string(), literal.as_deref());
+    let inferred = spelling.is_inferred();
+    Ok((spelling.into_string(), inferred))
 }
 
 #[cfg(test)]

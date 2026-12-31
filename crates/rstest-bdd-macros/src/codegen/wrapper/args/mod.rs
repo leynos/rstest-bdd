@@ -12,16 +12,11 @@ pub(crate) mod classify;
 mod extract;
 pub(crate) mod harness_borrow;
 pub use extract::extract_args;
-
-// Re-export `normalize_param_name` for internal use by `classify`. When this
-// module is included via `#[path]` in tests, `crate::utils` is unavailable, so
-// we provide a standalone implementation here that matches the canonical one in
-// `crate::utils::pattern`.
-#[cfg(not(test))]
-pub(super) use crate::utils::pattern::normalize_param_name;
-
-#[cfg(test)]
-pub(super) fn normalize_param_name(name: &str) -> &str { name.strip_prefix('_').unwrap_or(name) }
+// The shared crate owns the single-leading-underscore comparison rule. It has
+// no dependency on `syn` or `crate::utils`, so both the proc-macro build and
+// the `#[path]`-included test crates can use the same function directly without
+// a test-only duplicate.
+pub(super) use rstest_bdd_patterns::step_pattern::compare_key;
 
 // Re-export `ungroup_type` for the same test-harness reason: the direct
 // inclusion used by `tests/args.rs` and `tests/args_str_ref.rs` has no

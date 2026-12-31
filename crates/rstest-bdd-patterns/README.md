@@ -9,8 +9,11 @@ without duplicating logic.
 
 The API is intentionally small: it provides helpers for turning annotated step
 literals into regular expressions, along with supporting error types and
-placeholder parsing utilities. Downstream crates wrap these primitives in
-user-facing APIs tailored to their compile-time or runtime responsibilities.
+placeholder parsing utilities. The `step_pattern` module also owns the shared
+spelling policy for inferred step patterns and the single-leading-underscore
+name-comparison rule used by both the macro crate and the language server.
+Downstream crates wrap these primitives in user-facing APIs tailored to their
+compile-time or runtime responsibilities.
 
 ## Usage
 

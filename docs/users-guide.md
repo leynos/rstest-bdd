@@ -997,7 +997,8 @@ the body of `test_add_to_basket`.
 
 Step macros may omit the pattern string or provide a string literal containing
 only whitespace. In either case, the macro derives a pattern from the function
-name by replacing underscores with spaces.
+name by removing one leading raw-identifier prefix (`r#`) and replacing
+underscores with spaces.
 
 ```rust,no_run
 use rstest_bdd::prelude::*;
@@ -1005,6 +1006,11 @@ use rstest_bdd::prelude::*;
 #[given]
 fn user_logs_in() {
     // pattern "user logs in" is inferred
+}
+
+#[when]
+fn r#type_logs_in() {
+    // raw identifier prefix removed: pattern "type logs in" is inferred
 }
 ```
 
@@ -1017,6 +1023,10 @@ registers an empty pattern instead of inferring one.
 > - Leading and trailing underscores become leading or trailing spaces.
 > - Consecutive underscores become multiple spaces.
 > - Letter case is preserved.
+
+The language server uses the same inference policy, so an inferred pattern
+such as `#[when] fn r#type_logs_in()` is indexed as `type logs in` exactly as
+the macro registers it.
 
 ## State management across scenarios
 

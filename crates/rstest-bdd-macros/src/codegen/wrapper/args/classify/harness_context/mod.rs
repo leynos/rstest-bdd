@@ -13,9 +13,9 @@ use quote::ToTokens;
 use super::{
     Arg,
     ExtractedArgs,
+    compare_key,
     extract_flag_attribute,
     harness_extractor::{ParamLabel, harness_request_for_type},
-    normalize_param_name,
 };
 
 #[cfg(test)]
@@ -64,7 +64,7 @@ fn validate_harness_context_marker(
             return Err(syn::Error::new_spanned(arg, message));
         }
     }
-    if placeholders.contains(normalize_param_name(&pat.to_string())) {
+    if placeholders.contains(compare_key(&pat.to_string())) {
         return Err(syn::Error::new_spanned(
             arg,
             format!("`#[harness_context]` cannot bind step-argument placeholder `{pat}`"),

@@ -6,6 +6,8 @@
 
 use std::{collections::HashSet, path::Path, sync::Arc};
 
+use rstest_bdd_patterns::step_pattern::compare_key;
+
 use super::{CODE_PLACEHOLDER_COUNT_MISMATCH, DIAGNOSTIC_SOURCE, compute::step_type_to_attribute};
 use crate::{
     indexing::{CompiledStepDefinition, IndexedStepParameter},
@@ -79,7 +81,7 @@ fn extract_placeholder_names(step_def: &CompiledStepDefinition) -> HashSet<Strin
     step_def
         .compiled
         .distinct_names()
-        .map(normalize_param_name)
+        .map(|name| compare_key(name).to_owned())
         .collect()
 }
 
@@ -108,7 +110,7 @@ fn is_step_argument(param: &IndexedStepParameter, placeholder_names: &HashSet<St
     param
         .name
         .as_ref()
-        .is_some_and(|name| placeholder_names.contains(&normalize_param_name(name)))
+        .is_some_and(|name| placeholder_names.contains(compare_key(name)))
 }
 
 /// Count step arguments among the function parameters.
@@ -124,12 +126,6 @@ fn count_step_arguments(
         .filter(|param| is_step_argument(param, placeholder_names))
         .count()
 }
-
-/// Normalize a parameter or placeholder name for comparison.
-///
-/// Strips a single leading underscore to match the macro behaviour, where
-/// users prefix parameters with `_` to suppress unused warnings.
-fn normalize_param_name(name: &str) -> String { name.strip_prefix('_').unwrap_or(name).to_owned() }
 
 /// Build a diagnostic for a placeholder count mismatch.
 fn build_placeholder_mismatch_diagnostic(

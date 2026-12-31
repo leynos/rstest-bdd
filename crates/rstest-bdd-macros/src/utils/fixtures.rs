@@ -253,7 +253,7 @@ fn resolve_fixture_name(pat_ty: &syn::PatType) -> syn::Result<String> {
     }
     if let syn::Pat::Ident(id) = &*pat_ty.pat {
         let ident_str = id.ident.to_string();
-        return Ok(crate::utils::pattern::normalize_param_name(&ident_str).to_owned());
+        return Ok(crate::utils::pattern::compare_key(&ident_str).to_owned());
     }
     Err(syn::Error::new_spanned(
         &pat_ty.pat,

@@ -4068,10 +4068,25 @@ fixture registration and step-side fixture lookup on the same key scheme, so an
 implicit parameter such as `_world` registers and resolves as `world`, while
 `__world` resolves as `_world`.
 
-The helper `normalize_param_name()` owns that rule. Use it whenever macro code
-derives a fixture key from a Rust parameter name without an explicit override.
-Keeping the rule centralized avoids one side of macro expansion stripping a
-leading underscore while another side keeps it.
+The function `rstest_bdd_patterns::step_pattern::compare_key()` owns that
+rule. The macro crate re-exports it as `compare_key()`, and the server's
+signature diagnostic uses the same function, so fixture, header, harness and
+placeholder comparisons cannot drift. Use it whenever macro code derives a
+fixture key from a Rust parameter name without an explicit override. Keeping
+the rule centralized avoids one side of macro expansion stripping a leading
+underscore while another side keeps it. The rule is deliberately distinct from
+raw-identifier handling for inferred patterns (`infer_step_pattern`) and from
+generated scenario-name sanitization (`utils::ident`).
+
+Step-pattern spelling is owned by `rstest_bdd_patterns::step_pattern` as well.
+`spell_step_pattern(ident, literal)` returns `Spelling::Explicit` or
+`Spelling::Inferred`: missing, empty and whitespace-only literals infer (strip
+one leading `r#`, then replace underscores with spaces), while an explicit
+empty literal `""` and any other explicit text are kept unchanged. The macro
+keeps the original `LitStr` for an explicit pattern and builds an inferred
+literal at the identifier span; the language server stores the resolved text
+and derives `pattern_inferred` from the variant. Do not reimplement either
+policy in a frontend adapter.
 
 Step wrapper argument classification enters through
 `classify_fixture_or_step()`, the terminal classifier in the pipeline. It

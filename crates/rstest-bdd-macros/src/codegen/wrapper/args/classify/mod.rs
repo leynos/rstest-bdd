@@ -8,7 +8,7 @@
 
 use std::collections::HashSet;
 
-use super::{Arg, ExtractedArgs, normalize_param_name};
+use super::{Arg, ExtractedArgs, compare_key};
 
 mod harness_context;
 pub(crate) mod harness_extractor;

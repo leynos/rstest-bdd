@@ -175,7 +175,7 @@ proptest! {
         (name, underscores, base) in prefixed_name(),
     ) {
         let expected = format!("{}{base}", "_".repeat(underscores.saturating_sub(1)));
-        prop_assert_eq!(normalize_param_name(&name), expected.as_str());
+        prop_assert_eq!(compare_key(&name), expected.as_str());
     }
 
     /// A parameter binds and consumes the placeholder equal to its normalized
@@ -184,7 +184,7 @@ proptest! {
     fn normalized_name_consumes_an_exactly_matching_placeholder(
         (name, ..) in prefixed_name(),
     ) {
-        let normalized = normalize_param_name(&name).to_owned();
+        let normalized = compare_key(&name).to_owned();
         let outcome = classify(&[], &name, HashSet::from([normalized]));
 
         prop_assert_eq!(outcome.result.as_ref().ok(), Some(&true), "{}", outcome.error());
@@ -199,7 +199,7 @@ proptest! {
         (name, ..) in prefixed_name(),
         other in ident_base(),
     ) {
-        let normalized = normalize_param_name(&name).to_owned();
+        let normalized = compare_key(&name).to_owned();
         prop_assume!(other != normalized);
 
         let outcome = classify(&[], &name, HashSet::from([other.clone()]));
@@ -215,7 +215,7 @@ proptest! {
     fn implicit_fixture_key_is_the_normalized_name_and_a_valid_identifier(
         (name, ..) in prefixed_name(),
     ) {
-        let normalized = normalize_param_name(&name).to_owned();
+        let normalized = compare_key(&name).to_owned();
         let outcome = classify(&[], &name, HashSet::new());
 
         let Some(key) = outcome.sole_fixture_name() else {
@@ -231,7 +231,7 @@ proptest! {
     fn a_single_bare_from_is_accepted_and_uses_the_normalized_name(
         (name, ..) in prefixed_name(),
     ) {
-        let normalized = normalize_param_name(&name).to_owned();
+        let normalized = compare_key(&name).to_owned();
         let outcome = classify(&[FromForm::Bare.tokens()], &name, HashSet::new());
 
         prop_assert_eq!(outcome.result.as_ref().ok(), Some(&true), "{}", outcome.error());

@@ -8,8 +8,8 @@
 use super::{
     Arg,
     ClassificationContext,
+    compare_key,
     harness_extractor::{ParamLabel, harness_request_for_type},
-    normalize_param_name,
 };
 
 /// Extract the fixture name from a `#[from(...)]` attribute, if present.
@@ -207,10 +207,9 @@ fn classify_by_placeholder_match(
     let pat_name = pat.to_string();
     // Implicit name (the fallback) is normalized; an explicit `#[from(...)]`
     // identifier is taken verbatim.
-    let lookup = from_name.as_ref().map_or_else(
-        || normalize_param_name(&pat_name).to_owned(),
-        ToString::to_string,
-    );
+    let lookup = from_name
+        .as_ref()
+        .map_or_else(|| compare_key(&pat_name).to_owned(), ToString::to_string);
     // The `#[step_args]` conflict guard reads only `ctx.extracted`, so run it
     // once before the branch. Keeping it out of both arms stops the two paths
     // from diverging — the shape that previously let `_foo` skip the guard.
