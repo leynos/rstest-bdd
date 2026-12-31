@@ -108,3 +108,7 @@ make check-fmt
 - Sixth assessment follow-up: accounted for odd backslash escapes before a
   comment boundary, so an escaped space in `foo\ #bar` keeps a following
   `make typecheck` visible inside a substitution.
+- Seventh assessment follow-up: folded backslash-newline continuations before
+  evaluating shell comment boundaries, so a comment line continued from a
+  previous line stays inert and a following `make typecheck` remains visible
+  inside a substitution.

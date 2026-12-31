@@ -72,11 +72,29 @@ def _escaped_at(text: str, index: int) -> bool:
     return backslashes % 2 == 1
 
 
+def _effective_previous(text: str, index: int) -> int:
+    """Return the index of the previous character after line continuation."""
+    position = index - 1
+    while position >= 0 and text[position] == "\n":
+        backslashes = 0
+        cursor = position - 1
+        while cursor >= 0 and text[cursor] == "\\":
+            backslashes += 1
+            cursor -= 1
+        if backslashes % 2 == 0:
+            break
+        position = cursor
+    return position
+
+
 def _comment_start(text: str, index: int) -> bool:
     """Report whether *index* begins a shell comment."""
-    if text[index] != "#" or index == 0:
-        return index == 0
-    return text[index - 1] in " \t\r\n;&|()<>" and not _escaped_at(text, index - 1)
+    if text[index] != "#":
+        return False
+    position = _effective_previous(text, index)
+    if position < 0:
+        return True
+    return text[position] in " \t\r\n;&|()<>" and not _escaped_at(text, position)
 
 
 def matching_paren(text: str, start: int) -> tuple[str, int] | None:
