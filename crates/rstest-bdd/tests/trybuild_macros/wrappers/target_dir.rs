@@ -253,28 +253,30 @@ fn is_component_boundary_after(character: char) -> bool {
 /// A Cargo wrapper may place the nested trybuild tree behind a symlink or
 /// junction while the macro sees the resolved `CARGO_MANIFEST_DIR`. The
 /// diagnostic then names that physical root, which exact root substitution
-/// cannot see. `effective_root` is the physical target root the nested build
-/// wrote under; only paths beneath `<root>/tests/trybuild` are folded, using
-/// forward slashes like the committed snapshots. Relative paths, unrelated
-/// absolute paths, and already-normalized output are left alone.
+/// cannot see. Only paths beneath `<effective_root>/tests/trybuild` are
+/// folded, using forward slashes like the committed snapshots; relative and
+/// unrelated paths, and already-normalized output, are left alone.
 pub(crate) fn normalize_effective_target_root(
     input: NormalizerInput<'_>,
     effective_root: Option<&str>,
 ) -> String {
-    let Some(root) = effective_root
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    else {
+    let Some(root) = effective_root.filter(|value| !value.trim().is_empty()) else {
         return input.as_ref().to_owned();
     };
     let mut rewritten = input.as_ref().to_owned();
     for spelling in effective_root_spellings(root) {
-        if spelling.contains(TARGET_TOKEN) {
+        if is_workspace_target_root(&spelling) {
             continue;
         }
         rewritten = replace_effective_root_occurrences(rewritten.as_str(), &spelling);
     }
     rewritten
+}
+
+/// Whether a root is the normalized `$WORKSPACE/target` token itself.
+fn is_workspace_target_root(root: &str) -> bool {
+    let trimmed = root.trim_end_matches(['/', '\\']);
+    trimmed == TARGET_TOKEN || trimmed == TARGET_TOKEN.replace('/', "\\")
 }
 
 /// Spellings of a physical nested root a diagnostic may print, all folding to

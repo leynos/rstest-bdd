@@ -34,14 +34,25 @@ pub(crate) fn trybuild_target_directory(workspace_root: &Utf8Path) -> Utf8PathBu
 /// junction to a cache directory. Cargo then reports the physical path through
 /// `CARGO_MANIFEST_DIR` inside a generated crate, while metadata still names
 /// the lexical target directory. Resolving the lexical target directory once
-/// gives the physical root the nested diagnostics name. A root that cannot be
-/// resolved is left lexical, which keeps the boundary safe when the tree does
-/// not exist yet.
-pub(crate) fn effective_target_root(target_directory: &Utf8Path) -> Utf8PathBuf {
-    std::fs::canonicalize(target_directory.as_std_path())
-        .ok()
-        .and_then(|path| Utf8PathBuf::from_path_buf(path).ok())
-        .map_or_else(|| target_directory.to_owned(), strip_verbatim_prefix)
+/// gives the physical root the nested diagnostics name. An absent root is
+/// left lexical; an unreadable or unencodable root returns an error to the
+/// runner boundary rather than hiding an environment failure.
+pub(crate) fn effective_target_root(target_directory: &Utf8Path) -> std::io::Result<Utf8PathBuf> {
+    let path = match std::fs::canonicalize(target_directory.as_std_path()) {
+        Ok(path) => path,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(target_directory.to_owned());
+        }
+        Err(error) => return Err(error),
+    };
+    Utf8PathBuf::from_path_buf(path)
+        .map(strip_verbatim_prefix)
+        .map_err(|path| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("target root is not valid UTF-8: {}", path.display()),
+            )
+        })
 }
 
 /// Remove the Windows verbatim path prefix a canonical path carries.

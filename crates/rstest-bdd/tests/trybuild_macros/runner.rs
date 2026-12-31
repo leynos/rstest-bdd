@@ -75,15 +75,14 @@ fn step_macros_compile() -> io::Result<()> {
             // boundary and pass it down; the normalizers themselves never
             // touch the ambient environment.
             let target_dir = env::var_os("CARGO_TARGET_DIR");
-            let effective_root = staging::effective_target_root(&target_directory);
-            let effective_root = effective_root.as_str();
+            let effective_root = staging::effective_target_root(&target_directory)?;
             let t = trybuild::TestCases::new();
 
             run_passing_macro_tests(&t);
             #[cfg(windows)]
             let alternate_root = staging::stage_unrelatable_feature_root()?;
             run_failing_macro_tests(&t);
-            normalized::run_macro_diagnostics(target_dir.as_ref(), Some(effective_root))?;
+            normalized::run_macro_diagnostics(target_dir.as_ref(), Some(effective_root.as_str()))?;
             // POSIX absolute paths share `/`. Windows exercises D4 only when
             // the staged C: fixture differs from trybuild's target drive.
             #[cfg(windows)]

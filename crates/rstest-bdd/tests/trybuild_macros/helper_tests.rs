@@ -21,6 +21,8 @@ mod wip_paths;
 
 #[path = "helper_tests/target_dir.rs"]
 mod target_dir;
+#[path = "helper_tests/target_dir_effective.rs"]
+mod target_dir_effective;
 
 fn write_fixture_file(crate_dir: &Dir, path: &Utf8Path, bytes: &[u8], label: &str) {
     if let Some(parent) = path.parent()
