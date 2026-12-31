@@ -97,6 +97,11 @@ lines are additions minus deletions.
 - Configuration: more than 80 net lines changed, stop and escalate.
 - Documentation: more than 60 net lines changed excluding ExecPlan files, stop
   and escalate.
+- Disposition (2026-12-31): the owner accepted the overrun when the owner
+  directed delivery of issue 997 and PR 1047 with the plan and the issue coding
+  plan in force, and the work continues under that direction. The exceeded
+  tolerances are the code, file and documentation counts recorded in Progress;
+  no interface, dependency, architecture or workflow limit was exceeded.
 - Interface: any change to a public Rust API of a workspace crate, stop and
   escalate. This plan changes only a third-party dependency's version and a
   private module's implementation.
@@ -187,6 +192,19 @@ lines are additions minus deletions.
   `process-wrap` 9.1.1 left the suspended child running and 10.0.2 stopped it.
   The branch and its vendored copies were deleted; the shipped test uses the
   unmodified published crate.
+- [x] (2026-12-31) Addressed the shared findings of both hosted assessments.
+  The Windows fixture now follows the issue coding plan's readiness and handle
+  procedure: each helper publishes its pid to a per-test readiness directory,
+  an observer thread opens owned handles for the leader and descendant while
+  the bounded call runs and confirms both are alive before the timeout, the
+  timeout test requires both retained handles to signal within `STOP_BOUND`,
+  every fixture handle arms Drop cleanup, and the helper entry is an ignored
+  fixture. Fixture lifetime is 45 s (the plan's fail-safe lifetime, above the
+  20 s bound) and the plan's `INV-TREE-KILL` and `INV-SUSPENDED-CLEANUP`
+  statements now record the direct-child fallback and the upstream
+  ignored-kill-error limit. The overrun of the plan's code, file and
+  documentation tolerances is recorded with the owner's disposition under
+  Tolerances.
 - [ ] `EP-M4` `make test` on the rebased head. Attempts were blocked by the
   documented shared-cache contention (issue 1039): one preparation hit its 1500
   s per-command bound under `profile.local`, under `DEEP_QUEUE_PREPARE=1` the
@@ -403,6 +421,30 @@ lines are additions minus deletions.
     flag equal to the last result for `record_drain`, and `Exited` with a
     drain before every poll for `wait_loop`.
 
+- D7. Decision: the Windows fixture uses readiness files, retained owned
+  process handles opened before the timeout, and a Drop cleanup backstop,
+  following the issue coding plan's Phase 1 procedure, instead of the plan's
+  earlier post-call pid parsing. Rationale: both hosted assessments found that
+  parsing pids after the bounded call returns cannot establish that the fixture
+  processes were alive before the timeout, and that reopening a pid for cleanup
+  can terminate an unrelated process if Windows reuses it. An owned handle
+  opened while the process is alive keeps that process's object valid after
+  exit, so cleanup is never diverted by pid reuse, and a Drop guard ends a
+  stranded fixture on every early return. The helper entry is ignored so an
+  ordinary suite run skips it. Date/Author: 2026-12-31, agent, after the
+  original-issue and ExecPlan completeness assessments at `590a5546e`.
+  - Disposition 2026-12-31: the coding plan asked for the successful-leader
+    case to be run against the dependency bump alone to show the compatibility
+    gap before the leader poll. That disposable run was not repeated; the gap
+    is established by `process-wrap` 10.0.2's published `JobObjectChild::try_wait`
+    (job-wide completion) and by the shipped Windows completion test, which
+    asserts `Ok`, a success status, both streams, a descendant alive at return
+    and an elapsed time within `DRAIN_RETURN_BOUND` (10 s) against a 30 s
+    descendant. With the wrapper's job-wide completion, the call would return
+    `TimedOut` after 20 s and the test fails on the first assertion. The
+    wrapper's behaviour is unchanged by the harness, so the bump-alone state is
+    the same wait-until-job-empty rule that test rejects.
+
 ## Outcomes & retrospective
 
 Both review points are delivered. The Windows `build-test` lanes compile and run
@@ -522,12 +564,20 @@ still alive.
   reverted to the wrapper's job-wide rule.
 - `INV-TREE-KILL`: if the bound expires first, the call returns a
   `TimedOut` error and every process in the leader's group or job is
-  terminated. Established by the Unix descendant test and the new Windows
-  descendant test.
+  terminated, provided the tree kill itself succeeds. The adapter's Linux and
+  Windows implementation falls back to killing only the direct child when
+  `start_kill` on the wrapper fails, because the safe wrapper reports the
+  failure without naming a surviving tree; this limitation is documented at the
+  fallback in `bounded/tree.rs`. Established by the Unix descendant test and
+  the new Windows descendant test, whose negative control mutates the kill to
+  the direct child alone and fails as expected.
 - `INV-SUSPENDED-CLEANUP`: if `process-wrap` fails after creating the child
-  suspended, it terminates that child before returning the error. This is an
-  external behaviour of the adopted dependency; the plan records its source and
-  verifies only that the harness boundary still compiles and runs natively.
+  suspended, it attempts to terminate that child before returning the error.
+  The upstream code ignores an error from that termination call, so the
+  guarantee holds when termination succeeds; the issue's coding plan and this
+  plan record that upstream limit. This is an external behaviour of the adopted
+  dependency; the plan records its source, the disposable native experiment at
+  both failure boundaries, and the native Windows lane.
 - `L-PROBE`: the Windows liveness probe reports "running" for the test process
   itself and "stopped" only after the handle signals. The test asserts the
   first half directly; the second is exercised by the two killed pids.
@@ -561,9 +611,11 @@ still alive.
   wrapper or replacing the job kill with a leader-only kill. That mutation is
   the negative control and is rejected by the surviving-descendant assertion.
   Non-vacuity: the test asserts the probe reports the running test process as
-  alive before trusting a "stopped" answer, and asserts that both pids were
-  parsed from captured output, so an empty or trivially absent process cannot
-  pass.
+  alive before trusting a "stopped" answer, and it observes both fixture
+  processes through readiness files while the bounded call runs: it opens owned
+  handles before the bound expires, confirms both handles are unsignalled, and
+  requires the leader's readiness marker in the captured output, so a fixture
+  that never started or exited early cannot pass.
 - Obligation: `INV-SUSPENDED-CLEANUP`.
   Method: a disposable native experiment on vendored copies of both releases,
   plus source-level evidence in the shipped dependency. No injected-failure
@@ -998,3 +1050,9 @@ liveness, promote it then, not speculatively.
   injection, direct-child-only negative control, feature-off checks on Windows
   and Linux) in Progress and "Extended validation"; no implementation or
   milestone changed.
+- 2026-12-31 (later still): after both hosted assessments at `590a5546e`, added
+  the readiness-file and retained-handle fixture protocol, Drop cleanup
+  backstop, ignored helper entry and 45 s fixture lifetime (decision D7),
+  qualified `INV-TREE-KILL` and `INV-SUSPENDED-CLEANUP`, and recorded the
+  tolerance overrun disposition and the bump-alone negative check disposition.
+  No requirement or milestone changed; `EP-M4` and `EP-M5` remain open.

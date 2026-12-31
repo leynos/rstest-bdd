@@ -3578,9 +3578,13 @@ unless a later release demonstrably keeps that cleanup.
 
 The native proof is
 `crates/rstest-bdd-harness/tests/nested_cargo_tree_kill_windows.rs`, which has
-two tests. `run_bounded_kills_the_descendants_of_a_timed_out_child` starts a
-leader that spawns a descendant, times the call out, and requires both process
-ids to stop.
+two tests. Each helper publishes its pid to a per-test readiness directory, and
+an observer thread opens owned process handles for the leader and descendant
+while the bounded call runs, so cleanup cannot be diverted by pid reuse and an
+early fixture exit fails instead of vacuous success.
+`run_bounded_kills_the_descendants_of_a_timed_out_child` starts a leader that
+spawns a descendant, confirms both handles are unsignalled before the bound
+expires, times the call out, and requires both handles to signal.
 `run_bounded_returns_when_a_successful_child_leaves_a_pipe_holding_descendant`
 has a leader exit while its descendant keeps the inherited pipes open, and
 requires `Ok`, a success status, the output written before the exit, a return

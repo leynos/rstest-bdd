@@ -1,34 +1,37 @@
-//! Win32 process liveness and termination for the tree-kill tests.
+//! Win32 process handles for the tree-kill tests.
 //!
-//! The tests must observe whether a process this test binary did not spawn has
-//! exited, and end the one lingering descendant a successful leader leaves
-//! behind. `std` offers neither for a process it does not own, and shelling out
-//! to `tasklist` would depend on the runner's locale, so this module wraps the
-//! two `kernel32` calls it needs and owns every handle it opens. The `unsafe`
-//! in here is deliberately confined to this module.
+//! The tests must observe whether processes this test binary did not spawn
+//! have exited, and end fixture processes that a failing assertion would
+//! otherwise leave behind. `std` offers neither for a process it did not
+//! create, and shelling out to `tasklist` would depend on the runner's locale,
+//! so this module wraps the three `kernel32` calls it needs and owns every
+//! handle it opens.
 //!
-//! PID reuse: `process_has_stopped` answers "has this pid exited?" and a pid
-//! the OS has since reissued to a new process reads as running. That can only
-//! produce a false failure (a stopped process mistaken for a live one), never a
-//! false pass, so a flaky failure here is more likely a reused pid than a
-//! regression in the tree kill.
+//! Each handle is opened while its process is known to be alive and retained
+//! for the rest of the test, so cleanup can never be diverted by the OS
+//! reusing a pid: an exited process keeps its handle valid, and a later process
+//! with the same pid is a different object. Opening the handle arms a cleanup
+//! backstop; `Drop` terminates a still-running fixture if an assertion or probe
+//! fails before the test's own cleanup runs.
 
 use std::{
     ffi::c_void,
     io,
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
+    thread,
+    time::{Duration, Instant},
 };
 
-/// Grants only the right the probe uses: waiting for the process to exit.
+/// Grants only waiting rights plus termination for cleanup.
 const SYNCHRONIZE: u32 = 0x0010_0000;
-/// The right `TerminateProcess` requires, for the test's own cleanup.
+/// The right `TerminateProcess` requires.
 const TERMINATE: u32 = 0x0001;
 /// `WaitForSingleObject` result for a handle that has signalled.
 const WAIT_OBJECT_0: u32 = 0;
 /// `WaitForSingleObject` result for an unsignalled handle and no timeout.
 const WAIT_TIMEOUT: u32 = 258;
-/// `OpenProcess` failure code for an id that names no process.
-const ERROR_INVALID_PARAMETER: i32 = 87;
+/// Interval between liveness probes while waiting under a deadline.
+const POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
@@ -40,59 +43,89 @@ unsafe extern "system" {
     fn TerminateProcess(handle: *mut c_void, exit_code: u32) -> i32;
 }
 
-/// Whether `pid` no longer names a running process.
-///
-/// A process that has exited but whose object is still held open reports
-/// "stopped": it cannot run again, even if a handle outlives it briefly.
-pub(super) fn process_has_stopped(pid: u32) -> io::Result<bool> {
-    // SAFETY: `OpenProcess` is called with a standard access right, no handle
-    // inheritance, and a pid obtained from `Child::id`; it touches no caller
-    // memory.
-    let raw = unsafe { OpenProcess(SYNCHRONIZE, 0, pid) };
-    if raw.is_null() {
-        let error = io::Error::last_os_error();
-        return match error.raw_os_error() {
-            // A pid that names no process cannot be opened. Any other failure
-            // is the probe's, not evidence about the process.
-            Some(ERROR_INVALID_PARAMETER) => Ok(true),
-            _ => Err(error),
-        };
+/// An owned handle to a fixture process, opened while that process is known
+/// alive so later liveness checks and cleanup cannot be diverted by PID reuse.
+pub(super) struct ProcessHandle {
+    /// The owned Win32 process handle; closing it never ends the process.
+    handle: OwnedHandle,
+    /// The pid this handle was opened for, kept for diagnostics.
+    pid: u32,
+    /// Whether `Drop` may terminate a still-running process.
+    armed: bool,
+}
+
+impl ProcessHandle {
+    /// Open `pid` and arm cleanup for it.
+    pub(super) fn open(pid: u32) -> io::Result<Self> { Self::with_cleanup(pid, true) }
+
+    /// Open `pid` for a probe of a process the test must never kill.
+    pub(super) fn open_unarmed(pid: u32) -> io::Result<Self> { Self::with_cleanup(pid, false) }
+
+    /// Open `pid` with the given cleanup arming.
+    fn with_cleanup(pid: u32, armed: bool) -> io::Result<Self> {
+        // SAFETY: `OpenProcess` is called with standard access rights, no
+        // handle inheritance, and a pid the caller just read from a fixture's
+        // readiness file or took from this test process; it touches no caller
+        // memory.
+        let raw = unsafe { OpenProcess(SYNCHRONIZE | TERMINATE, 0, pid) };
+        if raw.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: `raw` is a process handle opened above and not used
+        // elsewhere; `OwnedHandle` closes it exactly once.
+        let handle = unsafe { OwnedHandle::from_raw_handle(raw) };
+        Ok(Self { handle, pid, armed })
     }
-    // SAFETY: `raw` is a process handle opened above and not used elsewhere;
-    // `OwnedHandle` closes it exactly once.
-    let handle = unsafe { OwnedHandle::from_raw_handle(raw) };
-    // SAFETY: `handle` owns a valid handle for the duration of the call.
-    let waited = unsafe { WaitForSingleObject(handle.as_raw_handle(), 0) };
-    match waited {
-        WAIT_OBJECT_0 => Ok(true),
-        WAIT_TIMEOUT => Ok(false),
-        _ => Err(io::Error::last_os_error()),
+
+    /// The pid this handle was opened for.
+    pub(super) fn pid(&self) -> u32 { self.pid }
+
+    /// Whether the process is still running (its handle is unsignalled).
+    pub(super) fn is_running(&self) -> io::Result<bool> {
+        // SAFETY: `self.handle` owns a valid handle for the duration of the
+        // call.
+        let waited = unsafe { WaitForSingleObject(self.handle.as_raw_handle(), 0) };
+        match waited {
+            WAIT_OBJECT_0 => Ok(false),
+            WAIT_TIMEOUT => Ok(true),
+            _ => Err(io::Error::last_os_error()),
+        }
+    }
+
+    /// Poll until the process has stopped or `deadline` passes.
+    ///
+    /// Returns `true` when the handle signalled and `false` when the deadline
+    /// passed first.
+    pub(super) fn wait_until_stopped(&self, deadline: Instant) -> io::Result<bool> {
+        loop {
+            if !self.is_running()? {
+                return Ok(true);
+            }
+            if Instant::now() >= deadline {
+                return Ok(false);
+            }
+            thread::sleep(POLL_INTERVAL);
+        }
+    }
+
+    /// End this process.
+    pub(super) fn terminate(&self) -> io::Result<()> {
+        // SAFETY: `self.handle` owns a valid handle with terminate access for
+        // the duration of the call.
+        let ended = unsafe { TerminateProcess(self.handle.as_raw_handle(), 1) };
+        if ended == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
     }
 }
 
-/// End `pid` and everything it started, treating an already-gone process as
-/// success.
-///
-/// Used only to clean up the test's own lingering descendant; the bounded
-/// runner's own kill path is what the timeout test exercises.
-pub(super) fn terminate_process(pid: u32) -> io::Result<()> {
-    // SAFETY: `OpenProcess` is called as in `process_has_stopped`, with the one
-    // additional right `TerminateProcess` requires.
-    let raw = unsafe { OpenProcess(SYNCHRONIZE | TERMINATE, 0, pid) };
-    if raw.is_null() {
-        let error = io::Error::last_os_error();
-        return match error.raw_os_error() {
-            Some(ERROR_INVALID_PARAMETER) => Ok(()),
-            _ => Err(error),
-        };
+impl Drop for ProcessHandle {
+    /// Cleanup backstop armed by opening the handle: attempt to terminate a
+    /// fixture that a failing assertion or probe would otherwise leave alive.
+    fn drop(&mut self) {
+        if self.armed && !matches!(self.is_running(), Ok(false)) {
+            let _ = self.terminate();
+        }
     }
-    // SAFETY: `raw` is a process handle opened above and not used elsewhere;
-    // `OwnedHandle` closes it exactly once.
-    let handle = unsafe { OwnedHandle::from_raw_handle(raw) };
-    // SAFETY: `handle` owns a valid process handle with terminate access.
-    let ended = unsafe { TerminateProcess(handle.as_raw_handle(), 1) };
-    if ended == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
 }

@@ -11,6 +11,11 @@
 //! the outer test re-runs the current binary as a helper, identified by an
 //! environment marker supplied through `Command::env`, so no shell has to be
 //! present.
+//!
+//! Each helper publishes its pid to a readiness file, which the outer test
+//! observes while the bounded call is still running. The test opens owned
+//! handles for both fixture processes before the timeout and confirms they are
+//! alive, so a fixture that never started cannot pass the kill assertion.
 
 #![cfg(windows)]
 
@@ -18,6 +23,7 @@ use std::{
     env,
     ffi::OsStr,
     io::{self, Write as _},
+    path::{Path, PathBuf},
     process::Command,
     thread,
     time::{Duration, Instant},
@@ -25,6 +31,8 @@ use std::{
 
 use camino::Utf8PathBuf;
 use rstest_bdd_harness::nested_cargo::run_bounded_with_timeout;
+
+use crate::probe::ProcessHandle;
 
 /// Names the role this copy of the test binary should take.
 const ROLE_VARIABLE: &str = "RSTEST_BDD_TREE_KILL_ROLE";
@@ -36,12 +44,14 @@ const LEADER_ROLE: &str = "leader";
 const SUCCESS_LEADER_ROLE: &str = "success-leader";
 /// The descendant sleeps until the test's own cleanup ends it.
 const DESCENDANT_ROLE: &str = "descendant";
+/// Marker the leader prints once the descendant has published its pid.
+const DESCENDANT_READY_MARKER: &str = "descendant-ready";
 /// Wall-clock bound for the nested command the test times out.
 const KILL_BOUND: Duration = Duration::from_secs(20);
 /// How long the killed processes may take to disappear.
 const STOP_BOUND: Duration = Duration::from_secs(10);
-/// Interval between liveness probes.
-const POLL_INTERVAL: Duration = Duration::from_millis(50);
+/// How long the fixture may take to publish its readiness files.
+const READY_BOUND: Duration = Duration::from_secs(10);
 /// Upper bound on how long a successful leader's call may take to return.
 ///
 /// The runner drains a successful child's output until EOF or `DRAIN_GRACE`
@@ -54,8 +64,13 @@ const POLL_INTERVAL: Duration = Duration::from_millis(50);
 /// [`DRAINED_DESCENDANT_LIFETIME`] and the killed-child [`KILL_BOUND`], either
 /// of which a hang would approach.
 const DRAIN_RETURN_BOUND: Duration = Duration::from_secs(10);
-/// How long the helper and its descendant would live if nothing killed them.
-const HELPER_LIFETIME: Duration = Duration::from_secs(120);
+/// Finite fail-safe lifetime of a killed fixture helper and its descendant.
+///
+/// This is the issue coding plan's fixture lifetime. It sits above
+/// [`KILL_BOUND`] so a healthy timeout kill, not the sleep, ends the fixture;
+/// if a failed kill or a dropped fixture stranded either helper, the sleep
+/// would end it after this lifetime rather than leaving it running.
+const HELPER_LIFETIME: Duration = Duration::from_secs(45);
 /// How long a successful leader's descendant is left running before cleanup.
 ///
 /// Nothing kills this descendant: the bounded call returns while it lives, and
@@ -68,51 +83,69 @@ const HELPER_TEST_QUALIFIED: &str = concat!(module_path!(), "::descendant_helper
 
 /// A timed-out leader's descendant is terminated with it.
 ///
-/// The leader prints both process ids before it waits, so the ids survive in
-/// the timeout error's captured output even though the kill ends both
-/// processes. The probe is validated against this running test process first:
-/// a probe that reported everything as stopped would otherwise pass without
-/// proving anything.
+/// The outer test observes both fixture processes through readiness files while
+/// the bounded call runs: it opens armed handles for the leader and descendant
+/// before the timeout and confirms both are running. Only then does it accept
+/// the timeout, and only then does it require both retained handles to signal
+/// within [`STOP_BOUND`]. The probe is validated against this running test
+/// process first, so a probe that reported everything as stopped cannot pass
+/// without proving anything.
 #[test]
 fn run_bounded_kills_the_descendants_of_a_timed_out_child() -> io::Result<()> {
+    let probe_check = ProcessHandle::open_unarmed(std::process::id())?;
     assert!(
-        !probe::process_has_stopped(std::process::id())?,
+        probe_check.is_running()?,
         "the probe must report this running test process as alive"
     );
-    let mut helper = helper_command(LEADER_ROLE)?;
+    let ready = fixture::ReadyDir::create("kill")?;
+    let leader_file = ready.leader_file();
+    let descendant_file = ready.descendant_file();
+    let mut helper = helper_command(LEADER_ROLE, ready.path())?;
+    let started = Instant::now();
+    let observer = thread::spawn(move || {
+        fixture::observe_timeout(&leader_file, &descendant_file, READY_BOUND, started)
+    });
     let error = run_bounded_with_timeout(&mut helper, KILL_BOUND)
         .expect_err("the leader waits on its descendant and must outlive the bound");
+    let observed = observer
+        .join()
+        .map_err(|_| io::Error::other("the readiness observer panicked"))??;
+    let message = error.to_string();
+    // Establish the precondition before trusting the kill result: both fixture
+    // processes were alive before the bound expired. A fixture that exited
+    // early would otherwise make the "both stopped" assertion vacuous.
+    // The live observation runs inside the bounded call, so these two checks
+    // hold while the call is still running: the handles are unsignalled and
+    // their check happened before the bound expired.
+    assert!(
+        observed.both_alive && observed.checked_after < KILL_BOUND,
+        "both fixture processes must be alive before the timeout; alive={} after={:?}\n{message}",
+        observed.both_alive,
+        observed.checked_after
+    );
     assert_eq!(
         error.kind(),
         io::ErrorKind::TimedOut,
         "the wall-clock bound, not a spawn failure, must end the call: {error}"
     );
-    let message = error.to_string();
-    // Both pids must be read before the wait, but a missing pid must not panic
-    // and strand the processes the parse did find. When the leader parsed but
-    // the descendant did not, stop the leader before returning, so it does not
-    // outlive the test for `HELPER_LIFETIME`.
-    let Some(leader) = parse_pid(&message, PidMarker::Leader) else {
-        return Err(io::Error::other(format!(
-            "the leader's pid was not captured before the kill; nothing to stop: {message}"
-        )));
-    };
-    let Some(descendant) = parse_pid(&message, PidMarker::Descendant) else {
-        let _ = stop_process(leader);
-        return Err(io::Error::other(format!(
-            "the descendant's pid was not captured before the kill; the leader was stopped: {message}"
-        )));
-    };
-    let survivors = wait_until_stopped(leader, descendant, STOP_BOUND)?;
-    // Capture the survivors before any cleanup: a cleanup step that killed a
-    // straggler would otherwise hide the very regression this test exists to
-    // catch. The result is asserted first, then the run is tidied.
-    let stopped = survivors.is_empty();
-    if !stopped {
-        let _ = stop_process(descendant);
+    assert!(
+        message.contains(DESCENDANT_READY_MARKER),
+        "the captured output must carry the leader's readiness marker: {message}"
+    );
+    let deadline = Instant::now() + STOP_BOUND;
+    let leader_stopped = observed.leader.wait_until_stopped(deadline)?;
+    let descendant_stopped = observed.descendant.wait_until_stopped(deadline)?;
+    // Record the survivors before cleanup: dropping the armed handles below
+    // would otherwise hide the very regression this test exists to catch.
+    let mut survivors = Vec::new();
+    if !leader_stopped {
+        survivors.push(observed.leader.pid());
+    }
+    if !descendant_stopped {
+        survivors.push(observed.descendant.pid());
     }
     assert!(
-        stopped,
+        survivors.is_empty(),
         "the timed-out tree must stop both processes; still running: {survivors:?}\n{message}"
     );
     Ok(())
@@ -125,42 +158,50 @@ fn run_bounded_kills_the_descendants_of_a_timed_out_child() -> io::Result<()> {
 /// would wait for its 30 s descendant and the call would be reported as a
 /// timeout. Completion must instead be the leader's own exit, bounded only by
 /// the drain grace period, so the assertions are: `Ok`, a success status, the
-/// output written before the exit, and an elapsed time within
-/// [`DRAIN_RETURN_BOUND`], well below the descendant's lifetime.
+/// output written before the exit, a descendant still alive as the call
+/// returns, and an elapsed time within [`DRAIN_RETURN_BOUND`], well below the
+/// descendant's lifetime.
 #[test]
 fn run_bounded_returns_when_a_successful_child_leaves_a_pipe_holding_descendant() -> io::Result<()>
 {
-    let mut helper = helper_command(SUCCESS_LEADER_ROLE)?;
+    let ready = fixture::ReadyDir::create("success")?;
+    let descendant_file = ready.descendant_file();
+    let mut helper = helper_command(SUCCESS_LEADER_ROLE, ready.path())?;
     let started = Instant::now();
+    let observer =
+        thread::spawn(move || fixture::observe_success(&descendant_file, READY_BOUND, started));
     let output = run_bounded_with_timeout(&mut helper, KILL_BOUND).map_err(|error| {
         io::Error::other(format!(
             "a successful leader must not be reported as a timeout: {error}"
         ))
     })?;
     let elapsed = started.elapsed();
+    let observed = observer
+        .join()
+        .map_err(|_| io::Error::other("the readiness observer panicked"))??;
     // Keep the streams separate: a collector that dropped one stream's text
     // would still pass a merged-buffer assertion, so each is checked against
     // its own field.
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    // Without the pid the test cannot stop the 30 s descendant it deliberately
-    // leaves behind, so report the parse failure instead of panicking. There is
-    // no other tracked process to clean up on this success path.
-    let Some(descendant) = parse_pid(&stdout, PidMarker::Descendant) else {
-        // `concat!` cannot use implicit capture, so `stdout` and `stderr` are
-        // passed explicitly.
-        return Err(io::Error::other(format!(
-            concat!(
-                "the helper's descendant pid was not captured on stdout before the exit; ",
-                "its own lifetime ends it: stdout:\n{}\nstderr:\n{}"
-            ),
-            stdout, stderr
-        )));
-    };
-    let descendant_still_running = !probe::process_has_stopped(descendant)?;
+    let descendant_still_running = observed.descendant.is_running()?;
     // Stop the descendant before asserting, so a failing assertion below still
-    // leaves no 30 s process behind on the runner.
-    let cleaned = stop_process(descendant);
+    // leaves no 30 s process behind on the runner. The retained handle is
+    // armed for Drop cleanup as well.
+    let cleaned = stop_process(&observed.descendant);
+    assert!(
+        observed.alive,
+        "the descendant must be alive when its handle is opened; checked after {:?}",
+        observed.checked_after
+    );
+    assert!(
+        descendant_still_running,
+        concat!(
+            "the descendant must outlive the leader for this test to prove anything; ",
+            "it had already stopped. Cleanup result: {:?}"
+        ),
+        &cleaned
+    );
     assert!(
         output.status.success(),
         "the leader's success status must survive the lingering descendant: {:?}\nstdout:\n{}\nstderr:\n{}",
@@ -180,43 +221,45 @@ fn run_bounded_returns_when_a_successful_child_leaves_a_pipe_holding_descendant(
         elapsed < DRAIN_RETURN_BOUND,
         "the call must return after the drain grace period, not when the descendant exits: {elapsed:?}"
     );
-    // `concat!` is not a single literal, so it does not support implicit
-    // format-argument capture; `cleaned` is passed explicitly. It is borrowed
-    // here and consumed by `cleaned?` below, so both uses are valid.
-    assert!(
-        descendant_still_running,
-        concat!(
-            "the descendant must outlive the leader for this test to prove anything; ",
-            "it had already stopped. Cleanup result: {:?}"
-        ),
-        &cleaned
-    );
     cleaned?;
     Ok(())
 }
 
 /// The helper body: run it only in the child copy that carries a role marker.
 ///
-/// In an ordinary suite run the marker is absent and this test passes without
-/// doing anything, which is what lets the same binary serve both roles.
+/// The entry is ignored so an ordinary suite run skips it; the outer tests
+/// re-execute this binary with `--ignored` and the role marker.
 #[test]
+#[ignore = "fixture entry; the outer tests re-execute this binary with --ignored"]
 fn descendant_helper() -> io::Result<()> {
     let Some(role) = env::var_os(ROLE_VARIABLE) else {
         return Ok(());
     };
     let role = role.as_os_str();
+    let ready_dir =
+        PathBuf::from(env::var_os(fixture::READY_DIR_VARIABLE).ok_or_else(|| {
+            io::Error::other("the fixture role marker has no readiness directory")
+        })?);
     if role == OsStr::new(DESCENDANT_ROLE) {
         let lifetime = if env::var_os(DRAINED_VARIABLE).is_some() {
             DRAINED_DESCENDANT_LIFETIME
         } else {
             HELPER_LIFETIME
         };
+        fixture::publish_pid(&ready_dir, fixture::DESCENDANT_FILE, std::process::id())?;
         thread::sleep(lifetime);
         return Ok(());
     }
-    write_line(&format!("leader={}", std::process::id()))?;
-    let mut descendant = helper_command(DESCENDANT_ROLE)?.spawn()?;
-    write_line(&format!("descendant={}", descendant.id()))?;
+    fixture::publish_pid(&ready_dir, fixture::LEADER_FILE, std::process::id())?;
+    let mut descendant = helper_command(DESCENDANT_ROLE, &ready_dir)?.spawn()?;
+    // Wait for the descendant to publish its own pid before saying the fixture
+    // is ready, so the outer observer can open both handles while both live.
+    fixture::wait_for_pid(
+        &ready_dir.join(fixture::DESCENDANT_FILE),
+        "descendant",
+        READY_BOUND,
+    )?;
+    write_line(DESCENDANT_READY_MARKER)?;
     if role == OsStr::new(SUCCESS_LEADER_ROLE) {
         // Exit without waiting: the descendant keeps the inherited pipes open.
         // A distinct marker per stream lets the test prove each pipe was
@@ -242,15 +285,17 @@ fn write_err_line(line: &str) -> io::Result<()> {
 /// The coverage pattern is redirected here, and only here: this child is a
 /// fixture, so its profile is not the run's measurement, and without a pattern
 /// an instrumented copy would drop a default `.profraw` beside the crate.
-fn helper_command(role: &str) -> io::Result<Command> {
+fn helper_command(role: &str, ready_dir: &Path) -> io::Result<Command> {
     let mut command = Command::new(env::current_exe()?);
     command
         .args([
             "--exact",
             libtest_name(HELPER_TEST_QUALIFIED),
+            "--ignored",
             "--nocapture",
         ])
         .env(ROLE_VARIABLE, role)
+        .env(fixture::READY_DIR_VARIABLE, ready_dir)
         .env("LLVM_PROFILE_FILE", fixture_profile_pattern()?);
     if role == SUCCESS_LEADER_ROLE {
         // The descendant the leader leaves behind lives briefly, so a failed
@@ -290,83 +335,42 @@ fn write_line(line: &str) -> io::Result<()> {
     stdout.flush()
 }
 
-/// The pid the helper prints, keyed by which process it names.
-///
-/// A small enum keeps the marker a closed set rather than an arbitrary
-/// `&str`, so a typo cannot silently match nothing and `parse_pid` takes one
-/// string rather than two.
-#[derive(Debug, Clone, Copy)]
-enum PidMarker {
-    Leader,
-    Descendant,
-}
-
-impl PidMarker {
-    /// The exact `key=value` prefix the helper writes for this process.
-    fn label(self) -> &'static str {
-        match self {
-            Self::Leader => "leader=",
-            Self::Descendant => "descendant=",
-        }
-    }
-}
-
-/// The pid that follows `marker` in captured child output.
-fn parse_pid(message: &str, marker: PidMarker) -> Option<u32> {
-    message
-        .split(marker.label())
-        .nth(1)?
-        .split_whitespace()
-        .next()?
-        .parse()
-        .ok()
-}
-
 /// End the test's own lingering descendant, then wait briefly for it to go.
 ///
 /// The bounded runner never reaches a descendant that outlived a successful
-/// leader, so the success-path test must clean up its own fixture.
-fn stop_process(pid: u32) -> io::Result<()> {
-    probe::terminate_process(pid)?;
-    let deadline = Instant::now() + STOP_BOUND;
-    while !probe::process_has_stopped(pid)? && Instant::now() < deadline {
-        thread::sleep(POLL_INTERVAL);
+/// leader, so the success-path test must clean up its own fixture through the
+/// retained handle it opened while the descendant was alive.
+fn stop_process(descendant: &ProcessHandle) -> io::Result<()> {
+    if let Err(error) = descendant.terminate() {
+        // A process that exited on its own cannot be terminated; accept the
+        // error only once the handle shows it has stopped.
+        if descendant.is_running()? {
+            return Err(error);
+        }
     }
-    if probe::process_has_stopped(pid)? {
+    if descendant.wait_until_stopped(Instant::now() + STOP_BOUND)? {
         Ok(())
     } else {
         Err(io::Error::other(format!(
-            "the test's descendant {pid} was still running after {STOP_BOUND:?}"
+            "the test's descendant {} was still running after {STOP_BOUND:?}",
+            descendant.pid()
         )))
     }
 }
 
-/// Poll both processes under one deadline, returning the ids still running.
-fn wait_until_stopped(leader: u32, descendant: u32, budget: Duration) -> io::Result<Vec<u32>> {
-    let deadline = Instant::now() + budget;
-    loop {
-        let mut survivors = Vec::new();
-        for pid in [leader, descendant] {
-            if !probe::process_has_stopped(pid)? {
-                survivors.push(pid);
-            }
-        }
-        if survivors.is_empty() || Instant::now() >= deadline {
-            return Ok(survivors);
-        }
-        thread::sleep(POLL_INTERVAL);
-    }
-}
-
-/// Liveness probe and cleanup for processes this test did not spawn.
+/// Readiness files and pre-timeout observation for the tree-kill fixtures.
 ///
-/// `std` can wait only on a child it owns, and parsing `tasklist` output would
-/// depend on the runner's locale. The probe lives in `probe.rs` so this file
-/// stays under the repository's 400-line source limit; every handle it opens is
-/// owned and closed on each path, and its `unsafe` is confined to that file.
+/// The fixture protocol lives in its own child module so this file stays under
+/// the repository's 400-line source limit.
+#[path = "nested_cargo_tree_kill_windows/fixture.rs"]
+mod fixture;
+/// Owned Win32 process handles for the tree-kill tests.
+///
+/// The probe lives in its own child module so this file stays under the
+/// repository's 400-line source limit, and its `unsafe` is confined there.
 #[expect(
     unsafe_code,
-    reason = "Win32 process liveness has no safe wrapper in this tree; the calls are confined to the probe module"
+    reason = "Win32 process handles have no safe wrapper in this tree; the calls are confined to the probe module"
 )]
 #[path = "nested_cargo_tree_kill_windows/probe.rs"]
 mod probe;
