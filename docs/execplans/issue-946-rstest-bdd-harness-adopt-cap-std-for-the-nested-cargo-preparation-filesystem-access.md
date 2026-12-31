@@ -253,7 +253,7 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
       all 13 branch commits reapply unchanged (`range-diff` reports every pair
       `=`), the only overlapping paths are `Cargo.lock`, `docs/contents.md` and
       `docs/developers-guide.md`, and both documentation files compose without
-      loss. Our capability ADR is 0039 on the current base (it was 0038 here,
+      loss. The capability ADR is 0039 on the current base (it was 0038 here,
       above the range `main` had then claimed, 0033--0037). `main` touched
       `rstest-bdd-harness/src/localization.rs` only, a different harness
       module. The root lockfile keeps main's resolution plus this branch's one

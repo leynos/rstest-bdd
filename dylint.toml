@@ -15,10 +15,12 @@ excluded_crates = [
     # Test support utilities: rstest-bdd-harness stages trybuild and
     # macrotest fixture trees on the ambient filesystem so that the
     # compile-test runners it wraps can consume them. Those staging
-    # modules have no capability root to thread. Its nested-Cargo
-    # preparation module reaches prepared trees only through
-    # `cap_std::fs::Dir` (see `preparation/authority.rs`), so the
-    # exclusion is for the staging code alone.
+    # modules have no capability root to thread, and that staging code is
+    # the reason the crate is excluded here. The exclusion applies to the
+    # whole crate, so the nested-Cargo preparation module is skipped as
+    # well, even though it reaches prepared trees only through
+    # `cap_std::fs::Dir` at its single ambient boundary (see
+    # `preparation/authority.rs`).
     "rstest_bdd_harness",
     # Procedural macro crate: feature-file discovery and caching run at
     # macro expansion time on the host, where paths derive from
