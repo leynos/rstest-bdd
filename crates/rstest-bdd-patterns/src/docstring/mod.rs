@@ -186,6 +186,8 @@ impl LocatedDocString {
 }
 
 #[cfg(test)]
+mod kernel_tests;
+#[cfg(test)]
 mod props;
 #[cfg(test)]
 mod tests;

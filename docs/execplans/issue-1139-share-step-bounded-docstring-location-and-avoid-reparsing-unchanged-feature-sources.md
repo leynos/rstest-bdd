@@ -240,7 +240,28 @@ exact commands, and the draft PR is pushed.
       10,444 us against 200 annotated loads in 19,778 us on this host, with
       the parse counts in `an_unchanged_source_is_parsed_once` and
       `an_annotated_source_is_parsed_twice_and_cached` (1/2/0).
-- [ ] M4 mutation evidence (cargo-mutants running), docs publication and PR.
+- [x] M4 mutation evidence. A full scoped `cargo-mutants` 27.1.0 sweep
+      (`-f` over `docstring/{mod,locate,scan,fence,ast,splice}.rs`, 220 mutants)
+      was aborted after the first result: each mutant rebuilds the package
+      behind the shared compile-admission queue (146 s build + 2 s test for
+      one mutant on this contended host), so 220 mutants are impractical here.
+      The first result was a real gap and is fixed: `DocStringScanError`'s
+      `Display` was untested; `scan_error_display_names_the_problem` now pins
+      every variant's message. Manual compiling mutations (each applied to
+      the file, the targeted `docstring` tests run, the file restored) gave:
+      KILLED — `range_within` dropping `start >= outer.start`; `Fence::closes`
+      always true; `find_closing` ignoring the fence family; `rewrite` dropping
+      the prefix before the annotation; `splice_removals` skipping sorting;
+      `splice_removals` skipping the disjointness check; `step_search`
+      returning an empty range; `locate` skipping range validation; `locate`
+      not resuming at the line start (after strengthening the mid-directive
+      fixture); `clamp_to` using `<`; `range_bounds` ignoring the table start;
+      `range_bounds` skipping the `start > end` raise; `ranges_disjoint`
+      rejecting touching ranges; `spliced_len` over-counting a width.
+      Equivalent/redundant — `locate`'s `search.end > source.len()` clause
+      (removed with an explanatory comment: the window lookup already rejects
+      a past-the-end end).
+- [ ] M4 docs publication and PR.
 
 ## Surprises & discoveries
 

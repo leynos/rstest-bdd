@@ -81,9 +81,13 @@ pub fn locate(
         start: search.start,
         end: search.end,
     };
-    if search.start > search.end || search.start > source.len() || search.end > source.len() {
+    if search.start > search.end || search.start > source.len() {
         return Err(invalid);
     }
+    // `search.end > source.len()` needs no separate clause: either
+    // `resume_line_start` stays within the source (and `get` below sees an
+    // end past it) or it returns `search.end` (and `get` sees a past-the-end
+    // start). Both yield `None` and the same `InvalidRange`.
     let line_start = resume_line_start(source, search.start, search.end);
     let Some(window) = source.get(line_start..search.end) else {
         return Err(invalid);

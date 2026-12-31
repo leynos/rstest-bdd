@@ -316,6 +316,29 @@ fn rejects_invalid_and_inverted_ranges() {
         matches!(outside, Err(DocStringScanError::InvalidRange { .. })),
         "a range past the source is rejected: {outside:?}"
     );
+    let start_past = locate(source, source.len() + 1..source.len() + 2);
+    assert!(
+        matches!(start_past, Err(DocStringScanError::InvalidRange { .. })),
+        "a start past the source is rejected: {start_past:?}"
+    );
+    // An end past the source is rejected without a separate upper bound in
+    // the guard: the window lookup fails whether the resume step stays in the
+    // source or returns the past-the-end offset.
+    let unterminated = concat!("Feature: f\n", "  Scenario: s\n", "    Given a step");
+    let directive_end = unterminated
+        .find("Given a step")
+        .expect("the directive is present");
+    let inside_directive = directive_end + "Given a ".len();
+    let search_end = unterminated.len() + 1;
+    let end_past = locate(unterminated, inside_directive..search_end);
+    assert_eq!(
+        end_past,
+        Err(DocStringScanError::InvalidRange {
+            start: inside_directive,
+            end: search_end,
+        }),
+        "an end past the source with an in-bounds start is an invalid range"
+    );
 }
 
 #[test]
@@ -343,11 +366,14 @@ fn non_ascii_before_the_opener_keeps_byte_ranges() {
 
 #[test]
 fn a_range_starting_inside_the_directive_line_resumes_at_the_next_line() {
-    let directive_end = FEATURE
+    let directive = FEATURE
         .find("Given a step")
-        .map(|start| start + "Given a step".len())
         .expect("the directive is present");
-    let location = locate(FEATURE, directive_end..FEATURE.len())
+    // Start mid-directive, where the rest of the line holds real text, so
+    // skipping the remainder of the line is load-bearing: without the resume
+    // the scanner would read "step" as an unexpected statement.
+    let inside_directive = directive + "Given a ".len();
+    let location = locate(FEATURE, inside_directive..FEATURE.len())
         .expect("scan succeeds")
         .expect("a DocString is present");
     assert_eq!(
