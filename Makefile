@@ -623,9 +623,9 @@ VERUS_NEGATIVE_CONTROLS ?= \
 	verus/harness_borrow/negative/main_n4.rs:verus/harness_borrow/negative/n4_kernel.rs:82-88 \
 	verus/harness_borrow/negative/main_n5.rs:verus/harness_borrow/negative/../model_lemmas.rs:88-98 \
 	verus/docstring_location/negative/main_n0.rs:verus/docstring_location/negative/n0_probe.rs:14-15 \
-	verus/docstring_location/negative/main_n1.rs:verus/docstring_location/negative/n1_kernel.rs:95-95 \
-	verus/docstring_location/negative/main_n2.rs:verus/docstring_location/negative/n2_kernel.rs:163-163 \
-	verus/docstring_location/negative/main_n3.rs:verus/docstring_location/negative/n3_kernel.rs:54-54
+	verus/docstring_location/negative/main_n1.rs:verus/docstring_location/negative/n1_kernel.rs:88-88 \
+	verus/docstring_location/negative/main_n2.rs:verus/docstring_location/negative/n2_kernel.rs:188-188 \
+	verus/docstring_location/negative/main_n3.rs:verus/docstring_location/negative/n3_kernel.rs:56-56
 VERUS_TRUST_ROOTS ?= $(VERUS_PROOF_FILES) $(foreach control,$(VERUS_NEGATIVE_CONTROLS),$(firstword $(subst :, ,$(control))))
 
 # The prover-tools runner accepts `VERUS_BIN`/`INPUT_VERUS_BIN` as an override

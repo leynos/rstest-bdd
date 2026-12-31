@@ -4374,9 +4374,10 @@ position from the parsed AST. The shared utility owns that decision once:
   content with no annotation; a missing closer is
   `DocStringScanError::MissingClosingFence`, never a search into a later step.
 - `splice_removals(source, ranges)` removes annotation ranges and returns
-  `None` for an empty list, an out-of-bounds or inverted range, an overlap, or
-  a removal total exceeding the source. Every byte outside the removed ranges
-  is copied unchanged, including line endings (LF or CRLF).
+  `None` for an empty list, an out-of-bounds, inverted or
+  non-character-boundary range, an overlap, or a removal total exceeding the
+  source. Every byte outside the removed ranges is copied unchanged, including
+  line endings (LF or CRLF).
 - The arithmetic kernel `docstring::kernel` (`clamp_to`, `range_bounds`,
   `ranges_disjoint`, `spliced_len`) is imported by the Verus proof root
   `verus/docstring_location/main.rs` and verified there; the bridge checker

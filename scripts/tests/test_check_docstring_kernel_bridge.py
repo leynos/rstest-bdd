@@ -20,26 +20,23 @@ pub fn clamp_to(value: usize, limit: usize) -> usize {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(
     result => ensures
-        result.0 as int == crate::spec::clamp_nat(step_end as int, source_len as int),
+        result.0 as int == crate::spec::clamp_nat(bounds.0 as int, source_len as int),
         result.0 as int <= result.1 as int,
         result.1 as int <= source_len as int,
         result.1 as int == crate::spec::range_end_nat(
             source_len as int,
-            step_end as int,
-            next_step_start as int,
-            table_start as int,
-            container_limit as int,
+            bounds.0 as int,
+            bounds.1 as int,
+            bounds.2 as int,
+            bounds.3 as int,
         ),
 ))]
 pub fn range_bounds(
     source_len: usize,
-    step_end: usize,
-    next_step_start: usize,
-    table_start: usize,
-    container_limit: usize,
+    bounds: (usize, usize, usize, usize),
 ) -> (usize, usize) {
-    let _ = (next_step_start, table_start, container_limit);
-    (step_end.min(source_len), step_end.min(source_len))
+    let _ = bounds;
+    (bounds.0.min(source_len), bounds.0.min(source_len))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(

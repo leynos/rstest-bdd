@@ -9,21 +9,36 @@ use proptest::prelude::*;
 
 use crate::{handlers::util::span_to_lsp_range, indexing::index_feature_source};
 
-/// Build a one-step feature whose DocString follows `prefix` with `ending`.
+/// The generated parts of a one-step feature fixture.
+struct Features {
+    /// Step value before the keyword-less `step` word.
+    prefix: String,
+    /// The DocString fence.
+    fence: String,
+    /// Optional annotation token after the fence.
+    token: Option<String>,
+    /// The DocString body.
+    body: String,
+    /// The line ending used throughout the feature.
+    ending: String,
+}
+
+/// Build a one-step feature whose DocString follows the fixture's parts.
 ///
 /// Returns the source and the byte range of the block: from the start of the
 /// opening line's indentation through the closing fence (excluding its line
 /// ending). The range is derived from the generated parts, not from the
 /// indexed span, so the assertions cannot be satisfied by a span that merely
 /// round-trips through the line index.
-fn feature(
-    prefix: &str,
-    fence: &str,
-    token: Option<&str>,
-    body: &str,
-    ending: &str,
-) -> (String, std::ops::Range<usize>) {
-    let open_line = format!("      {fence}{}{ending}", token.unwrap_or(""));
+fn feature(parts: &Features) -> (String, std::ops::Range<usize>) {
+    let Features {
+        prefix,
+        fence,
+        token,
+        body,
+        ending,
+    } = parts;
+    let open_line = format!("      {fence}{}{ending}", token.as_deref().unwrap_or(""));
     let before =
         format!("Feature: demo{ending}  Scenario: s{ending}    Given {prefix}step{ending}");
     let close_line = format!("      {fence}");
@@ -47,8 +62,14 @@ proptest! {
         body in "[A-Za-z0-9éüß漢字_.,:-]{0,10}",
         ending in prop::sample::select(vec!["\n", "\r\n"]),
     ) {
-        let (source, expected_block) =
-            feature(&prefix, fence, token.as_deref(), &body, ending);
+        let parts = Features {
+            prefix,
+            fence: fence.to_owned(),
+            token,
+            body,
+            ending: ending.to_owned(),
+        };
+        let (source, expected_block) = feature(&parts);
         let index = index_feature_source("props.feature".into(), &source)
             .expect("the generated feature indexes");
         let step = index.steps.first().expect("the step is indexed");

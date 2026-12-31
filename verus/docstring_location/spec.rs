@@ -51,6 +51,19 @@ pub open spec fn disjoint_spec(pairs: Seq<(usize, usize)>) -> bool {
         ==> #[trigger] pairs[j].1 <= pairs[j + 1].0
 }
 
+/// Whether the pair at `index` is not inverted and, unless it is the first,
+/// starts at or after the previous pair's end. Out-of-range indices are
+/// outside the loop's invariant and report `false`.
+pub open spec fn pair_starts_after_previous(pairs: Seq<(usize, usize)>, index: int) -> bool {
+    0 <= index && index < pairs.len() && pairs[index].0 <= pairs[index].1
+        && (index == 0 || pairs[index - 1].1 <= pairs[index].0)
+}
+
+/// Whether the pair at `index` starts at or after the previous pair's end.
+pub open spec fn pair_does_not_overlap(pairs: Seq<(usize, usize)>, index: int) -> bool {
+    0 < index && index < pairs.len() && pairs[index - 1].1 <= pairs[index].0
+}
+
 /// Width removed by one `(start, end)` pair; an inverted pair removes
 /// nothing.
 pub open spec fn pair_width(pair: (usize, usize)) -> int {

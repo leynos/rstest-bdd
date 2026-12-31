@@ -65,12 +65,36 @@ def _comment_step(text: str, index: int, depth: int) -> tuple[int, int, bool]:
     return 1, depth, False
 
 
-#: Literal openers that a comment scan must skip over: raw strings (with
-#: their `b`/`c` prefixes and hash count) and ordinary double-quoted strings.
+#: Raw-string openers, with their `b`/`c` prefixes and hash count.
 _RAW_STRING = re.compile(r'(?:br|cr|r)(?P<hashes>#*)"')
 #: A character literal with an optional escape. Lifetimes such as `'a` have
 #: no closing quote directly after one character and so do not match.
 _CHAR_LITERAL = re.compile(r"'(?:\\(?:u\{[0-9a-fA-F]+\}|x[0-9a-fA-F]{2}|.)|[^'\\\n])'")
+_IDENT_CHAR = re.compile(r"[A-Za-z0-9_]")
+
+
+def _quoted_end(text: str, index: int) -> int:
+    """Return the index after the double-quoted string opening at `index`."""
+    cursor = index + 1
+    while cursor < len(text):
+        match text[cursor]:
+            case "\\":
+                cursor += 2
+            case '"':
+                return cursor + 1
+            case _:
+                cursor += 1
+    return len(text)
+
+
+def _raw_string_end(text: str, index: int) -> int | None:
+    """Return the index after a raw string at `index`, if one starts there."""
+    raw = _RAW_STRING.match(text, index)
+    if raw is None or _IDENT_CHAR.match(text[index - 1 : index]) is not None:
+        return None
+    closer = '"' + raw.group("hashes")
+    end = text.find(closer, raw.end())
+    return len(text) if end < 0 else end + len(closer)
 
 
 def _literal_end(text: str, index: int) -> int | None:
@@ -90,30 +114,12 @@ def _literal_end(text: str, index: int) -> int | None:
         The offset after the literal, or `None` when no literal starts here.
     """
     if text.startswith('"', index):
-        cursor = index + 1
-        while cursor < len(text):
-            match text[cursor]:
-                case "\\":
-                    cursor += 2
-                case '"':
-                    return cursor + 1
-                case _:
-                    cursor += 1
-        return len(text)
-    raw = _RAW_STRING.match(text, index)
-    if raw is not None and not _is_ident_before(text, index):
-        closer = '"' + raw.group("hashes")
-        end = text.find(closer, raw.end())
-        return len(text) if end < 0 else end + len(closer)
+        return _quoted_end(text, index)
+    raw_end = _raw_string_end(text, index)
+    if raw_end is not None:
+        return raw_end
     char = _CHAR_LITERAL.match(text, index)
-    if char is not None:
-        return char.end()
-    return None
-
-
-def _is_ident_before(text: str, index: int) -> bool:
-    """Return whether the character before `index` continues an identifier."""
-    return index > 0 and (text[index - 1].isalnum() or text[index - 1] == "_")
+    return None if char is None else char.end()
 
 
 def strip_comments(text: str) -> str:
@@ -132,12 +138,10 @@ def strip_comments(text: str) -> str:
     depth = 0
     index = 0
     while index < len(text):
-        if depth == 0:
-            literal_end = _literal_end(text, index)
-            if literal_end is not None:
-                result.append(text[index:literal_end])
-                index = literal_end
-                continue
+        if depth == 0 and (step := _literal_end(text, index)) is not None:
+            result.append(text[index:step])
+            index = step
+            continue
         consumed, depth, keep = _comment_step(text, index, depth)
         if keep:
             result.append(text[index])

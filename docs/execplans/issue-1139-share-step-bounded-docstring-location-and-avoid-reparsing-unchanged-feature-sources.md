@@ -313,6 +313,23 @@ exact commands, and the draft PR is pushed.
       string, raw-string and character literals (lifetimes stay code) and a
       regression test pins that a URL literal does not hide a nested kernel
       import (35 bridge tests pass; disabling the literal skip fails it).
+- [x] CodeScene remediation (fourth CodeRabbit pass had zero findings; the
+      CodeScene PR check flagged `ranges_disjoint` in `kernel.rs` and its
+      negative controls as Bumpy Road, plus advisory argument-count and
+      complexity findings in the new code). `ranges_disjoint` now calls
+      `pair_starts_after_previous` and `pair_does_not_overlap`, each with a
+      Verus-spec'd contract (17 + 43 verified; negative controls regenerated
+      and located at `n1_kernel.rs:88-88`, `n2_kernel.rs:188-188`,
+      `n3_kernel.rs:56-56`; trust audit 12 roots, 0 trusted items).
+      `range_bounds` takes a `StepBounds` tuple alias instead of five
+      arguments because Verus cannot spec a struct declared outside
+      `verus!`. `same_line_closing` derives its opener end from the
+      `OpeningLine`; the protocol property's `feature` helper takes a
+      `Features` struct; `_declared_kernel_path` is split into
+      `_kernel_import_match`, `_unconditional_path_attribute` and a shared
+      `_require`; the bridge helper's literal scanning is split into
+      `_quoted_end`, `_raw_string_end` and a flat `strip_comments` loop.
+      Every flagged file scores 10.0 under `cs review`.
 - [ ] M4 docs publication and PR.
 
 ## Surprises & discoveries

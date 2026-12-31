@@ -61,12 +61,12 @@ EXPECTED_CONTRACTS: tuple[tuple[str, str, str], ...] = (
         "range_end_nat",
         (
             "result=>ensures"
-            "result.0asint==crate::spec::clamp_nat(step_endasint,source_lenasint),"
+            "result.0asint==crate::spec::clamp_nat(bounds.0asint,source_lenasint),"
             "result.0asint<=result.1asint,"
             "result.1asint<=source_lenasint,"
             "result.1asint==crate::spec::range_end_nat("
-            "source_lenasint,step_endasint,next_step_startasint,"
-            "table_startasint,container_limitasint,),"
+            "source_lenasint,bounds.0asint,bounds.1asint,"
+            "bounds.2asint,bounds.3asint,),"
         ),
     ),
     (
@@ -86,6 +86,90 @@ _CONTRACT_ATTRIBUTE = re.compile(
     r"verus_spec\s*\((?P<body>.*)\)\s*\)\s*\]",
     flags=re.DOTALL,
 )
+_KERNEL_IMPORT = re.compile(r"\bmod\s+kernel\s*;")
+_CONDITIONAL_ATTRIBUTE = re.compile(r"#\[\s*cfg(?:_attr)?\s*\(")
+_PATH_ATTRIBUTE = re.compile(r'#\[\s*path\s*=\s*"([^"]+)"\s*\]')
+
+
+def _require(message: str, *, condition: bool) -> None:
+    """
+    Raise `BridgeError` with `message` when `condition` is false.
+
+    Parameters
+    ----------
+    message : str
+        The diagnostic reported when the requirement does not hold.
+    condition : bool
+        The requirement that must hold.
+
+    Raises
+    ------
+    BridgeError
+        Raised with `message` when `condition` is false.
+    """
+    if not condition:
+        raise BridgeError(message)
+
+
+def _kernel_import_match(active: str) -> re.Match[str]:
+    """
+    Return the one top-level `mod kernel;` declaration in `active`.
+
+    Parameters
+    ----------
+    active : str
+        Comment-stripped proof root text.
+
+    Returns
+    -------
+    re.Match[str]
+        The single kernel module declaration.
+    """
+    matches = list(_KERNEL_IMPORT.finditer(active))
+    _require(
+        f"{PROOF_ROOT} does not import a module named kernel by #[path]",
+        condition=bool(matches),
+    )
+    _require(
+        f"{PROOF_ROOT} has multiple kernel module declarations",
+        condition=len(matches) == 1,
+    )
+    _require(
+        f"{PROOF_ROOT} imports kernel inside a nested scope",
+        condition=brace_depths(code_only(active))[matches[0].start()] == 0,
+    )
+    return matches[0]
+
+
+def _unconditional_path_attribute(attributes: list[str]) -> Path:
+    """
+    Return the `#[path]` target of the kernel import's attributes.
+
+    Parameters
+    ----------
+    attributes : list[str]
+        Attribute blocks attached to the kernel module declaration.
+
+    Returns
+    -------
+    Path
+        The relative kernel file path named by the `#[path]` attribute.
+    """
+    _require(
+        f"{PROOF_ROOT} imports kernel conditionally; the proof build "
+        "import must be unconditional",
+        condition=not any(_CONDITIONAL_ATTRIBUTE.match(a) for a in attributes),
+    )
+    paths = [
+        match.group(1)
+        for attribute in attributes
+        if (match := _PATH_ATTRIBUTE.fullmatch(attribute)) is not None
+    ]
+    _require(
+        f"{PROOF_ROOT} does not import a module named kernel by #[path]",
+        condition=bool(paths),
+    )
+    return Path(paths[0])
 
 
 def _declared_kernel_path(root: Path) -> Path:
@@ -101,44 +185,14 @@ def _declared_kernel_path(root: Path) -> Path:
     -------
     Path
         Absolute path of the imported kernel file.
-
-    Raises
-    ------
-    BridgeError
-        Raised when the proof root is absent, imports no unconditional
-        top-level kernel module, or imports more than one.
     """
     proof_root = root / PROOF_ROOT
-    if not proof_root.is_file():
-        msg = f"proof root does not exist: {PROOF_ROOT}"
-        raise BridgeError(msg)
+    _require(f"proof root does not exist: {PROOF_ROOT}", condition=proof_root.is_file())
     active = strip_comments(proof_root.read_text(encoding="utf-8"))
-    matches = list(re.finditer(r"\bmod\s+kernel\s*;", active))
-    if not matches:
-        msg = f"{PROOF_ROOT} does not import a module named kernel by #[path]"
-        raise BridgeError(msg)
-    depth = brace_depths(code_only(active))[matches[0].start()]
-    if depth != 0:
-        msg = f"{PROOF_ROOT} imports kernel inside a nested scope"
-        raise BridgeError(msg)
-    if len(matches) > 1:
-        msg = f"{PROOF_ROOT} has multiple kernel module declarations"
-        raise BridgeError(msg)
-    attributes = attached_attributes(active[: matches[0].start()])
-    if any(
-        re.match(r"#\[\s*cfg(?:_attr)?\s*\(", attribute) for attribute in attributes
-    ):
-        msg = (
-            f"{PROOF_ROOT} imports kernel conditionally; the proof build "
-            "import must be unconditional"
-        )
-        raise BridgeError(msg)
-    for attribute in attributes:
-        candidate = re.fullmatch(r'#\[\s*path\s*=\s*"([^"]+)"\s*\]', attribute)
-        if candidate is not None:
-            return (proof_root.parent / candidate.group(1)).resolve()
-    msg = f"{PROOF_ROOT} does not import a module named kernel by #[path]"
-    raise BridgeError(msg)
+    declared = _kernel_import_match(active)
+    attributes = attached_attributes(active[: declared.start()])
+    relative = _unconditional_path_attribute(attributes)
+    return (proof_root.parent / relative).resolve()
 
 
 def _function_attributes(active: str, name: str) -> list[str]:

@@ -56,10 +56,7 @@ pub fn step_search(
         .map_or(source_len, |table| table.span.start);
     let (start, end) = range_bounds(
         source_len,
-        step.span.end,
-        next_step_start,
-        table_start,
-        container_limit,
+        (step.span.end, next_step_start, table_start, container_limit),
     );
     start..end
 }

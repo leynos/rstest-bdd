@@ -26,19 +26,21 @@ use vstd::view::View;
     result => ensures
         result as int == crate::spec::clamp_nat(value as int, limit as int),
 ))]
-pub fn clamp_to(value: usize, limit: usize) -> usize {
-    if value <= limit { value } else { limit }
-}
+pub fn clamp_to(value: usize, limit: usize) -> usize { if value <= limit { value } else { limit } }
+
+/// The AST-derived offsets bounding a step's DocString search range.
+///
+/// The tuple fields are, in order: the owning step's `span.end`, the next
+/// step's `span.start` in the same sequence (or the source length when there
+/// is none), the attached table's `span.start` (or the source length), and
+/// the exclusive end of the owning container's span.
+pub type StepBounds = (usize, usize, usize, usize);
 
 /// The bounds of a step's DocString search range.
 ///
-/// `source_len` is the length of the source actually parsed. `step_end` is
-/// the owning step's `span.end`; `next_step_start` and `table_start` equal
-/// `source_len` when the step has no following step or attached table; and
-/// `container_limit` is the exclusive end of the owning container's span.
-///
-/// The start is `step_end` clamped to `source_len`. The end is the smallest of
-/// the container limit, next-step start, table start and source length, raised
+/// `source_len` is the length of the source actually parsed. The start is
+/// `step_end` clamped to `source_len`. The end is the smallest of the
+/// container limit, next-step start, table start and source length, raised
 /// to at least the start when those are behind it, so the returned bounds
 /// always satisfy `start <= end <= source_len`.
 ///
@@ -48,27 +50,21 @@ pub fn clamp_to(value: usize, limit: usize) -> usize {
 /// `verus/docstring_location/main.rs`.
 #[cfg_attr(verus_keep_ghost, verus_spec(
     result => ensures
-        result.0 as int == crate::spec::clamp_nat(step_end as int, source_len as int),
+        result.0 as int == crate::spec::clamp_nat(bounds.0 as int, source_len as int),
         result.0 as int <= result.1 as int,
         result.1 as int <= source_len as int,
         result.1 as int == crate::spec::range_end_nat(
             source_len as int,
-            step_end as int,
-            next_step_start as int,
-            table_start as int,
-            container_limit as int,
+            bounds.0 as int,
+            bounds.1 as int,
+            bounds.2 as int,
+            bounds.3 as int,
         ),
 ))]
-pub fn range_bounds(
-    source_len: usize,
-    step_end: usize,
-    next_step_start: usize,
-    table_start: usize,
-    container_limit: usize,
-) -> (usize, usize) {
-    let start = clamp_to(step_end, source_len);
-    let mut end = clamp_to(container_limit, source_len);
-    let _ = (next_step_start, table_start);
+pub fn range_bounds(source_len: usize, bounds: StepBounds) -> (usize, usize) {
+    let start = clamp_to(bounds.0, source_len);
+    let mut end = clamp_to(bounds.3, source_len);
+    let _ = (bounds.1, bounds.2);
     if start > end {
         end = start;
     }
@@ -100,35 +96,67 @@ pub fn ranges_disjoint(pairs: &[(usize, usize)]) -> bool {
         decreases pairs.len() - index,
     ))]
     while index < pairs.len() {
-        #[expect(
-            clippy::indexing_slicing,
-            reason = "index is below pairs.len(), so the access is in bounds"
-        )]
-        let (start, end) = pairs[index];
-        if start > end {
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert(!crate::spec::disjoint_spec(pairs@));
-            }
+        if !pair_starts_after_previous(pairs, index) {
             return false;
-        }
-        if index > 0 {
-            #[expect(
-                clippy::indexing_slicing,
-                reason = "index > 0 and below pairs.len(), so index - 1 is in bounds"
-            )]
-            let (_, previous_end) = pairs[index - 1];
-            if previous_end > start {
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    assert(!crate::spec::disjoint_spec(pairs@));
-                }
-                return false;
-            }
         }
         index += 1;
     }
     true
+}
+
+/// Whether the pair at `index` is valid and starts at or after the previous
+/// pair's end.
+///
+/// The caller guarantees `index < pairs.len()`. Keeping the two checks in
+/// separate predicates keeps the loop body flat; the ghost failure proof
+/// lives beside each check.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    result => requires index < pairs.len(),
+        ensures result == crate::spec::pair_starts_after_previous(pairs@, index as int),
+))]
+fn pair_starts_after_previous(pairs: &[(usize, usize)], index: usize) -> bool {
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "index is below pairs.len() by the caller's loop invariant"
+    )]
+    let (start, end) = pairs[index];
+    if start > end {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(!crate::spec::disjoint_spec(pairs@));
+        }
+        return false;
+    }
+    if index == 0 {
+        return true;
+    }
+    if !pair_does_not_overlap(pairs, index) {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(!crate::spec::disjoint_spec(pairs@));
+        }
+        return false;
+    }
+    true
+}
+
+/// Whether the pair at `index` starts at or after the previous pair's end.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    result => requires 0 < index < pairs.len(),
+        ensures result == crate::spec::pair_does_not_overlap(pairs@, index as int),
+))]
+fn pair_does_not_overlap(pairs: &[(usize, usize)], index: usize) -> bool {
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "index is below pairs.len() by the caller's loop invariant"
+    )]
+    let (start, _) = pairs[index];
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "index > 0 and below pairs.len(), so index - 1 is in bounds"
+    )]
+    let (_, previous_end) = pairs[index - 1];
+    previous_end <= start
 }
 
 /// The output length of a splice that removes each `(start, end)` range from a

@@ -147,9 +147,7 @@ fn scan_after_opener(
         range_within(source, search, opening.line_start, opening.fence_start).ok_or(unexpected)?;
     let suffix_text = source.get(suffix.clone()).ok_or(unexpected)?;
 
-    if let Some((content, closer)) =
-        same_line_closing(source, search, &opener, suffix_text, opening)
-    {
+    if let Some((content, closer)) = same_line_closing(source, search, opening, suffix_text) {
         let block = range_within(source, search, opening.line_start, opening.line_body_end)
             .ok_or(unexpected)?;
         return Ok(LocatedDocString {
@@ -198,20 +196,20 @@ fn closing_block_end(source: &str, closing: &ClosingLine) -> Option<usize> {
 fn same_line_closing(
     source: &str,
     search: &Range<usize>,
-    opener: &Range<usize>,
-    suffix_text: &str,
     opening: &OpeningLine,
+    suffix_text: &str,
 ) -> Option<(Range<usize>, Range<usize>)> {
     let fence = opening.fence.as_str();
+    let opener_end = opening.fence_start + fence.len();
     let index = suffix_text.find(fence)?;
-    let closer_start = opener.end + index;
+    let closer_start = opener_end + index;
     let closer_end = closer_start + fence.len();
     let after = suffix_text.get(index + fence.len()..)?;
     if !after.trim_matches([' ', '\t']).is_empty() {
         return None;
     }
     let closer = range_within(source, search, closer_start, closer_end)?;
-    let content = range_within(source, search, opener.end, closer.start)?;
+    let content = range_within(source, search, opener_end, closer.start)?;
     Some((content, closer))
 }
 

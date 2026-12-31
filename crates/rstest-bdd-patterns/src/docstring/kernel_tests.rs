@@ -19,16 +19,16 @@ fn clamp_to_keeps_value_at_the_limit() {
 
 #[test]
 fn range_bounds_raises_an_end_behind_the_start() {
-    let (start, end) = range_bounds(100, 80, 10, 10, 10);
+    let (start, end) = range_bounds(100, (80, 10, 10, 10));
     assert_eq!(start, 80, "the start is step_end clamped to the source");
     assert_eq!(end, 80, "an end behind the start is raised to the start");
 }
 
 #[test]
 fn range_bounds_uses_the_smallest_limit() {
-    let (_, end) = range_bounds(100, 10, 40, 30, 50);
+    let (_, end) = range_bounds(100, (10, 40, 30, 50));
     assert_eq!(end, 30, "the smallest of the supplied limits wins");
-    let (_, clamped) = range_bounds(25, 10, 40, 30, 50);
+    let (_, clamped) = range_bounds(25, (10, 40, 30, 50));
     assert_eq!(clamped, 25, "every limit clamps to the source length");
 }
 
