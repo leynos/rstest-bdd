@@ -7,12 +7,14 @@
 //! so this module wraps the three `kernel32` calls it needs and owns every
 //! handle it opens.
 //!
-//! Each handle is opened while its process is known to be alive and retained
-//! for the rest of the test, so cleanup can never be diverted by the OS
-//! reusing a pid: an exited process keeps its handle valid, and a later process
-//! with the same pid is a different object. Opening the handle arms a cleanup
-//! backstop; `Drop` terminates a still-running fixture if an assertion or probe
-//! fails before the test's own cleanup runs.
+//! A verified handle is opened while its process is known to be alive and
+//! retained for the rest of the test, so later cleanup cannot be diverted by
+//! the OS reusing a pid: the handle is first checked against the fixture's
+//! published creation stamp and only then armed, and an exited process keeps
+//! its handle valid while a later process with the same pid is a different
+//! object. An armed handle carries a cleanup backstop: `Drop` terminates a
+//! still-running fixture if an assertion or probe fails before the test's own
+//! cleanup runs.
 
 use std::{
     ffi::c_void,
@@ -54,7 +56,8 @@ unsafe extern "system" {
     fn OpenProcess(desired_access: u32, inherit_handle: i32, process_id: u32) -> *mut c_void;
     /// Wait for a handle to signal, up to `milliseconds`.
     fn WaitForSingleObject(handle: *mut c_void, milliseconds: u32) -> u32;
-    /// End a process and every process it created.
+    /// End the specified process and its threads; child processes are not
+    /// ended, which is why the tree-kill tests keep a handle per fixture.
     fn TerminateProcess(handle: *mut c_void, exit_code: u32) -> i32;
     /// Return the pseudo-handle naming the calling process.
     fn GetCurrentProcess() -> *mut c_void;

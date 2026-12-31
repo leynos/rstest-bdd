@@ -34,8 +34,8 @@ Two review points remained open, and this plan closes both:
 2. With `process-wrap` 9.1.1 the child is created suspended, and if job
    creation or resuming the thread fails, `JobObject` returns the error without
    terminating the still-suspended child. `process-wrap` 10.0.2 (a backport of
-   upstream pull request 76) terminates the child on every one of those failure
-   paths.
+   upstream pull request 76) attempts to terminate the child on each of those
+   failure paths, ignoring an error from that termination call.
 
 After this change, a reader can observe three things. On Windows, the
 `nested_cargo_tree_kill_windows` test target starts a leader that spawns a
@@ -224,7 +224,12 @@ lines are additions minus deletions.
   `a successful leader must not be reported as a
   timeout: nested cargo exceeded its 20 s wall-clock bound`
   (exit 101), and the unmodified positive control passed
-  `2 passed; 0 failed; 1 ignored`.
+  `2 passed; 0 failed; 1 ignored`. The third-round assessments at `627b9eaa4`
+  found no production defect and judged the bump-only run not indispensable;
+  their remaining corrections were comments: `TerminateProcess` ends the
+  specified process and its threads, not its children, and a handle arms
+  cleanup only after the creation-stamp check. Both comments, the probe module
+  docs and the plan Purpose wording are corrected in the next commit.
 - [ ] `EP-M4` `make test` on the rebased head. Attempts were blocked by the
   documented shared-cache contention (issue 1039): one preparation hit its 1500
   s per-command bound under `profile.local`, under `DEEP_QUEUE_PREPARE=1` the
@@ -463,6 +468,14 @@ lines are additions minus deletions.
     `AlreadyExists` retried with the next serial), and both the bounded call
     and the observer run on worker threads behind an independent outer bound
     (`CALL_OUTER_BOUND`, 35 s) so a hung runner under test fails the test.
+  - Addendum 2026-12-31 (third round): both original-issue and ExecPlan
+    follow-up assessments at `627b9eaa4` found no confirmed production defect
+    and considered the separately requested dependency-bump-only run not
+    indispensable. Their remaining corrections were documentation only:
+    `TerminateProcess` ends the specified process and its threads, not its
+    children; an owned handle arms `Drop` cleanup only after `open_verified`
+    checks its creation stamp; and the Purpose paragraph now says upstream
+    attempts, rather than guarantees, the suspended-child termination.
   - Disposition 2026-12-31: the coding plan asked for the successful-leader
     case to be run against the dependency bump alone to show the compatibility
     gap before the leader poll. That disposable run was not repeated; the gap
