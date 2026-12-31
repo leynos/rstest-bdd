@@ -183,6 +183,124 @@ def find_record(target_dir: Path) -> Path:
     return candidates[0]
 
 
+def _require_empty_tree_refusals(runner: Runner) -> None:
+    """Require both assertion routes to refuse before any preparation."""
+    runner.note("step 1/8: nextest assertion-only must refuse an empty tree")
+    expect_refusal(runner.step(nextest_run_argv()))
+    _assert_no_reports(
+        runner,
+        "an assertion-only nextest run must record zero fixture commands",
+    )
+    runner.note("step 2/8: plain cargo assertion-only must refuse an empty tree")
+    expect_refusal(runner.step(plain_cargo_argv(), env_overrides=pinned_build_env()))
+    _assert_no_reports(
+        runner,
+        "an assertion-only plain Cargo run must record zero fixture commands",
+    )
+
+
+def _require_preparation_runs_commands(runner: Runner) -> int:
+    """Run the focused preparation and return the report count it left."""
+    runner.note("step 3/8: focused preparation must run the real fixture commands")
+    before = len(runner.reports())
+    return expect_preparation_commands(
+        runner.step(preparation_argv()),
+        target_dir=runner.target_dir,
+        reports_before=before,
+    )
+
+
+class AssertionRoute(typ.NamedTuple):
+    """One way a direct test run selects the assertion cases.
+
+    Attributes
+    ----------
+    note : str
+        The progress line naming the step.
+    argv : list[str]
+        The command selecting the assertion cases.
+    uses_pinned_env : bool
+        Whether the route bypasses the Makefile and needs the Makefile's
+        effective build flags passed explicitly.
+    """
+
+    note: str
+    argv: list[str]
+    uses_pinned_env: bool
+
+
+ASSERTION_ROUTES = (
+    AssertionRoute(
+        "step 4/8: nextest assertion-only must pass with zero commands",
+        nextest_run_argv(),
+        uses_pinned_env=False,
+    ),
+    AssertionRoute(
+        "step 5/8: default nextest assertion-only must pass with zero commands",
+        default_nextest_argv(),
+        uses_pinned_env=True,
+    ),
+    AssertionRoute(
+        "step 6/8: plain cargo assertion-only must pass with zero commands",
+        plain_cargo_argv(),
+        uses_pinned_env=True,
+    ),
+)
+
+
+def _require_assertion_routes_pass(runner: Runner, reports_before: int) -> None:
+    """Require every assertion route to pass without fixture commands."""
+    pinned = pinned_build_env()
+    for route in ASSERTION_ROUTES:
+        runner.note(route.note)
+        env_overrides = pinned if route.uses_pinned_env else None
+        expect_assertion_pass_without_commands(
+            runner.step(route.argv, env_overrides=env_overrides),
+            target_dir=runner.target_dir,
+            reports_before=reports_before,
+            expected_passes=ASSERTION_CASES,
+        )
+
+
+def _require_second_preparation_reuses(runner: Runner) -> None:
+    """Require a repeat preparation to reuse the record without commands."""
+    runner.note("step 7/8: a second preparation must reuse the record")
+    before = len(runner.reports())
+    expect_assertion_pass_without_commands(
+        runner.step(preparation_argv()),
+        target_dir=runner.target_dir,
+        reports_before=before,
+    )
+
+
+def _require_refusal_without_commands(runner: Runner, message: str) -> None:
+    """Require an assertion route to refuse and record zero commands."""
+    before = len(runner.reports())
+    expect_refusal(runner.step(nextest_run_argv()))
+    _assert_no_new_reports(runner, before, message)
+
+
+def _require_record_guards_refuse(runner: Runner) -> None:
+    """Require corrupt and missing records to refuse without commands."""
+    runner.note("step 8/8: corrupt and missing records must refuse")
+    record = find_record(runner.target_dir)
+    original = record.read_bytes()
+    try:
+        record.write_bytes(b'{"format":1,')
+        _require_refusal_without_commands(
+            runner,
+            "a corrupt-record refusal must record zero fixture commands",
+        )
+        record.unlink()
+        _require_refusal_without_commands(
+            runner,
+            "a missing-record refusal must record zero fixture commands",
+        )
+    finally:
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_bytes(original)
+
+
 def run_workflow(runner: Runner) -> None:
     """Drive the workflow's steps through *runner*.
 
@@ -196,83 +314,11 @@ def run_workflow(runner: Runner) -> None:
     Each judgement raises [`StepFailureError`] when a step produces the wrong
     outcome.
     """
-    runner.note("step 1/8: nextest assertion-only must refuse an empty tree")
-    expect_refusal(runner.step(nextest_run_argv()))
-    _assert_no_reports(
-        runner,
-        "an assertion-only nextest run must record zero fixture commands",
-    )
-
-    runner.note("step 2/8: plain cargo assertion-only must refuse an empty tree")
-    expect_refusal(runner.step(plain_cargo_argv(), env_overrides=pinned_build_env()))
-    _assert_no_reports(
-        runner,
-        "an assertion-only plain Cargo run must record zero fixture commands",
-    )
-
-    runner.note("step 3/8: focused preparation must run the real fixture commands")
-    before = len(runner.reports())
-    before = expect_preparation_commands(
-        runner.step(preparation_argv()),
-        target_dir=runner.target_dir,
-        reports_before=before,
-    )
-
-    runner.note("step 4/8: nextest assertion-only must pass with zero commands")
-    expect_assertion_pass_without_commands(
-        runner.step(nextest_run_argv()),
-        target_dir=runner.target_dir,
-        reports_before=before,
-        expected_passes=ASSERTION_CASES,
-    )
-
-    runner.note("step 5/8: default nextest assertion-only must pass with zero commands")
-    expect_assertion_pass_without_commands(
-        runner.step(default_nextest_argv(), env_overrides=pinned_build_env()),
-        target_dir=runner.target_dir,
-        reports_before=before,
-        expected_passes=ASSERTION_CASES,
-    )
-
-    runner.note("step 6/8: plain cargo assertion-only must pass with zero commands")
-    expect_assertion_pass_without_commands(
-        runner.step(plain_cargo_argv(), env_overrides=pinned_build_env()),
-        target_dir=runner.target_dir,
-        reports_before=before,
-        expected_passes=ASSERTION_CASES,
-    )
-
-    runner.note("step 7/8: a second preparation must reuse the record")
-    before = len(runner.reports())
-    expect_assertion_pass_without_commands(
-        runner.step(preparation_argv()),
-        target_dir=runner.target_dir,
-        reports_before=before,
-    )
-
-    runner.note("step 8/8: corrupt and missing records must refuse")
-    record = find_record(runner.target_dir)
-    original = record.read_bytes()
-    try:
-        record.write_bytes(b'{"format":1,')
-        before = len(runner.reports())
-        expect_refusal(runner.step(nextest_run_argv()))
-        _assert_no_new_reports(
-            runner,
-            before,
-            "a corrupt-record refusal must record zero fixture commands",
-        )
-        record.unlink()
-        before = len(runner.reports())
-        expect_refusal(runner.step(nextest_run_argv()))
-        _assert_no_new_reports(
-            runner,
-            before,
-            "a missing-record refusal must record zero fixture commands",
-        )
-    finally:
-        record.parent.mkdir(parents=True, exist_ok=True)
-        record.write_bytes(original)
+    _require_empty_tree_refusals(runner)
+    reports_before = _require_preparation_runs_commands(runner)
+    _require_assertion_routes_pass(runner, reports_before)
+    _require_second_preparation_reuses(runner)
+    _require_record_guards_refuse(runner)
 
 
 def report(stream: typ.TextIO, message: str) -> None:
