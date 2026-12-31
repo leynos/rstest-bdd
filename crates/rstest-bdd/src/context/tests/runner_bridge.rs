@@ -124,8 +124,119 @@ fn precondition_skip_publishes_the_effective_skip_record() {
         );
     };
     assert!(
-        details.allow_skipped(),
-        "an untagged skip with fail_on_skipped off records effective permission",
+        !details.allow_skipped(),
+        "the record carries the plan's own permission, not the effective one",
     );
     assert!(!details.forced_failure(), "the skip is permitted");
+}
+
+/// A plan with one step, enough for pass assembly, named for test isolation.
+///
+/// The report collector is process-global, so each recorder test names its
+/// scenario distinctly and drains only its own records.
+fn pass_plan(name: &str) -> ScenarioPlan {
+    macro_plan(
+        name,
+        "tests/features/pass.feature",
+        3,
+        StepScope::global(),
+        &Vec::new().into(),
+        false,
+        &[(StepKeyword::Given, "a passing bridge step", None, None)],
+        &[Some(4)],
+    )
+}
+
+/// Drain the collector and return records naming `demo`.
+fn records_for(demo: &str) -> Vec<crate::reporting::ScenarioRecord> {
+    drain()
+        .into_iter()
+        .filter(|record| record.scenario_name() == demo)
+        .collect()
+}
+
+#[test]
+fn pass_recorder_publishes_a_pass_on_drop() {
+    clear_reports();
+    {
+        let _recorder = crate::__macro_support::PassRecorder::new(pass_plan("pass on drop"), false);
+    }
+    let records = records_for("pass on drop");
+    assert_eq!(
+        records.len(),
+        1,
+        "dropping the recorder publishes one record"
+    );
+    assert!(
+        matches!(records[0].status(), ScenarioStatus::Passed),
+        "an unrecorded drop publishes a pass, got {:?}",
+        records[0].status(),
+    );
+}
+
+#[test]
+fn pass_recorder_suppressed_by_mark_recorded() {
+    clear_reports();
+    {
+        let recorder =
+            crate::__macro_support::PassRecorder::new(pass_plan("marked recorder"), false);
+        recorder.mark_recorded();
+    }
+    assert!(
+        records_for("marked recorder").is_empty(),
+        "a marked recorder must publish nothing on drop",
+    );
+}
+
+#[test]
+fn pass_recorder_waits_for_completion_when_required() {
+    clear_reports();
+    {
+        let _recorder = crate::__macro_support::PassRecorder::new(pass_plan("harness body"), true);
+    }
+    assert!(
+        records_for("harness body").is_empty(),
+        "a harness body dropped before completion must not record a pass",
+    );
+    {
+        let recorder = crate::__macro_support::PassRecorder::new(pass_plan("harness body"), true);
+        let _ = recorder.complete(());
+    }
+    assert_eq!(
+        records_for("harness body").len(),
+        1,
+        "completing the harness body publishes the pass",
+    );
+}
+
+#[test]
+#[should_panic(expected = "scenario failed: the plan contained no steps")]
+fn pass_recorder_rejects_an_empty_plan() {
+    clear_reports();
+    let plan = ScenarioPlanBuilder::new("empty demo", "tests/features/empty.feature")
+        .at_line(3)
+        .build();
+    let _recorder = crate::__macro_support::PassRecorder::new(plan, false);
+}
+
+#[test]
+fn an_empty_plan_records_as_a_failure_not_a_pass() {
+    clear_reports();
+    let plan = ScenarioPlanBuilder::new("empty record", "tests/features/empty.feature")
+        .at_line(3)
+        .build();
+    let outcome = crate::runner::assemble(
+        Vec::new(),
+        None,
+        crate::runner::SkipPolicy::for_plan(&plan),
+        crate::runner::scenario_identity(&plan),
+    );
+    publish_outcome(&plan, &outcome);
+    let records = records_for("empty record");
+    assert_eq!(records.len(), 1, "an empty plan publishes one record");
+    assert!(
+        matches!(records[0].status(), ScenarioStatus::Failed(_)),
+        "an empty plan must never record as a pass, got {:?}",
+        records[0].status(),
+    );
 }
