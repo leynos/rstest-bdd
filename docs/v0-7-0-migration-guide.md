@@ -511,7 +511,12 @@ GPUI adapter. A default build of `rstest-bdd-harness` no longer reaches
 its `test-support` feature. A workspace that enables that feature reaches
 `cargo-platform` through `cargo_metadata`; this repository's lockfile pins
 v0.3.2, which satisfies 1.88, while an independent consumer lockfile may
-instead resolve a newer release whose higher floor applies to that consumer. See
+instead resolve a newer release whose higher floor applies to that consumer.
+The published `rstest-bdd-harness` and `cargo-bdd` manifests carry a
+never-active target requirement of `cargo-platform >=0.3.0, <0.3.3`, and
+`rstest-bdd-harness-gpui` carries `uuid >=1.1.2, <1.27`, so a fresh resolver-2
+consumer selects a release that builds at the declared floor; this repository's
+lockfile pins v0.3.2, which satisfies 1.88. See
 [ADR 0026](adrs/adr-0026-adopt-ortho-config-for-the-cargo-bdd-cli.md).
 
 ## A public prelude for integration tests

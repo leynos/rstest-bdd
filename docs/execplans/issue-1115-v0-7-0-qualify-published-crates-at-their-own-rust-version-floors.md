@@ -325,10 +325,18 @@ Obligations:
       never-active target dependencies, refreshed `Cargo.lock`, confirmed the
       normalized package manifests carry the bounds and the active trees select
       `cargo-platform 0.3.2` and `uuid 1.26.1`.
-- [ ] Milestone 1: release candidate preparation and inspection.
-- [ ] Milestone 2: fresh consumer runner and case matrix.
-- [ ] Milestone 3: admission, guarded upload, registry verification.
-- [ ] Milestone 4: contract tests and documentation.
+- [x] (2026-12-31) Milestone 1: `scripts/release_archives.py`,
+      `release_stage.py`,
+      `rc_release_train.py inspect`; synthetic-archive tests in
+      `scripts/tests/test_release_archives.py`.
+- [x] (2026-12-31) Milestone 2: isolated runner and full matrix under
+      `scripts/release_*.py`; graph-only rehearsal of all ten cases passed both
+      resolver modes; build probes passed for the non-GPUI library cases.
+- [x] (2026-12-31) Milestone 3: admission, guarded publisher, registry
+      verifier, and a fake-endpoint publish test suite.
+- [x] (2026-12-31) Milestone 4: contract tests (offline transitive fixture,
+      graph contract, admission negatives, publish, release handoff) and
+      documentation updates.
 
 ## Surprises & discoveries
 
