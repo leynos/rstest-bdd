@@ -366,8 +366,40 @@ Timestamps are dates where the exact time was not recorded at write time.
       `nested_cargo_env` passed 27/27 including the new overflow witness
       (`/tmp/test-1145-env2.out`); GPUI `dependency_graph` passed 4/4 after the
       fix (`/tmp/test-1145-gpui2.out`).
+- [x] (2026-12-31) Clippy fixes after the first hardening round: added private
+      field and method docs to the collector and capture modules, extracted the
+      collector edge-case unit tests to `collector/tests.rs` so `collector.rs`
+      stays at 293 lines, replaced indexing, redundant poison closures, needless
+      pass-by-value parameters, and the remainder operator with the forms the
+      workspace lints require, and made `Captured::from_capture` borrow its
+      capture. A Clippy run over the harness, GPUI harness, Tokio harness,
+      facade, and `cargo-bdd` targets passes (log `/tmp/clippy-1145e.out`,
+      exit 0). Every newly added assertion in the bounded-capture tests now has
+      a custom diagnostic message.
+- [x] (2026-12-31) `make check-fmt` passed at revision `997aa20c7`
+      (`/tmp/check-fmt-1145c.out`, exit 0). The failed-probe toolchain test at
+      `a_failed_probe_with_incomplete_stdout_is_refused_for_incompleteness` was
+      corrected to keep a descendant holding stdout past the deadline, because
+      a promptly closing failed probe is a timely EOF and is correctly refused
+      for its failed exit status instead (the completeness gate remains the
+      first refusal). Focused rerun after the fix:
+      `cargo test --locked -p rstest-bdd-harness --all-features --lib
+      nested_cargo::preparation::toolchain::tests::incomplete_stdout` passed 2/2
+      (`/tmp/test-1145-incomplete.out`), and the collector, capture, kernel
+      assertion messages were reaudited.
 - [ ] `EP-M4` Focused mutation run, full gates, evidence recorded under issue
-      1134, handoff note to issue 1147.
+      1134, handoff note to issue 1147. `make public-api` was attempted once and
+      timed out after 900 s for each of the three recorded crates while
+      rebuilding the published 0.6.0 rustdoc trees behind the shared compile
+      queue (`/tmp/public-api-1145.out`); a retry is required. The focused
+      `cargo-mutants` run was attempted twice (`/tmp/mutants-1145.out`,
+      `/tmp/mutants-1145b.out`), but the unmutated baseline failed in
+      `binary_test_support_cargo` because
+      `locate_or_build_returns_command_for_workspace_binary` timed out after
+      300 s while cold-building `todo-cli` in the copied tree behind the shared
+      queue. The test passes when `todo-cli` is already built in its target
+      directory; the mutation baseline needs a lower-contention host or a
+      prebuilt fixture in the copied tree.
 - [x] (2026-12-31) Added N3 (non-sticky discard) and N4 (deadline accepted as
       complete) negative controls; direct Verus rejected each at its named file
       and line. Updated the pipe-capture bridge checker to require the exact
@@ -1389,8 +1421,20 @@ EP-M3 public:   make update-public-api -> rstest-bdd-harness.api 153 added,
                 /tmp/update-public-api-1145b.out). The separate `make public-api`
                 gate was still building the published 0.6.0 comparison when the
                 30-minute background limit stopped it; it must be re-run.
-EP-M4 mutation: <command> -> <mutants>, <survivors>
-EP-M4 gates:    <log paths> -> <results>
+EP-M4 mutation: `cargo mutants -p rstest-bdd-harness --file
+                .../nested_cargo/pipe_capture.rs --file .../collector.rs
+                --file .../capture.rs --file .../bounded.rs --all-features
+                --test-workspace=true --no-times -j 1` -> 109 mutants listed,
+                baseline failed in `binary_test_support_cargo`
+                (`todo-cli` nested build timed out at 300 s behind the shared
+                queue; logs /tmp/mutants-1145.out and /tmp/mutants-1145b.out);
+                no mutant verdicts yet; retry when the host is quiet.
+EP-M4 gates:    `make check-fmt` -> exit 0 (/tmp/check-fmt-1145c.out);
+                `make public-api` -> timed out at 900 s per crate while
+                diffing published 0.6.0 (/tmp/public-api-1145.out);
+                Clippy over the five affected packages -> exit 0
+                (/tmp/clippy-1145e.out); `make lint`, `make typecheck`, and
+                `make test` still pending.
 ```
 
 ## Interfaces and dependencies
@@ -1523,3 +1567,11 @@ are pinned by `tools/verus/VERSION`, `tools/verus/SHA256SUMS`, and
   baseline for the bare builder test, and D11's disposition of the initial
   tolerance overrun. Remaining work is `EP-M4` and the public-API recording
   update.
+
+- 2026-12-31: `EP-M4` partial evidence: Clippy over the affected packages,
+  `make check-fmt`, and the corrected incomplete-stdout probe tests are green;
+  `make public-api` timed out behind the shared compile queue while rebuilding
+  the published 0.6.0 rustdoc trees, and the focused mutation run's baseline
+  failed in the same queue because a nested `todo-cli` build exceeded its
+  budget. Those two gates and the remaining full gates need a quieter host. The
+  ExecPlan remains in progress until they run.
