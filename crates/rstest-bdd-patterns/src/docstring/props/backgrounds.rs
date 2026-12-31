@@ -2,7 +2,7 @@
 //!
 //! Feature backgrounds, feature scenarios, Rule backgrounds and Rule
 //! scenarios are each exercised through the shared locator and the real
-//! parser; the generated annotation is recognised and removed, and the
+//! parser; the generated annotation is recognized and removed, and the
 //! rewritten document parses to the same DocString as its bare twin.
 
 use gherkin::{Feature, GherkinEnv};
