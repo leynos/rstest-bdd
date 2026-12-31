@@ -23,7 +23,8 @@ from release_consumer import (
     Substitution,
     write_cli_workspace,
 )
-from release_graph import CargoGraph, too_new_active
+from release_graph import CargoGraph
+from release_metadata import too_new_active
 from release_repository import active_packages, source_problems
 from release_result import (
     CaseExecution,
@@ -132,7 +133,9 @@ def _run_cli_mode(run: CliRun) -> RunResult:
         )
     except ReleaseGateError as error:
         return failed(spec, "write", str(error))
-    graph, digest, error = resolve(run.cargo, run.workspace, "cargo-bdd")
+    graph, digest, error = resolve(
+        run.cargo, run.workspace, "cargo-bdd", run.context.target or None
+    )
     if graph is None:
         return failed(spec, "resolve", error, Evidence(digest=digest))
     evidence = Evidence(packages=active_packages(graph, graph.root), digest=digest)
@@ -281,7 +284,7 @@ def _unpack_cli_archive(context: CaseContext) -> CliArchive:
     cli_archive = archives["cargo-bdd"].path
     with tarfile.open(cli_archive, "r:gz") as tar:
         tar.extractall(archive_root, filter="data")
-    return CliArchive(archive_root, cli_archive.name.removesuffix(".crate"))
+    return CliArchive(archive_root, cli_archive.stem)
 
 
 def run_cli_case(context: CaseContext) -> CaseExecution:

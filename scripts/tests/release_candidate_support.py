@@ -18,11 +18,32 @@ if typ.TYPE_CHECKING:
     from pathlib import Path
 
 
+@dc.dataclass(frozen=True, slots=True)
+class CrateOptions:
+    """Optional manifest and member additions for a synthetic archive.
+
+    Attributes
+    ----------
+    dependencies:
+        Dependency name to inline table text.
+    publish:
+        Raw ``publish`` value, or ``None`` to omit the key.
+    extra:
+        Additional raw TOML appended after the ``[package]`` table.
+    files:
+        Extra relative member path to content.
+    """
+
+    dependencies: cabc.Mapping[str, str] = dc.field(default_factory=dict)
+    publish: str | None = None
+    extra: str = ""
+    files: cabc.Mapping[str, str] = dc.field(default_factory=dict)
+
+
 def manifest_text(
     spec: ManifestSpec | str,
     *,
-    dependencies: cabc.Mapping[str, str] | None = None,
-    publish: str | None = None,
+    options: CrateOptions | None = None,
 ) -> str:
     """Render a normalized package manifest.
 
@@ -30,10 +51,8 @@ def manifest_text(
     ----------
     spec:
         Identity of the crate; a bare name uses the default version and floor.
-    dependencies:
-        Dependency name to inline table text.
-    publish:
-        Raw ``publish`` value, or ``None`` to omit the key.
+    options:
+        Dependency declarations, publish setting, extra TOML and members.
 
     Returns
     -------
@@ -41,7 +60,8 @@ def manifest_text(
         Manifest text.
     """
     resolved = ManifestSpec(spec) if isinstance(spec, str) else spec
-    return _render_manifest(resolved, dependencies=dependencies, publish=publish)
+    resolved_options = options or CrateOptions()
+    return _render_manifest(resolved, options=resolved_options)
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -63,12 +83,7 @@ class ManifestSpec:
     rust_version: str | None = "1.88"
 
 
-def _render_manifest(
-    spec: ManifestSpec,
-    *,
-    dependencies: cabc.Mapping[str, str] | None = None,
-    publish: str | None = None,
-) -> str:
+def _render_manifest(spec: ManifestSpec, *, options: CrateOptions) -> str:
     """Render the manifest text for *spec*."""
     lines = [
         "[package]",
@@ -78,22 +93,35 @@ def _render_manifest(
     ]
     if spec.rust_version is not None:
         lines.append(f'rust-version = "{spec.rust_version}"')
-    if publish is not None:
-        lines.append(f"publish = {publish}")
-    if dependencies:
+    if options.publish is not None:
+        lines.append(f"publish = {options.publish}")
+    if options.extra:
+        lines.extend(["", options.extra.rstrip()])
+    if options.dependencies:
         lines.extend(["", "[dependencies]"])
-        lines.extend(f"{dep} = {spec}" for dep, spec in dependencies.items())
+        lines.extend(
+            f"{dep} = {declaration}"
+            for dep, declaration in options.dependencies.items()
+        )
     lines.extend(["", "[lib]", 'path = "src/lib.rs"', ""])
     return "\n".join(lines)
 
 
-def crate_bytes(spec: ManifestSpec, manifest: str, *, stem: str | None = None) -> bytes:
+def crate_bytes(
+    spec: ManifestSpec,
+    manifest: str,
+    *,
+    stem: str | None = None,
+    files: cabc.Mapping[str, str] | None = None,
+) -> bytes:
     """Return the gzip-compressed tar bytes of one synthetic ``.crate``."""
     root = stem or f"{spec.name}-{spec.version}"
     tar_buffer = io.BytesIO()
     with tarfile.open(fileobj=tar_buffer, mode="w") as tar:
         _add(tar, f"{root}/Cargo.toml", manifest.encode("utf-8"))
         _add(tar, f"{root}/src/lib.rs", b"")
+        for name, content in (files or {}).items():
+            _add(tar, f"{root}/{name}", content.encode("utf-8"))
     buffer = io.BytesIO()
     with gzip.GzipFile(filename="", mode="wb", fileobj=buffer, mtime=0) as gz:
         gz.write(tar_buffer.getvalue())
@@ -111,8 +139,7 @@ def write_crate(
     directory: Path,
     spec: ManifestSpec | str,
     *,
-    dependencies: cabc.Mapping[str, str] | None = None,
-    publish: str | None = None,
+    options: CrateOptions | None = None,
 ) -> Path:
     """Write one synthetic archive into *directory* and return its path.
 
@@ -122,10 +149,8 @@ def write_crate(
         Directory to write the archive into.
     spec:
         Identity of the crate; a bare name uses the default version and floor.
-    dependencies:
-        Dependency name to inline table text.
-    publish:
-        Raw ``publish`` value, or ``None`` to omit the key.
+    options:
+        Dependency declarations, publish setting, extra TOML and members.
 
     Returns
     -------
@@ -133,10 +158,11 @@ def write_crate(
         The written ``.crate`` file.
     """
     resolved = ManifestSpec(spec) if isinstance(spec, str) else spec
+    resolved_options = options or CrateOptions()
     directory.mkdir(parents=True, exist_ok=True)
-    manifest = _render_manifest(resolved, dependencies=dependencies, publish=publish)
+    manifest = _render_manifest(resolved, options=resolved_options)
     path = directory / f"{resolved.name}-{resolved.version}.crate"
-    path.write_bytes(crate_bytes(resolved, manifest))
+    path.write_bytes(crate_bytes(resolved, manifest, files=resolved_options.files))
     return path
 
 
@@ -152,7 +178,7 @@ def write_duplicate_crate(
         The duplicate ``.crate`` file.
     """
     stem = f"{spec.name}-{spec.version}-duplicate"
-    manifest = _render_manifest(spec)
+    manifest = _render_manifest(spec, options=CrateOptions())
     path = directory / f"{stem}.crate"
     path.write_bytes(crate_bytes(spec, manifest, stem=stem))
     return path

@@ -24,7 +24,8 @@ from pathlib import Path
 import pytest
 from release_cargo import Cargo
 from release_command import ReleaseGateError, run_command
-from release_graph import CargoGraph, parse_metadata, too_new_active
+from release_graph import CargoGraph
+from release_metadata import parse_metadata, too_new_active
 from release_support import resolve
 from release_toolchain import Toolchain
 
@@ -90,7 +91,7 @@ def _workspace(
         "[source.crates-io]\n"
         'replace-with = "vendored-sources"\n'
         "[source.vendored-sources]\n"
-        f'directory = "{vendor}"\n',
+        f"directory = {json.dumps(str(vendor))}\n",
         encoding="utf-8",
     )
 

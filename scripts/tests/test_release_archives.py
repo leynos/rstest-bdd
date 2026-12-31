@@ -10,14 +10,16 @@ import typing as typ
 import pytest
 from release_archives import inspect_archive
 from release_candidate_support import (
+    CrateOptions,
     ManifestSpec,
     TrainOptions,
     release_candidate_dir,
     write_crate,
     write_duplicate_crate,
 )
-from release_command import ReleaseGateError
+from release_command import ReleaseGateError, run_command
 from release_inventory import inspect_package_dir
+from release_stage import retain_candidate
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
@@ -43,7 +45,9 @@ def test_records_archive_digest_and_dependencies(tmp_path: Path) -> None:
     path = write_crate(
         tmp_path,
         ManifestSpec("rstest-bdd"),
-        dependencies={"rstest-bdd-patterns": '{ version = "0.7.0" }'},
+        options=CrateOptions(
+            dependencies={"rstest-bdd-patterns": '{ version = "0.7.0" }'}
+        ),
     )
 
     record = inspect_archive(path)
@@ -51,6 +55,57 @@ def test_records_archive_digest_and_dependencies(tmp_path: Path) -> None:
     assert len(record.sha256) == 64, "a SHA-256 hex digest is recorded"
     deps = {spec["name"] for spec in record.dependencies.values()}
     assert "rstest-bdd-patterns" in deps, "the dependency is recorded"
+
+
+def test_records_every_dependency_distinctly(tmp_path: Path) -> None:
+    """Two dependencies in one table never overwrite each other."""
+    path = write_crate(
+        tmp_path,
+        ManifestSpec("rstest-bdd"),
+        options=CrateOptions(
+            dependencies={
+                "alpha": '{ version = "0.7.0", package = "real-alpha" }',
+                "beta": '{ version = "0.7.0" }',
+            }
+        ),
+    )
+
+    record = inspect_archive(path)
+
+    assert set(record.dependencies) == {
+        "dependencies.alpha",
+        "dependencies.beta",
+    }, record.dependencies
+    by_name = {spec["name"]: spec for spec in record.dependencies.values()}
+    assert by_name["real-alpha"]["key"] == "alpha", by_name
+    assert by_name["beta"]["version"] == "0.7.0", by_name
+
+
+def test_records_features_metadata_and_readme(tmp_path: Path) -> None:
+    """Feature definitions, publish metadata and README text are retained."""
+    path = write_crate(
+        tmp_path,
+        ManifestSpec("rstest-bdd"),
+        options=CrateOptions(
+            dependencies={"serde": '{ version = "1", optional = true }'},
+            extra=(
+                'description = "Behaviour-driven tests"\n'
+                'license = "MIT"\nkeywords = ["bdd", "testing"]\n'
+                'readme = "README.md"\n'
+                '[features]\ndiagnostics = ["dep:serde"]\n'
+            ),
+            files={"README.md": "A README from the archive.\n"},
+        ),
+    )
+
+    record = inspect_archive(path)
+
+    assert record.features["diagnostics"] == ["dep:serde"], record.features
+    assert record.metadata["description"] == "Behaviour-driven tests", record.metadata
+    assert record.metadata["license"] == "MIT", record.metadata
+    assert record.metadata["keywords"] == ["bdd", "testing"], record.metadata
+    assert record.readme_file == "README.md", record.readme_file
+    assert record.readme == "A README from the archive.\n", record.readme
 
 
 def test_rejects_missing_archive(tmp_path: Path) -> None:
@@ -120,11 +175,13 @@ def test_rejects_path_override_in_normalized_manifest(tmp_path: Path) -> None:
     write_crate(
         package_dir,
         ManifestSpec("rstest-bdd"),
-        dependencies={
-            "rstest-bdd-patterns": (
-                '{ version = "0.7.0", path = "../rstest-bdd-patterns" }'
-            )
-        },
+        options=CrateOptions(
+            dependencies={
+                "rstest-bdd-patterns": (
+                    '{ version = "0.7.0", path = "../rstest-bdd-patterns" }'
+                )
+            }
+        ),
     )
 
     with pytest.raises(ReleaseGateError, match="rstest-bdd: normalized manifest still"):
@@ -137,7 +194,7 @@ def test_rejects_stale_sibling_lower_bound(tmp_path: Path) -> None:
     write_crate(
         package_dir,
         ManifestSpec("rstest-bdd"),
-        dependencies={"rstest-bdd-patterns": '"0.6.0"'},
+        options=CrateOptions(dependencies={"rstest-bdd-patterns": '"0.6.0"'}),
     )
 
     with pytest.raises(ReleaseGateError, match=r"lower bound 0\.6\.0 is older"):
@@ -147,9 +204,64 @@ def test_rejects_stale_sibling_lower_bound(tmp_path: Path) -> None:
 def test_rejects_unpublishable_archive(tmp_path: Path) -> None:
     """An archive with ``publish = false`` is rejected."""
     package_dir = release_candidate_dir(tmp_path, tmp_path / "package")
-    write_crate(package_dir, ManifestSpec("rstest-bdd-policy"), publish="[]")
+    write_crate(
+        package_dir,
+        ManifestSpec("rstest-bdd-policy"),
+        options=CrateOptions(publish="[]"),
+    )
 
     with pytest.raises(
         ReleaseGateError, match="rstest-bdd-policy: archive sets publish"
     ):
         inspect_package_dir(tmp_path, package_dir)
+
+
+def _git_repository(root: Path) -> None:
+    """Create a committed Git repository at *root*."""
+    for args in (
+        ("init", "--quiet", "--initial-branch=main"),
+        ("config", "user.name", "Test"),
+        ("config", "user.email", "test@example.invalid"),
+        ("add", "--all"),
+        ("commit", "--quiet", "-m", "initial"),
+    ):
+        outcome = run_command(["git", "-C", str(root), *args], timeout=60)
+        outcome.require(f"git {args[0]}")
+
+
+def test_retain_candidate_replaces_stale_stamped_archives(tmp_path: Path) -> None:
+    """A candidate stamped with another revision is replaced, not rejected."""
+    repository = tmp_path / "repo"
+    archives = tmp_path / "packaged"
+    release_candidate_dir(repository, archives)
+    _git_repository(repository)
+    destination = tmp_path / "candidate"
+    paths = sorted(archives.glob("*.crate"))
+
+    retained = retain_candidate(
+        repository, paths, destination, source_revision="newrev"
+    )
+    assert retained.source_revision == "newrev", retained.source_revision
+
+    replaced = retain_candidate(
+        repository, paths, destination, source_revision="newerrev"
+    )
+
+    assert replaced.source_revision == "newerrev", replaced.source_revision
+
+
+def test_retain_candidate_refuses_dirty_tracked_tree(tmp_path: Path) -> None:
+    """A tracked modification refuses to produce an unstamped-stale candidate."""
+    repository = tmp_path / "repo"
+    archives = tmp_path / "packaged"
+    package_dir = release_candidate_dir(repository, archives)
+    _git_repository(repository)
+    (repository / "lading.toml").write_text("# changed\n", encoding="utf-8")
+
+    with pytest.raises(ReleaseGateError, match="uncommitted changes"):
+        retain_candidate(
+            repository,
+            sorted(package_dir.glob("*.crate")),
+            tmp_path / "candidate",
+            source_revision="newrev",
+        )

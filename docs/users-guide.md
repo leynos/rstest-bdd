@@ -37,13 +37,14 @@ must also resolve their dependencies to releases that keep it satisfied. A
 default build of `rstest-bdd-harness` no longer reaches `cargo_metadata`, so its
 `cargo-platform` requirement does not apply unless the harness's test support
 is enabled. Enabling `rstest-bdd-harness`'s `test-support` feature brings
-`cargo_metadata` back into the graph, and the published crates carry bounded
-requirements on the transitive releases that would otherwise exceed the floor:
-`cargo-platform` is held below 0.3.3 (which needs Rust 1.91) and `uuid` below
-1.27 (which needs Rust 1.89), so a fresh resolver-2 consumer selects a
-compatible release. This repository's `Cargo.lock` pins v0.3.2, which builds
-with 1.88. The [v0.7.0 migration guide][v0-7-0-migration-guide] explains the
-bounds for downstream consumers.
+`cargo_metadata` back into the graph, and the published `rstest-bdd-harness` and
+`cargo-bdd` manifests carry a never-active target requirement holding
+`cargo-platform` below 0.3.3 (which needs Rust 1.91). Separately,
+`rstest-bdd-harness-gpui` holds `uuid` below 1.27 (which needs Rust 1.89). A
+fresh resolver-2 consumer therefore selects compatible releases for both. This
+repository's `Cargo.lock` pins v0.3.2, which builds with 1.88. The
+[v0.7.0 migration guide][v0-7-0-migration-guide] explains the bounds for
+downstream consumers.
 
 `rstest-bdd` builds on stable Rust from its declared minimum (the `msrv` CI job
 checks it). The repository's own builds, tests, and lints use the dated nightly

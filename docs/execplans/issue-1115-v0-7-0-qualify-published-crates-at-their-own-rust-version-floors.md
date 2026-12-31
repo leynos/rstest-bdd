@@ -283,7 +283,8 @@ Run from the worktree root. Use `tee` logs under `/tmp`.
 
 ```plaintext
 make stage-published-gpui-e2e
-uv run python3 scripts/release/rc_release_train.py inspect --package-dir target/published-gpui-e2e-package/package
+make stage-published-gpui-e2e
+uv run python3 scripts/rc_release_train.py inspect --candidate-dir target/release-candidate
 ```
 
 Expected: eight archives, seven at 1.88 and one (`cargo-bdd`) at 1.89.
@@ -361,7 +362,7 @@ Obligations:
   that flattening so flags are plain `--root`, `--candidate-dir`, `--report`,
   `--scratch`, `--case` and `--graph-only`.
 - DF12 Pylint flags call-in-default dataclass instances and trivial alias
-  wrappers; the defaults now use `None` and are materialised inside the
+  wrappers; the defaults now use `None` and are constructed inside the
   function, and the alias wrappers were removed.
 
 ## Decision log
@@ -420,12 +421,12 @@ Obligations:
 
 ## Outcomes & retrospective
 
-Delivered the repository-local v0.7.0 release floor gate (Milestones 0-4).
-The gate packages the eight-crate train once, inspects normalized archives,
-runs ten fresh resolver-2 consumer cases at 1.88 and 1.89 with a recorded
-resolver-3 control, admits only a complete digest-bound report, uploads
-admitted bytes in `lading.toml` order with checksum-index waits and safe
-resume, and repeats representative checks against crates.io after publication.
+Delivered the repository-local v0.7.0 release floor gate (Milestones 0-4). The
+gate packages the eight-crate train once, inspects normalized archives, runs
+ten fresh resolver-2 consumer cases at 1.88 and 1.89 with a recorded resolver-3
+control, admits only a complete digest-bound report, uploads admitted bytes in
+`lading.toml` order with checksum-index waits and safe resume, and repeats
+representative checks against crates.io after publication.
 
 Verification evidence:
 
@@ -441,8 +442,8 @@ Verification evidence:
   refuses the GPUI compile and the graph-only rehearsal records the
   resolver-level result.
 
-Tolerance note: the change exceeds the 40-file / 3,500-code-line tolerance;
-see D-10.
+Tolerance note: the change exceeds the 40-file / 3,500-code-line tolerance; see
+D-10.
 
 ## Revision note
 

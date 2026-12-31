@@ -10,7 +10,8 @@ are resolved into the lockfile but are not compiled, so they are not active.
 import json
 import typing as typ
 
-from release_graph import CargoGraph, parse_metadata, too_new_active
+from release_graph import CargoGraph
+from release_metadata import parse_metadata, too_new_active
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -28,15 +29,44 @@ def _pkg(
     name: str,
     version: str,
     rust_version: str | None = None,
-    optional: cabc.Sequence[str] = (),
+    spec: dict[str, object] | None = None,
 ) -> dict[str, object]:
-    """Build one package record."""
+    """Build one package record.
+
+    ``spec`` may carry ``optional`` dependency names and ``features`` in
+    Cargo metadata's package feature table shape. Optional dependencies
+    without an explicit ``dep:name`` entry get Cargo's implicit feature of the
+    same name.
+
+    Returns
+    -------
+    dict[str, object]
+        The package record.
+    """
+    options = spec or {}
+    raw_features = options.get("features")
+    raw_optional = options.get("optional")
+    features = (
+        typ.cast("cabc.Mapping[str, cabc.Sequence[str]]", raw_features)
+        if isinstance(raw_features, dict)
+        else {}
+    )
+    optional = (
+        typ.cast("cabc.Sequence[str]", raw_optional)
+        if isinstance(raw_optional, (list, tuple, set, frozenset))
+        else ()
+    )
+    table = {feature: list(items) for feature, items in features.items()}
+    for dep in optional:
+        if not any(f"dep:{dep}" in items for items in table.values()):
+            table.setdefault(dep, []).append(f"dep:{dep}")
     return {
         "id": f"id:{name}@{version}",
         "name": name,
         "version": version,
         "rust_version": rust_version,
         "dependencies": [{"name": dep, "optional": True} for dep in optional],
+        "features": table,
     }
 
 
@@ -186,13 +216,26 @@ def test_inactive_optional_dependency_is_not_an_offender() -> None:
         _meta(
             [
                 _pkg("root", "0.0.0", "1.88"),
-                _pkg("flate2", "1.2.0", "1.80", optional=("sirocco",)),
+                _pkg(
+                    "compressor",
+                    "1.2.0",
+                    "1.80",
+                    {
+                        "optional": ("sirocco",),
+                        "features": {"with_sirocco": ["dep:sirocco"]},
+                    },
+                ),
                 _pkg("sirocco", "0.4.3", "1.89"),
             ],
             [
-                _node("root", "0.0.0", [("flate2", [(None, None)])]),
                 _node(
-                    "flate2",
+                    "root",
+                    "0.0.0",
+                    [("compressor", [(None, None)])],
+                    {"versions": {"compressor": "1.2.0"}},
+                ),
+                _node(
+                    "compressor",
                     "1.2.0",
                     [("sirocco", [(None, None)])],
                     {"features": ["any_impl"], "versions": {"sirocco": "0.4.3"}},
@@ -202,6 +245,7 @@ def test_inactive_optional_dependency_is_not_an_offender() -> None:
         )
     )
 
+    assert graph.active_paths("compressor"), "the non-optional root edge is active"
     assert not too_new_active(graph, "1.88"), "inactive optional dep is not active"
 
 
@@ -211,21 +255,29 @@ def test_enabled_optional_dependency_becomes_an_offender() -> None:
         _meta(
             [
                 _pkg("root", "0.0.0", "1.88"),
-                _pkg("flate2", "1.2.0", "1.80", optional=("sirocco",)),
+                _pkg(
+                    "compressor",
+                    "1.2.0",
+                    "1.80",
+                    {
+                        "optional": ("sirocco",),
+                        "features": {"with_sirocco": ["dep:sirocco"]},
+                    },
+                ),
                 _pkg("sirocco", "0.4.3", "1.89"),
             ],
             [
                 _node(
                     "root",
                     "0.0.0",
-                    [("flate2", [(None, None)])],
-                    {"versions": {"flate2": "1.2.0"}},
+                    [("compressor", [(None, None)])],
+                    {"versions": {"compressor": "1.2.0"}},
                 ),
                 _node(
-                    "flate2",
+                    "compressor",
                     "1.2.0",
                     [("sirocco", [(None, None)])],
-                    {"features": ["dep:sirocco"], "versions": {"sirocco": "0.4.3"}},
+                    {"features": ["with_sirocco"], "versions": {"sirocco": "0.4.3"}},
                 ),
                 _node("sirocco", "0.4.3", []),
             ],
@@ -235,6 +287,72 @@ def test_enabled_optional_dependency_becomes_an_offender() -> None:
     offenders = too_new_active(graph, "1.88")
     assert [o["name"] for o in offenders] == ["sirocco"], offenders
     assert offenders[0]["path"][-1] == "sirocco 0.4.3", offenders[0]["path"]
+
+
+def test_implicit_optional_dependency_feature_is_enabled_by_name() -> None:
+    """Cargo's implicit ``name`` feature enables an optional dependency."""
+    graph = parse_metadata(
+        _meta(
+            [
+                _pkg("root", "0.0.0", "1.88"),
+                _pkg("compressor", "1.2.0", "1.80", {"optional": ("sirocco",)}),
+                _pkg("sirocco", "0.4.3", "1.89"),
+            ],
+            [
+                _node(
+                    "root",
+                    "0.0.0",
+                    [("compressor", [(None, None)])],
+                    {"versions": {"compressor": "1.2.0"}},
+                ),
+                _node(
+                    "compressor",
+                    "1.2.0",
+                    [("sirocco", [(None, None)])],
+                    {"features": ["sirocco"], "versions": {"sirocco": "0.4.3"}},
+                ),
+                _node("sirocco", "0.4.3", []),
+            ],
+        )
+    )
+
+    offenders = too_new_active(graph, "1.88")
+    assert [o["name"] for o in offenders] == ["sirocco"], offenders
+
+
+def test_build_dependency_edge_is_active_but_dev_edge_is_not() -> None:
+    """Build scripts are compiled; dev-dependencies are not."""
+    graph = parse_metadata(
+        _meta(
+            [
+                _pkg("root", "0.0.0", "1.88"),
+                _pkg("builder", "0.7.0", "1.88"),
+                _pkg("devtool", "0.7.0", "1.99"),
+            ],
+            [
+                _node(
+                    "root",
+                    "0.0.0",
+                    [
+                        ("builder", [("build", None)]),
+                        ("devtool", [("dev", None)]),
+                    ],
+                    {
+                        "versions": {
+                            "builder": "0.7.0",
+                            "devtool": "0.7.0",
+                        }
+                    },
+                ),
+                _node("builder", "0.7.0", []),
+                _node("devtool", "0.7.0", []),
+            ],
+        )
+    )
+
+    assert graph.active_paths("builder"), "build-dependency edges are compiled"
+    assert not graph.active_paths("devtool"), "dev-dependency edges are excluded"
+    assert not too_new_active(graph, "1.88"), "dev-only offender is ignored"
 
 
 def test_virtual_workspace_root_resolves_by_name() -> None:

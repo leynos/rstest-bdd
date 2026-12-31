@@ -185,6 +185,23 @@ def _check_toolchains(
     return problems
 
 
+def _stamp_problems(
+    candidate: CandidateSet, expected_revision: str | None
+) -> list[str]:
+    """Return a problem when the candidate stamp names another revision."""
+    stamped = candidate.source_revision
+    if expected_revision is None or stamped is None:
+        return []
+    if stamped == expected_revision:
+        return []
+    return [
+        (
+            f"candidate archives were packaged from {stamped!r}, not the release "
+            f"revision {expected_revision!r}"
+        )
+    ]
+
+
 def _check_report_header(
     report: cabc.Mapping[str, object],
     candidate: CandidateSet,
@@ -214,6 +231,7 @@ def _check_report_header(
         )
     if report.get("verdict") != "pass":
         problems.append(f"report verdict is {report.get('verdict')!r}, expected 'pass'")
+    problems.extend(_stamp_problems(candidate, expectations.expected_revision))
     if report.get("release_version") != candidate.release_version:
         problems.append(
             f"report release_version {report.get('release_version')!r} is not "

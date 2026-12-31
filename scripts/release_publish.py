@@ -11,11 +11,11 @@ ambiguous upload outcome stops the run instead of continuing.
 """
 
 import dataclasses as dc
+import hashlib
 import json
 import time
 import typing as typ
 
-from release_admit import Admission, AdmissionExpectations, admit_report_file
 from release_command import ReleaseGateError
 from release_registry import (
     DEFAULT_INDEX_BASE,
@@ -26,7 +26,6 @@ from release_registry import (
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
-    from pathlib import Path
 
     from release_archives import ArchiveRecord
     from release_inventory import CandidateSet
@@ -49,8 +48,8 @@ def metadata_for(archive: ArchiveRecord) -> dict[str, object]:
     -------
     dict[str, object]
         The ``metadata`` object of the publish envelope: name, version,
-        dependencies, Rust floor and the remaining manifest fields Cargo
-        forwards.
+        dependencies, feature definitions, package metadata, Rust floor and
+        the remaining fields Cargo forwards.
     """
     deps: list[dict[str, object]] = []
     for spec in archive.dependencies.values():
@@ -67,24 +66,25 @@ def metadata_for(archive: ArchiveRecord) -> dict[str, object]:
             "registry": spec.get("registry"),
             "explicit_name_in_toml": key if key != name else None,
         })
+    metadata = archive.metadata
     return {
         "name": archive.name,
         "vers": archive.version,
         "deps": deps,
-        "features": {},
-        "authors": [],
-        "description": None,
-        "documentation": None,
-        "homepage": None,
-        "readme": None,
-        "readme_file": None,
-        "keywords": [],
-        "categories": [],
-        "license": None,
-        "license_file": None,
-        "repository": None,
+        "features": {name: list(values) for name, values in archive.features.items()},
+        "authors": list(typ.cast("list[str]", metadata.get("authors", []))),
+        "description": metadata.get("description"),
+        "documentation": metadata.get("documentation"),
+        "homepage": metadata.get("homepage"),
+        "readme": archive.readme,
+        "readme_file": archive.readme_file,
+        "keywords": list(typ.cast("list[str]", metadata.get("keywords", []))),
+        "categories": list(typ.cast("list[str]", metadata.get("categories", []))),
+        "license": metadata.get("license"),
+        "license_file": metadata.get("license_file"),
+        "repository": metadata.get("repository"),
         "badges": {},
-        "links": None,
+        "links": metadata.get("links"),
         "rust_version": archive.rust_version,
     }
 
@@ -114,7 +114,25 @@ def encode_envelope(metadata: dict[str, object], archive: bytes) -> bytes:
 
 
 def decode_envelope(body: bytes) -> tuple[dict[str, object], bytes]:
-    """Parse a publish envelope; inverse of :func:`encode_envelope`."""
+    """Parse a publish envelope; inverse of :func:`encode_envelope`.
+
+    Parameters
+    ----------
+    body:
+        The upload body framed as two little-endian ``u32`` lengths around
+        the JSON metadata and the archive bytes.
+
+    Returns
+    -------
+    tuple[dict[str, object], bytes]
+        The decoded metadata object and the exact crate bytes.
+
+    Raises
+    ------
+    ReleaseGateError
+        If the body is truncated, a length exceeds the body, or the archive
+        length does not match the remaining bytes.
+    """
     if len(body) < 2 * _U32:
         message = "publish envelope is too short"
         raise ReleaseGateError(message)
@@ -183,6 +201,13 @@ def _publish_one(
         )
         raise ReleaseGateError(message)
     crate = archive.path.read_bytes()
+    digest = hashlib.sha256(crate).hexdigest()
+    if digest != expected_cksum:
+        message = (
+            f"{archive.name} {archive.version}: archive bytes changed after "
+            f"admission (digest {digest}, admitted {expected_cksum})"
+        )
+        raise ReleaseGateError(message)
     body = encode_envelope(metadata_for(archive), crate)
     headers = {
         "Authorization": publisher.token,
@@ -244,60 +269,3 @@ def publish_archives(
         (archive.name, _publish_one(archive, publisher))
         for archive in candidate.archives
     ]
-
-
-@dc.dataclass(frozen=True, slots=True)
-class AdmissionContext:
-    """The publication authority a candidate is admitted against.
-
-    Attributes
-    ----------
-    report_path:
-        Qualification report to admit.
-    revision:
-        Source revision the release must come from.
-    target:
-        Target triple the qualification ran on.
-    toolchains:
-        ``rustc --version`` text keyed by floor.
-    """
-
-    report_path: Path
-    revision: str
-    target: str | None = None
-    toolchains: cabc.Mapping[str, str] | None = None
-
-
-def admit_candidate(candidate: CandidateSet, context: AdmissionContext) -> Admission:
-    """Return the admission decision for *candidate* from *context*'s report.
-
-    Returns
-    -------
-    Admission
-        The admission decision; call :meth:`Admission.require` to raise.
-    """
-    return admit_report_file(
-        context.report_path,
-        candidate,
-        AdmissionExpectations(
-            expected_revision=context.revision,
-            expected_target=context.target,
-            toolchains=context.toolchains,
-        ),
-    )
-
-
-def publish_candidate(
-    candidate: CandidateSet,
-    publisher: Publisher,
-    context: AdmissionContext,
-) -> list[tuple[str, str]]:
-    """Admit *candidate* from *context*'s report, then publish its archives.
-
-    Returns
-    -------
-    list[tuple[str, str]]
-        One ``(name, action)`` pair per archive in release order.
-    """
-    admit_candidate(candidate, context).require()
-    return publish_archives(candidate, publisher)

@@ -35,6 +35,8 @@ class CaseContext:
         Gate environment to scrub.
     repository:
         Candidate Git repository URL.
+    target:
+        Host target triple used to filter target-specific dependencies.
     build:
         Whether to compile and run the canary, or stop after the graph
         verdict.
@@ -45,6 +47,7 @@ class CaseContext:
     scratch: Path
     inherited: cabc.Mapping[str, str]
     repository: str
+    target: str = ""
     build: bool = True
 
     def for_case(self, case: Case) -> CaseContext:

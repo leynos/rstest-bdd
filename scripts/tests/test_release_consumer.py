@@ -55,18 +55,22 @@ def test_write_consumer_renders_manifest_and_substitution(tmp_path: Path) -> Non
     )
 
     manifest = (directory / "Cargo.toml").read_text(encoding="utf-8")
-    assert 'resolver = "2"' in manifest, manifest
-    expected_root = (
-        'rstest-bdd = { version = "=0.7.0", default-features = true, '
-        'features = ["diagnostics"] }'
+    expected_parts = (
+        'resolver = "2"',
+        (
+            'rstest-bdd = { version = "=0.7.0", default-features = true, '
+            'features = ["diagnostics"] }'
+        ),
+        'rstest-bdd-patterns = { version = "=0.7.0", default-features = false }',
+        "[patch.crates-io]",
+        'rstest-bdd = { git = "file:///candidates" }',
+        'unused_crate_dependencies = "deny"',
     )
-    assert expected_root in manifest, manifest
-    assert (
-        'rstest-bdd-patterns = { version = "=0.7.0", default-features = false }'
-        in manifest
-    ), manifest
-    assert "[patch.crates-io]" in manifest, manifest
-    assert 'rstest-bdd = { git = "file:///candidates" }' in manifest, manifest
+    for part in expected_parts:
+        assert part in manifest, (part, manifest)
+    assert "[lints.cargo]" not in manifest, (
+        "Cargo 1.88 stable has no [lints.cargo] table"
+    )
     config = (directory / ".cargo" / "config.toml").read_text(encoding="utf-8")
     assert 'incompatible-rust-versions = "allow"' in config, config
     assert (directory / "features" / "demo.feature").is_file(), "fixtures are written"

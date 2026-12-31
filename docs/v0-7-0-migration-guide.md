@@ -519,6 +519,23 @@ consumer selects a release that builds at the declared floor; this repository's
 lockfile pins v0.3.2, which satisfies 1.88. See
 [ADR 0026](adrs/adr-0026-adopt-ortho-config-for-the-cargo-bdd-cli.md).
 
+Those never-active requirements constrain a *fresh* resolution; an existing
+`Cargo.lock` that already selects `cargo-platform 0.3.3` or newer, or
+`uuid 1.27` or newer, is not revised by the bound. At Rust 1.88 that build then
+fails in the selected transitive crate. Downgrade the lockfile entry to the
+last release that builds at the floor, for example:
+
+```sh
+cargo update -p cargo-platform --precise 0.3.2
+cargo update -p uuid --precise 1.26.0
+```
+
+If your own manifest requires the newer release directly, that requirement
+cannot be satisfied at Rust 1.88: either raise your declared floor or relax
+your direct requirement. The bounds are attached to a target that is never
+active so they affect resolution without adding a dependency; they do not
+change what Cargo compiles.
+
 ## A public prelude for integration tests
 
 `rstest_bdd::prelude` is new, and it is additive: every name it exports is also

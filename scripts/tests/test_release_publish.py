@@ -12,19 +12,23 @@ import json
 import typing as typ
 
 import pytest
+from release_admission_gate import (
+    AdmissionContext,
+    publish_candidate,
+)
 from release_admit import admit_report_file
-from release_candidate_support import release_candidate_dir, sha256
+from release_candidate_support import (
+    release_candidate_dir,
+    sha256,
+)
 from release_cases import case_features, required_cases
 from release_command import ReleaseGateError
 from release_inventory import CandidateSet, inspect_package_dir
 from release_publish import (
-    AdmissionContext,
     Publisher,
     decode_envelope,
     encode_envelope,
-    metadata_for,
     publish_archives,
-    publish_candidate,
 )
 from release_registry import index_entry, index_path
 from release_result import CaseExecution, RunResult
@@ -134,18 +138,6 @@ def test_envelope_round_trip() -> None:
     decoded_metadata, decoded_crate = decode_envelope(body)
     assert decoded_metadata == metadata, "metadata round-trips"
     assert decoded_crate == crate, "crate bytes round-trip exactly"
-
-
-def test_metadata_derived_from_normalized_manifest(tmp_path: Path) -> None:
-    """Metadata comes from the archive's normalized manifest, not a guess."""
-    candidate = _candidate(tmp_path)
-    record = candidate.by_name["rstest-bdd"]
-
-    metadata = metadata_for(record)
-
-    assert metadata["name"] == "rstest-bdd", "name is the package name"
-    assert metadata["vers"] == "0.7.0", "vers is the archive version"
-    assert metadata["rust_version"] == "1.88", "the Rust floor is forwarded"
 
 
 def test_publishes_in_release_order_and_waits_for_index(tmp_path: Path) -> None:

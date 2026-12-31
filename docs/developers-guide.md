@@ -656,9 +656,10 @@ design lives in the issue 1115 ExecPlan.
 The gate reuses `scripts/check_published_workspace_dependencies.py` for the
 internal lower bounds and leaves `make publish-check`, the `msrv` job and the
 `published-gpui` job in place. Fresh consumers are built in
-`target/release-qualification`, outside the checkout, with private `CARGO_HOME`
-and target directories; the generated lockfiles and the report are kept for
-diagnosis and are never reused as resolution inputs.
+`${XDG_CACHE_HOME:-$HOME/.cache}/rstest-bdd-release-qualification`, outside the
+checkout, with private `CARGO_HOME` and target directories; the generated
+lockfiles and the report are kept for diagnosis and are never reused as
+resolution inputs.
 
 #### What the release dry run does, and what it costs
 

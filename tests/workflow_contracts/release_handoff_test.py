@@ -81,16 +81,54 @@ def test_release_qualify_runs_before_any_upload_target_depends_on_it() -> None:
 
 
 def test_admit_and_publish_do_not_repackage() -> None:
-    """Admission and upload are separate from packaging the candidate."""
+    """Admission and upload are separate from packaging the candidate.
+
+    Transitive prerequisites are checked, not only each recipe: a packaging
+    step behind an intermediate target would repackage the candidate during
+    admission or upload just as surely as a direct one.
+    """
     makefile = repository_file(MAKEFILE)
     for target in ("release-admit", "release-publish"):
         body = _target_body(makefile, target)
-        assert "stage-published-gpui-e2e" not in body, (
-            f"{target} must not repackage the candidate: {body!r}"
-        )
+        reachable = _reachable_targets(makefile, target)
+        assert not any(
+            step in {"stage-published-gpui-e2e", "publish-check"} for step in reachable
+        ), f"{target} reaches a packaging prerequisite: {sorted(reachable)!r}"
+        assert not any(
+            "cargo package" in _target_body(makefile, step) for step in reachable
+        ), f"{target} reaches a packaging recipe via {sorted(reachable)!r}"
         assert "cargo" not in body, f"{target} must not build or package: {body!r}"
     qualify_deps = _target_line(makefile, "release-qualify")
     assert "stage-published-gpui-e2e" not in qualify_deps, qualify_deps
+
+
+def test_packaging_prerequisite_is_detected_through_an_intermediate_target() -> None:
+    """A packaging step behind an indirect prerequisite is still detected."""
+    makefile = (
+        "release-publish: build-python\n"
+        "\t@echo publish\n"
+        "\n"
+        "build-python: stage-published-gpui-e2e\n"
+        "\t@echo build\n"
+        "\n"
+        "stage-published-gpui-e2e:\n"
+        "\t@echo cargo package\n"
+    )
+
+    reachable = _reachable_targets(makefile, "release-publish")
+
+    assert "stage-published-gpui-e2e" in reachable, reachable
+    assert "build-python" in reachable, reachable
+
+
+def test_release_scratch_is_outside_the_checkout() -> None:
+    """Consumer workspaces live outside the checkout to avoid its Cargo config."""
+    makefile = repository_file(MAKEFILE)
+    line = next(
+        line for line in makefile.splitlines() if line.startswith("RELEASE_SCRATCH_DIR")
+    )
+    assert "target/release-qualification" not in line, line
+    assert "XDG_CACHE_HOME" in line or "HOME" in line, line
 
 
 def test_publish_check_is_preserved() -> None:
@@ -108,6 +146,27 @@ def _target_line(makefile: str, target: str) -> str:
             return line
     message = f"Makefile has no {target!r} target"
     raise AssertionError(message)
+
+
+def _reachable_targets(makefile: str, start: str) -> set[str]:
+    """Return every target reachable through prerequisite lists from *start*."""
+    prerequisites: dict[str, list[str]] = {}
+    for line in makefile.splitlines():
+        if line.startswith("\t") or ":" not in line:
+            continue
+        name, _, rest = line.partition(":")
+        if name.startswith(".") or "=" in name:
+            continue
+        prerequisites.setdefault(name, []).extend(rest.split("#", 1)[0].split())
+    seen: set[str] = set()
+    pending = list(prerequisites.get(start, []))
+    while pending:
+        target = pending.pop()
+        if target in seen or target not in prerequisites:
+            continue
+        seen.add(target)
+        pending.extend(prerequisites[target])
+    return seen
 
 
 def _target_body(makefile: str, target: str) -> str:

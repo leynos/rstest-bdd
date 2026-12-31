@@ -19,6 +19,7 @@ from release_verify_registry import (
     fetch_published_archive,
     published_candidate,
     verify_checksum,
+    verify_registry,
 )
 
 if typ.TYPE_CHECKING:
@@ -119,6 +120,21 @@ def test_published_candidate_rejects_a_report_with_no_release(
     """A report without a release version cannot drive registry verification."""
     with pytest.raises(ReleaseGateError, match="no release_version"):
         published_candidate({"archives": []}, tmp_path / "downloads")
+
+
+def test_preparation_failure_writes_failed_summary(tmp_path: Path) -> None:
+    """A report that cannot be read still leaves a failed verification record."""
+    report_path = tmp_path / "report.json"
+
+    status = verify_registry(report_path, tmp_path / "scratch")
+
+    assert status == 1, "an unreadable report fails verification"
+    summary = json.loads(
+        (tmp_path / "registry-verification.json").read_text(encoding="utf-8")
+    )
+    assert summary["verdict"] == "fail", summary
+    assert summary["error"], "the preparation error is recorded"
+    assert summary["cases"] == [], summary
 
 
 def test_registry_case_switches_source_without_patches() -> None:

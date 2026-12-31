@@ -74,7 +74,14 @@ def _roots(
 
 
 def library_cases() -> tuple[Case, ...]:
-    """Return the nine library and adapter cases at the 1.88 floor."""
+    """Return the nine library and adapter cases at the 1.88 floor.
+
+    Returns
+    -------
+    tuple[Case, ...]
+        The library-scenario, nodefault, diagnostics, macros, Tokio, harness,
+        patterns/policy and GPUI adapter cases.
+    """
     return (
         Case(
             name="library-scenario",
@@ -175,7 +182,19 @@ def library_cases() -> tuple[Case, ...]:
 
 
 def case_features(case: Case) -> list[str]:
-    """Return the enabled feature sets recorded for *case*."""
+    """Return the enabled feature sets recorded for *case*.
+
+    Parameters
+    ----------
+    case:
+        The matrix case.
+
+    Returns
+    -------
+    list[str]
+        One ``name:features`` (or ``name:*``) string per root, with a
+        ``(default-features = false)`` suffix when default features are off.
+    """
     return [
         f"{name}:{'+'.join(features) if features else '*'}"
         + ("" if default else " (default-features = false)")
@@ -183,13 +202,61 @@ def case_features(case: Case) -> list[str]:
     ]
 
 
+def case_test_features(case: Case) -> list[str]:
+    """Return Cargo feature arguments enabling ``case_fixtures``.
+
+    ``#[scenario]`` tests are only generated under the library's test
+    features, so a case with a Gherkin fixture enables the scenario and
+    diagnostics features of its own roots; enabling them does not pull the
+    CLI or ``ortho_config`` into the graph.
+
+    Parameters
+    ----------
+    case:
+        The matrix case.
+
+    Returns
+    -------
+    list[str]
+        ``--features`` arguments for the consumer's own package.
+    """
+    if not case.fixtures:
+        return []
+    features: list[str] = []
+    for name, _, explicit, _ in case.roots:
+        if name == "rstest-bdd":
+            features.extend(["scenario", "diagnostics"])
+            features.extend(explicit)
+    if not features:
+        return []
+    unique = list(dict.fromkeys(features))
+    return ["--features", ",".join(unique)]
+
+
 def case_fixture_files(case: Case) -> dict[str, str]:
-    """Return the feature files each canary reads, keyed by path."""
+    """Return the feature files each canary reads, keyed by path.
+
+    Parameters
+    ----------
+    case:
+        The matrix case.
+
+    Returns
+    -------
+    dict[str, str]
+        Path to content for each fixture written beside the canary.
+    """
     return dict(case.fixtures)
 
 
 def cli_case() -> Case:
-    """Return the CLI case at the 1.89 floor."""
+    """Return the CLI case at the 1.89 floor.
+
+    Returns
+    -------
+    Case
+        The ``cli-binary`` case.
+    """
     return Case(
         name="cli-binary",
         floor=CLI_FLOOR,
@@ -200,12 +267,34 @@ def cli_case() -> Case:
 
 
 def required_cases() -> tuple[Case, ...]:
-    """Return the complete required case matrix."""
+    """Return the complete required case matrix.
+
+    Returns
+    -------
+    tuple[Case, ...]
+        The nine library/adapter cases followed by the CLI case.
+    """
     return (*library_cases(), cli_case())
 
 
 def case_by_name(name: str) -> Case:
-    """Return the required case named *name*."""
+    """Return the required case named *name*.
+
+    Parameters
+    ----------
+    name:
+        Case identifier.
+
+    Returns
+    -------
+    Case
+        The matching case.
+
+    Raises
+    ------
+    KeyError
+        If *name* is not a required case.
+    """
     for case in required_cases():
         if case.name == name:
             return case
@@ -214,7 +303,18 @@ def case_by_name(name: str) -> Case:
 
 
 def select_cases(names: cabc.Sequence[str]) -> tuple[Case, ...]:
-    """Return the cases named in *names*, or every required case."""
+    """Return the cases named in *names*, or every required case.
+
+    Parameters
+    ----------
+    names:
+        Case identifiers to select; empty selects the whole matrix.
+
+    Returns
+    -------
+    tuple[Case, ...]
+        The selected cases in the requested order.
+    """
     if not names:
         return required_cases()
     return tuple(case_by_name(name) for name in names)

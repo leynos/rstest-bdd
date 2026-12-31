@@ -1,27 +1,27 @@
 """Read a resolved Cargo graph and judge only the edges Cargo will build.
 
-``cargo metadata`` records every package it resolved into ``Cargo.lock``,
-including optional dependencies no enabled feature selects (for example
-``flate2`` -> ``sirocco`` inside the GPUI graph) and target-gated
-dependencies whose cfg is false (the never-active ``cfg(any())`` requirements
-the candidate crates ship to constrain resolution). Cargo never compiles
-those edges, so the floor verdict is computed from the **active** normal and
-build edges reachable from a named root, while the whole resolved graph is
-kept in the report for diagnostics.
+``cargo metadata --filter-platform <host>`` records every package a consumer
+resolves into ``Cargo.lock``, including target-gated dependencies whose cfg is
+false on the build target (the never-active ``cfg(any())`` requirements the
+candidate crates ship to constrain resolution) and the platform-specific
+packages the target cannot build. The never-active cfg is also filtered here
+so a graph read without ``--filter-platform`` cannot count it. Cargo never
+compiles those edges, so the floor verdict is computed from the **active**
+normal and build edges reachable from a named root, where an optional
+dependency is active only when an enabled feature's definition expands to one
+of its ``dep:name``, ``crate/feature`` or ``crate?/feature`` items.
+Development edges are never active. The whole resolved graph is kept in the
+report for diagnostics.
 """
 
 import dataclasses as dc
-import json
 import typing as typ
-from pathlib import Path
 
-from release_command import ReleaseGateError
+from release_features import DependencySpec, optional_dependency_active
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
-
-#: A JSON object decoded from ``cargo metadata``.
-type Json = dict[str, typ.Any]
+    from pathlib import Path
 
 #: Source prefixes that identify crates.io packages.
 CRATES_IO_SOURCES = (
@@ -31,6 +31,9 @@ CRATES_IO_SOURCES = (
 
 #: The target cfg the candidate crates use for never-active requirements.
 NEVER_ACTIVE_CFG = "cfg(any())"
+
+#: Resolution kinds that contribute edges to a normal build.
+_BUILD_KINDS = (None, "build")
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -51,8 +54,10 @@ class ResolvedPackage:
         Resolved source, or ``None`` for a path package.
     manifest_path:
         Where the manifest was read from.
-    optional_dependencies:
-        Dependency names the package declares optional (``dep:`` names).
+    dependencies:
+        Dependency declarations keyed by their dependency key.
+    features:
+        Feature definitions from the package's manifest.
     """
 
     identity: str
@@ -61,7 +66,8 @@ class ResolvedPackage:
     rust_version: str | None
     source: str | None
     manifest_path: Path | None
-    optional_dependencies: frozenset[str] = frozenset()
+    dependencies: cabc.Mapping[str, DependencySpec] = dc.field(default_factory=dict)
+    features: cabc.Mapping[str, tuple[str, ...]] = dc.field(default_factory=dict)
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -76,7 +82,7 @@ class ResolvedEdge:
         ``(kind, target_cfg)`` pairs; ``kind`` is ``None`` for normal builds
         and ``"dev"``/``"build"`` otherwise.
     name:
-        Dependency name as it appears in the depending package's manifest.
+        Dependency key as it appears in the depending package's manifest.
     """
 
     target: str
@@ -84,37 +90,74 @@ class ResolvedEdge:
     name: str = ""
 
     def active_for(
-        self, package: ResolvedPackage, features: cabc.Sequence[str]
+        self,
+        package: ResolvedPackage,
+        features: cabc.Sequence[str],
+        packages: cabc.Mapping[str, ResolvedPackage] | None = None,
     ) -> bool:
         """Whether *package* builds this edge with *features* enabled.
 
-        ``cargo metadata`` lists an optional dependency on the node whenever
-        it was resolved into the lockfile, even when no enabled feature
-        activates it (a feature such as ``runtime_detection`` that only
-        enables a weak ``sirocco?/std`` reference keeps the entry but Cargo
-        never compiles it). An edge to an optional dependency is active only
-        when its feature is enabled.
+        Parameters
+        ----------
+        package:
+            The depending package.
+        features:
+            Feature names enabled on the depending node.
+        packages:
+            The resolved packages, used to identify the real package a
+            renamed dependency edge names.
 
         Returns
         -------
         bool
-            Whether the edge is compiled for the enabled features.
+            Whether the edge is compiled for the enabled features: a normal or
+            build edge that is not a never-active cfg and whose optional
+            declaration is enabled by a feature definition.
         """
         if not self.is_active:
             return False
-        if self.name in package.optional_dependencies:
-            return f"dep:{self.name}" in features
-        return True
+        declaration = _declaration_for(self, package, packages)
+        if declaration is None or not declaration.optional:
+            return True
+        return optional_dependency_active(package.features, declaration.key, features)
 
     @property
     def is_active(self) -> bool:
-        """Whether the edge has a non-dev, non-never-active kind.
+        """Whether the edge has a normal or build kind that is not never-active.
 
-        Optional dependencies without an enabled feature are filtered by
-        :meth:`active_for`; the remaining exclusions here are development
-        edges and a target cfg that can never be true.
+        Development edges are excluded; optional declarations without an
+        enabled feature are filtered by :meth:`active_for`.
         """
-        return any(kind is None and cfg != NEVER_ACTIVE_CFG for kind, cfg in self.kinds)
+        return any(
+            kind in _BUILD_KINDS and (cfg is None or cfg != NEVER_ACTIVE_CFG)
+            for kind, cfg in self.kinds
+        )
+
+
+def _declaration_for(
+    edge: ResolvedEdge,
+    package: ResolvedPackage,
+    packages: cabc.Mapping[str, ResolvedPackage] | None,
+) -> DependencySpec | None:
+    """Return the dependency declaration *edge* was resolved from, if optional.
+
+    A renamed edge is named by its key in the resolve node but the declaration
+    is keyed by the same key; the check is by key first and then by the real
+    package name of the target.
+
+    Returns
+    -------
+    DependencySpec | None
+        The optional declaration, or ``None`` when the edge is a plain
+        required dependency.
+    """
+    if edge.name in package.dependencies:
+        return package.dependencies[edge.name]
+    if packages is not None and (target := packages.get(edge.target)) is not None:
+        for declaration in package.dependencies.values():
+            if declaration.name == target.name:
+                return declaration
+    return None
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -166,7 +209,7 @@ class CargoGraph:
                 continue
             for edge in node.edges:
                 if (
-                    edge.active_for(package, node.features)
+                    edge.active_for(package, node.features, self.packages)
                     and edge.target not in parents
                 ):
                     parents[edge.target] = current
@@ -174,7 +217,18 @@ class CargoGraph:
         return parents
 
     def active_reachable(self, root: str | None = None) -> set[str]:
-        """Return identifiers reachable from *root* over active edges."""
+        """Return identifiers reachable from *root* over active edges.
+
+        Parameters
+        ----------
+        root:
+            Start identifier; defaults to the graph root.
+
+        Returns
+        -------
+        set[str]
+            Every reachable package identifier, including *root*.
+        """
         return set(self._first_parents(root or self.root))
 
     def active_paths(
@@ -210,158 +264,3 @@ class CargoGraph:
             chain.append(parent)
         packages = (self.packages[i] for i in reversed(chain))
         return [f"{p.name} {p.version}" for p in packages]
-
-
-def parse_metadata(output: str, root_name: str | None = None) -> CargoGraph:
-    """Read a ``cargo metadata --format-version 1`` document.
-
-    Parameters
-    ----------
-    output:
-        Standard output of ``cargo metadata``.
-    root_name:
-        Package whose node is the graph root, for a virtual workspace whose
-        ``resolve.root`` is null.
-
-    Returns
-    -------
-    CargoGraph
-        The parsed graph.
-
-    Raises
-    ------
-    ReleaseGateError
-        If the JSON names no resolvable root.
-    """
-    try:
-        raw: Json = json.loads(output)
-    except json.JSONDecodeError as error:
-        message = f"cargo metadata output is not JSON: {error}"
-        raise ReleaseGateError(message) from error
-    resolve = raw.get("resolve")
-    if not isinstance(resolve, dict):
-        message = "cargo metadata output has no resolved graph"
-        raise ReleaseGateError(message)
-    packages = {entry["id"]: _package(entry) for entry in raw.get("packages", [])}
-    nodes = {entry["id"]: _node(entry) for entry in resolve.get("nodes", [])}
-    root = resolve.get("root")
-    if not root and root_name is not None:
-        matches = [i for i, p in packages.items() if p.name == root_name]
-        if len(matches) == 1:
-            root = matches[0]
-    if not root:
-        message = "cargo metadata output names no root package"
-        raise ReleaseGateError(message)
-    return CargoGraph(root=root, packages=packages, nodes=nodes)
-
-
-def _package(entry: Json) -> ResolvedPackage:
-    """Read one package entry of ``cargo metadata``."""
-    manifest = entry.get("manifest_path")
-    optional = frozenset(
-        dep["name"]
-        for dep in entry.get("dependencies", [])
-        if isinstance(dep, dict)
-        and dep.get("optional")
-        and isinstance(dep.get("name"), str)
-    )
-    return ResolvedPackage(
-        identity=entry["id"],
-        name=entry["name"],
-        version=entry["version"],
-        rust_version=entry.get("rust_version"),
-        source=entry.get("source"),
-        manifest_path=Path(manifest) if isinstance(manifest, str) else None,
-        optional_dependencies=optional,
-    )
-
-
-def _node(entry: Json) -> ResolvedNode:
-    """Read one node entry of ``cargo metadata``."""
-    edges = tuple(
-        ResolvedEdge(
-            target=dep["pkg"],
-            kinds=tuple(
-                (kind.get("kind"), kind.get("target"))
-                for kind in dep.get("dep_kinds", [])
-            ),
-            name=str(dep.get("name", "")),
-        )
-        for dep in entry.get("deps", [])
-    )
-    return ResolvedNode(
-        identity=entry["id"],
-        features=tuple(entry.get("features", [])),
-        edges=edges,
-    )
-
-
-def version_tuple(version: str) -> tuple[int, int, int]:
-    """Return a dotted version as a comparable triple.
-
-    Parameters
-    ----------
-    version:
-        A version such as ``"1.88"`` or ``"1.88.0"``.
-
-    Returns
-    -------
-    tuple[int, int, int]
-        Major, minor and patch; missing parts are zero.
-
-    Raises
-    ------
-    ReleaseGateError
-        If a component is not numeric.
-    """
-    core = version.split("-", 1)[0].split("+", 1)[0]
-    parts = [*core.split("."), "0", "0"][:3]
-    try:
-        major, minor, patch = (int(part) for part in parts)
-    except ValueError as error:
-        message = f"version {version!r} is not numeric"
-        raise ReleaseGateError(message) from error
-    return major, minor, patch
-
-
-def exact_toolchain(floor: str) -> str:
-    """Return the exact release toolchain for a declared floor."""
-    return ".".join(str(part) for part in version_tuple(floor))
-
-
-def too_new_active(
-    graph: CargoGraph, floor: str, root: str | None = None
-) -> list[Json]:
-    """Return active packages whose declared floor exceeds *floor*.
-
-    Parameters
-    ----------
-    graph:
-        The resolved graph.
-    floor:
-        The consumer's declared ``rust-version``.
-    root:
-        Start identifier, defaulting to the graph root.
-
-    Returns
-    -------
-    list[Json]
-        Name, version, declared floor and shortest active path per offender.
-    """
-    start = root or graph.root
-    limit = version_tuple(floor)
-    parents = graph._first_parents(start)
-    offenders: list[Json] = []
-    for identity in sorted(parents):
-        package = graph.packages.get(identity)
-        if package is None or identity == start:
-            continue
-        declared = package.rust_version
-        if declared and version_tuple(declared) > limit:
-            offenders.append({
-                "name": package.name,
-                "version": package.version,
-                "rust_version": declared,
-                "path": graph._chain(parents, identity),
-            })
-    return offenders

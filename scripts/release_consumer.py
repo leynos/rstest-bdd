@@ -36,8 +36,10 @@ VERDICT_POLICY = "allow"
 CONTROL_RESOLVER = "3"
 CONTROL_POLICY = "fallback"
 
-#: Manifest line that makes a missing use of a dependency a hard error.
-_CARGO_LINT = '[lints.cargo]\nunused_dependencies = "deny"\n'
+#: Manifest lines that make an unused root dependency a hard error. Cargo
+#: stable 1.88 has no ``[lints.cargo]`` table, so the Rust lint that detects
+#: single-binary unused dependencies is the portable equivalent.
+_UNUSED_DEPENDENCY_LINT = '[lints.rust]\nunused_crate_dependencies = "deny"\n'
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -238,7 +240,7 @@ def write_consumer(
             else Substitution({}).patch_lines()
         ),
         "",
-        _CARGO_LINT,
+        _UNUSED_DEPENDENCY_LINT,
         case.extra_manifest,
     ]
     (directory / "Cargo.toml").write_text("\n".join(package), encoding="utf-8")

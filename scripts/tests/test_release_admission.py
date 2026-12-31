@@ -11,12 +11,18 @@ import json
 import typing as typ
 
 import pytest
+from release_admission_gate import AdmissionContext, publish_candidate
 from release_admit import Admission, AdmissionExpectations, check_admission
-from release_candidate_support import ManifestSpec, release_candidate_dir, write_crate
+from release_candidate_support import (
+    CrateOptions,
+    ManifestSpec,
+    release_candidate_dir,
+    write_crate,
+)
 from release_cases import case_features, required_cases
 from release_command import ReleaseGateError
 from release_inventory import CandidateSet, inspect_package_dir
-from release_publish import AdmissionContext, Publisher, publish_candidate
+from release_publish import Publisher
 from release_result import CaseExecution, RunResult
 
 if typ.TYPE_CHECKING:
@@ -168,7 +174,9 @@ def test_refuses_altered_archive(tmp_path: Path) -> None:
     write_crate(
         candidate.package_dir,
         ManifestSpec("rstest-bdd"),
-        dependencies={"rstest-bdd-patterns": '{ version = "0.7.0" }'},
+        options=CrateOptions(
+            dependencies={"rstest-bdd-patterns": '{ version = "0.7.0" }'}
+        ),
     )
 
     admission = _admit(report, candidate)
@@ -277,6 +285,20 @@ def test_refused_candidate_reaches_no_upload_transport(tmp_path: Path) -> None:
         )
 
     assert not attempts, f"no upload may be attempted: {attempts}"
+
+
+def test_refuses_candidate_stamped_with_another_revision(tmp_path: Path) -> None:
+    """Archives packaged from another commit are refused even with a matching report."""
+    candidate = _candidate(tmp_path)
+    (candidate.package_dir / ".source-revision").write_text(
+        "oldrev\n", encoding="utf-8"
+    )
+    stamped = inspect_package_dir(tmp_path / "repo", candidate.package_dir)
+
+    admission = _admit(_report_for(candidate), stamped)
+
+    assert not admission.admitted, "a stale provenance stamp must refuse"
+    assert any("packaged from" in p for p in admission.problems), admission.problems
 
 
 def test_admission_accepts_dict_report_api(tmp_path: Path) -> None:

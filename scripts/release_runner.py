@@ -7,10 +7,14 @@ environment — and resolves it with the exact floor compiler. The resolver-2
 for diagnosis and never changes it. The CLI case lives in :mod:`release_cli`.
 """
 
+import re
+import typing as typ
+
 from release_cargo import BUILD_TIMEOUT_SECONDS, RUN_TIMEOUT_SECONDS
+from release_cases import case_test_features
 from release_command import ReleaseGateError, run_command
 from release_consumer import AS_CONSUMER, CONTROL, Substitution, write_consumer
-from release_graph import CargoGraph, too_new_active
+from release_metadata import exact_toolchain, too_new_active
 from release_repository import active_packages, source_problems
 from release_result import (
     CaseExecution,
@@ -28,18 +32,40 @@ from release_support import (
     resolve,
     supports_resolver3,
 )
+from release_toolchain import installed_toolchain, rustc_version
+
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
+    from release_cases import Case
+    from release_graph import CargoGraph
 
 #: Packages every library/adapter active graph must not reach.
 LIBRARY_FORBIDDEN = ("cargo-bdd", "ortho_config")
+#: ``pkg-config`` modules the gpui 0.2.2 Linux build probes or links against.
+GPUI_PKG_CONFIG_MODULES = (
+    "xkbcommon-x11",
+    "xcb-render",
+    "xcb-shape",
+    "xcb-xfixes",
+)
+#: Canary marker for a generated ``#[scenario]`` test.
+_HAS_SCENARIO = re.compile(r"#\[scenario\s*\(")
+#: Cargo arguments that compile and run the generated scenario test offline.
+_TEST_ARGS = ("test", "--locked", "--offline")
 
 
 def gpui_native_prerequisites() -> list[str]:
     """Return the missing Ubuntu native build prerequisites for GPUI.
 
-    The adapter compiles against the system fontconfig, xkbcommon, X11 and
-    Wayland development packages the ``published-gpui`` CI job installs. A
-    host without them cannot compile the GPUI case, so the operator runs it on
-    a runner that provides them (CI or an Ubuntu 24.04 container).
+    The Linux branches of the gpui 0.2.2 graph link or probe native libraries
+    through ``pkg-config`` (``xkbcommon-x11``, ``xcb-render``, ``xcb-shape``
+    and ``xcb-xfixes`` are probed directly; ``x11`` is pulled in transitively
+    by ``libxcb-render0-dev`` and the others). Fontconfig and Wayland are
+    loaded with ``dlopen``, and FreeType falls back to its vendored C source.
+    A host without these packages cannot compile the GPUI case, so the
+    operator runs it on a runner that provides them (CI or an Ubuntu 24.04
+    container).
 
     Returns
     -------
@@ -48,31 +74,31 @@ def gpui_native_prerequisites() -> list[str]:
     """
     import shutil
 
-    missing: list[str] = []
     if shutil.which("pkg-config") is None:
-        missing.append("pkg-config")
-        return missing
-    outcome = run_command(
-        [
-            "pkg-config",
-            "--exists",
-            "fontconfig",
-            "xkbcommon",
-            "xkbcommon-x11",
-            "x11",
-            "xcur",
-            "xcb",
-            "wayland-client",
-        ],
-        timeout=60,
-    )
-    if not outcome.is_success:
-        missing.append("fontconfig xkbcommon xkbcommon-x11 x11 xcur xcb wayland-client")
-    return missing
+        return ["pkg-config"]
+    modules = GPUI_PKG_CONFIG_MODULES
+    if run_command(["pkg-config", "--exists", *modules], timeout=60).is_success:
+        return []
+    return [
+        module
+        for module in modules
+        if not run_command(["pkg-config", "--exists", module], timeout=60).is_success
+    ]
 
 
 def _build(run: CanaryRun, graph: CargoGraph, evidence: Evidence) -> RunResult:
-    """Build the resolved consumer with ``--locked`` and run its canary."""
+    """Build the resolved consumer with ``--locked`` and run its canary.
+
+    ``cargo build`` compiles the canary binary and its dependency graph; it
+    does not run ``#[scenario]`` tests. A case whose canary declares a
+    scenario therefore also runs ``cargo test --locked --offline`` so the
+    generated scenario test executes, while every case still runs its binary.
+
+    Returns
+    -------
+    RunResult
+        The recorded outcome.
+    """
     case = run.context.case
     spec = RunSpec(case=case, mode=run.mode)
     build = run.cargo(
@@ -92,6 +118,21 @@ def _build(run: CanaryRun, graph: CargoGraph, evidence: Evidence) -> RunResult:
                 digest=evidence.digest,
             ),
         )
+    if _HAS_SCENARIO.search(case.canary):
+        tests = run.cargo(
+            (*_TEST_ARGS, *case_test_features(case)),
+            run.directory,
+            timeout=RUN_TIMEOUT_SECONDS,
+        )
+        if not tests.is_success:
+            status = "timeout" if tests.timed_out else f"exit {tests.exit_code}"
+            return failed(
+                spec,
+                "test",
+                f"scenario test failed ({status}): "
+                f"{tests.stdout.strip()[-1500:]} {tests.stderr.strip()[-1500:]}",
+                evidence,
+            )
     if not case.run:
         return passed(spec, evidence)
     ran = run.cargo(
@@ -202,7 +243,9 @@ def run_canary_mode(run: CanaryRun) -> RunResult:
         )
     except ReleaseGateError as error:
         return failed(spec, "write", str(error))
-    graph, digest, error = resolve(run.cargo, run.directory)
+    graph, digest, error = resolve(
+        run.cargo, run.directory, target=run.context.target or None
+    )
     if graph is None:
         return failed(spec, "resolve", error, Evidence(digest=digest))
     evidence = Evidence(packages=active_packages(graph), digest=digest)
@@ -256,3 +299,40 @@ def run_library_case(context: CaseContext) -> CaseExecution:
             )
         )
     return CaseExecution(verdict=verdict, control=control)
+
+
+def host_target() -> str:
+    """Return the host target triple."""
+    outcome = run_command(["rustc", "-vV"], timeout=60)
+    outcome.require("rustc -vV")
+    for line in outcome.stdout.splitlines():
+        if line.startswith("host: "):
+            return line.removeprefix("host: ").strip()
+    message = "rustc -vV did not report a host triple"
+    raise ReleaseGateError(message)
+
+
+def toolchain_versions(cases: cabc.Sequence[Case]) -> dict[str, str]:
+    """Return ``rustc --version`` text for each floor the cases use."""
+    versions: dict[str, str] = {}
+    for case in cases:
+        if case.floor in versions:
+            continue
+        toolchain = installed_toolchain(exact_toolchain(case.floor))
+        versions[case.floor] = rustc_version(toolchain)
+    return versions
+
+
+def check_gpui_prerequisites(cases: cabc.Sequence[Case], *, build: bool) -> None:
+    """Refuse a compiling GPUI case on a host without its native libraries."""
+    if not build or not any(case.name == "gpui-adapter" for case in cases):
+        return
+    missing = gpui_native_prerequisites()
+    if missing:
+        message = (
+            "gpui-adapter cannot compile here: missing native build prerequisites "
+            f"({', '.join(missing)}). Run the GPUI case on Ubuntu 24.04 with the "
+            "published-gpui packages, or use --graph-only for a resolver-only "
+            "rehearsal."
+        )
+        raise ReleaseGateError(message)

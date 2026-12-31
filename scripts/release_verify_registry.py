@@ -182,6 +182,19 @@ def published_candidate(
     )
 
 
+def _host_target() -> str:
+    """Return the host target triple used to filter dependencies."""
+    from release_command import run_command
+
+    outcome = run_command(["rustc", "-vV"], timeout=60)
+    outcome.require("rustc -vV")
+    for line in outcome.stdout.splitlines():
+        if line.startswith("host: "):
+            return line.removeprefix("host: ").strip()
+    message = "rustc -vV did not report a host triple"
+    raise ReleaseGateError(message)
+
+
 def _registry_case(name: str) -> Case:
     """Return the matrix case switched to registry source."""
     return dc.replace(case_by_name(name), source="registry")
@@ -198,6 +211,7 @@ def _verify_cases(
     from release_cli import run_cli_case
     from release_runner import run_library_case
 
+    target = _host_target()
     scratch = scratch_root / "registry"
     scratch.mkdir(parents=True, exist_ok=True)
     results: list[dict[str, object]] = []
@@ -213,6 +227,7 @@ def _verify_cases(
                 scratch=scratch,
                 inherited=os.environ,
                 repository="",
+                target=target,
             )
         )
         status = execution.verdict.status
@@ -245,12 +260,14 @@ def verify_registry(report_path: Path, scratch: Path) -> int:
     """
     import sys
 
+    results: list[dict[str, object]] = []
     try:
         report = load_report(report_path)
         candidate = published_candidate(report, scratch / "registry-downloads")
         results = _verify_cases(scratch, candidate)
     except ReleaseGateError as error:
         print(str(error), file=sys.stderr)
+        _write_results(report_path, [], [], error=str(error))
         return 1
     failed = [
         str(entry["name"])
@@ -270,13 +287,23 @@ def verify_registry(report_path: Path, scratch: Path) -> int:
 
 
 def _write_results(
-    report_path: Path, results: list[dict[str, object]], failed: list[str]
+    report_path: Path,
+    results: list[dict[str, object]],
+    failed: list[str],
+    *,
+    error: str | None = None,
 ) -> None:
-    """Write a registry-verification summary beside the report."""
+    """Write a registry-verification summary beside the report.
+
+    An incomplete run — preparation failed before any case ran — is written
+    with a failure verdict and the error text so the report directory records
+    that verification did not pass, rather than looking untouched.
+    """
     document = {
         "report": str(report_path),
-        "verdict": "fail" if failed else "pass",
+        "verdict": "fail" if (failed or error) else "pass",
         "failed": failed,
+        "error": error,
         "cases": results,
     }
     target = report_path.with_name("registry-verification.json")

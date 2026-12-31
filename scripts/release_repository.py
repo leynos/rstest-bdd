@@ -56,7 +56,7 @@ def commit_candidate_repository(
     roots: list[str] = []
     for record in archives.values():
         archive = record.path
-        root = archive.name.removesuffix(".crate")
+        root = archive.stem
         extract_archive(archive, root, destination)
         roots.append(root)
     body = "\n".join(f'  "{name}",' for name in sorted(roots))

@@ -166,6 +166,16 @@ the missing prerequisites; run it on Ubuntu 24.04 (CI or a container) rather
 than accepting a graph-only result. `make check-published-gpui` and
 `make e2e-published-gpui` remain separate checks of the published GPUI surface.
 
+Consumer workspaces are created under
+`${XDG_CACHE_HOME:-$HOME/.cache}/rstest-bdd-release-qualification`, outside the
+checkout. Building them inside the repository would let Cargo read the
+repository's `.cargo/config.toml`, whose nightly-only flags fail on the stable
+floor compilers. Candidate archives and the report remain in
+`target/release-candidate`; the candidate directory carries a
+`.source-revision` stamp binding the retained archives to the commit that
+packaged them, and qualification repackages when the stamp is absent or names
+another revision.
+
 ### Report, failure and resume
 
 `make release-qualify` writes `target/release-candidate/report.json`. It
@@ -176,9 +186,11 @@ generated lockfile digest. Keep the report and generated lockfiles for
 diagnosis; they are never reused as resolution inputs.
 
 If a case fails, its report entry names the stage (`write`, `resolve`, `graph`,
-`build` or `run`) and, for a floor violation, the active dependency chain that
-reaches the offending package. Re-run `make release-qualify` after fixing the
-owning crate.
+`build`, `test` or `run`) and, for a floor violation, the active dependency
+chain that reaches the offending package. Cases whose canary declares a
+`#[scenario]` run `cargo test --locked --offline` as well as the binary, so the
+generated scenario test executes. Re-run `make release-qualify` after fixing
+the owning crate.
 
 `make release-admit` verifies the report and archives without reading
 `CARGO_REGISTRY_TOKEN` or contacting crates.io. `make release-publish` resumes
@@ -187,7 +199,8 @@ the admitted checksum is skipped, while upload, checksum or indexing problems
 stop the run for inspection. Admission, publication and packaging are separate:
 neither `make release-admit` nor `make release-publish` repackages or builds
 the candidate; re-run `make release-qualify` to produce a new candidate after
-any source or archive change.
+any source or archive change. Both refuse a candidate whose `.source-revision`
+stamp is absent or differs from the current commit.
 
 `lading publish` stages a clean workspace copy, strips local patches according
 to `publish.strip_patches = "per-crate"`, runs pre-flight Cargo checks, and

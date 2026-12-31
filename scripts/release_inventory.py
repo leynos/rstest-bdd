@@ -1,8 +1,10 @@
-"""Normalize archive dependency tables and validate the release train.
+"""Validate retained archives against the release train and package bounds.
 
-The dependency-table normalization shared with archive inspection lives here
-so that archive reading and release-train validation remain separate modules
-within the release gate.
+The release candidate is a complete set of ``.crate`` archives for every
+package named by ``lading.toml``. Inspection checks the set's identities,
+versions, declared Rust floors and publishability, then unpacks the archives
+into a temporary directory for the published-workspace dependency gate so
+stale internal lower bounds are rejected before qualification or upload.
 """
 
 import dataclasses as dc
@@ -18,8 +20,6 @@ from check_published_workspace_dependencies import (
 from release_command import ReleaseGateError
 
 if typ.TYPE_CHECKING:
-    import collections.abc as cabc
-
     from release_archives import ArchiveRecord
 
 #: The library and adapter floor expected for the seven reusable crates.
@@ -42,11 +42,14 @@ class CandidateSet:
         Version shared by every archive.
     archives:
         Archive records in release order.
+    source_revision:
+        Git commit recorded in the candidate directory's stamp, if present.
     """
 
     package_dir: Path
     release_version: str
     archives: tuple[ArchiveRecord, ...]
+    source_revision: str | None = None
 
     @property
     def by_name(self) -> dict[str, ArchiveRecord]:
@@ -54,86 +57,24 @@ class CandidateSet:
         return {archive.name: archive for archive in self.archives}
 
 
-#: Manifest dependency table names and their Cargo publish ``kind``.
-_DEP_TABLES = (
-    ("dependencies", "normal"),
-    ("build-dependencies", "build"),
-    ("dev-dependencies", "dev"),
-)
-
-
-def _normalized_table(
-    table: object, table_name: str, kind: str, target: str | None
-) -> cabc.Iterable[tuple[str, dict[str, object]]]:
-    """Yield normalized entries of one dependency table."""
-    if not isinstance(table, dict):
-        return
-    for key, spec in table.items():
-        yield table_name, _normalize_dep(str(key), spec, kind, target)
-
-
-def _dependency_tables(
-    manifest: cabc.Mapping[str, object],
-) -> cabc.Iterator[tuple[str, dict[str, object]]]:
-    """Iterate dependency entries across normal, build and target tables.
-
-    Each returned mapping carries ``name``, ``key``, ``kind`` and ``target``
-    so the publish envelope can be derived from the normalized manifest
-    without re-parsing the key string.
-
-    Yields
-    ------
-    tuple[str, dict[str, object]]
-        The table key and normalized dependency mapping.
-    """
-    for table_name, kind in _DEP_TABLES:
-        yield from _normalized_table(manifest.get(table_name), table_name, kind, None)
-    targets = manifest.get("target")
-    if not isinstance(targets, dict):
-        return
-    for target_cfg, target_tables in targets.items():
-        if not isinstance(target_tables, dict):
-            continue
-        for table_name, kind in _DEP_TABLES:
-            yield from _normalized_table(
-                target_tables.get(table_name),
-                f"target.{target_cfg}.{table_name}",
-                kind,
-                str(target_cfg),
-            )
-
-
-def _normalize_dep(
-    key: str, spec: object, kind: str, target: str | None
-) -> dict[str, object]:
-    """Normalize one dependency declaration into a mapping."""
-    match spec:
-        case str():
-            normalized: dict[str, object] = {"version": spec}
-        case dict():
-            normalized = dict(spec)
-        case _:
-            normalized = {}
-    normalized["key"] = key
-    normalized["name"] = normalized.get("name", key)
-    normalized["kind"] = kind
-    normalized["target"] = normalized.get("target", target)
-    return normalized
-
-
-def _path_overrides(manifest: cabc.Mapping[str, object]) -> tuple[str, ...]:
-    """Return sibling names whose non-dev normalized dependency still has a path."""
-    return tuple(
-        sorted({
-            str(spec["name"])
-            for _, spec in _dependency_tables(manifest)
-            if spec.get("path") is not None and spec.get("kind") != "dev"
-        })
-    )
-
-
 def lading_order(repository: Path) -> tuple[str, ...]:
-    """Return the release train from ``lading.toml``."""
+    """Return the release train from ``lading.toml``.
+
+    Parameters
+    ----------
+    repository:
+        Repository root holding ``lading.toml``.
+
+    Returns
+    -------
+    tuple[str, ...]
+        Package names in publish order.
+
+    Raises
+    ------
+    ReleaseGateError
+        If ``lading.toml`` cannot be read or declares no valid order list.
+    """
     try:
         manifest = tomllib.loads((repository / "lading.toml").read_text("utf-8"))
     except (OSError, tomllib.TOMLDecodeError) as error:
@@ -157,7 +98,19 @@ def _workspace_version(repository: Path) -> str:
 
 
 def expected_floor(name: str) -> str:
-    """Return the floor *name* must declare for this release."""
+    """Return the floor *name* must declare for this release.
+
+    Parameters
+    ----------
+    name:
+        Package name from the release train.
+
+    Returns
+    -------
+    str
+        ``1.89`` for the CLI crate and ``1.88`` for every library/adapter
+        crate.
+    """
     return CLI_FLOOR if name == CLI_CRATE else LIBRARY_FLOOR
 
 
@@ -245,7 +198,8 @@ def inspect_package_dir(repository: Path, package_dir: Path) -> CandidateSet:
     ------
     ReleaseGateError
         If archives are missing, extra, duplicated, mismatched in version or
-        floor, or still carry a local path override.
+        floor, still carry a local path override, or fail the published
+        workspace dependency gate.
     """
     from release_archives import extract_archive, inspect_archive
 
@@ -261,8 +215,7 @@ def inspect_package_dir(repository: Path, package_dir: Path) -> CandidateSet:
     with tempfile.TemporaryDirectory(prefix="release-inventory-") as temporary:
         staged = Path(temporary)
         for record in records:
-            root = record.path.name.removesuffix(".crate")
-            extract_archive(record.path, root, staged)
+            extract_archive(record.path, record.path.stem, staged)
         try:
             validate_staged_package_manifests(repository, staged)
         except ReleaseContractError as error:
@@ -270,8 +223,11 @@ def inspect_package_dir(repository: Path, package_dir: Path) -> CandidateSet:
     if problems:
         raise ReleaseGateError("release candidate rejected:\n" + "\n".join(problems))
     by_name = {record.name: record for record in records}
+    stamp = package_dir / ".source-revision"
+    recorded = stamp.read_text(encoding="utf-8").strip() if stamp.is_file() else ""
     return CandidateSet(
         package_dir=package_dir,
         release_version=release_version,
         archives=tuple(by_name[name] for name in order),
+        source_revision=recorded or None,
     )

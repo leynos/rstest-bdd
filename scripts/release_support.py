@@ -12,7 +12,7 @@ import typing as typ
 
 from release_cargo import Cargo, prepare_environment
 from release_command import ReleaseGateError
-from release_graph import CargoGraph, exact_toolchain, parse_metadata
+from release_metadata import exact_toolchain, parse_metadata
 from release_toolchain import installed_toolchain
 
 if typ.TYPE_CHECKING:
@@ -20,10 +20,14 @@ if typ.TYPE_CHECKING:
     from pathlib import Path
 
     from release_consumer import Case
+    from release_graph import CargoGraph
 
 
 def resolve(
-    cargo: Cargo, directory: Path, root_name: str | None = None
+    cargo: Cargo,
+    directory: Path,
+    root_name: str | None = None,
+    target: str | None = None,
 ) -> tuple[CargoGraph | None, str, str]:
     """Generate a lockfile and read the graph; return graph, digest or error.
 
@@ -35,6 +39,9 @@ def resolve(
         The consumer workspace.
     root_name:
         Package whose node is the root of a virtual workspace.
+    target:
+        Host target triple for ``--filter-platform``; omitted in the offline
+        fixture, which has no platform-specific dependencies.
 
     Returns
     -------
@@ -46,7 +53,10 @@ def resolve(
         status = "timeout" if lock.timed_out else f"exit {lock.exit_code}"
         detail = lock.stderr.strip()[-2000:]
         return None, "", f"cargo generate-lockfile failed ({status}): {detail}"
-    meta = cargo(("metadata", "--format-version", "1", "--locked"), directory)
+    metadata_args = ["metadata", "--format-version", "1", "--locked"]
+    if target:
+        metadata_args.extend(["--filter-platform", target])
+    meta = cargo(tuple(metadata_args), directory)
     if not meta.is_success:
         status = "timeout" if meta.timed_out else f"exit {meta.exit_code}"
         detail = meta.stderr.strip()[-2000:]

@@ -24,8 +24,7 @@ from cyclopts import Parameter
 from cyclopts.exceptions import CycloptsError
 from release_admit import AdmissionExpectations, admit_report_file
 from release_cases import required_cases, select_cases
-from release_command import ReleaseGateError, run_command
-from release_graph import exact_toolchain
+from release_command import ReleaseGateError
 from release_inventory import inspect_package_dir
 from release_report import (
     QualificationReport,
@@ -35,7 +34,11 @@ from release_report import (
     write_report,
 )
 from release_run_context import CaseContext
-from release_toolchain import installed_toolchain, rustc_version
+from release_runner import (
+    check_gpui_prerequisites,
+    host_target,
+    toolchain_versions,
+)
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -46,7 +49,26 @@ if typ.TYPE_CHECKING:
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CANDIDATE_DIR = REPOSITORY_ROOT / "target" / "release-candidate"
-DEFAULT_SCRATCH_DIR = REPOSITORY_ROOT / "target" / "release-qualification"
+
+
+def default_scratch() -> Path:
+    """Return the default consumer scratch directory, outside the checkout.
+
+    The directory lives under the user cache so Cargo does not read the
+    checkout's ``.cargo/config.toml`` (nightly-only flags) for stable floor
+    toolchains.
+
+    Returns
+    -------
+    Path
+        ``$XDG_CACHE_HOME/rstest-bdd-release-qualification`` or the
+        equivalent under ``$HOME/.cache``.
+    """
+    base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    return base / "rstest-bdd-release-qualification"
+
+
+DEFAULT_SCRATCH_DIR = default_scratch()
 #: Cargo target directory packaging writes ``package/`` archives into.
 CONTAINING_PACKAGE_TARGET = "release-package-target"
 #: Commands whose workflow hand-off is documented in the release guide.
@@ -123,8 +145,14 @@ def _retain(options: Options) -> CandidateSet:
         The inspected candidate archives in release order.
     """
     from release_inventory import lading_order
-    from release_stage import package_train, retain_candidate
+    from release_stage import (
+        ensure_clean_tree,
+        package_train,
+        retain_candidate,
+        source_revision,
+    )
 
+    ensure_clean_tree(options.root)
     packages = lading_order(options.root)
     targets = {name: options.root / "crates" / name for name in packages}
     target_dir = options.root / "target" / CONTAINING_PACKAGE_TARGET
@@ -134,7 +162,12 @@ def _retain(options: Options) -> CandidateSet:
         target_dir=target_dir,
         packages=packages,
     )
-    return retain_candidate(options.root, archives, options.candidate_dir)
+    return retain_candidate(
+        options.root,
+        archives,
+        options.candidate_dir,
+        source_revision=source_revision(options.root),
+    )
 
 
 def _inspect(options: Options) -> int:
@@ -150,45 +183,6 @@ def _inspect(options: Options) -> int:
             f"sha256={archive.sha256}"
         )
     return 0
-
-
-def _host_target() -> str:
-    """Return the host target triple."""
-    outcome = run_command(["rustc", "-vV"], timeout=60)
-    outcome.require("rustc -vV")
-    for line in outcome.stdout.splitlines():
-        if line.startswith("host: "):
-            return line.removeprefix("host: ").strip()
-    message = "rustc -vV did not report a host triple"
-    raise ReleaseGateError(message)
-
-
-def _toolchain_versions(cases: cabc.Sequence[Case]) -> dict[str, str]:
-    """Return ``rustc --version`` text for each floor the cases use."""
-    versions: dict[str, str] = {}
-    for case in cases:
-        if case.floor in versions:
-            continue
-        toolchain = installed_toolchain(exact_toolchain(case.floor))
-        versions[case.floor] = rustc_version(toolchain)
-    return versions
-
-
-def _check_gpui_prerequisites(cases: cabc.Sequence[Case], *, build: bool) -> None:
-    """Refuse a compiling GPUI case on a host without its native libraries."""
-    if not build or not any(case.name == "gpui-adapter" for case in cases):
-        return
-    from release_runner import gpui_native_prerequisites
-
-    missing = gpui_native_prerequisites()
-    if missing:
-        message = (
-            "gpui-adapter cannot compile here: missing native build prerequisites "
-            f"({', '.join(missing)}). Run the GPUI case on Ubuntu 24.04 with the "
-            "published-gpui packages, or use --graph-only for a resolver-only "
-            "rehearsal."
-        )
-        raise ReleaseGateError(message)
 
 
 def _run_case(context: CaseContext) -> CaseExecution:
@@ -211,14 +205,21 @@ def _qualify(
 ) -> tuple[QualificationReport, tuple[Case, ...]]:
     """Run the matrix and return the report with its cases."""
     from release_repository import commit_candidate_repository
+    from release_stage import read_stamp, worktree_is_clean
 
-    if sorted(options.candidate_dir.glob("*.crate")):
+    revision = source_revision(options.root)
+    stale_stamp = read_stamp(options.candidate_dir) != revision
+    reusable = read_stamp(options.candidate_dir) == revision
+    if reusable and worktree_is_clean(options.root):
+        reusable = bool(sorted(options.candidate_dir.glob("*.crate")))
+    if reusable and not stale_stamp:
         candidate = inspect_package_dir(options.root, options.candidate_dir)
     else:
         candidate = _retain(options)
     cases = select_cases(list(options.cases))
     build = not options.graph_only
-    _check_gpui_prerequisites(cases, build=build)
+    target = host_target()
+    check_gpui_prerequisites(cases, build=build)
     options.scratch.mkdir(parents=True, exist_ok=True)
     repository = commit_candidate_repository(
         candidate.by_name, options.scratch / "candidates"
@@ -232,6 +233,7 @@ def _qualify(
                 scratch=options.scratch,
                 inherited=inherited,
                 repository=repository,
+                target=target,
                 build=build,
             )
         )
@@ -240,8 +242,8 @@ def _qualify(
         executions,
         ReportHeader(
             revision=source_revision(options.root),
-            target=_host_target(),
-            rustc_versions=_toolchain_versions(cases),
+            target=target,
+            rustc_versions=toolchain_versions(cases),
         ),
     )
     return report, cases
@@ -264,17 +266,30 @@ def run_qualification(
     return 0 if report.passed else 1
 
 
+def _check_provenance(candidate: CandidateSet, options: Options) -> None:
+    """Refuse a candidate whose stamp is absent or names another revision."""
+    revision = source_revision(options.root)
+    if candidate.source_revision != revision:
+        message = (
+            f"candidate archives were packaged from "
+            f"{candidate.source_revision!r}, not the current revision "
+            f"{revision!r}; re-run qualify to package a fresh candidate"
+        )
+        raise ReleaseGateError(message)
+
+
 def _admit(options: Options) -> int:
     """Check the report against the candidate archives and the host."""
     try:
         candidate = inspect_package_dir(options.root, options.candidate_dir)
+        _check_provenance(candidate, options)
         admission = admit_report_file(
             options.report,
             candidate,
             AdmissionExpectations(
                 expected_revision=source_revision(options.root),
-                expected_target=_host_target(),
-                toolchains=_toolchain_versions(required_cases()),
+                expected_target=host_target(),
+                toolchains=toolchain_versions(required_cases()),
             ),
         )
         admission.require()
@@ -292,22 +307,19 @@ def _publish_token() -> str | None:
 
 def _publish(options: Options) -> int:
     """Admit the candidate and upload its archives in release order."""
-    from release_publish import (
-        AdmissionContext,
-        Publisher,
-        admit_candidate,
-        publish_archives,
-    )
+    from release_admission_gate import AdmissionContext, admit_candidate
+    from release_publish import Publisher, publish_archives
 
     try:
         candidate = inspect_package_dir(options.root, options.candidate_dir)
+        _check_provenance(candidate, options)
         admission = admit_candidate(
             candidate,
             AdmissionContext(
                 report_path=options.report,
                 revision=source_revision(options.root),
-                target=_host_target(),
-                toolchains=_toolchain_versions(required_cases()),
+                target=host_target(),
+                toolchains=toolchain_versions(required_cases()),
             ),
         )
         admission.require()

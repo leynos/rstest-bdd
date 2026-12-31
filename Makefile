@@ -453,7 +453,9 @@ publish-check: build-python check-published-workspace-dependencies ## Package cr
 RELEASE_TRAIN := scripts/rc_release_train.py
 RELEASE_INVENTORY_DIR := target/release-candidate
 RELEASE_REPORT := $(RELEASE_INVENTORY_DIR)/report.json
-RELEASE_SCRATCH_DIR := target/release-qualification
+# Consumers build outside the checkout so Cargo never reads the repository's
+# `.cargo/config.toml` (nightly-only -Z flags) for a stable floor toolchain.
+RELEASE_SCRATCH_DIR := $(or $(XDG_CACHE_HOME),$(HOME)/.cache)/rstest-bdd-release-qualification
 RELEASE_TRAIN_FLAGS = --candidate-dir $(RELEASE_INVENTORY_DIR) --report $(RELEASE_REPORT) --scratch $(RELEASE_SCRATCH_DIR)
 
 release-qualify: build-python ## Package and qualify the retained v0.7.0 candidate
