@@ -57,6 +57,11 @@ verus/source_admission/kernel_lemmas.rs    arithmetic and transitions
 verus/source_admission/model_lemmas.rs     count-and-EOF stream-fold theorem
 verus/source_admission/witnesses.rs        witnesses and boundaries
 verus/source_admission/negative/           four seeded negative controls
+verus/step_resolution/main.rs              proof root; imports score.rs and resolution.rs by #[path]
+verus/step_resolution/spec.rs              rank and resolution model, cmp contracts
+verus/step_resolution/*_lemmas.rs          order, fold, maximal-index, and contract lemmas
+verus/step_resolution/witnesses.rs         concrete contract instantiations
+verus/step_resolution/negative/            five seeded negative controls
 ```
 
 The first production kernel lives at
@@ -87,5 +92,16 @@ and inspection as compensating evidence.
 `read_transition` separates the two transition shapes into the proved
 `zero_transition` and `positive_transition` helpers so the dispatch ladder
 stays within the repository's cyclomatic-complexity gate. The root proves 28
-functions across these contracts; `make verus` runs both roots, one
-`--proof-file` argument per root.
+functions across these contracts; `make verus` runs every registered root,
+one `--proof-file` argument per root.
+
+The step-resolution proof root imports
+`crates/rstest-bdd-patterns/src/score.rs` and `resolution.rs`, which hold the
+shipped `SpecificityScore` and `resolve_candidates` fold. The proof establishes
+that the exact class ranks above every regex-only row, that the score order is
+total and transitive, that the returned row is maximal, and that `Tied`
+retains exactly the maximal indices. Candidate construction and regex matching
+remain adapter responsibilities outside the proved fold.
+`scripts/verus_step_resolution_bridge.py` (run by `make lint`) checks the
+imports, contract attributes, gated/shipped twin declarations, and the seeded
+control regions.

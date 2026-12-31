@@ -447,6 +447,17 @@ mechanically re-run rather than described. They complement rather than replace
 `cargo-mutants`: the production Rust suite still owes its negative controls to
 a mutation run.
 
+The step-resolution proof under `verus/step_resolution/` follows the same
+pattern with five seeded controls (`s0`–`s4`): it proves the shared
+`resolve_candidates` fold and the specificity order imported from
+`rstest-bdd-patterns`. Property cases in `resolution_props.rs` compare the fold
+with an independent filter-and-sort oracle, cross-layer fixtures in
+`crates/rstest-bdd/tests/scoped_resolution_parity.rs` and
+`crates/rstest-bdd-server/src/handlers/diagnostics/tests/resolution_parity*.rs`
+compare runtime lookup, editor diagnostics and all-match navigation on one
+fixture, and macro validation covers the same precedence in unit cases. See
+the [step candidate resolution decision table](step-resolution-decision-table.md).
+
 ## Negative controls come from `cargo-mutants`, not fault injection
 
 A test that asserts an invariant must be able to fail when the invariant is
