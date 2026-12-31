@@ -165,10 +165,7 @@ fn format_scenario_line(scenario: &Scenario, options: ScenarioDisplayOptions) ->
 
 /// Render `path`, appending `:line` when the line is known.
 fn format_location(path: &str, line: Option<u32>) -> String {
-    match line {
-        Some(line) => format!("{path}:{line}"),
-        None => path.to_owned(),
-    }
+    line.map_or_else(|| path.to_owned(), |line| format!("{path}:{line}"))
 }
 
 /// Append a ` [tags: …]` fragment to `line` in place; empty tag lists append
