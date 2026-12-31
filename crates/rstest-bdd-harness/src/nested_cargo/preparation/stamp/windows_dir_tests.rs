@@ -88,24 +88,28 @@ impl Fixture {
         };
         std::os::windows::fs::symlink_dir(&entry, &link)?;
 
-        let stored_text = fs::read_link(&link)?.to_string_lossy().into_owned();
+        // `PathBuf` equality normalizes a trailing separator, so the stored
+        // reparse data is compared as raw text to prove the separator survived.
+        let stored_raw = fs::read_link(&outward)?.into_os_string();
+        let stored_text = stored_raw.to_string_lossy().into_owned();
         assert!(
             stored_text.ends_with('\\') || stored_text.ends_with('/'),
-            "the stored link target must retain the trailing separator: {stored_text}"
+            "the outward link's stored target must retain the trailing separator: {stored_text}"
         );
         assert_eq!(
-            fs::read_link(&outward)?,
-            stored,
-            "the outward link must store the absolute target the case built"
+            stored_raw,
+            stored.into_os_string(),
+            "the outward link must store the exact spelling the case built"
         );
         let expected_name = match chain_name {
             Some(name) => name.to_owned(),
             None => "stamp-link".to_owned(),
         };
+        let entry_name = fs::read_link(&link)?.file_name().map(OsStr::to_owned);
         assert_eq!(
-            fs::read_link(&link)?.file_name(),
-            Some(OsStr::new(&expected_name)),
-            "the stamp link must name its chain entry: {stored_text}"
+            entry_name,
+            Some(OsStr::new(&expected_name).to_owned()),
+            "the stamp link must name its chain entry, not the directory: {stored_text}"
         );
         let directory = authority::open_dir(&preparation)?;
         let baseline = fs::read_to_string(&link);
