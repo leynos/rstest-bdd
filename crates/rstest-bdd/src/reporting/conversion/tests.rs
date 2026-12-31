@@ -183,7 +183,7 @@ fn a_skipped_run_converts_with_its_policy() {
 /// every run, or that keyed off the status alone, would fail one of the two.
 #[test]
 fn an_empty_pass_reports_the_gap() {
-    let plan = plan();
+    let plan = ScenarioPlanBuilder::new("Add two numbers", "notes/arithmetic.md").build();
     let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
         status: RunnerStatus::Passed,
         steps: Vec::new(),
@@ -209,7 +209,7 @@ fn an_empty_pass_reports_the_gap() {
 /// empty plan and lose its skip policy.
 #[test]
 fn a_stepless_skip_still_converts() {
-    let plan = plan();
+    let plan = ScenarioPlanBuilder::new("Add two numbers", "notes/arithmetic.md").build();
     let skip = ScenarioSkip::new(
         0,
         SkipRecord {
@@ -336,11 +336,17 @@ fn a_skip_without_a_record_reports_the_gap() {
     let plan = plan();
     let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
         status: RunnerStatus::Skipped,
-        steps: vec![StepOutcome::skipped(
-            0,
-            &test_invocation(StepKeyword::Given, "a calculator", None),
-            None,
-        )],
+        steps: vec![
+            StepOutcome::skipped(
+                0,
+                &test_invocation(StepKeyword::Given, "a calculator", None),
+                None,
+            ),
+            StepOutcome::bypassed(
+                1,
+                &test_invocation(StepKeyword::Then, "the result is 4", None),
+            ),
+        ],
         skip: None,
         failure: None,
         scenario: ScenarioIdentity::of(&plan),
@@ -362,7 +368,9 @@ fn a_skip_without_a_record_reports_the_gap() {
 /// find the requirement here rather than at migration time.
 #[test]
 fn a_value_fate_does_not_reach_the_record() {
-    let plan = plan();
+    let plan = ScenarioPlanBuilder::new("Add two numbers", "notes/arithmetic.md")
+        .step_at(StepKeyword::Given, "a calculator", 43)
+        .build();
     let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
         status: RunnerStatus::Passed,
         steps: vec![StepOutcome::passed(
