@@ -181,22 +181,28 @@ def _resolve_without_alias(
 
 
 def _resolve_workspace_crate(crate_src: Path, module: tuple[str, ...]) -> Path | None:
-    """Resolve *module* against a sibling crate's ``src`` under ``crates/``.
+    """Resolve *module* against a workspace member crate's ``src``.
+
+    The workspace declares library crates under both ``crates/`` and
+    ``examples/``, so a member name is looked up in each directory rather than
+    only beside the importing crate.
 
     Returns
     -------
     Path | None
-        The file in the sibling crate that owns the item, or ``None``.
+        The file in the member crate that owns the item, or ``None``.
     """
-    # crate_src is ``crates/<name>/src``; its grandparent is ``crates/``.
-    crates_dir = crate_src.parent.parent
-    crate_dir = crates_dir / module[0].replace("_", "-") / "src"
-    if not (crate_dir / LIB_FILE_NAME).is_file():
-        return None
+    # crate_src is ``<root>/<crates|examples>/<name>/src``.
+    workspace_root = crate_src.parent.parent.parent
     remaining = module[1:]
-    if not remaining:
-        return crate_dir / LIB_FILE_NAME
-    return resolve_module(crate_dir, remaining)
+    for workspace_dir in WORKSPACE_CRATE_DIRS:
+        crate_dir = workspace_root / workspace_dir / module[0].replace("_", "-") / "src"
+        if not (crate_dir / LIB_FILE_NAME).is_file():
+            continue
+        if not remaining:
+            return crate_dir / LIB_FILE_NAME
+        return resolve_module(crate_dir, remaining)
+    return None
 
 
 def _resolve_crate(crate_src: Path, remaining: tuple[str, ...]) -> Path | None:

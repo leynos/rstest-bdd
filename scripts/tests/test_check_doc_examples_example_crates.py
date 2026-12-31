@@ -51,3 +51,27 @@ def test_nested_module_in_an_example_crate_resolves_its_crate_root(
     assert resolved == [("implementation.rs", "item")], (
         f"the nested `crate::` re-export must resolve: {resolved}"
     )
+
+
+def test_example_crate_reexports_from_crates_directory(tmp_path: Path) -> None:
+    """An example crate root can re-export a function from `crates/`."""
+    write_tree(
+        tmp_path,
+        {
+            "crates/alpha/src/lib.rs": (
+                "pub mod api;\n\n"
+                "/// Documented.\n///\n/// ```\n/// alpha::documented();\n/// ```\n"
+                "pub fn documented() {}\n"
+            ),
+            "crates/alpha/src/api.rs": "/// Undocumented.\npub fn exempt() {}\n",
+            "examples/beta/src/lib.rs": "pub use alpha::api::exempt;\n",
+        },
+    )
+
+    items = public_api_functions(tmp_path)
+
+    # alpha exposes `exempt` only through `api`, so discovery of alpha's
+    # own root cannot contribute it; only beta's re-export can.
+    assert [(item.path.name, item.name) for item in items if item.name == "exempt"] == [
+        ("api.rs", "exempt")
+    ], f"the cross-directory re-export did not resolve: {[i.name for i in items]}"
