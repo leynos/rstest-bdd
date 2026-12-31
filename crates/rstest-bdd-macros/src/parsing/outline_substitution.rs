@@ -1,6 +1,6 @@
 //! One checked substitution plan for Scenario Outline content.
 //!
-//! Titles, step text, DocStrings, and data-table cells all use the declared
+//! Titles, step text, `DocStrings`, and data-table cells all use the declared
 //! header rule from `rstest_bdd_patterns::find_outline_placeholders`, so this
 //! module is the single owner of turning that rule into rendered text. Earlier
 //! code kept one substitution loop for titles and another for steps, and the

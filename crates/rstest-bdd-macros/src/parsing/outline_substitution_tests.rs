@@ -19,13 +19,13 @@ fn title_and_step_render_identically_for_shared_inputs() {
         &["5", "apples"],
     );
     assert_eq!(
-        title.map(|value| value).ok(),
-        Some("I have 5 apples".to_owned()),
+        title.ok().as_deref(),
+        Some("I have 5 apples"),
         "the shared renderer must produce the same text for title and step templates",
     );
     assert_eq!(
-        step.map(|value| value).ok(),
-        Some("I have 5 apples".to_owned()),
+        step.ok().as_deref(),
+        Some("I have 5 apples"),
         "the step path must use the same splice as the title path",
     );
 }
@@ -152,17 +152,30 @@ fn rendered_buffer_reserves_exactly_the_accepted_length_once() {
     );
 }
 
+/// A byte range whose start follows its end.
+///
+/// Written field by field so the reversed bounds are a runtime value rather
+/// than a literal empty range.
+struct ReversedRange;
+
+impl ReversedRange {
+    fn range() -> std::ops::Range<usize> {
+        let start = 2_usize;
+        let end = 1_usize;
+        start..end
+    }
+}
+
 #[test]
 fn kernel_rejects_a_reversed_reference_range() {
     let template = "abc";
     let references = [OutlinePlaceholder {
-        range: 2..1,
+        range: ReversedRange::range(),
         header_index: 0,
     }];
     let row = cells(&["x"]);
-    let error = match super::kernel::render_active(template, &references, &row, 1) {
-        Ok(_) => panic!("a reversed reference range must not render"),
-        Err(error) => error,
+    let Err(error) = super::kernel::render_active(template, &references, &row, 1) else {
+        panic!("a reversed reference range must not render");
     };
     assert_eq!(
         super::kernel::describe(&error),
@@ -175,11 +188,11 @@ fn kernel_rejects_a_reversed_reference_range() {
 fn kernel_refusals_are_embedded_in_one_contextual_message() {
     let header_storage = headers(&["label"]);
     let mut plan = SubstitutionPlan::for_headers(&header_storage, 0, 7);
-    // A reversed range passes `find_outline_placeholders`, so the plan's own
-    // width gate accepts the row and the kernel's `emitted_length` is the
-    // first to refuse. The message must still carry the field, block, and row.
+    // A reversed range registered directly passes the plan's width gate, so
+    // the kernel's `emitted_length` is the first to refuse. The message must
+    // still carry the field, block, and row.
     let reversed = OutlinePlaceholder {
-        range: 2..1,
+        range: ReversedRange::range(),
         header_index: 0,
     };
     let slot = plan.push_active_for_test(vec![reversed]);

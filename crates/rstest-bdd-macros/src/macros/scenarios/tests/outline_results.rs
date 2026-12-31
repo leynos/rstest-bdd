@@ -247,14 +247,17 @@ fn bulk_renders_outline_values_without_rescanning_them() -> Result<(), String> {
 
 /// Build one feature with a single outline of `rows` rows and `steps` steps.
 fn large_outline_feature(rows: usize, steps: usize) -> String {
+    use std::fmt::Write as _;
+
     let mut text = String::from("Feature: Large outline\n");
     text.push_str("  Scenario Outline: render <plan> for <item>\n");
     for index in 0..steps {
-        text.push_str(&format!("    Given step {index} uses <plan> and <item>\n"));
+        // Writing to a String cannot fail; the formatted text has no I/O sink.
+        let _ = writeln!(text, "    Given step {index} uses <plan> and <item>");
     }
     text.push_str("    Examples:\n      | plan | item  | count |\n");
     for index in 0..rows {
-        text.push_str(&format!("      | plan{index} | item{index} | {index} |\n"));
+        let _ = writeln!(text, "      | plan{index} | item{index} | {index} |");
     }
     text
 }

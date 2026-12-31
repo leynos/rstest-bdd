@@ -88,6 +88,7 @@ pub(super) fn fill_output(
         decreases references.len() - k,
     ))]
     while k < references.len() {
+        #[expect(clippy::indexing_slicing, reason = "`k` is in bounds")]
         let reference = &references[k];
         let start = reference.range.start;
         let end = reference.range.end;
@@ -112,6 +113,10 @@ pub(super) fn fill_output(
         }
         let gap_len = start - cursor;
         let (gap, _) = rest.split_at(gap_len);
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "the row-width check bounds header indices"
+        )]
         let cell = cells[reference.header_index].as_str();
         #[cfg(verus_keep_ghost)]
         proof! {

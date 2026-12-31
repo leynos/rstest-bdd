@@ -217,10 +217,6 @@ fn accept_row(cells: &[String], expected_cells: usize) -> Result<(), RenderError
             Err(_) => true,
         },
 ))]
-#[expect(
-    clippy::too_many_lines,
-    reason = "the verified loop carries its invariant"
-)]
 fn emitted_length(
     template: &str,
     references: &[OutlinePlaceholder],
@@ -228,7 +224,7 @@ fn emitted_length(
     expected_cells: usize,
 ) -> Result<usize, RenderError> {
     let _ = expected_cells;
-    let mut total: usize = template.as_bytes().len();
+    let mut total: usize = template.len();
     let mut index: usize = 0;
     #[cfg_attr(verus_keep_ghost, verifier::loop_isolation(false))]
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -251,6 +247,7 @@ fn emitted_length(
         decreases references.len() - index,
     ))]
     while index < references.len() {
+        #[expect(clippy::indexing_slicing, reason = "`index` is in bounds")]
         let reference = &references[index];
         let start = reference.range.start;
         let end = reference.range.end;
@@ -278,6 +275,10 @@ fn emitted_length(
                 cells@.len() as int,
             );
         }
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "the row-width check bounds header indices"
+        )]
         let cell = cells[reference.header_index].as_str();
         #[cfg(verus_keep_ghost)]
         proof! {
@@ -290,7 +291,7 @@ fn emitted_length(
         let Some(remaining) = total.checked_sub(replaced) else {
             return Err(RenderError::LengthOverflow);
         };
-        let Some(grown) = remaining.checked_add(cell.as_bytes().len()) else {
+        let Some(grown) = remaining.checked_add(cell.len()) else {
             return Err(RenderError::LengthOverflow);
         };
         total = grown;

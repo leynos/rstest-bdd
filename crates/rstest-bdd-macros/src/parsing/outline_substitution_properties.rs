@@ -50,7 +50,7 @@ fn cell_strategy() -> impl Strategy<Value = String> {
             Just("<b>".to_owned()),
             Just("<ab>".to_owned()),
             Just("λ".to_owned()),
-            Just("".to_owned()),
+            Just(String::new()),
             Just("word".to_owned()),
             Just("<item>".to_owned()),
         ],
@@ -69,8 +69,10 @@ fn naive_render(template: &str, headers: &[String], cells: &[String]) -> String 
     let mut output = String::new();
     let mut rest = template;
     while let Some(open) = rest.find('<') {
-        output.push_str(&rest[..open]);
-        let tail = &rest[open..];
+        let (literal, tail) = rest
+            .split_at_checked(open)
+            .unwrap_or_else(|| panic!("`find` returned an in-bounds offset"));
+        output.push_str(literal);
         let mut matched: Option<(usize, usize)> = None;
         for (index, header) in headers.iter().enumerate() {
             let token = format!("<{header}>");
@@ -82,11 +84,18 @@ fn naive_render(template: &str, headers: &[String], cells: &[String]) -> String 
             }
         }
         if let Some((length, index)) = matched {
-            output.push_str(&cells[index]);
-            rest = &tail[length..];
+            let cell = cells
+                .get(index)
+                .unwrap_or_else(|| panic!("matched header index must be in bounds"));
+            output.push_str(cell);
+            rest = tail
+                .get(length..)
+                .unwrap_or_else(|| panic!("matched token length must be in bounds"));
         } else {
             output.push('<');
-            rest = &tail[1..];
+            rest = tail
+                .get(1..)
+                .unwrap_or_else(|| panic!("a `<` is one ASCII byte"));
         }
     }
     output.push_str(rest);
@@ -190,7 +199,7 @@ proptest! {
                     block_headers.push(header.clone());
                 }
             }
-            if block_index % 2 == 0 {
+            if block_index.is_multiple_of(2) {
                 block_headers.push("unused".to_owned());
             }
             let mut plan = SubstitutionPlan::for_headers(&block_headers, block_index, 1);
