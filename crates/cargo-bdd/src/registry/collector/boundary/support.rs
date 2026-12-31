@@ -7,14 +7,16 @@
 
 use std::{
     fmt::Write as _,
-    fs,
     io,
-    os::unix::fs::PermissionsExt as _,
     path::{Path, PathBuf},
     process::Command,
     time::Duration,
 };
 
+use cap_std::{
+    ambient_authority,
+    fs::{Dir, Permissions, PermissionsExt as _},
+};
 use rstest_bdd_harness::nested_cargo::NestedCargoEnv;
 use serde_json::json;
 
@@ -36,39 +38,44 @@ pub(crate) const SHORT_TIMEOUT: Duration = Duration::from_millis(400);
 /// A generous invocation timeout for cases expected to finish promptly.
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Write an executable shell script, creating its directory.
-pub(crate) fn write_script(path: &Path, body: &str) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+/// Write an executable shell script inside `directory`, creating parents.
+pub(crate) fn write_script(directory: &Dir, relative: &Path, body: &str) -> io::Result<()> {
+    if let Some(parent) = relative.parent() {
+        directory.create_dir_all(parent)?;
     }
-    fs::write(path, format!("#!/bin/sh\n{body}\n"))?;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755))
+    directory.write(relative, format!("#!/bin/sh\n{body}\n"))?;
+    directory.set_permissions(relative, Permissions::from_mode(0o755))
 }
 
 /// One scratch directory holding the fake cargo and test binaries.
 pub(crate) struct FakeProject {
     directory: tempfile::TempDir,
+    root: Dir,
 }
 
 impl FakeProject {
     /// Create an empty scratch project with `bin/` and `target/`.
     pub(crate) fn new() -> io::Result<Self> {
         let directory = tempfile::tempdir()?;
-        fs::create_dir_all(directory.path().join("target"))?;
-        fs::create_dir_all(directory.path().join("bin"))?;
-        Ok(Self { directory })
+        let root = Dir::open_ambient_dir(directory.path(), ambient_authority())?;
+        root.create_dir_all("target")?;
+        root.create_dir_all("bin")?;
+        Ok(Self { directory, root })
     }
 
     pub(crate) fn root(&self) -> &Path { self.directory.path() }
+
+    /// The capability over the scratch project directory.
+    pub(crate) fn dir(&self) -> &Dir { &self.root }
 
     /// The path of the fake `cargo` script this project writes.
     pub(crate) fn cargo_script(&self) -> PathBuf { self.root().join("fake-cargo") }
 
     /// Write a test-binary script under `bin` and return its absolute path.
     pub(crate) fn binary(&self, name: &str, body: &str) -> io::Result<PathBuf> {
-        let path = self.root().join("bin").join(name);
-        write_script(&path, body)?;
-        Ok(path)
+        let relative = Path::new("bin").join(name);
+        write_script(&self.root, &relative, body)?;
+        Ok(self.root().join(relative))
     }
 
     /// Write the fake `cargo` script and return the command source that runs it.
@@ -87,7 +94,7 @@ impl FakeProject {
             metadata = metadata,
             build_body = build_body,
         );
-        write_script(&script, &body)?;
+        write_script(&self.root, Path::new("fake-cargo"), &body)?;
         Ok(FakeCargo { script })
     }
 }

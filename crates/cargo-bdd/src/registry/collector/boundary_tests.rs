@@ -5,7 +5,7 @@
 //! local shell scripts; see the `boundary` module's support helpers.
 #![cfg(unix)]
 
-use std::{io, time::Duration};
+use std::{io, path::Path, time::Duration};
 
 use serde_json::json;
 
@@ -317,8 +317,11 @@ fn aggregate_budget_refusal_aborts_the_whole_listing() -> io::Result<()> {
 fn metadata_failure_modes_are_distinguishable() -> io::Result<()> {
     let project = FakeProject::new()?;
     let cargo = project.cargo("unused", "  :\n")?;
-    let script = project.cargo_script();
-    write_script(&script, "echo 'metadata exploded' >&2\nexit 3")?;
+    write_script(
+        project.dir(),
+        Path::new("fake-cargo"),
+        "echo 'metadata exploded' >&2\nexit 3",
+    )?;
     let error = collect_registry_using(&cargo, limits(), TIMEOUT)
         .expect_err("a failing metadata call must abort");
     let message = format!("{error:#}");
@@ -327,7 +330,11 @@ fn metadata_failure_modes_are_distinguishable() -> io::Result<()> {
         "a non-zero metadata exit carries its stderr: {message}",
     );
 
-    write_script(&script, "printf '%s\\n' '{\"packages\": ['")?;
+    write_script(
+        project.dir(),
+        Path::new("fake-cargo"),
+        "printf '%s\\n' '{\"packages\": ['",
+    )?;
     let error = collect_registry_using(&cargo, limits(), TIMEOUT)
         .expect_err("malformed metadata JSON must abort");
     let message = format!("{error:#}");
@@ -337,7 +344,11 @@ fn metadata_failure_modes_are_distinguishable() -> io::Result<()> {
     );
 
     let oversized = metadata_json(project.root(), &["only"]);
-    write_script(&script, &format!("printf '%s\\n' '{oversized}'"))?;
+    write_script(
+        project.dir(),
+        Path::new("fake-cargo"),
+        &format!("printf '%s\\n' '{oversized}'"),
+    )?;
     let mut bounds = limits();
     bounds.stream_bytes = oversized.len() - 1;
     let error = collect_registry_using(&cargo, bounds, TIMEOUT)
