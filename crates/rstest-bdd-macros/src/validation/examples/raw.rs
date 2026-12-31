@@ -124,10 +124,7 @@ fn block_finding(source: &RawSource<'_>, heading_index: usize) -> Option<BlockFi
 
 /// Validate every data row in `rows` against the header width.
 fn validate_table_rows(table_line: usize, rows: &[LineText<'_>]) -> Result<(), TokenStream> {
-    match table_finding(table_line, rows) {
-        Some(finding) => finding.into_result(),
-        None => Ok(()),
-    }
+    table_finding(table_line, rows).map_or(Ok(()), BlockFinding::into_result)
 }
 
 /// Return the first width mismatch in `rows`, if any.

@@ -199,9 +199,7 @@ fn is_ignored_table_line(line: &str) -> bool {
 /// pipes as structure), so extra cells the parser truncated remain inside it.
 fn row_span(line: &str, global_line_start: usize, source: &str) -> Option<Span> {
     let scan = scan_row(line);
-    if scan.cell_count().is_none() {
-        return None;
-    }
+    scan.cell_count()?;
     let separators = scan.separators();
     let first = *separators.first()?;
     let last = *separators.last()?;
