@@ -28,9 +28,12 @@ REF_FILE = REPO_ROOT / "tools/rust-prover-tools/REF"
 VERSION_FILE = REPO_ROOT / "tools/verus/VERSION"
 SUMS_FILE = REPO_ROOT / "tools/verus/SHA256SUMS"
 WORKFLOW = REPO_ROOT / ".github/workflows/proofs.yml"
-PROOF_ROOT = "verus/harness_borrow/main.rs"
-DOCSTRING_PROOF_ROOT = "verus/docstring_location/main.rs"
-EXTRA_PROOF_ROOT = "verus/source_admission/main.rs"
+PROOF_ROOTS = (
+    "verus/harness_borrow/main.rs",
+    "verus/docstring_location/main.rs",
+    "verus/source_admission/main.rs",
+    "verus/step_resolution/main.rs",
+)
 
 
 # Make hands recipe words to its recipe shell, which on MinGW/MSYS is a POSIX
@@ -47,7 +50,8 @@ def _shell_path(path: Path | str) -> str:
     return reference
 
 
-# The exact argument vector `make verus` must hand to the pinned tool.
+# The exact argument vector `make verus` must hand to the pinned tool, naming
+# every registered proof root in Makefile order.
 EXPECTED_VERUS_ARGUMENTS: list[tuple[str, ...]] = [
     (
         "verus",
@@ -56,12 +60,11 @@ EXPECTED_VERUS_ARGUMENTS: list[tuple[str, ...]] = [
         ".",
         "--z3",
         "pinned",
-        "--proof-file",
-        PROOF_ROOT,
-        "--proof-file",
-        DOCSTRING_PROOF_ROOT,
-        "--proof-file",
-        EXTRA_PROOF_ROOT,
+        *(
+            argument
+            for proof_root in PROOF_ROOTS
+            for argument in ("--proof-file", proof_root)
+        ),
     )
 ]
 
@@ -112,6 +115,25 @@ def make_variable_with_continuations(name: str) -> str:
     )
     assert match is not None, f"{name} should be assigned in the Makefile"
     return " ".join(match.group("value").replace("\\\n", " ").split())
+
+
+def expanded_make_variable(name: str) -> str:
+    """Return a Makefile variable with `$(NAME)` references expanded."""
+    pattern = re.compile(r"\$\(([A-Za-z_][A-Za-z0-9_]*)\)")
+    cache: dict[str, str] = {}
+
+    def lookup(variable: str) -> str:
+        if variable not in cache:
+            cache[variable] = make_variable_with_continuations(variable)
+        return cache[variable]
+
+    value = lookup(name)
+    for _ in range(10):
+        expanded = pattern.sub(lambda match: lookup(match.group(1)), value)
+        if expanded == value:
+            return value
+        value = expanded
+    return value
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -243,6 +265,18 @@ def test_verus_negative_runs_and_locates_every_control(tmp_path: Path) -> None:
         assert run[-1] == root, run
         assert "--expect-failure" in analysis, analysis
         assert analysis[analysis.index("--expect-failure") + 1] == region, analysis
+
+
+def test_every_registered_proof_root_has_negative_controls() -> None:
+    """Each proof root named by `make verus` is exercised by a control."""
+    roots = expanded_make_variable("VERUS_PROOF_FILES").split()
+    controls = make_variable_with_continuations("VERUS_NEGATIVE_CONTROLS").split()
+    control_roots = {control.split(":", 1)[0] for control in controls}
+    for root in roots:
+        prefix = root.removesuffix("/main.rs") + "/negative/"
+        assert any(control_root.startswith(prefix) for control_root in control_roots), (
+            f"{root} has no negative control under {prefix}"
+        )
 
 
 def test_verus_negative_fails_when_a_control_verifies(tmp_path: Path) -> None:
