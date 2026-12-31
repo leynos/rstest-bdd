@@ -163,11 +163,11 @@ fn new_registry_dumps_read_failed_status_and_absent_lines() {
         "a failed status must be recognised by the reader"
     );
     assert_eq!(failed.line, None);
-    let Some(passed) = parsed.scenarios.get(1) else {
+    let Some(ok_entry) = parsed.scenarios.get(1) else {
         panic!("passed scenario entry");
     };
-    assert_eq!(passed.status, ScenarioOutcome::Passed);
-    assert_eq!(passed.line, None);
+    assert_eq!(ok_entry.status, ScenarioOutcome::Passed);
+    assert_eq!(ok_entry.line, None);
 }
 
 #[test]
