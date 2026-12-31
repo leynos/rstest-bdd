@@ -326,7 +326,29 @@ External assumptions: `regex` crate matching and compilation semantics;
   (workspace Clippy, rustdoc, Whitaker, Python linters and all script checks);
   GitHub CI run 53016669838 on `4bfd65def` succeeded for `lint`, all three
   `build-test` lanes, `published-gpui`, both MSRV legs and `Proofs`;
-  `make typecheck`, `make public-api` and `make test` are running locally.
+  `make typecheck`, `make public-api` and `make test` are running locally. CI
+  run 53031509586 on the docs-only `130b98dce` failed `published-gpui` with
+  `E0432: unresolved import rstest_bdd_patterns::CompiledPattern` in the staged
+  `rstest-bdd-macros-0.7.0`. Both runs restored the same Actions cache key
+  `published-gpui-v2-Linux-b91f...` (computed from `main`, not this branch), and
+  `cargo package` tarballs carry the fixed `2006-07-24` mtime, so Cargo
+  treated the cached `main`-version `rstest-bdd-patterns` rlib as fresh: the
+  passing run reused both stale crates, and the failing run recompiled only the
+  macros against the stale patterns rlib. The staging recipe now extracts with
+  `tar -xzmf` so every staged file carries the current time, with a contract
+  test (`test_staging_stamps_extracted_crates_with_the_current_time`) in
+  `scripts/tests/test_published_gpui_e2e_lockfile_contract.py`. CodeScene's
+  advisory findings on the branch were also cleared by refactor:
+  `scan_balanced_body` now uses a first-matching-arm `match` in both the
+  shipped kernel and the Verus twin (bridge statement match and 69 verified
+  proofs preserved), `build_spec` lost its diagnostics parameter, and the
+  characterization table uses a `DivergenceCase` struct; all three files now
+  score 10.0. On this revision, `make verus-step-pattern` reports 69 verified,
+  0 errors, the bridge checker exits 0,
+  `cargo test -p rstest-bdd-patterns --all-features` reports 93 + 3 + 4 + 18 +
+  27 doctests passed (1 ignored), and
+  `cargo test -p rstest-bdd-macros --all-features --lib characterization`
+  passes all 24 cases.
 
 ## Surprises & discoveries
 
@@ -427,20 +449,26 @@ Lessons learned:
   signal, so the full lint job remains an explicit gate to run before review.
 - CodeScene measured the new files' code health: the three files below 9.00
   and the critical `scan_balanced_body` rule were refactored rather than
-  suppressed, and the files now score at least 9.38.
+  suppressed. The later advisory findings (kernel mean complexity 9.38,
+  `build_spec` argument count, and string-heavy arguments in
+  `characterization.rs`) were also cleared by refactor rather than suppression,
+  and all three files now score 10.0.
 
 The full local `make lint` (workspace Clippy, rustdoc, Whitaker, Python linters
 and script checks) exits 0 on `4bfd65def`, and GitHub CI run 53016669838 on
 `4bfd65def` is green for every required check, including the three `build-test`
-lanes, `lint`, `published-gpui` and `Proofs`. `make typecheck`,
-`make public-api` and `make test` were started after the lint gate; the focused
-pattern, doctest, characterization, Python and script gates pass. Mutation
-coverage is partial: the patterns integration files and the kernel slice were
-run, while `lexer.rs`, `placeholder.rs` and the runtime, macro and server
-crates remain for a follow-up run because each mutant rebuild queued for
-several minutes. The surviving equivalent `< with <=` mutants and the timed-out
-infinite-loop `+= with *=` mutants are recorded in EP-M6, and a fresh in-place
-survivor re-check is queued behind the gate chain.
+lanes, `lint`, `published-gpui` and `Proofs`. The `published-gpui` failure on
+`130b98dce` was a stale-cache fingerprinting defect: extracted package files
+carry a fixed 2006 mtime, so Cargo could reuse a cached rlib built from
+`main`'s sources; staging now uses `tar -xzmf`, and a contract test pins it.
+`make typecheck`, `make public-api` and `make test` were started after the lint
+gate; the focused pattern, doctest, characterization, Python and script gates
+pass. Mutation coverage is partial: the patterns integration files and the
+kernel slice were run, while `lexer.rs`, `placeholder.rs` and the runtime,
+macro and server crates remain for a follow-up run because each mutant rebuild
+queued for several minutes. The surviving equivalent `< with <=` mutants and
+the timed-out infinite-loop `+= with *=` mutants are recorded in EP-M6, and a
+fresh in-place survivor re-check is queued behind the gate chain.
 
 ## Revision note
 
@@ -454,3 +482,6 @@ survivor re-check is queued behind the gate chain.
   harnesses, the second-round masking and attribute handling, the partial
   mutation outcomes and survivor dispositions, and the completed outcomes and
   retrospective.
+- Updated 2026-12-31 after the `published-gpui` failure on `130b98dce`: recorded
+  the stale-cache root cause, the `tar -xzmf` staging fix and its contract
+  test, and the CodeScene advisory refactors that bring the three files to 10.0.
