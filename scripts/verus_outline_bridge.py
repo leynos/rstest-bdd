@@ -29,9 +29,7 @@ OUTLINE_KERNEL_PATH = Path(
     "crates/rstest-bdd-macros/src/parsing/outline_substitution/kernel.rs"
 )
 PATTERNS_OUTLINE_PATH = Path("crates/rstest-bdd-patterns/src/outline.rs")
-_RENDER_ACTIVE = re.compile(
-    r"\b(?:pub\s*\(\s*crate\s*\)|pub)\s+fn\s+render_active\b"
-)
+_RENDER_ACTIVE = re.compile(r"\b(?:pub\s*\(\s*crate\s*\)|pub)\s+fn\s+render_active\b")
 _CFG_ATTRIBUTE = re.compile(r"#\[\s*cfg\s*\(")
 _CFG_ANY_ATTRIBUTE = re.compile(r"#\[\s*cfg(?:_attr)?\s*\(")
 _PATH_ATTRIBUTE = re.compile(r'#\[\s*path\s*=\s*"([^"]+)"\s*\]')

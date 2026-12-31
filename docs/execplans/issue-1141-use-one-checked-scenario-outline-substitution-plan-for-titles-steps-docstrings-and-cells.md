@@ -429,8 +429,8 @@ exposed, the commit that closed them, and the dispositions of the equivalent
 ghost mutant and the three non-compiling `Default::default()` mutants. This was
 the last item before documentation/gates and PR delivery.
 
-2026-12-31: recorded the hosted CodeScene failure on the first pushed head,
-the local refactors that clear the two critical and seven advisory findings,
-the dated `@codescene` directives on the three verified loops (following the
+2026-12-31: recorded the hosted CodeScene failure on the first pushed head, the
+local refactors that clear the two critical and seven advisory findings, the
+dated `@codescene` directives on the three verified loops (following the
 `harness_borrow` precedent), and the restored byte-length calls that keep the
 Verus proof passing.
