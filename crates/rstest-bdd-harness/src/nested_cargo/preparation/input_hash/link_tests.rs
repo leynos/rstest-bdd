@@ -193,6 +193,69 @@ fn a_relative_link_loop_is_reported() -> io::Result<()> {
     Ok(())
 }
 
+/// A stamp link to a chain of further links resolves up to the traversal bound.
+///
+/// The operating system counts the stamp link itself as the first link of the
+/// path, so 39 further links resolve and 40 report the loop. The control at
+/// 39 links proves the 40-link refusal comes from the bound and not from the
+/// fixture, and the baseline `std::fs::canonicalize` on the stamp link pins
+/// the boundary.
+#[test]
+fn a_link_chain_counts_the_stamp_link_itself_against_the_bound() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = fs::canonicalize(temp.path())?;
+    let (within_target, within_stamp) = stamp_over_chain(&root, "within", 39)?;
+
+    assert_eq!(
+        fs::canonicalize(&within_stamp)?,
+        within_target,
+        "the operating system resolves a stamp link followed by 39 further links"
+    );
+
+    let (_, beyond_stamp) = stamp_over_chain(&root, "beyond", 40)?;
+
+    let baseline = fs::canonicalize(&beyond_stamp)
+        .expect_err("the operating system reports 41 links as a loop");
+    let error = input_hash(std::slice::from_ref(&beyond_stamp))
+        .expect_err("the resolver must count the stamp link itself against the bound");
+    assert_eq!(
+        error.raw_os_error(),
+        baseline.raw_os_error(),
+        "a chain past the bound must keep the operating system's loop code: {error}"
+    );
+    assert_eq!(
+        error.kind(),
+        baseline.kind(),
+        "a chain past the bound must be classified as a loop: {error}"
+    );
+    Ok(())
+}
+
+/// Build a directory named `name` holding `further` links to a file, and one
+/// more link beside it naming the outermost link of that chain.
+///
+/// Returns the file and the outer link, so a caller can canonicalize or hash
+/// the link and compare the answers. `root` must already be canonical.
+fn stamp_over_chain(
+    root: &Path,
+    name: &str,
+    further: usize,
+) -> io::Result<(std::path::PathBuf, std::path::PathBuf)> {
+    let directory = root.join(name);
+    fs::create_dir(&directory)?;
+    let target = directory.join("target");
+    fs::write(&target, b"x")?;
+    let mut previous = target.clone();
+    for index in 0..further {
+        let link = directory.join(format!("link{index}"));
+        symlink(&previous.to_string_lossy(), &link)?;
+        previous = link;
+    }
+    let outer = root.join(format!("{name}-stamp"));
+    symlink(&previous.to_string_lossy(), &outer)?;
+    Ok((target, outer))
+}
+
 /// A relative target spelled as a directory requires the target to be one.
 #[test]
 fn a_relative_target_with_a_trailing_separator_refuses_a_file() -> io::Result<()> {

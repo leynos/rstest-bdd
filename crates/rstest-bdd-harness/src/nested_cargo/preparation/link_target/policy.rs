@@ -38,15 +38,17 @@ pub(super) struct FinalPolicy {
     pub(super) wants_directory: bool,
     /// Whether a final directory is opened or named below its parent.
     pub(super) directory_target: DirectoryTarget,
-    /// Whether the target ends in a `.` component on Unix.
+    /// Whether the target ends in a `.` component on Unix, whatever the caller
+    /// asked for.
     ///
     /// Resolving `.` searches the directory it follows and requires it to be
     /// a directory, so a readable but non-searchable directory target spelled
     /// `locked/.` is `EACCES` while `locked` alone reads far enough to be
     /// `EISDIR`. The component list drops `.`, so the flag carries it to the
-    /// final classification, where a named read returns the opened directory
-    /// handle so the `.` read stays bound to the checked directory instead of
-    /// reopening a replaceable name.
+    /// final classification, where the directory is searched through the
+    /// handle already opened. A named read then returns that handle, so the
+    /// `.` read stays bound to the checked directory instead of reopening a
+    /// replaceable name.
     pub(super) ends_with_dot: bool,
 }
 
@@ -59,8 +61,7 @@ impl FinalPolicy {
         Self {
             wants_directory: authority::requires_directory(target),
             directory_target,
-            ends_with_dot: matches!(directory_target, DirectoryTarget::Named)
-                && ends_with_dot(target),
+            ends_with_dot: ends_with_dot(target),
         }
     }
 }

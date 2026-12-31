@@ -746,6 +746,38 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
       `cargo nextest run -p rstest-bdd-harness --lib --all-features --profile
       local` passed 428 tests, `make check-fmt`, the Windows cross-target check
       and `cs delta 4ba7d0610 9b44bcc98` were clean.
+- [x] 2026-12-31: round 38 (CodeRabbit review of head `a56da3846`, eight
+      inline comments). `authority::read_to_string` now reads a path that
+      canonicalizes to a filesystem root (a Cargo configuration link to `/`)
+      through the root's own capability, keeping the operating system's error
+      kind, raw code and message; `authority::root_tests` pins both the root
+      and the link-to-root refusal. `link_target` records a final `.` for
+      every directory target, opened or named, and enforces it by searching
+      the opened handle, so a record link to a non-searchable `locked/.` is
+      excluded as `Path::is_dir` excluded it while `../locked` stays a record
+      directory (`layout::record_link_tests`). Fresh raw-link resolutions
+      (`link_target::resolve`, `resolve_named`) start their traversal budget
+      at one (`authority::link_traversed`), counting the link the caller
+      already read: a stamp link followed by 39 further links resolves and 40
+      report the loop, matching `std::fs::canonicalize`
+      (`input_hash::link_tests::a_link_chain_counts_the_stamp_link_itself_against_the_bound`,
+      `authority::resolver::requirement_tests::a_chain_past_the_bound_reports_the_operating_system_loop`);
+      the 40-link control in `authority::tests` was corrected to 40 links, as
+      Linux resolves 40 links and reports `ELOOP` at 41. The Windows
+      normalized-spelling test queries a mixed-case directory with its case
+      flipped on a case-insensitive volume and first proves the verbatim
+      fallback differs from `std::fs::canonicalize`; the Windows stamp fixture
+      propagates its UTF-8 path-conversion error instead of panicking.
+      ADR 0043 records the macOS canonical-spelling limitation (the walk
+      returns the supplied component spelling where `realpath` reports the
+      stored case; not reproduced, as macOS is not a CI lane and the query
+      would be unverified) and its Windows counterpart, plus the four
+      boundary behaviours. `dylint.toml` now states that the harness
+      exclusion is for the whole crate and names the staging code as the
+      reason, and the 2026-12-13 plan entry no longer uses first-person
+      wording. Locally `cargo check` and `cargo test -p rstest-bdd-harness
+      --lib --all-features` passed 433 tests.
+
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries

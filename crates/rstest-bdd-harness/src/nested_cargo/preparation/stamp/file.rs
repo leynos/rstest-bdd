@@ -203,14 +203,16 @@ fn read_outward_stamp(
 ///
 /// The link is resolved with [`link_target::resolve_named`]. A target ending
 /// in `.` comes back as the opened directory handle, so the read of `.`
-/// enforces the search permission and the directory requirement through that
-/// handle and a replacement file cannot be read as the target. A directory
-/// named with a trailing separator, or a non-directory, is opened below its
-/// parent as `std::fs::read_to_string` opened it: a readable directory fails
-/// the open with `EISDIR` (including one whose mode denies search), and an
-/// unreadable one with `EACCES`. A named entry the spelling required to be a
-/// directory is opened with a trailing separator, so a regular file that
-/// replaced it is refused with `ENOTDIR` rather than read as the stamp.
+/// enforces the directory requirement through that handle and a replacement
+/// file cannot be read as the target. A directory named with a trailing
+/// separator, or a non-directory, is opened below its parent as
+/// `std::fs::read_to_string` opened it: a readable directory fails the open
+/// with `EISDIR` (including one whose mode denies search), and an unreadable
+/// one with `EACCES`. A named entry the spelling required to be a directory
+/// is opened with a trailing separator, so a regular file that replaced it is
+/// refused with `ENOTDIR`. The link holding `target` counts as the first
+/// traversal of its chain, preserving the baseline's loop refusal at the
+/// limit.
 fn read_link_target(
     directory: &Dir,
     target: &Path,

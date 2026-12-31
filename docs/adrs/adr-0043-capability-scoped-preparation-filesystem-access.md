@@ -181,7 +181,43 @@ are kept without giving every caller ambient access.
   `Path::components` normalizes both away and Unix does not. Windows cancels a
   final `.` lexically before the filesystem sees it, so there the resolver does
   not impose the requirement; both answers are pinned against
-  `std::fs::canonicalize`.
+  `std::fs::canonicalize`. `link_target` records a final `.` for every
+  directory target, opened and named alike, and enforces it by searching the
+  opened directory handle (a `.` read), so an unprivileged Linux caller's
+  record link to `../locked/.` on a non-searchable `locked` (mode `0444`) is
+  excluded as `Path::is_dir` excluded it, while `../locked` stays a record
+  directory
+  (`layout::record_link_tests::a_dot_spelled_record_target_requires_search_permission`).
+- Fresh raw-link resolutions share one traversal budget that counts the link
+  holding the target: callers read that link through their listing capability
+  before resolving its target, so `authority::link_traversed` starts the budget
+  at one and a chain of 39 further links resolves while one of 40 reports the
+  loop, matching `std::fs::canonicalize` on the link. The caller-owned
+  `link_target::resolve_counting` that stamp-directory creation uses is
+  unchanged, so creation does not double-count. The controls are the
+  calling-level
+  `input_hash::link_tests::a_link_chain_counts_the_stamp_link_itself_against_the_bound`
+  (39 and 40 further links) and
+  `authority::resolver::requirement_tests::a_chain_of_exactly_the_bound_reports_the_loop`.
+- `authority::read_to_string` handles a path that canonicalizes to a
+  filesystem root, such as a Cargo configuration link to `/`: a canonical path
+  with no final component is read through the root's own capability, so the
+  refusal keeps the operating system's error kind, raw code and message that
+  `std::fs::read_to_string` reported, rather than the synthetic `InvalidInput`
+  from splitting the path (`authority::root_tests`).
+- **macOS canonical spelling.** On a case-insensitive macOS volume,
+  `/usr/bin/realpath` reports the stored case of every component (its
+  `FTS_CWDFD` walk re-opens each directory and reads back the entry's name),
+  while `canonical_path` on Unix returns the spelling the walk was given;
+  resolving `mixedcase` for a stored `MixedCase` directory therefore can differ
+  from the `std::fs::canonicalize` the previous `search_root` called. Matching
+  `realpath` would need a macOS-only directory-entry query outside this Linux
+  host's reach, so the difference is recorded and not shipped unverified, as
+  with the execute-only parent limitation above. macOS is not a CI lane for
+  this repository, and the case has not been verified on a macOS host. Windows
+  asks `GetFinalPathNameByHandleW` for the on-disk spelling; its test queries a
+  mixed-case directory with the case flipped on a case-insensitive volume,
+  after proving the verbatim fallback differs from `std::fs::canonicalize`.
 - A named symlink root does *not* record the directory holding it. Only an
   ordinary named file contributes path provenance, exactly as before the
   conversion: adding it to links changed the digest for the same tree, and the
@@ -332,3 +368,29 @@ digest and the exact refusal that the previous implementation produced.
 - [Execution plan: adopt `cap_std` for the preparation][plan].
 
 [plan]: ../execplans/issue-946-rstest-bdd-harness-adopt-cap-std-for-the-nested-cargo-preparation-filesystem-access.md
+
+## Amendments
+
+### 2026-12-31: boundary hardening for final `.`, link budgets, root reads and spelling
+
+Review of the capability conversion found four cases where the boundary's
+answer could differ from the baseline:
+
+- A directory target spelled with a final `.` must search the directory it
+  follows whether it is opened or named, so `link_target` records the final `.`
+  for every directory target and enforces it through the opened handle; an
+  unprivileged Linux caller's record link to `../locked/.` on a non-searchable
+  `locked` is excluded again, while `../locked` stays a record directory.
+- A fresh raw-link resolution counts the link the caller already read as the
+  first traversal, so 39 further links resolve and 40 report the loop as
+  `std::fs::canonicalize` does on the link; stamp-directory creation keeps its
+  caller-owned count.
+- `authority::read_to_string` reads a path that canonicalizes to a filesystem
+  root through the root's own capability, keeping the operating system's
+  refusal for a configuration link to `/`.
+- macOS `realpath` reports the stored case of every component on a
+  case-insensitive volume, while `canonical_path` returns the supplied
+  spelling; matching it would need an unverified macOS-only query, so the
+  difference is recorded as a limitation alongside the execute-only parent
+  limitation above. The Windows normalized-spelling test now requires the
+  handle query by flipping the case of a mixed-case directory.

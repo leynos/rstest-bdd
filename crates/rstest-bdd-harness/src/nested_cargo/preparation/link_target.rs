@@ -1,15 +1,14 @@
 //! Resolving a symbolic link target from the capability that listed the link.
 //!
 //! A relative link's target names a position relative to the directory holding
-//! the link, so the directory handle that listed the link is the authority the
-//! target lives under. Reading the link through that handle but resolving its
-//! target by joining the directory's logical path would mix two trees wherever
-//! the path was replaced after the handle was opened: the link's text would
-//! come from the listed tree and its target from whatever now sits at the old
+//! the link, so the handle that listed the link is the authority the target
+//! lives under. Reading the link through that handle while resolving its
+//! target from the directory's logical path would mix two trees wherever the
+//! path was replaced after the handle was opened: the link's text would come
+//! from the listed tree and its target from whatever now sits at the old
 //! path. This module walks the target's components through handles instead —
-//! `.` stays, `..` ascends with the operating system's handle-relative parent
-//! open, and a normal component is examined and entered below the handle
-//! reached so far — so a relative target is bound to the listed directory.
+//! `.` stays, `..` ascends with the handle-relative parent open, and a normal
+//! component is examined and entered below the handle reached so far.
 //!
 //! The input hash and the fingerprint-record inspection share this resolver.
 //! Both resolve a link from the capability that listed it, so a record
@@ -29,9 +28,9 @@
 //! with a drive prefix but no root (`C:foo`) is routed with the rooted forms
 //! and expanded by [`std::path::absolute`], as the baseline resolved it.
 //!
-//! Every failure propagates as the operating system reports it. There is no
-//! logical-path fallback when a handle operation fails: a target that cannot
-//! be bound is refused rather than read from a possibly different tree.
+//! Every failure propagates as the operating system reports it; there is no
+//! logical-path fallback, so a target that cannot be bound is refused rather
+//! than read from a possibly different tree.
 
 use std::{
     ffi::{OsStr, OsString},
@@ -77,8 +76,7 @@ pub(in crate::nested_cargo::preparation) enum Target {
 /// `listing` is the capability on the directory that listed the link. A
 /// relative target starts there, and a Windows root-relative target is anchored
 /// at the volume root read from that handle. An absolute or prefix-carrying
-/// target is resolved at the authority boundary because its position is its
-/// own.
+/// target has its own position and goes through the authority boundary.
 ///
 /// # Errors
 ///
@@ -86,27 +84,31 @@ pub(in crate::nested_cargo::preparation) enum Target {
 /// loop error when the chain traverses more than
 /// [`authority::MAX_SYMLINK_TRAVERSALS`] links, [`io::ErrorKind::NotFound`]
 /// when the target is missing or empty, and [`io::ErrorKind::NotADirectory`]
-/// when the target is required to be a directory but is not one.
+/// when a directory was required. The link holding `target` counts as the
+/// first traversal, so 39 further links resolve and 40 report the loop error.
 pub(in crate::nested_cargo::preparation) fn resolve(
     listing: &Dir,
     target: &Path,
 ) -> io::Result<Target> {
-    let mut traversals = 0;
-    resolve_counting(listing, target, &mut traversals)
+    resolve_fresh(listing, target, DirectoryTarget::Opened)
+}
+
+/// Resolve `target` on a fresh budget whose first link is the caller-read one.
+fn resolve_fresh(
+    listing: &Dir,
+    target: &Path,
+    directory_target: DirectoryTarget,
+) -> io::Result<Target> {
+    let mut traversals = authority::link_traversed();
+    resolve_with(listing, target, &mut traversals, directory_target)
 }
 
 /// Resolve `target` while carrying a link-traversal count across components.
 ///
-/// The operating system counts every symbolic link in one path against a single
-/// bound. A caller that resolves one path component at a time — stamp-directory
-/// creation — passes its running count here, so links encountered inside this
-/// target's chain continue from the links already followed instead of starting
-/// a fresh bound.
-///
-/// # Errors
-///
-/// As [`resolve`], and returns the loop error once the running count exceeds
-/// [`authority::MAX_SYMLINK_TRAVERSALS`].
+/// The operating system counts every link in one path against a single bound.
+/// A caller resolving one component at a time, such as stamp-directory
+/// creation, passes its own count; accounting for the link holding `target` is
+/// the caller's responsibility. Errors are [`resolve`]'s.
 pub(in crate::nested_cargo::preparation) fn resolve_counting(
     listing: &Dir,
     target: &Path,
@@ -117,31 +119,27 @@ pub(in crate::nested_cargo::preparation) fn resolve_counting(
 
 /// Resolve `target` and return a directory as the entry below its parent.
 ///
-/// A caller that needs to read the target as a file must not have the resolver
-/// open a directory with a search-only capability: Linux opens a directory
-/// capability with `O_PATH`, which needs no permission on the directory itself,
-/// while `std::fs::read_to_string` opens the target for reading and therefore
-/// reports `EACCES` for an unreadable directory and `EISDIR` for a readable
-/// one, including one whose mode denies search. Returning the parent handle
-/// and name lets the caller open the entry with the same read access the
-/// baseline used, still bound to the opened directory; a target ending in `.`
-/// stays an opened handle, because reading `.` enforces the search permission
-/// that spelling requires. A name whose spelling required a directory keeps
-/// that requirement in the entry's `requires_directory` field.
+/// A caller that reads the target as a file must not have the resolver open a
+/// directory with a search-only capability: Linux opens a directory
+/// capability with `O_PATH`, which needs no permission on the directory
+/// itself, while `std::fs::read_to_string` opens it for reading and reports
+/// `EACCES` for an unreadable directory and `EISDIR` for a readable one,
+/// including one whose mode denies search. Returning the parent handle and
+/// name lets the caller open the entry with the baseline's read access; a
+/// target ending in `.` stays an opened handle. A spelling that required a
+/// directory keeps that requirement in the entry's `requires_directory`.
 ///
 /// # Errors
 ///
-/// As [`resolve`].
+/// As [`resolve`], counting the link holding `target` as its first traversal.
 pub(in crate::nested_cargo::preparation) fn resolve_named(
     listing: &Dir,
     target: &Path,
 ) -> io::Result<Target> {
-    let mut traversals = 0;
-    resolve_with(listing, target, &mut traversals, DirectoryTarget::Named)
+    resolve_fresh(listing, target, DirectoryTarget::Named)
 }
 
-/// Resolve `target`, either opening a final directory or naming it below its
-/// parent.
+/// Resolve `target`, opening a final directory or naming it below its parent.
 fn resolve_with(
     listing: &Dir,
     target: &Path,
@@ -177,7 +175,8 @@ fn resolve_relative(
     traversals: &mut usize,
     policy: FinalPolicy,
 ) -> io::Result<Target> {
-    RelativeWalk::new(current, target, traversals, policy).resolve()
+    let pending = reversed_components(target);
+    RelativeWalk::from_pending(current, pending, traversals, policy).resolve()
 }
 
 /// How one component left a [`RelativeWalk`].
@@ -212,11 +211,6 @@ struct RelativeWalk<'a> {
 }
 
 impl<'a> RelativeWalk<'a> {
-    /// Start at `current` with `target`'s components pending.
-    fn new(current: Dir, target: &Path, traversals: &'a mut usize, policy: FinalPolicy) -> Self {
-        Self::from_pending(current, reversed_components(target), traversals, policy)
-    }
-
     /// Start at `current` with an already reversed component stack pending.
     fn from_pending(
         current: Dir,
@@ -232,11 +226,8 @@ impl<'a> RelativeWalk<'a> {
         }
     }
 
-    /// Resolve every pending component and classify the result.
-    ///
-    /// # Errors
-    ///
-    /// As [`resolve`].
+    /// Resolve every pending component and classify the result, with
+    /// [`resolve`]'s errors.
     fn resolve(mut self) -> io::Result<Target> {
         while let Some(component) = self.pending.pop() {
             if let Progress::Final {
@@ -291,11 +282,10 @@ impl<'a> RelativeWalk<'a> {
 
     /// Queue a symbolic link's target in place of the link.
     ///
-    /// A rooted or prefix-carrying target re-anchors: an absolute target at
-    /// its own volume root, and a Windows root-relative target at the root of
-    /// the volume holding the handle that read the link. A relative target is
-    /// queued as components below the current handle. Both forms preserve the
-    /// operating system's meaning without reopening a logical path.
+    /// A rooted or prefix-carrying target re-anchors at its own volume root,
+    /// or on Windows at the volume holding the handle that read the link; a
+    /// relative target is queued below the current handle. Neither reopens a
+    /// logical path.
     ///
     /// # Errors
     ///
@@ -332,12 +322,10 @@ impl<'a> RelativeWalk<'a> {
 /// Classify the final non-symlink component of a relative target.
 ///
 /// A directory is opened so the caller can walk it, or named below its parent
-/// when the caller will read it itself; anything else is returned as an entry
-/// below its still-open parent for the caller to inspect. A named directory
-/// whose target ended in `.` is first checked for search permission through
-/// its handle, so the refusal matches the operating system's path walk. A
-/// trailing separator or final `.` on a file is the operating system's
-/// `NotADirectory` refusal.
+/// when the caller will read it itself; anything else is an entry below its
+/// still-open parent. A directory whose target ended in `.` is checked for
+/// search permission through its handle, as the operating system's path walk
+/// does. A trailing separator or final `.` on a file is `NotADirectory`.
 ///
 /// # Errors
 ///
@@ -363,20 +351,21 @@ fn finish(
 ///
 /// An opened directory is returned as a capability the caller can walk. A
 /// named directory is returned as its name below `current`, except when the
-/// target ended in `/` or `.`: both spellings require the final entry to be a
-/// directory, so the read must come from the directory that was checked.
-/// Reading `.` through the opened handle keeps the search permission it
-/// requires and stops a replacement file at the path from being read as the
-/// target; a trailing separator instead returns the name below the parent,
-/// with the directory recorded as still required, so `stamp/file.rs` reads
-/// the name with the baseline's `EISDIR`/`EACCES` distinction and keeps the
-/// requirement in force through that read.
+/// target ended in `.`: the read must come from the directory that was
+/// checked, so the `.` read keeps its search permission and stops a
+/// replacement file from being read as the target. A trailing separator
+/// returns the name below the parent with the directory still required, so
+/// `stamp/file.rs` reads it with the baseline's `EISDIR`/`EACCES`
+/// distinction.
 ///
 /// # Errors
 ///
-/// Returns the read error when the directory cannot be opened.
+/// Returns the read error when the directory cannot be opened or searched.
 fn finish_directory(current: Dir, component: &OsStr, policy: FinalPolicy) -> io::Result<Target> {
     let directory = current.open_dir(component)?;
+    if policy.ends_with_dot {
+        search_through(&directory)?;
+    }
     if matches!(policy.directory_target, DirectoryTarget::Opened) || policy.ends_with_dot {
         return Ok(Target::Directory(directory));
     }
@@ -386,6 +375,20 @@ fn finish_directory(current: Dir, component: &OsStr, policy: FinalPolicy) -> io:
         requires_directory: policy.wants_directory,
     })
 }
+
+/// Enforce a spelling's final `.` by searching the opened directory.
+///
+/// Opening a capability does not search the directory, so a readable but
+/// non-searchable `locked` would be accepted for `locked/.` or a rooted target
+/// ending in `.`. Listing through the handle searches it without reopening a
+/// replaceable name and reports `EACCES` when search is denied, as the path
+/// walk does. Windows cancels `.`; errors are the operating system's.
+#[cfg(unix)]
+fn search_through(directory: &Dir) -> io::Result<()> { directory.entries().map(drop) }
+
+/// Windows performs no search check for a final `.`, which it cancels.
+#[cfg(not(unix))]
+fn search_through(_directory: &Dir) -> io::Result<()> { Ok(()) }
 
 /// Name a non-opened final component below its still-open parent.
 fn named_entry(parent: Dir, component: &OsStr) -> Target {

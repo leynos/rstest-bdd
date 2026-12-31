@@ -109,8 +109,8 @@ impl Fixture {
         separator: Separator,
     ) -> io::Result<(PathBuf, Utf8PathBuf, &'static str)> {
         let stamp = shared.join("stamp");
-        let plain = Self::plain_spelling(&stamp);
-        let marked = Self::marked_spelling(&stamp);
+        let plain = Self::plain_spelling(&stamp)?;
+        let marked = Self::marked_spelling(&stamp)?;
         let outward = shared.join("stamp-link");
         let alias = shared.join("alias");
         match (reach, separator) {
@@ -120,14 +120,14 @@ impl Fixture {
             }
             (Reach::Chain, Separator::OnOutward) => {
                 std::os::windows::fs::symlink_dir(&marked, &outward)?;
-                std::os::windows::fs::symlink_dir(Self::plain_spelling(&outward), &alias)?;
+                std::os::windows::fs::symlink_dir(Self::plain_spelling(&outward)?, &alias)?;
                 std::os::windows::fs::symlink_dir(&alias, link)?;
                 Ok((outward, marked, "stamp"))
             }
             (Reach::Chain, Separator::OnTarget) => {
                 std::os::windows::fs::symlink_dir(&plain, &outward)?;
-                std::os::windows::fs::symlink_dir(Self::plain_spelling(&outward), &alias)?;
-                let marked_alias = Self::marked_spelling(&alias);
+                std::os::windows::fs::symlink_dir(Self::plain_spelling(&outward)?, &alias)?;
+                let marked_alias = Self::marked_spelling(&alias)?;
                 std::os::windows::fs::symlink_dir(&marked_alias, link)?;
                 Ok((link.to_path_buf(), marked_alias, "alias"))
             }
@@ -185,10 +185,19 @@ impl Fixture {
     }
 
     /// The text spelling of `path` without a trailing separator.
-    fn plain_spelling(path: &Path) -> Utf8PathBuf {
-        let spelling = Utf8Path::from_path(path).expect("the temporary path is UTF-8");
-        let trimmed = spelling.as_str().trim_end_matches(['\\', '/']);
-        Utf8PathBuf::from(trimmed)
+    ///
+    /// A path the platform cannot represent as UTF-8 is an error rather than
+    /// a panic, so a shared fixture never aborts a fallible setup.
+    fn plain_spelling(path: &Path) -> io::Result<Utf8PathBuf> {
+        let spelling = Utf8Path::from_path(path).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("the temporary path is not UTF-8: {}", path.display()),
+            )
+        })?;
+        Ok(Utf8PathBuf::from(
+            spelling.as_str().trim_end_matches(['\\', '/']),
+        ))
     }
 
     /// The text spelling of `path` with a trailing separator appended.
@@ -196,9 +205,9 @@ impl Fixture {
     /// The separator is added to the raw text rather than through `join`,
     /// which on Windows treats a root-relative argument as replacing everything
     /// after the drive prefix.
-    fn marked_spelling(path: &Path) -> Utf8PathBuf {
-        let plain = Self::plain_spelling(path);
-        Utf8PathBuf::from(format!("{}\\", plain.as_str()))
+    fn marked_spelling(path: &Path) -> io::Result<Utf8PathBuf> {
+        let plain = Self::plain_spelling(path)?;
+        Ok(Utf8PathBuf::from(format!("{}\\", plain.as_str())))
     }
 
     /// Replace the resolved directory between resolution and the read, then

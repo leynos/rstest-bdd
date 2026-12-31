@@ -44,6 +44,7 @@ pub(super) use resolver::{
     canonical_path,
     canonical_path_requiring_directory,
     exists_error,
+    link_traversed,
     loop_error,
     not_a_directory,
     requires_directory,
@@ -135,12 +136,19 @@ pub(super) fn metadata(path: &Path) -> io::Result<Metadata> {
         // A filesystem root has no final component, but it is a directory.
         // The record-directory scan accepted it through `Path::is_dir`, so
         // the capability lookup has to answer the same way.
-        Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
-            let directory = open_dir(&target)?;
-            directory.metadata(".")
-        }
+        Err(error) if is_root_refusal(&target, &error) => open_dir(&target)?.metadata("."),
         Err(error) => Err(error),
     }
+}
+
+/// Whether `open_parent` refused `error` because `target` is a filesystem root.
+///
+/// [`open_parent`] reports `InvalidInput` exactly when `Path::file_name`
+/// finds no final component for it to split off. A canonical path has no such
+/// component only when it is a filesystem root, so the refusal is the root
+/// case; any other refusal, such as a missing parent, propagates.
+fn is_root_refusal(target: &Path, error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::InvalidInput && target.file_name().is_none()
 }
 
 /// Read `path` as text, following a symbolic link out of its directory.
@@ -154,15 +162,23 @@ pub(super) fn metadata(path: &Path) -> io::Result<Metadata> {
 /// # Errors
 ///
 /// As [`canonical_path`] for the resolution, and as [`Dir::read_to_string`]
-/// for the final read. A missing path is [`io::ErrorKind::NotFound`].
+/// for the final read. A missing path is [`io::ErrorKind::NotFound`]. A path
+/// that canonicalizes to a filesystem root, such as a configuration link to
+/// `/`, is read through the root's own capability, so the refusal is the
+/// operating system's for reading a directory.
 pub(super) fn read_to_string(path: &Path) -> io::Result<String> {
     let target = canonical_path(path)?;
-    let (parent, name) = open_parent(&target)?;
-    parent.read_to_string(&name)
+    match open_parent(&target) {
+        Ok((parent, name)) => parent.read_to_string(&name),
+        Err(error) if is_root_refusal(&target, &error) => open_dir(&target)?.read_to_string("."),
+        Err(error) => Err(error),
+    }
 }
 
 #[cfg(test)]
 mod prop_tests;
+#[cfg(all(test, unix))]
+mod root_tests;
 #[cfg(test)]
 mod tests;
 

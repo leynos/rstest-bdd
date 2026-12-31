@@ -93,13 +93,12 @@ pub(super) fn reversed_components(path: &Path) -> Vec<OsString> {
 /// [`Path::components`] drops `.` components, so a caller that needs the
 /// operating system's search-permission check for a final `.` records it
 /// before taking the path apart. Resolving `.` inside a directory requires
-/// search permission on that directory, while opening the directory by its own
-/// name requires none; a link target such as `locked/.` therefore fails with
-/// `EACCES` on a readable non-searchable `locked`, where `locked` alone reads
-/// far enough to fail with `EISDIR`. Windows cancels a final `.` lexically, so
-/// there it imposes no search check. A final `..` needs no record: resolving
-/// it already requires search permission on the directory being left, which
-/// [`open_parent_dir`](super::super::authority::open_parent_dir) enforces.
+/// search permission on that directory, while opening it by name requires
+/// none; a target such as `locked/.` therefore fails with `EACCES` on a
+/// readable non-searchable `locked`, where `locked` alone reads far enough to
+/// fail with `EISDIR`. Windows cancels a final `.` lexically, so it imposes no
+/// search check there. A final `..` needs no record: resolving it already
+/// requires search permission on the directory being left.
 pub(super) fn ends_with_dot(path: &Path) -> bool {
     if cfg!(windows) {
         return false;
@@ -139,12 +138,11 @@ pub(super) fn resolve_root_relative(
 /// Resolve an absolute or prefix-carrying target at the authority boundary.
 ///
 /// The baseline resolved such a target with the operating system's own rules
-/// and then opened it, and that position is the link's own meaning rather than
-/// the listing directory's. The authority boundary owns that expansion. When
+/// and then opened it; that position is the link's own meaning rather than the
+/// listing directory's, and the authority boundary owns that expansion. When
 /// `directory_target` is [`DirectoryTarget::Named`] the target is named below
-/// its open parent instead of opened, so a caller that will read it performs
-/// the open itself; the name carries the spelling's directory requirement
-/// (a trailing separator, or on Unix a final `.`) through that read.
+/// its open parent instead of opened, carrying the spelling's directory
+/// requirement (a trailing separator, or on Unix a final `.`) into that read.
 /// On Unix a named target walks from its volume root through the same
 /// handle-bound walk, so a final `.` keeps the search check it performs.
 pub(super) fn resolve_rooted(

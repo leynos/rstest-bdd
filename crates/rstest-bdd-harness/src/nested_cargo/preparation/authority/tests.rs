@@ -129,12 +129,13 @@ fn a_chain_shorter_than_the_bound_resolves() -> io::Result<()> {
     // Resolve the temporary root first: a host whose temporary directory sits
     // below a symbolic link would otherwise count that ancestor against the
     // chain's own traversals, and the control would fail for a reason it does
-    // not test. The alias cases above cover linked ancestors.
+    // not test. The alias cases above cover linked ancestors. The operating
+    // system allows exactly `MAX_SYMLINK_TRAVERSALS` links in one path.
     let root = fs::canonicalize(directory.path())?;
     let target = root.join("target");
     fs::write(&target, b"x")?;
     let mut previous = target.clone();
-    for index in 0..(MAX_SYMLINK_TRAVERSALS - 1) {
+    for index in 0..MAX_SYMLINK_TRAVERSALS {
         let link = root.join(format!("link{index}"));
         std::os::unix::fs::symlink(&previous, &link)?;
         previous = link;

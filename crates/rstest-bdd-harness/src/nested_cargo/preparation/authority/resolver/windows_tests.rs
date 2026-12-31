@@ -8,6 +8,7 @@
 
 use std::{
     ffi::OsString,
+    fs,
     path::{Path, PathBuf},
 };
 
@@ -19,25 +20,59 @@ use super::{split_volume, verbatim_spelling, volume_root, windows::normalized_sp
 ///
 /// This is the end-to-end check for the FFI path: the resolver hands the
 /// handle it already holds to `GetFinalPathNameByHandleW`, and the result must
-/// equal `std::fs::canonicalize` for the same directory. A short-name or
-/// mixed-case spelling would differ here if the fallback were used instead.
+/// equal `std::fs::canonicalize` for the same directory. The spelling the
+/// resolver created is kept as a control, and the query then names the
+/// directory with every ASCII letter's case flipped. The component spelling
+/// fallback differs from the canonical path for the flipped query, so only a
+/// real handle query can produce the expected answer.
 #[test]
 fn a_capability_handle_reports_the_operating_system_spelling() {
+    use std::io::ErrorKind;
+
     let directory = tempfile::tempdir().expect("temp dir");
-    let parent_path = directory
-        .path()
-        .parent()
-        .expect("the temp dir has a parent");
+    let parent_path = directory.path();
     let parent = Dir::open_ambient_dir(parent_path, ambient_authority()).expect("open the parent");
+    let mixed = parent_path.join("MixedCaseSpelling");
+    fs::create_dir(&mixed).expect("create the mixed-case directory");
 
-    let normalized = normalized_spelling(&parent, directory.path());
-    let expected =
-        std::fs::canonicalize(directory.path()).expect("the operating system resolves it");
-
+    let original = normalized_spelling(&parent, &mixed);
+    let expected = fs::canonicalize(&mixed).expect("the operating system resolves it");
     assert_eq!(
-        normalized, expected,
-        "the handle's normalized path must match std::fs::canonicalize"
+        original, expected,
+        "the spelling used to create the directory is the control for the query"
     );
+
+    let flipped = mixed.with_file_name(flip_ascii_case("MixedCaseSpelling"));
+    let fallback = verbatim_spelling(flipped.clone());
+    let canonical = match fs::canonicalize(&flipped) {
+        Ok(canonical) => canonical,
+        // A case-sensitive volume cannot resolve the flipped spelling at all.
+        Err(error) if error.kind() == ErrorKind::NotFound => return,
+        Err(error) => panic!("the flipped query failed for another reason: {error}"),
+    };
+    assert_ne!(
+        fallback, canonical,
+        "the component spelling fallback must differ from the canonical path for the flipped query"
+    );
+
+    let normalized = normalized_spelling(&parent, &flipped);
+    assert_eq!(
+        normalized, canonical,
+        "the handle's normalized path must match std::fs::canonicalize for a different casing"
+    );
+}
+
+/// Flip the ASCII letter case of `name`, for a query with different casing.
+fn flip_ascii_case(name: &str) -> String {
+    name.chars()
+        .map(|character| {
+            if character.is_ascii_uppercase() {
+                character.to_ascii_lowercase()
+            } else {
+                character.to_ascii_uppercase()
+            }
+        })
+        .collect()
 }
 
 /// A handle reports the root of the volume holding its directory.

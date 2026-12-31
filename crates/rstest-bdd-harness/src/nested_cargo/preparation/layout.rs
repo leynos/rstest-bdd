@@ -278,5 +278,7 @@ pub(super) fn outputs_in_within(directory: &Dir) -> io::Result<Vec<String>> {
     Ok(outputs.into_iter().collect())
 }
 
+#[cfg(all(test, unix))]
+mod record_link_tests;
 #[cfg(test)]
 mod tests;

@@ -55,13 +55,16 @@ pub(in crate::nested_cargo::preparation) fn canonical_path(path: &Path) -> io::R
     canonical_path_counting(path, &mut traversals)
 }
 
+/// The traversal count of a link already read by the caller: the fresh budget
+/// for resolving its target, so that 39 further links resolve and 40 loop.
+pub(in crate::nested_cargo::preparation) fn link_traversed() -> usize { 1 }
+
 /// Resolve `path` starting from `traversals` links already followed.
 ///
-/// A component-by-component creation walk resolves one link at a time, while
-/// the operating system counts every symbolic link in the whole path against
-/// one bound. Carrying the running count through this resolver lets an absolute
-/// link target keep counting from the links already followed, rather than
-/// resetting the bound at each component.
+/// A creation walk resolves one link at a time, while the operating system
+/// counts every link in the whole path against one bound; carrying the running
+/// count lets an absolute link target continue from the links already
+/// followed rather than resetting the bound at each component.
 fn canonical_path_counting(path: &Path, traversals: &mut usize) -> io::Result<PathBuf> {
     Resolver::new(path, traversals)?.resolve()
 }
@@ -70,11 +73,12 @@ fn canonical_path_counting(path: &Path, traversals: &mut usize) -> io::Result<Pa
 /// directory by its spelling.
 ///
 /// The resolved path is [`canonical_path_counting`]'s answer. The flag says
-/// the path, or a final link target in its chain, ended in a trailing
+/// the target, or a final link target in its chain, ended in a trailing
 /// separator (or, on Unix, a final `.`), so a caller that resolves the
 /// directory to a name below its parent must keep requiring a directory when
 /// it opens that name. The flag is read after the whole chain has been walked,
-/// because following a final link can set it.
+/// because following a final link can set it. `traversals` is the caller's
+/// running count of links already followed, the target's own link included.
 pub(in crate::nested_cargo::preparation) fn canonical_path_requiring_directory(
     path: &Path,
     traversals: &mut usize,

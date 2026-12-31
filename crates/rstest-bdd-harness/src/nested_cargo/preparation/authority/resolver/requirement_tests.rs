@@ -1,13 +1,92 @@
-//! Checks that the directory requirement follows the whole resolved chain.
+//! Checks that the directory requirement follows the whole resolved chain and
+//! that a chain past the traversal bound is reported as the operating
+//! system's loop.
 //!
 //! `canonical_path_requiring_directory` reports whether the spelling the
 //! resolver walked asked for a directory. A final link whose target ends in a
 //! separator sets that requirement while the chain is followed, so the answer
 //! must be read after resolution rather than from the first spelling alone.
 
-use std::fs;
+use std::{
+    fs,
+    io,
+    path::{Path, PathBuf},
+};
 
-use super::canonical_path_requiring_directory;
+use super::{
+    super::{MAX_SYMLINK_TRAVERSALS, canonical_path},
+    canonical_path_requiring_directory,
+};
+
+/// Build a link chain of `further` links, returned innermost first.
+///
+/// `root` must already be canonical so its own path holds no link. The last
+/// link points at the regular file `target`; each earlier link points at the
+/// one after it. The returned vector ends with the link a caller names.
+fn link_chain(root: &Path, target: &Path, further: usize) -> io::Result<Vec<PathBuf>> {
+    let mut links = Vec::with_capacity(further);
+    let mut previous = target.to_path_buf();
+    for index in 0..further {
+        let link = root.join(format!("link{index}"));
+        std::os::unix::fs::symlink(&previous, &link)?;
+        links.push(link.clone());
+        previous = link;
+    }
+    Ok(links)
+}
+
+/// A chain of exactly the traversal bound resolves, and one link more is a
+/// loop, as the operating system reports it.
+///
+/// The operating system follows at most `MAX_SYMLINK_TRAVERSALS` links in one
+/// path and reports `ELOOP` at the next one. The resolver's bound is the same
+/// number: 40 links resolve, and a 41-link path is refused with the
+/// operating system's loop code and message.
+#[test]
+fn a_chain_past_the_bound_reports_the_operating_system_loop() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let root = fs::canonicalize(directory.path())?;
+    let within = root.join("within");
+    fs::create_dir(&within)?;
+    let within_target = within.join("target");
+    fs::write(&within_target, b"x")?;
+    let within_links = link_chain(&within, &within_target, MAX_SYMLINK_TRAVERSALS)?;
+    let within_outer = within_links.last().expect("the chain is not empty");
+
+    assert_eq!(
+        canonical_path(within_outer)?,
+        within_target,
+        "a chain of exactly the traversal bound must resolve to its final target"
+    );
+
+    let beyond = root.join("beyond");
+    fs::create_dir(&beyond)?;
+    let beyond_target = beyond.join("target");
+    fs::write(&beyond_target, b"x")?;
+    let beyond_links = link_chain(&beyond, &beyond_target, MAX_SYMLINK_TRAVERSALS + 1)?;
+    let beyond_outer = beyond_links.last().expect("the chain is not empty");
+    let baseline = fs::canonicalize(beyond_outer)
+        .expect_err("the operating system reports one link past the bound as a loop");
+    let error = canonical_path(beyond_outer)
+        .expect_err("the resolver must refuse one link past the bound as a loop");
+
+    assert_eq!(
+        error.raw_os_error(),
+        baseline.raw_os_error(),
+        "a chain past the bound must keep the operating system's loop code: {error}"
+    );
+    assert_eq!(
+        error.kind(),
+        baseline.kind(),
+        "a chain past the bound must be classified as a loop: {error}"
+    );
+    assert_eq!(
+        error.to_string(),
+        baseline.to_string(),
+        "a chain past the bound must carry the baseline's loop message: {error}"
+    );
+    Ok(())
+}
 
 /// A trailing separator on the final link target reaches the caller.
 ///
