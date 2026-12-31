@@ -97,3 +97,8 @@ make check-fmt
   during initial scanning (so a quoted `#` inside a substitution argument does
   not become a comment), and retained adjacent quoted word fragments so mixed
   quotes such as `make li'nt'` and `'ma'ke lint` resolve to `make lint`.
+- Fourth assessment follow-up: ignored shell comments while matching
+  substitution parentheses, so a `)` inside a comment no longer closes the
+  substitution, and replaced shell separators in adjacent quoted fragments so
+  `printf '%s\n' note"; make lint;"` remains a diagnostic rather than a command
+  boundary.

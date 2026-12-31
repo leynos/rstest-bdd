@@ -13,6 +13,11 @@ _TYPECHECK = "make typecheck"
         ("printf 'start\\n'; { make lint; }", [_LINT]),
         ('result="$(printf "%s" ready; make typecheck)"', [_TYPECHECK]),
         ('result="$(printf "%s" "abc # text"; make typecheck)"', [_TYPECHECK]),
+        (
+            "result=\"$(printf '%s' start # ) is a comment\nmake typecheck)\"",
+            [_TYPECHECK],
+        ),
+        ("printf '%s\\n' note\"; make lint;\"", []),
         ("make li'nt'", [_LINT]),
         ("'ma'ke lint", [_LINT]),
         ("make 'li'nt", [_LINT]),

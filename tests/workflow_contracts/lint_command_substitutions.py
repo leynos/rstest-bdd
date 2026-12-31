@@ -62,10 +62,21 @@ def _paren_step(text: str, index: int, depth: int) -> tuple[str, int, int] | Non
     return "skip", index + 1, depth
 
 
+def _comment_start(text: str, index: int) -> bool:
+    """Report whether *index* begins a shell comment."""
+    if text[index] != "#" or index == 0:
+        return index == 0
+    return text[index - 1] in " \t\r\n;&|()<>{}=,"
+
+
 def matching_paren(text: str, start: int) -> tuple[str, int] | None:
     """Return a parenthesized command-substitution body and next index."""
     depth, index = 1, start
     while index < len(text):
+        if _comment_start(text, index):
+            newline = text.find("\n", index)
+            index = len(text) if newline == -1 else newline
+            continue
         step = _paren_step(text, index, depth)
         if step is None:
             return None
@@ -200,5 +211,5 @@ def _neutralize_span(span: _QuoteSpan) -> str:
         if forms:
             return "_" + f" {forms}"
     if span.adjacent:
-        return span.value
+        return "".join("_" if char in " \t\n;&|()<>" else char for char in span.value)
     return "_"
