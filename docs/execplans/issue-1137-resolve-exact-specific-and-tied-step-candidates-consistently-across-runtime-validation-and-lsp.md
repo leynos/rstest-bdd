@@ -133,8 +133,17 @@ the actual callers.
   `verus/step_resolution/` with the bridge checker
   `scripts/verus_step_resolution_bridge.py`, multi-root `VERUS_PROOF_FILES`
   wiring, negative controls, and trust audit (`47fd12cee`, `0462dd003`).
-- [ ] (2026-12-31) Run mutation evidence, repository gates, CodeRabbit review,
-  draft PR and merge flow.
+- [x] (2026-12-31) Re-run the Verus proof evidence on the rebased tree:
+  `make -B verus` reports 43 verified (0 errors) for `verus/harness_borrow` and
+  45 verified (0 errors) for `verus/step_resolution`; `make -B verus-negative`
+  matches all 11 seeded negative-control regions; `make -B verus-trust-audit`
+  reports 0 trusted items for every root and negative control (13 roots); the
+  bridge checker `scripts/verus_step_resolution_bridge.py` exits 0.
+- [ ] (2026-12-31) Finish mutation evidence (`cargo-mutants` over
+  `resolution.rs` and `score.rs`; shard 1 first pass missed 4 `cmp_score`
+  comparison-operator mutants, addressed by property tests in `c2c042c2d`;
+  full copy-mode rerun pending), repository gates, CodeRabbit review, draft PR
+  and merge flow.
 
 ## Surprises & discoveries
 
@@ -185,7 +194,20 @@ the actual callers.
   per-crate invocation to prove the default feature set compiles.
 - `make update-public-api` stalled while bootstrapping its `uv` tool
   environment; `tools/public-api/rstest-bdd-patterns.api` was extended by hand
-  and then checked with `scripts/check_public_api.py` directly.
+  and then regenerated with `scripts/check_public_api.py --config
+  tools/public-api/patterns.toml --update`, which also folded in the new public
+  functions (`resolve_candidates`, `CandidateRank::cmp_rank`, `SpecificityScore::cmp_score`). `scripts/check_doc_examples.py` passes over the new public functions.
+- `cargo mutants --in-place` under the shared build queue ran slowly (each
+  mutant rebuild took 90-180 s and two mutants hit the 60 s test timeout), so
+  the mutation run was moved to a detached scratch worktree with copy-mode and
+  the workspace target directory.
+- First-pass `cargo-mutants` survivors in `SpecificityScore::cmp_score`
+  (`<`/`>` comparison operators at lines 98, 104 and 110) were not observed by
+  the existing specificity example tests because every existing comparison had
+  a strict difference in the first differing field and no test tied a
+  placeholder/typed comparison in the opposite direction. New properties
+  compare `cmp_score` with an independent lexicographic oracle over all field
+  combinations.
 
 ## Decision log
 
@@ -299,4 +321,6 @@ regex matching is performed by the shared compiler/runtime adapters.
 2026-12-31: Rebased onto `origin/main` at `4ba7d0610` and updated the
 Progress, Surprises & discoveries and Decision log with the completed parity
 fixtures, proof wiring, feature-wiring limitation, and mutation/gate work
-remaining.
+remaining. Later the public API record was regenerated and the Verus evidence
+re-run on the rebased tree; mutation survivors prompted a property-test commit
+(`c2c042c2d`).
