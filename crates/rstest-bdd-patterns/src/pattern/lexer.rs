@@ -18,6 +18,8 @@ pub enum Token {
     Placeholder {
         /// Byte offset of the opening brace in the original pattern.
         start: usize,
+        /// Exclusive byte offset after the placeholder's closing brace.
+        end: usize,
         /// Placeholder identifier (e.g., `"value"` from `{value:u32}`).
         name: String,
         /// Optional type hint (e.g., `Some("u32")` from `{value:u32}`).
@@ -176,15 +178,15 @@ fn parse_and_consume_placeholder(
     context: &mut LexerContext<'_>,
 ) -> Result<(), PatternError> {
     let (
-        end,
+        next,
         PlaceholderSpec {
-            start, name, hint, ..
+            start, end, name, hint,
         },
     ) = parse_placeholder(bytes, index)?;
     context
         .tokens
-        .push(Token::Placeholder { start, name, hint });
-    context.advance_to(end);
+        .push(Token::Placeholder { start, end, name, hint });
+    context.advance_to(next);
     Ok(())
 }
 
@@ -223,6 +225,7 @@ mod tests {
             Token::Literal("Given ".into()),
             Token::Placeholder {
                 start: 6,
+                end: 17,
                 name: "value".into(),
                 hint: Some("u32".into()),
             },
@@ -236,6 +239,7 @@ mod tests {
             Token::Literal("{outer} ".into()),
             Token::Placeholder {
                 start: 10,
+                end: 17,
                 name: "inner".into(),
                 hint: None,
             },
@@ -249,6 +253,7 @@ mod tests {
             Token::Literal("before ".into()),
             Token::Placeholder {
                 start: 7,
+                end: 22,
                 name: "outer".into(),
                 hint: None,
             },
@@ -283,6 +288,7 @@ mod tests {
             Token::Literal("Given café ".into()),
             Token::Placeholder {
                 start: 12,
+                end: 19,
                 name: "value".into(),
                 hint: None,
             },

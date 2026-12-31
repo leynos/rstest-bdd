@@ -18,10 +18,15 @@ on:
     paths:
       - "verus/**"
       - "crates/rstest-bdd-macros/src/codegen/wrapper/args/harness_borrow/kernel.rs"
+      - "crates/rstest-bdd-patterns/src/pattern/kernel.rs"
+      - "crates/rstest-bdd-patterns/src/pattern/kernel/**"
       - "tools/verus/**"
       - "tools/rust-prover-tools/**"
       - "scripts/check_verus_kernel_bridge.py"
       - "scripts/tests/test_check_verus_kernel_bridge.py"
+      - "scripts/check_verus_step_pattern_bridge.py"
+      - "scripts/verus_step_pattern_statements.py"
+      - "scripts/tests/test_check_verus_step_pattern_bridge.py"
       - "scripts/tests/test_verus_makefile_contract.py"
       - "Makefile"
       - ".github/workflows/proofs.yml"
@@ -29,10 +34,15 @@ on:
     paths:
       - "verus/**"
       - "crates/rstest-bdd-macros/src/codegen/wrapper/args/harness_borrow/kernel.rs"
+      - "crates/rstest-bdd-patterns/src/pattern/kernel.rs"
+      - "crates/rstest-bdd-patterns/src/pattern/kernel/**"
       - "tools/verus/**"
       - "tools/rust-prover-tools/**"
       - "scripts/check_verus_kernel_bridge.py"
       - "scripts/tests/test_check_verus_kernel_bridge.py"
+      - "scripts/check_verus_step_pattern_bridge.py"
+      - "scripts/verus_step_pattern_statements.py"
+      - "scripts/tests/test_check_verus_step_pattern_bridge.py"
       - "scripts/tests/test_verus_makefile_contract.py"
       - "Makefile"
       - ".github/workflows/proofs.yml"
@@ -75,6 +85,9 @@ jobs:
       - name: Run the Verus proof
         run: make verus 2>&1 | tee verus-transcript.log
         shell: bash
+      - name: Run the Verus step-pattern proof
+        run: make verus-step-pattern 2>&1 | tee verus-step-pattern-transcript.log
+        shell: bash
       - name: Reject every seeded negative control
         run: make verus-negative 2>&1 | tee verus-negative-transcript.log
         shell: bash
@@ -88,6 +101,7 @@ jobs:
           name: verus-transcripts
           path: |
             verus-transcript.log
+            verus-step-pattern-transcript.log
             verus-negative-transcript.log
             verus-trust-audit-transcript.log
           if-no-files-found: warn

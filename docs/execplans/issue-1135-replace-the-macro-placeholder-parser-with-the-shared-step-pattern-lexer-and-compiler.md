@@ -1,0 +1,303 @@
+# Replace the macro placeholder parser with the shared step-pattern lexer and compiler (issue 1135)
+
+This ExecPlan (execution plan) is a living document. The sections `Constraints`,
+`Tolerances`, `Risks`, `Progress`, `Surprises & discoveries`, `Decision log`,
+`Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
+be kept up to date as work proceeds.
+
+Status: IN PROGRESS
+
+Branch:
+`issue-1135-replace-the-macro-placeholder-parser-with-the-shared-step-pattern-lexer-and-compiler`
+
+Issue: <https://github.com/leynos/rstest-bdd/issues/1135> (part of NIH reduction
+programme <https://github.com/leynos/rstest-bdd/issues/1134>).
+
+## Purpose / big picture
+
+Step patterns such as `Given {n:u32}` are interpreted by `rstest-bdd-patterns`,
+which owns the lexer, placeholder parser and regex compiler. Two consumers
+still carry their own implementations. `rstest-bdd-macros` scans pattern bytes
+in `utils/pattern/mod.rs` to discover placeholder names and hints, and
+`MacroPattern` reassembles a regex from the shared source instead of using the
+shared compiled pattern. The language server derives yet another token summary
+for its signature diagnostics and re-runs `SpecificityScore::calculate` for
+every candidate. When those implementations disagree, macro expansion, runtime
+lookup and editor diagnostics give different answers for the same pattern.
+
+After this change, `rstest-bdd-patterns` is the single production owner of
+lexing, brace validation, placeholder metadata, projection and regex
+construction. It exposes one validated `CompiledPattern` value for a pattern
+string: the ordered placeholder occurrences with hints and spans, the occurrence
+count, the distinct placeholder names, the specificity score, and the compiled
+regular expression. The macro crate, runtime `StepPattern`, and language server
+consume that value instead of rescanning or recompiling. Gherkin outline
+references (`<column>`) remain a separate, independent matcher.
+
+Success is observable when:
+
+- `crates/rstest-bdd-macros/src/utils/pattern/mod.rs` no longer contains a
+  byte scanner; it calls `rstest_bdd_patterns::compile_pattern` (or the
+  projection helper, see Decision D2).
+- `crates/rstest-bdd-macros/src/pattern.rs` `MacroPattern` caches the shared
+  `CompiledPattern` rather than calling `build_regex_from_pattern` and
+  `Regex::new` itself.
+- `rstest_bdd::StepPattern` caches one compiled value and returns both the
+  regex and the specificity score from it; `StepPattern::specificity` no
+  longer rescans the pattern.
+- `rstest-bdd-server` `CompiledStepDefinition` carries the compiled placeholder
+  projection, and the signature diagnostic and table/docstring ambiguity check
+  read it instead of calling `lex_pattern` or `SpecificityScore::calculate`.
+- `make check-fmt`, `make lint`, `make typecheck`, `make test`, `make verus`,
+  `make verus-negative`, `make verus-trust-audit`, and the focused
+  `cargo-mutants` run pass; the new proptest suite and the new Verus proof pass
+  and their negative controls fail in the expected regions.
+
+## Constraints
+
+- Behaviour preservation: valid patterns compile to the same regular
+  expression strings and capture order. Existing runtime diagnostics keep their
+  exact byte positions and messages (for example
+  `invalid placeholder syntax: invalid placeholder in step pattern at byte 6 (zero-based) for placeholder 'n'`).
+- Macro diagnostics: `rstest-bdd-macros` keeps its `syn::Error` span anchored on
+  the pattern literal (`"in this step pattern"`) and its localized
+  `proc_macro_error3::abort!` message for compile-time validation
+  (`rstest-bdd-macros: invalid step pattern `...`: ...`).
+- The compiler's unmatched-brace check stays: lexing errors win first; a
+  closing brace with no open stray depth fails at the closing brace byte with
+  `unmatched closing brace '}' in step pattern`; leftover opening stray depth
+  fails at the original pattern's byte length with
+  `unbalanced braces in step pattern`.
+- Syntax validity stays separate from binding eligibility: a pattern with
+  stray balanced braces still compiles; whether a parameter name may bind a
+  placeholder is a macro classification concern and is not folded into the
+  projection.
+- Gherkin outline references (`rstest_bdd_patterns::find_outline_placeholders`)
+  must not route through the `{name}` grammar or the shared projection.
+- No new dependencies; no `unsafe`; no `unwrap`/`expect` in production;
+  files stay within 400 lines; cognitive complexity stays within the Whitaker
+  limit (9).
+- All existing tests and fixtures not explicitly named as reviewed changes must
+  keep passing, including the trybuild UI fixtures and the server diagnostics
+  tests.
+- Shared compile admission is respected; gates run sequentially.
+
+## Tolerances (exception triggers)
+
+- Scope: if more than 25 non-ExecPlan files change, stop and escalate.
+- Code: if changes exceed 1,500 net lines across crates and scripts (excluding
+  generated public-API recordings and ExecPlan files), stop and escalate. The
+  budget has room for the new proptest oracle, the new Verus proof tree and its
+  negative controls, the Kani harness, the bridge checker extension and the
+  test fixtures that real behaviour needs.
+- Documentation: if changes exceed 400 net lines outside `docs/execplans/`,
+  stop and escalate.
+- Interface: a public API change in `rstest-bdd-patterns` is expected and
+  recorded with `make update-public-api`; any change to the recorded
+  `rstest-bdd` or `rstest-bdd-harness` surfaces triggers escalation.
+- Existing diagnostics: if a migrated caller changes a user-visible diagnostic
+  message, span or byte position relative to the shared compiler, record the
+  change explicitly in `Decision log` and the PR body before committing it; do
+  not silently rewrite fixtures unless the shared semantics are the deliberate
+  replacement.
+- Proof: if Verus cannot express the production scan without trusting an axiom,
+  record the obstacle, compensating evidence and follow-up; do not admit
+  unproved properties or weaken contracts to pass.
+- Iterations: if a focused gate fails three times after fixes, stop and
+  report the failing log.
+
+Budget basis: no prior ExecPlan in this repository measured a cross-crate
+parser migration with a new proof tree; comparable plans in `docs/execplans/`
+budget a few hundred lines for local refactors. The code budget is sized for
+four production crates plus the proof and property suites, and the tolerance is
+reported rather than silently raised.
+
+## Conformance basis
+
+- Terms of reference: issue #1135 acceptance criteria and verification
+  requirements; programme issue #1134 acceptance criteria (workstream 1, step
+  definitions).
+- Design: `docs/rstest-bdd-design.md` sections on `MacroPattern` (2.1),
+  `StepPattern` and the lexer/compiler pipeline (runtime pattern handling), and
+  fixture integration (3.8).
+- Developers' guide: proof inventory and bridge check in
+  `docs/developers-guide.md`; wrapper argument model and outline matcher
+  ownership notes.
+- Testing strategy: `docs/testing-strategy.md` policy for property tests,
+  Verus proofs, negative controls, and `cargo-mutants` evidence.
+- Upstream issues that consume this work: #1136 (binding facts from the ordered
+  and distinct views), #1137 (scores and compile facts), #1147 (second
+  production-linked Verus kernel).
+
+Trace links:
+
+- #1135 owner -> EP-M1 characterisation -> `legacy_macro_parser_surface`
+  characterisation snapshot.
+- #1135 projection -> EP-M2 shared `CompiledPattern` -> proptest oracle
+  `pattern_props`, public-API recording.
+- #1135 macro migration -> EP-M3 -> trybuild fixtures and runtime tests.
+- #1135 runtime/server -> EP-M4 -> server diagnostics tests and runtime pattern
+  tests.
+- #1135 proof -> EP-M5 -> `verus/step_pattern/`, negative controls, bridge
+  check, Kani harness.
+- #1135 suite sensitivity -> EP-M6 -> focused `cargo-mutants` run.
+
+## Risks
+
+- Risk: adopting the shared lexer changes macro diagnostics for malformed
+  patterns (for example `{n:}` or nested braces) that the old scanner accepted
+  or reported differently. Severity: medium. Likelihood: high. Mitigation: EP-M1
+  records the difference matrix before any production change; EP-M3 reviews each
+  diagnostic snapshot individually and documents user-visible changes in the PR
+  and users' guide if needed.
+- Risk: the `CompiledPattern` struct grows and couples callers to private
+  details, blocking #1136/#1137. Mitigation: keep the public surface small:
+  accessors plus a lightweight `PlaceholderOccurrence` value, and keep tokens
+  internal.
+- Risk: the second Verus proof tree breaks the existing harness-borrow Make
+  targets, bridge checker, or Makefile contract tests. Mitigation: extend the
+  Makefile and checker with a root registry (issue #1147 direction) while
+  preserving the exact existing `make verus` argument vector pinned by
+  `scripts/tests/test_verus_makefile_contract.py`, or update that contract test
+  and document the change.
+- Risk: host compile admission is contended, making full gates slow. Mitigation:
+  run focused `cargo test`/`cargo check` per package first, log gate output to
+  `/tmp`, and run full gates sequentially once per milestone.
+- Risk: a Verus proof of a byte scan with Unicode is expensive or unsupported.
+  Mitigation: prove the scan over byte sequences with explicitly modelled UTF-8
+  boundary handling, or model the scan over chars while keeping the production
+  byte function `#[cfg(verus_keep_ghost)]`-specified; record any residual gap.
+
+## Verification plan
+
+Obligations and methods:
+
+1. Token projection correctness over generated valid and malformed pattern
+   trees (escapes, doubled braces, Unicode literals, underscores, duplicates,
+   hints, whitespace, nested braces, trailing escapes). Method: `proptest`
+   against an independent grammar-based oracle implemented test-only in
+   `crates/rstest-bdd-patterns/tests/`. Includes patterns with equal distinct
+   name sets but different multiplicities, asserting occurrence counts differ
+   and capture vectors follow the ordered occurrence model.
+2. Real regex compilation and capture order. Method: named tests plus proptest
+   that compile generated valid patterns with `regex::Regex` and compare
+   captures to the ordered occurrence model where an input is derivable from
+   the generated tree (literal interpolation). The regex engine boundary is
+   stated: `regex` version pinned in `Cargo.lock` is trusted for matching
+   semantics; `rstest-bdd-patterns` owns the emitted source string and
+   `extract_captured_values` ordering.
+3. Progress, valid boundaries, and order/multiplicity preservation of the
+   production scan/projection. Method: Verus proof root `verus/step_pattern/`
+   importing the production kernel with `#[path]`, with:
+   - progress: each step consumes at least one byte and the index never
+     exceeds the pattern length;
+   - valid boundaries: every emitted token span starts and ends on UTF-8
+     character boundaries and tokens are contiguous and in source order;
+   - order/multiplicity preservation: the projection of placeholders equals the
+     filtered token sequence and distinct names are exactly the deduplicated
+     occurrence names in first-seen order;
+   - negative controls: seeded faults (dropped duplicate name, misclassified
+     escape, off-by-one span) rejected at named regions via
+     `VERUS_NEGATIVE_CONTROLS`; vacuity probe.
+4. Bounded delimiter states. Method: Kani harness under `cfg(kani)` exercising
+   the production scan over bounded inputs (for example up to 16 bytes) with
+   assertions that match the Verus spec; bounded claim stated. If Kani is not
+   wired into this repository's gates, run it manually and record the command
+   and bound; do not make it a required gate.
+5. Suite sensitivity. Method: focused `cargo-mutants` on the changed production
+   files (`rstest-bdd-patterns` pattern modules, specificity, projection;
+   `rstest-bdd-macros` pattern/utils/pattern; runtime `StepPattern`; server
+   placeholder and table_docstring). Record survivor dispositions (killed,
+   equivalent, or test gap fixed).
+6. Integration surfaces. Method: trybuild compile-pass and compile-fail
+   fixtures under `crates/rstest-bdd/tests/` that exercise real proc-macro
+   expansion, existing runtime capture tests, server indexing and signature
+   diagnostics tests.
+
+Non-vacuity: the proptest strategies generate both valid and malformed trees
+and assert class coverage counts; the Verus witnesses instantiate the contract
+on concrete patterns (`{x} and {x}`, `a {n:u32}`, `\{`, `{outer {inner}}`);
+negative controls are committed proof roots and must fail in their named
+regions.
+
+External assumptions: `regex` crate matching and compilation semantics;
+`proc_macro2` span behaviour; `gherkin` outline parsing (untouched).
+
+## Progress
+
+- [x] (2026-12-31) EP-M1: CHARACTERISATION. Record `placeholder_names` versus shared
+  lexer/compiler outcomes for the issue's pattern matrix.
+  `crates/rstest-bdd-macros/src/utils/pattern/characterization.rs` holds the
+  test-only legacy scanner and the differential cases.
+- [x] (2026-12-31) EP-M2: PROJECTION. Add the shared compiled/projection API to
+  `rstest-bdd-patterns`, reimplement `SpecificityScore` and compiler on it, add
+  proptest oracle and tests. Public-API recording refresh is still pending.
+- [x] (2026-12-31) EP-M3: MACRO MIGRATION. Replace the private macro byte scanner
+  and `MacroPattern` regex assembly; update macro unit tests. Trybuild
+  compile-pass/compile-fail fixtures for the new invalid-pattern diagnostics are
+  pending.
+- [x] (2026-12-31) EP-M4: RUNTIME AND SERVER. Migrate `StepPattern` caching and
+  server indexing/diagnostics to the shared projection.
+- [x] (2026-12-31) EP-M5: PROOF. Add Verus proof tree
+  (`verus/step_pattern/`), negative controls (`verus/step_pattern/negative/`:
+  N0 vacuity probe, N1 lost duplicate, N2 misclassified escape, N3 off-by-one
+  close), bridge checker `scripts/check_verus_step_pattern_bridge.py` wired
+  into `make lint`, `make verus-step-pattern`, and a bounded Kani harness
+  `crates/rstest-bdd-patterns/tests/kani/step_pattern.rs`.
+- [ ] EP-M6: MUTATION AND EVIDENCE. Run focused `cargo-mutants`, record
+  survivors, link results under #1134.
+- [ ] EP-M7: DOCS AND DELIVERY. Update design/developer/user/testing docs,
+  full gates, push, draft PR, CodeRabbit, babysit and merge.
+
+## Surprises & discoveries
+
+- (2026-12-31) The macro byte scanner and the shared lexer differ on invalid
+  placeholder starts (`{ 1x}`), nested braces (`{outer {inner}}`), empty hints
+  (`{n:}`), whitespace in hints, and unmatched brace messages/positions. The
+  characterization matrix in `legacy_macro_parser_surface` records the exact
+  outcomes.
+- (2026-12-31) The host's bundled Z3 (4.16.0) reports `sat` for a contradictory
+  pair of linear integer constraints (`x <= y && y <= x && x != y` shape),
+  so proofs that need transitivity across two inequalities fail
+  spuriously. The proof avoids relying on that arithmetic: `lemma_balance_upper`
+  derives `depth <= cursor - start` and the `scan_contract` remainder does not
+  need shift lemmas across equal indices. Recorded as an environmental solver
+  defect, not a proof assumption.
+- (2026-12-31) Proptest's pure segment oracle initially treated a balanced
+  stray-brace region (`{` text `}`) as always valid, but the compiler tracks
+  stray depth across the whole pattern, so a `}` at depth zero is an error.
+  The oracle now tracks `stray_depth` across `StrayRegion` too.
+- (2026-12-31) Kani needs an explicit `#[kani::unwind]`; without one the
+  bounded harness times out. With unwind bounds 9 (scan) and 7 (4-flag
+  projection) all four harnesses verify.
+
+## Decision log
+
+- D1: `CompiledPattern` in `rstest-bdd-patterns` becomes the single validated
+  value. It owns tokens privately, exposes ordered `PlaceholderOccurrence`
+  values with hints and byte spans, occurrence count, distinct names,
+  specificity score and the compiled `Regex`. Rationale: issue #1135 requires
+  one projection and no rescans for specificity or capture consumers;
+  #1136/#1137 need reusable validated facts.
+- D2: Keep `lex_pattern`, `build_regex_from_pattern`,
+  `compile_regex_from_pattern`, `SpecificityScore::calculate` and
+  `extract_captured_values` as public entry points for this version, since the
+  crate is pre-1.0 but consumers outside the workspace may use them; the new
+  API is additive. Reimplement them in terms of `CompiledPattern`.
+- D3: Macro diagnostics adopt shared `PatternError` rendering (message plus
+  byte position) where the shared lexer now rejects patterns the old scanner
+  accepted; each changed fixture is reviewed and listed in the PR.
+- D4: Existing harness-borrow Verus proof stays unchanged; the new proof is
+  registered alongside it.
+
+## Outcomes & retrospective
+
+(To be completed.)
+
+## Revision note
+
+- Initial draft created 2026-12-31 with the characterization step under way.
+- Updated 2026-12-31 after EP-M1 through EP-M5 landed: recorded the proof tree
+  split (`spec.rs`, `balance_spec.rs`, `kernel_lemmas.rs`,
+  `projection_lemmas.rs`, `witnesses.rs`), negative controls, bridge checker,
+  Kani harness results, the Z3 host defect, and the proptest oracle fix.

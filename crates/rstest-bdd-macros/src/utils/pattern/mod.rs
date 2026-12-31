@@ -1,14 +1,17 @@
 //! Pattern utilities for compile-time analysis.
 //!
-//! Provides helper to extract placeholder names from step patterns so the macro
-//! can distinguish fixtures from step arguments. The parser is intentionally
-//! minimal and recognizes the same escape rules as the runtime pattern parser.
+//! Provides the placeholder projection used by the macro to distinguish
+//! fixtures from step arguments. Lexing, brace validation, placeholder
+//! metadata and regex construction all belong to `rstest-bdd-patterns`; this
+//! module only adapts the shared [`CompiledPattern`] into the names and hints
+//! the macro's wrapper configuration needs.
 //!
 //! Also provides name normalization for underscore-prefixed parameters, enabling
 //! `_param` to match placeholder `param` for idiomatic unused parameter marking.
 
 use std::collections::HashSet;
 
+use rstest_bdd_patterns::CompiledPattern;
 use syn::{Ident, LitStr, Result};
 
 /// Information about a single placeholder extracted from a pattern.
@@ -28,222 +31,36 @@ pub(crate) struct PlaceholderSummary {
     pub unique: HashSet<String>,
 }
 
+impl From<CompiledPattern> for PlaceholderSummary {
+    fn from(compiled: CompiledPattern) -> Self {
+        let ordered = compiled
+            .occurrences()
+            .iter()
+            .map(|occurrence| PlaceholderInfo {
+                name: occurrence.name.clone(),
+                hint: occurrence.hint.clone(),
+            })
+            .collect();
+        let unique = compiled.distinct_names().map(str::to_owned).collect();
+        Self { ordered, unique }
+    }
+}
+
 /// Extract placeholder identifiers from a pattern string.
 ///
-/// The function scans the pattern for segments of the form `{name}` or
-/// `{name:type}` and returns the set of placeholder names. Escaped braces and
-/// doubled braces are treated as literals.
+/// Delegates lexing and validation to the shared `rstest-bdd-patterns`
+/// compiler so the macro, runtime and language server agree on what a valid
+/// step pattern is. The returned summary keeps placeholder occurrences in
+/// textual order (duplicates preserved) alongside the set of unique names.
 ///
 /// # Errors
-/// Returns a [`syn::Error`] when the pattern contains unbalanced or stray
-/// braces.
+/// Returns a [`syn::Error`] when the pattern is rejected by the shared
+/// compiler, carrying the compiler's message (including the byte position of
+/// the offending syntax).
 pub(crate) fn placeholder_names(pattern: &str) -> Result<PlaceholderSummary> {
-    let bytes = pattern.as_bytes();
-    let mut names = HashSet::new();
-    let mut ordered = Vec::new();
-    let mut i = 0;
-
-    while let Some(&b) = bytes.get(i) {
-        match b {
-            b'\\' => i = i.saturating_add(2),
-            b'{' => {
-                if bytes.get(i + 1) == Some(&b'{') {
-                    i += 2;
-                    continue;
-                }
-
-                let (info, next) = parse_placeholder(bytes, i)?;
-                let _ = names.insert(info.name.clone());
-                ordered.push(info);
-                i = next;
-            }
-            b'}' => {
-                if bytes.get(i + 1) == Some(&b'}') {
-                    i += 2;
-                    continue;
-                }
-                return Err(syn::Error::new(
-                    proc_macro2::Span::call_site(),
-                    "unmatched '}' in step pattern",
-                ));
-            }
-            _ => i += 1,
-        }
-    }
-
-    Ok(PlaceholderSummary {
-        ordered,
-        unique: names,
-    })
-}
-
-/// Parse a placeholder starting at `start`, returning the info and the index of
-/// the next character after the closing brace.
-///
-/// # Examples
-/// ```ignore
-/// let pattern = b"{world}";
-/// let (info, end) = parse_placeholder(pattern, 0).unwrap();
-/// assert_eq!(info.name, "world");
-/// assert_eq!(info.hint, None);
-/// assert_eq!(end, 7);
-/// ```
-fn parse_placeholder(bytes: &[u8], start: usize) -> Result<(PlaceholderInfo, usize)> {
-    let mut j = start + 1;
-    j = parse_placeholder_name(bytes, j)?;
-    let name = extract_placeholder_name(bytes, start + 1, j)?;
-    let (hint, j) = extract_type_hint_if_present(bytes, j)?;
-    validate_closing_brace(bytes, j)?;
-    Ok((
-        PlaceholderInfo {
-            name: name.to_owned(),
-            hint,
-        },
-        j + 1,
-    ))
-}
-
-/// Parse the identifier portion of a placeholder, returning the index after the
-/// name.
-///
-/// # Examples
-/// ```ignore
-/// let bytes = b"{foo}";
-/// let end = parse_placeholder_name(bytes, 1).unwrap();
-/// assert_eq!(end, 4);
-/// ```
-fn parse_placeholder_name(bytes: &[u8], mut j: usize) -> Result<usize> {
-    let first = *bytes.get(j).ok_or_else(|| {
-        syn::Error::new(
-            proc_macro2::Span::call_site(),
-            "unmatched '{' in step pattern",
-        )
-    })?;
-    if !is_valid_name_start(first) {
-        return Err(syn::Error::new(
-            proc_macro2::Span::call_site(),
-            "invalid placeholder name start (expected ASCII letter or '_')",
-        ));
-    }
-    j += 1;
-    while let Some(&b) = bytes.get(j) {
-        if is_valid_name_char(b) {
-            j += 1;
-        } else {
-            break;
-        }
-    }
-    Ok(j)
-}
-
-/// Extract the placeholder name slice and ensure it is valid UTF-8.
-///
-/// # Examples
-/// ```ignore
-/// let bytes = b"{foo}";
-/// let name = extract_placeholder_name(bytes, 1, 4).unwrap();
-/// assert_eq!(name, "foo");
-/// ```
-fn extract_placeholder_name(bytes: &[u8], start: usize, end: usize) -> Result<&str> {
-    let slice = bytes.get(start..end).ok_or_else(|| {
-        syn::Error::new(proc_macro2::Span::call_site(), "invalid placeholder range")
-    })?;
-    let name = std::str::from_utf8(slice).map_err(|_| {
-        syn::Error::new(
-            proc_macro2::Span::call_site(),
-            "placeholder name must be valid UTF-8",
-        )
-    })?;
-    Ok(name)
-}
-
-/// Extract an optional `:type` hint, returning the hint value and the index of
-/// the closing brace or the character that should be the closing brace.
-///
-/// # Examples
-/// ```ignore
-/// let bytes = b"{foo:bar}";
-/// let (hint, end) = extract_type_hint_if_present(bytes, 4).unwrap();
-/// assert_eq!(hint, Some("bar".to_string()));
-/// assert_eq!(end, 8);
-/// ```
-fn extract_type_hint_if_present(bytes: &[u8], mut j: usize) -> Result<(Option<String>, usize)> {
-    if bytes.get(j) != Some(&b':') {
-        return Ok((None, j));
-    }
-
-    let hint_start = j + 1;
-    j = hint_start;
-
-    while let Some(&b) = bytes.get(j) {
-        if b == b'}' {
-            break;
-        }
-        if b == b'{' {
-            return Err(syn::Error::new(
-                proc_macro2::Span::call_site(),
-                "unmatched '{' in type hint",
-            ));
-        }
-        j += 1;
-    }
-
-    let hint_slice = bytes.get(hint_start..j).ok_or_else(|| {
-        syn::Error::new(proc_macro2::Span::call_site(), "invalid type hint range")
-    })?;
-    let hint = std::str::from_utf8(hint_slice)
-        .map_err(|_| {
-            syn::Error::new(
-                proc_macro2::Span::call_site(),
-                "type hint must be valid UTF-8",
-            )
-        })?
-        .to_owned();
-
-    // Return None for empty hints (just a trailing colon with no content)
-    let hint = if hint.is_empty() { None } else { Some(hint) };
-    Ok((hint, j))
-}
-
-/// Ensure the placeholder ends with a closing brace.
-///
-/// # Examples
-/// ```ignore
-/// let bytes = b"{foo}";
-/// validate_closing_brace(bytes, 4).unwrap();
-/// ```
-fn validate_closing_brace(bytes: &[u8], j: usize) -> Result<()> {
-    if bytes.get(j) != Some(&b'}') {
-        return Err(syn::Error::new(
-            proc_macro2::Span::call_site(),
-            "unbalanced braces in step pattern",
-        ));
-    }
-    Ok(())
-}
-
-/// Determine whether `b` may start an identifier.
-///
-/// # Examples
-/// ```ignore
-/// assert!(is_valid_name_start(b'f'));
-/// assert!(!is_valid_name_start(b'1'));
-/// ```
-fn is_valid_name_start(b: u8) -> bool {
-    // ASCII-only: start must be a letter or underscore.
-    b.is_ascii_alphabetic() || b == b'_'
-}
-
-/// Determine whether `b` may appear after the first character of an identifier.
-///
-/// # Examples
-/// ```ignore
-/// assert!(is_valid_name_char(b'1'));
-/// assert!(!is_valid_name_char(b'-'));
-/// ```
-fn is_valid_name_char(b: u8) -> bool {
-    // Subsequent identifier characters may also include digits.
-    b.is_ascii_alphanumeric() || b == b'_'
+    CompiledPattern::compile(pattern)
+        .map(PlaceholderSummary::from)
+        .map_err(|err| syn::Error::new(proc_macro2::Span::call_site(), err.to_string()))
 }
 
 /// Infer a step pattern from a function identifier by replacing underscores with spaces.
@@ -298,5 +115,7 @@ pub(crate) fn ident_matches_normalized(ident: &Ident, header: &str) -> bool {
     normalize_param_name(&ident_str) == header
 }
 
+#[cfg(test)]
+mod characterization;
 #[cfg(test)]
 mod tests;

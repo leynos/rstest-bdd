@@ -18,7 +18,7 @@ pub use errors::{PatternError, PlaceholderErrorInfo};
 pub use hint::{get_type_pattern, requires_quote_stripping};
 pub use keyword::{StepKeyword, StepKeywordParseError, UnsupportedStepType, resolve_step_type};
 pub use outline::{OutlinePlaceholder, find_outline_placeholders};
-pub use pattern::build_regex_from_pattern;
+pub use pattern::{CompiledPattern, PlaceholderOccurrence, build_regex_from_pattern};
 pub use specificity::SpecificityScore;
 pub use sync::{MutexExt, RwLockExt, recover_poison};
 
@@ -34,6 +34,5 @@ pub use sync::{MutexExt, RwLockExt, recover_poison};
 /// assert!(regex.is_match("Given 42"));
 /// ```
 pub fn compile_regex_from_pattern(pat: &str) -> Result<regex::Regex, PatternError> {
-    let src = build_regex_from_pattern(pat)?;
-    regex::Regex::new(&src).map_err(PatternError::from)
+    CompiledPattern::compile(pat).map(|compiled| compiled.regex().clone())
 }

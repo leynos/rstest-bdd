@@ -260,6 +260,7 @@ lint: yamllint actionlint ## Run Clippy and the Whitaker Dylint suite with warni
 	$(PROJECT_PYTHON) scripts/check_example_imports.py
 	$(PROJECT_PYTHON) scripts/check_prelude_exports.py
 	$(PROJECT_PYTHON) scripts/check_verus_kernel_bridge.py --repo-root .
+	$(PROJECT_PYTHON) scripts/check_verus_step_pattern_bridge.py --repo-root .
 	$(PROJECT_PYTHON) scripts/check_serial_nextest_matrix.py
 	$(PROJECT_PYTHON) scripts/check_doc_examples.py
 
@@ -607,18 +608,27 @@ override PROVER_TOOLS := $(UV_ENV) $(UV) tool run --python 3.14 --from "$(PROVER
 endif
 
 VERUS_PROOF_FILE ?= verus/harness_borrow/main.rs
+# Second proof root: the step-pattern scan and projection kernel.
+VERUS_STEP_PATTERN_PROOF_FILE ?= verus/step_pattern/main.rs
 VERUS_FLAGS ?=
 VERUS_INSTALL_FLAGS ?=
 # Each entry is `<proof root>:<diagnostic region>`; the region names the file
-# and lines the analyser must report the single seeded failure in.
+# and lines the analyser must report the single seeded failure in. The
+# harness-borrow controls come first, then the step-pattern controls (vacuity
+# probe, lost duplicate, misclassified escape, off-by-one closing brace).
 VERUS_NEGATIVE_CONTROLS ?= \
 	verus/harness_borrow/negative/main_n0.rs:verus/harness_borrow/negative/n0_probe.rs:14-22 \
 	verus/harness_borrow/negative/main_n1.rs:verus/harness_borrow/negative/n1_kernel.rs:92-98 \
 	verus/harness_borrow/negative/main_n2.rs:verus/harness_borrow/negative/n2_kernel.rs:111-117 \
 	verus/harness_borrow/negative/main_n3.rs:verus/harness_borrow/negative/n3_kernel.rs:109-115 \
 	verus/harness_borrow/negative/main_n4.rs:verus/harness_borrow/negative/n4_kernel.rs:82-88 \
-	verus/harness_borrow/negative/main_n5.rs:verus/harness_borrow/negative/../model_lemmas.rs:88-98
-VERUS_TRUST_ROOTS ?= $(VERUS_PROOF_FILE) $(foreach control,$(VERUS_NEGATIVE_CONTROLS),$(firstword $(subst :, ,$(control))))
+	verus/harness_borrow/negative/main_n5.rs:verus/harness_borrow/negative/../model_lemmas.rs:88-98 \
+	verus/step_pattern/negative/main_n0.rs:verus/step_pattern/negative/n0_probe.rs:17-17 \
+	verus/step_pattern/negative/main_n1.rs:verus/step_pattern/negative/n1_projection.rs:35-35 \
+	verus/step_pattern/negative/main_n2.rs:verus/step_pattern/negative/n2_scan.rs:188-188 \
+	verus/step_pattern/negative/main_n3.rs:verus/step_pattern/negative/n3_scan.rs:126-126
+VERUS_TRUST_ROOTS ?= $(VERUS_PROOF_FILE) $(VERUS_STEP_PATTERN_PROOF_FILE) \
+	$(foreach control,$(VERUS_NEGATIVE_CONTROLS),$(firstword $(subst :, ,$(control))))
 
 # The prover-tools runner accepts `VERUS_BIN`/`INPUT_VERUS_BIN` as an override
 # of the verifier it runs. An ambient value would let a proof target verify
@@ -626,7 +636,7 @@ VERUS_TRUST_ROOTS ?= $(VERUS_PROOF_FILE) $(foreach control,$(VERUS_NEGATIVE_CONT
 # runs (the completeness assessment's reproducibility finding).
 unexport VERUS_BIN INPUT_VERUS_BIN
 
-.PHONY: install-verus verus verus-negative verus-trust-audit
+.PHONY: install-verus verus verus-step-pattern verus-negative verus-trust-audit
 
 install-verus: ## Install the pinned Verus release and Z3
 	$(PROVER_TOOLS) verus install --repo-root . $(VERUS_INSTALL_FLAGS)
@@ -634,6 +644,9 @@ install-verus: ## Install the pinned Verus release and Z3
 
 verus: ## Run the pinned Verus proof root
 	$(PROVER_TOOLS) verus run --repo-root . --z3 pinned --proof-file "$(VERUS_PROOF_FILE)" $(VERUS_FLAGS)
+
+verus-step-pattern: ## Run the step-pattern scan and projection proof
+	$(PROVER_TOOLS) verus run --repo-root . --z3 pinned --proof-file "$(VERUS_STEP_PATTERN_PROOF_FILE)" $(VERUS_FLAGS)
 
 verus-negative: ## Reject every seeded negative control and locate its failure
 	@set -e; for entry in $(VERUS_NEGATIVE_CONTROLS); do \

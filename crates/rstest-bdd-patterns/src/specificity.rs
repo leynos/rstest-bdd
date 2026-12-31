@@ -63,7 +63,11 @@ impl SpecificityScore {
     /// ```
     pub fn calculate(pattern: &str) -> Result<Self, PatternError> {
         let tokens = lex_pattern(pattern)?;
+        Ok(Self::from_tokens(&tokens))
+    }
 
+    /// Score an already-lexed token stream without rescanning the pattern.
+    pub(crate) fn from_tokens(tokens: &[Token]) -> Self {
         let mut literal_chars = 0usize;
         let mut placeholder_count = 0usize;
         let mut typed_placeholder_count = 0usize;
@@ -86,11 +90,11 @@ impl SpecificityScore {
             }
         }
 
-        Ok(Self {
+        Self {
             literal_chars,
             placeholder_count,
             typed_placeholder_count,
-        })
+        }
     }
 }
 
