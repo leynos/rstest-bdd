@@ -1334,6 +1334,8 @@ jobs:
           installer-version: ${{ env.WHITAKER_INSTALLER_VERSION }}
           cache-provider: external
 
+      - name: Install the YAML lint tools
+        uses: leynos/shared-actions/.github/actions/install-yaml-lint@56b5ee0bdce16f04c9dab3a401be5a5fdedacd11
       - name: Lint
         run: make lint
 
