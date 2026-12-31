@@ -159,6 +159,11 @@ controls.
   imports the production kernel with `#[path]`; `spec.rs`, `kernel_lemmas.rs`,
   `model_lemmas.rs`, `neutrality_lemmas.rs`, and `witnesses.rs` hold the model,
   lemmas, and contract instantiations; `negative/` holds six seeded controls.
+- [verus/scenario_fold/](../verus/scenario_fold/) is the Verus proof tree for
+  the scenario outcome fold kernel `fold_kernel.rs`. `main.rs` is the proof
+  root; `spec.rs` states the contracts and the inductive driver model,
+  `model_lemmas.rs` and `fold_lemmas.rs` hold the proofs, `witnesses.rs` shows
+  the contract classes are reachable, and `negative/` holds six seeded controls.
 - [tools/verus/](../tools/verus/) pins the Verus release in `VERSION`, records
   its archive digest in `SHA256SUMS`, and documents the install, run, and bump
   commands.
@@ -173,8 +178,10 @@ controls.
   `first_harness_conflict` definition carries the `verus_spec` contract
   attribute (a duplicate or conditionally compiled definition is refused), and
   that the `cfg(verus_keep_ghost)`/`cfg(not(verus_keep_ghost))` declaration
-  pairs for `HarnessAccess` and `BorrowConflict` agree. It does not run Verus;
-  use `make verus` to validate the proofs.
+  pairs for `HarnessAccess` and `BorrowConflict` agree. It also verifies that
+  the scenario-fold proof root imports `fold_kernel.rs` and that each of the
+  four verified kernel functions carries its `verus_spec` contract attribute.
+  It does not run Verus; use `make verus` to validate the proofs.
 
 ## Vendored support code
 

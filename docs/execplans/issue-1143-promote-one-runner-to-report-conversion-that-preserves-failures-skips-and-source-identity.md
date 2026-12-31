@@ -226,6 +226,10 @@ After this change:
 
 ### Notes on the chosen seam
 
+<!-- markdownlint-disable MD018 -->
+<!-- The reference to the follow-up issue sits at column 1: mdtablefix wraps it
+there. -->
+
 The generated step loop still calls the macro's thin executor wrappers
 (`execute_step` / `execute_step_async`), not the runner drivers, because
 driving the runner synchronously/async from arbitrary generated bodies is issue

@@ -1545,10 +1545,11 @@ codegen layer. This separation keeps macro-generated code lightweight and makes
 runtime behaviour easier to test independently.
 
 ADR 0018 records the accepted design for parser-neutral plans and a canonical
-structured scenario runner built on this module. Stage 1 of that decision —
-§2.6.4's types and the two runners — has **landed**; the remaining staged work
-is the migration of the Gherkin frontend onto it and the lifecycle hooks, and
-is recorded in `docs/roadmap.md` under 13.1.1, 13.2.1 and 13.3.1.
+structured scenario runner built on this module. Stages 1 to 3 of that decision
+have **landed**: §2.6.4's types and the two runners, the reporting conversion
+of §2.6.5, and the migration of both Gherkin macro frontends onto the runner
+(roadmap 13.2.1). The remaining staged work is the external frontend validation
+of roadmap 13.3.1.
 
 #### 2.6.1 Design rationale
 
@@ -1703,6 +1704,29 @@ runtime error types are unchanged, and `execution/error/shape_tests.rs` is a
 compile-time tripwire that stops the build if any of them gains a variant or
 field.
 
+**The outcome fold kernel.** Four pure decisions of the fold and the policy are
+stated once in `runner/engine/fold_kernel.rs` so that Verus can import the
+production definitions by `#[path]` and prove them for plans of unbounded
+length: `terminal_of` names the status that stops a run and whether it skips or
+fails, `first_terminal_index` recovers that stop from the recorded statuses,
+`resolve_skip_policy` resolves the two skip flags, and `fold_harness_result`
+orders the harness verdict (an explicit failure, then an empty plan, then a
+forced skip, otherwise a pass). `SkipPolicy::resolve` and `forced_failure` call
+the policy kernel, `assemble` checks in debug builds that the recorded statuses
+have the kernel's first-terminal shape, and
+`ScenarioOutcome::into_harness_result` dispatches on the kernel's verdict. The
+proof root `verus/scenario_fold/main.rs` proves the driver transition
+correspondence against the inductive driver model `expected_prefix` (every
+invocation before the stop passed, the stop itself is the skip or the failure,
+and every later invocation is bypassed), the prefix order, the forced-skip
+rule, and the fold precedence. Six seeded faults in the proof tree are rejected
+by `make verus-negative`, the trust audit reports zero trusted items, and
+`scripts/check_verus_kernel_bridge.py` checks the import and the four
+`verus_spec` contracts. The proof covers the decision kernel, not the drivers,
+the step registry, or the conversion: those stay covered by the sequence
+properties, the reference-interpreter oracle, and the macro differential
+fixtures (`docs/testing-strategy.md`).
+
 #### 2.6.5 Runner-to-report conversion and failure status
 
 ADR 0044 records the one-way projection from a runner outcome to a reporting
@@ -1740,18 +1764,25 @@ compatibility boundary and the skip-permission rule (the record carries the
 plan's `@allow_skipped` decision, not the ambient effective permission) are
 recorded in ADR 0044 and the v0.8.0 migration guide.
 
-Generated tests build a `ScenarioPlan` once, route each step result through the
-runner's `absorb` and `step_outcome` in the macro support bridge, assemble with
-the runner's `assemble`, and publish once through `record_from`; the
-`skip_unless` rejection goes through `runner::precondition_skip`. A pass is
-recorded only at the completion boundary, and the guard's `recorded` flag
-prevents a second record after a failure or skip. For an awaited scenario
-without a harness, the generated body passes its outcome to the guard before
-the guard can drop, so a future cancelled at a suspension point in a step or in
-the user body publishes nothing. `assemble` treats an empty plan as an
+Generated tests build a `ScenarioPlan` once with `macro_plan` and hand it to
+the runner through the macro support bridge (`context/runner_bridge.rs`):
+`run_plan_sync`, `run_plan_async`, or `run_plan_harness`, selected by the test
+shape (a harness takes precedence over the test function's own signature). The
+bridge runs the plan through `run_scenario` or `run_scenario_async`, records
+bypassed steps for diagnostics, publishes the outcome once through
+`record_from`, and panics with the translated failure where
+`into_harness_result` folds to a failure. A pass is recorded by `PassRecorder`
+only at the completion boundary, and its `recorded` flag prevents a second
+record after a failure or skip. An awaited body passes its outcome straight
+into `complete` before the recorder can drop, so a future cancelled at a
+suspension point in a step or in the user body publishes nothing. The
+`skip_unless` rejection goes through `finish_precondition`, which hands the
+rejection to `runner::precondition_skip`. `assemble` treats an empty plan as an
 `EmptyPlan` failure before it interprets any terminal, including a precondition
 rejection; the precondition bridge panics with the empty-plan diagnostic rather
-than claiming `fail_on_skipped`.
+than claiming `fail_on_skipped`. Generated code keeps fixture setup, harness
+selection, outline values, the Rust test's return shape, and the final panic:
+every decision about what a step result means lives in the runner.
 
 ### 2.7 Harness adapters and attribute policy plugins (ADR-0027, ADR-0007)
 

@@ -447,6 +447,45 @@ mechanically re-run rather than described. They complement rather than replace
 `cargo-mutants`: the production Rust suite still owes its negative controls to
 a mutation run.
 
+The scenario fold kernel has a second such proof tree, `verus/scenario_fold/`,
+with the same six-control shape: a vacuity probe, four seeded faults in the
+kernel (`terminal_of`, `first_terminal_index`, `resolve_skip_policy`,
+`fold_harness_result`), and one seeded fault in the driver model
+(`n5_spec.rs`). It is checked by the same `make verus-negative` and
+`make verus-trust-audit` targets. Both trees are proof-level controls; the
+kernel's Rust source is also in the scope of the next section's mutation run,
+so a mutant of the kernel that survives the Rust suite is a finding about the
+suite even though the proof would reject the same fault.
+
+## Sequence properties, reference oracle, and macro differential
+
+The runner's decision logic is checked from three directions.
+
+- **Sequence properties** (`crates/rstest-bdd/tests/runner_sequence_props.rs`)
+  generate plans and step-outcome traces and assert the runner's invariants:
+  INV-1 (no invocation after a terminal runs), INV-2 (bypassed records are
+  complete and ordered), returned-value visibility (INV-3), and no silent value
+  drops (INV-12). The test-only reference interpreter
+  `runner_sequence_props/oracle.rs` predicts status, step outcomes, skip and
+  failure data, the action log, bypassed indices, and the harness fold from a
+  plan and an arrangement without consulting the runner engine;
+  `runner_sequence_props/runner_oracle.rs` compares both drivers field by field
+  against it, with a non-vacuity witness check and a corrupted-run negative
+  control.
+- **Macro differential** (`crates/rstest-bdd/tests/macro_differential.rs`)
+  runs the same vocabulary and policy features through callable `#[scenario]`
+  bindings, `scenarios!` suites (full and tag-filtered), an outline with
+  per-row tags, and blocking, awaiting, and refusing custom harnesses, and
+  compares the resulting records and action logs with the oracle. It is the
+  conformance check that roadmap 13.2.1 requires after the cutover: generated
+  tests and the direct runner API must agree on step order, fixture errors,
+  return propagation, skips, bypassed steps, and failures.
+- **Multi-poll cleanup** (`crates/rstest-bdd/tests/runner_multi_poll.rs` and
+  `crates/rstest-bdd-harness-tokio/tests/multi_poll_cleanup.rs`) resume a
+  suspending `async fn` step across several polls, assert one cleanup on
+  completion, and keep a single-poll failure control so a harness that never
+  suspends cannot pass vacuously.
+
 ## Negative controls come from `cargo-mutants`, not fault injection
 
 A test that asserts an invariant must be able to fail when the invariant is

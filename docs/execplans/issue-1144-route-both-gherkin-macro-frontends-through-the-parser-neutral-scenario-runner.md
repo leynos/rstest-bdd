@@ -1,9 +1,9 @@
 # Route both Gherkin macro frontends through the parser-neutral scenario runner (13.2.1)
 
 This ExecPlan (execution plan) is a living document. The sections `Constraints`,
-`Tolerances`, `Risks`, `Progress`, `Surprises & discoveries`,
-`Decision log`, `Outcomes & retrospective`, `Conformance basis`, and
-`Verification plan` must be kept up to date as work proceeds.
+`Tolerances`, `Risks`, `Progress`, `Surprises & discoveries`, `Decision log`,
+`Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
+be kept up to date as work proceeds.
 
 Status: IN PROGRESS
 
@@ -17,22 +17,23 @@ Roadmap item: `13.2.1` in `docs/roadmap.md`.
 `rstest_bdd::runner` already plans and executes a scenario without knowing what
 Gherkin is: a caller builds a `ScenarioPlan` and `run_scenario` or
 `run_scenario_async` returns a structured `ScenarioOutcome`. The two Gherkin
-frontends, the `#[scenario]` attribute (`crates/rstest-bdd-macros/src/macros/scenario/`)
-and the `scenarios!` macro (`crates/rstest-bdd-macros/src/macros/scenarios/`),
-do not use it. Both lower a parsed scenario to a generated step loop in
+frontends, the `#[scenario]` attribute
+(`crates/rstest-bdd-macros/src/macros/scenario/`) and the `scenarios!` macro
+(`crates/rstest-bdd-macros/src/macros/scenarios/`), do not use it. Both lower a
+parsed scenario to a generated step loop in
 `crates/rstest-bdd-macros/src/codegen/scenario/runtime/generators/`, and that
 loop decides for itself what each step result means: continue on a value,
-record a skip, store the first failure, break, and record the remaining steps as
-bypassed. Those are the same decisions `runner::engine::policy` already makes,
-written a second time in generated code. A third copy, for outlines, sits
-beside it in `generators/outline.rs`.
+record a skip, store the first failure, break, and record the remaining steps
+as bypassed. Those are the same decisions `runner::engine::policy` already
+makes, written a second time in generated code. A third copy, for outlines,
+sits beside it in `generators/outline.rs`.
 
 After this change a generated scenario test builds a `ScenarioPlan` and calls
 the runner. Ordinary, outline and filtered scenarios from either macro execute
 through `run_scenario` (blocking) or `run_scenario_async` (awaited), and a
-custom harness selects between the two from its `RunMode`. The macro keeps
-only what belongs at the macro boundary: rstest fixture setup and teardown,
-harness selection, the Rust test's own return (`()` or `Result<(), E>`) and
+custom harness selects between the two from its `RunMode`. The macro keeps only
+what belongs at the macro boundary: rstest fixture setup and teardown, harness
+selection, the Rust test's own return (`()` or `Result<(), E>`) and
 panic/tracing translation, and the localized #934 failure-context block. The
 generated step loop, step executors, skip extractor, scenario guard and
 duplicate skip handler are deleted.
@@ -61,8 +62,8 @@ and one hidden, renamed-crate-safe generated-code entry point.
 - Generate with `crate::codegen::rstest_bdd_path()`, never a literal
   `::rstest_bdd`, so a renamed-crate consumer keeps compiling.
 - Preserve ordered feature and Rule backgrounds, selected Examples rows and
-  tags, scoped steps (`StepScope`), attachments, fixture return insertion,
-  skip policy, bypassed-step diagnostics and cleanup. Each step carries its own
+  tags, scoped steps (`StepScope`), attachments, fixture return insertion, skip
+  policy, bypassed-step diagnostics and cleanup. Each step carries its own
   `SourceLocation`; the plan is the canonical scenario identity.
 - Preserve #934 / PR #1111 diagnostics byte-for-byte in English and all
   localized catalogues, including the rule, example and step lines and the
@@ -75,9 +76,9 @@ and one hidden, renamed-crate-safe generated-code entry point.
   changes in the `Decision log`.
 - `AGENTS.md`: files at most 400 lines (`scripts/check_rs_file_lengths.py`),
   `//!` module docs, Rustdoc on public APIs, strict `expect_used`, every
-  `assert!` with a message, no lint suppression to retain superseded code,
-  no cold nested builds in timed tests (`make prepare-nested-fixtures`), no
-  online Cargo in tests.
+  `assert!` with a message, no lint suppression to retain superseded code, no
+  cold nested builds in timed tests (`make prepare-nested-fixtures`), no online
+  Cargo in tests.
 - Proof policy (`AGENTS.md` "Proof policy"): Verus for the unbounded outcome
   fold, negative controls, trust audit, no admissions, and CI paths sensitive
   to production source changes. The existing harness-borrow proof stays green.
@@ -112,9 +113,9 @@ retained for this item; the survey below sets initial budgets.
 
 - Risk: #1143 (production runner-to-report conversion) has not landed when
   implementation starts; generated code needs its `Failed` status, optional
-  line and bypass reason. Severity: high. Likelihood: medium. Mitigation:
-  build plan lowering and the runtime bridge behind interfaces, rebase onto
-  #1143 when it lands, and adapt the bridge to its published API; if it blocks,
+  line and bypass reason. Severity: high. Likelihood: medium. Mitigation: build
+  plan lowering and the runtime bridge behind interfaces, rebase onto #1143
+  when it lands, and adapt the bridge to its published API; if it blocks,
   record the impasse on the issue.
 - Risk: `And`/`But` conjunction resolution. The runner matches steps by the
   keyword recorded on the plan, and `runner_sequence_props/controls.rs` shows
@@ -129,8 +130,8 @@ retained for this item; the survey below sets initial budgets.
   `ExecutionError` rendering, then appends the same localized context block.
   The existing `failure_context.rs` exact message assertions are the gate.
 - Risk: harness-selected run mode. A generated `ScenarioRunner::new_async`
-  body must drive the blocking runner without suspending when the harness
-  calls `run`. Severity: medium. Likelihood: medium. Mitigation: branch on
+  body must drive the blocking runner without suspending when the harness calls
+  `run`. Severity: medium. Likelihood: medium. Mitigation: branch on
   `RunMode::is_async()`; the blocking arm calls `run_scenario` with no
   `.await`; a behavioural test with a blocking harness and an async step
   asserts completion in one poll.
@@ -151,7 +152,8 @@ retained for this item; the survey below sets initial budgets.
   Installed pinned Verus 0.2026.11.02.8bf68ee and Z3 4.16.0 into the worktree
   cache; the existing harness-borrow proof verifies (43 verified, 0 errors).
 - [x] (2026-12-31 00:17Z) Drafted this ExecPlan.
-- [x] (2026-12-31 00:45Z) `EP-M1` plan scope on the builder (`ScenarioPlanBuilder::scope`,
+- [x] (2026-12-31 00:45Z) `EP-M1` plan scope on the builder
+      (`ScenarioPlanBuilder::scope`,
   `ScenarioPlan::scope`, driver resolves through `plan.scope()`) and the plan
   unit test; golden English failure-context fixtures pinned in
   `tests/common/failure_context_support.rs`; alignment read of #1143's
@@ -166,8 +168,8 @@ retained for this item; the survey below sets initial budgets.
   scope test. Runtime bridge (`context/runner_bridge.rs`) added and tested
   against the committed #1143 base (3 unit tests pass, runtime crate compiles
   cleanly with the pinned rustfmt). The bridge currently exposes
-  `FailureReporting`, `run_plan_sync`, `run_plan_async`, `run_plan_harness`
-  and `ScenarioRunMode` over #1143's `macro_plan`.
+  `FailureReporting`, `run_plan_sync`, `run_plan_async`, `run_plan_harness` and
+  `ScenarioRunMode` over #1143's `macro_plan`.
 - [x] (2026-12-31 07:30Z) `EP-M2` completed. Lowered plans are built once from
   static declarations (`macro_plan`), every scenario shape calls the runner
   through `run_plan_sync`/`run_plan_async`/`run_plan_harness`, and the
@@ -189,8 +191,8 @@ retained for this item; the survey below sets initial budgets.
   a corrupted-run negative control), `macro_differential.rs` with the
   vocabulary and policy features compares callable `#[scenario]` bindings,
   `scenarios!` suites (full and `@fast` filtered), an outline with per-row
-  tags, and blocking, awaiting and refusing custom harnesses against the
-  oracle. `runner_multi_poll.rs` and `rstest-bdd-harness-tokio`'s
+  tags, and blocking, awaiting and refusing custom harnesses against the oracle.
+  `runner_multi_poll.rs` and `rstest-bdd-harness-tokio`'s
   `multi_poll_cleanup.rs` pin multi-poll resumption and one cleanup with a
   single-poll failure control. The `cargo-mutants` run over
   `crates/rstest-bdd/src/runner/engine/` (46 mutants, scoped, in-place) is
@@ -201,13 +203,13 @@ retained for this item; the survey below sets initial budgets.
   definitions of `terminal_of`, `first_terminal_index`, `resolve_skip_policy`
   and `fold_harness_result`, called by `policy.rs::SkipPolicy::resolve` /
   `forced_failure`, the debug first-terminal check in `policy::assemble`, and
-  `ScenarioOutcome::into_harness_result`. `verus/scenario_fold/main.rs`
-  imports the kernel by `#[path]`; `spec.rs` states the contracts and the
-  inductive driver model `driver_statuses`; `model_lemmas.rs` proves the
-  first-terminal, bypassed-prefix and fold-precedence theorems; `witnesses.rs`
-  shows the classes are reachable. `make verus` -> 43 + 37 verified, 0 errors;
-  `make verus-negative` -> all 12 controls (6 per root) matched; `make
-  verus-trust-audit` -> 0 trusted items. `Makefile` registers both roots
+  `ScenarioOutcome::into_harness_result`. `verus/scenario_fold/main.rs` imports
+  the kernel by `#[path]`; `spec.rs` states the contracts and the inductive
+  driver model `driver_statuses`; `model_lemmas.rs` proves the first-terminal,
+  bypassed-prefix and fold-precedence theorems; `witnesses.rs` shows the
+  classes are reachable. `make verus` -> 43 + 37 verified, 0 errors;
+  `make verus-negative` -> all 12 controls (6 per root) matched;
+  `make verus-trust-audit` -> 0 trusted items. `Makefile` registers both roots
   (`VERUS_PROOF_FILES`), the fold controls, and the audit over both;
   `proofs.yml` filters the fold kernel; `check_verus_kernel_bridge.py` checks
   the fold root's import and the four verified contracts (25 bridge tests, 11
@@ -216,14 +218,16 @@ retained for this item; the survey below sets initial budgets.
 
 ## Surprises & discoveries
 
-- Observation: `runner_sequence_props/controls.rs::a_keyword_mismatch_resolves_to_nothing`
+- Observation:
+  `runner_sequence_props/controls.rs::a_keyword_mismatch_resolves_to_nothing`
   pins that the runner does not resolve `And` to the preceding primary keyword.
   Evidence: `make_runner_sequence_props` control file lines 157-186 at
   `1bf8d5eab`. Impact: lowered plans must carry the resolved primary keyword,
   as the macro's `resolve_keyword_tokens` already computes.
-- Observation: `runner_wire.rs::a_plan_with_no_steps_does_not_fold_to_a_clean_pass`
-  asserts an empty plan's status is `Passed` while the fold rejects it. #1143
-  changes the status to `Failed`. Impact: this test moves with #1143's rebase.
+- Observation:
+  `runner_wire.rs::a_plan_with_no_steps_does_not_fold_to_a_clean_pass` asserts
+  an empty plan's status is `Passed` while the fold rejects it. #1143 changes
+  the status to `Failed`. Impact: this test moves with #1143's rebase.
 - Observation: the pinned `rust-prover-tools` ref needs `make install-verus`
   into the worktree's `.verus` and `.cache` directories before `make verus`
   runs locally; both are untracked caches.
@@ -233,18 +237,18 @@ retained for this item; the survey below sets initial budgets.
 - Observation: #1143 has committed and pushed its branch at `7a781adce`.
   Its macro runtime still routes generated step loops through the
   `MacroStepBridge` stopgap (it assembles an outcome from generated step
-  results but keeps the generated loop, skip handler and report guard), and
-  it provides `macro_plan`, `publish_outcome_and_fold`, `finish_precondition`,
-  `MacroStepBridge`, `ScenarioPlan::scope`, `reporting::conversion::record_from`
-  and the precondition skip terminal. Impact: #1144 rebases onto it (D11) and
-  replaces the stopgap with `run_scenario`/`run_scenario_async` calls through
-  the bridge.
+  results but keeps the generated loop, skip handler and report guard), and it
+  provides `macro_plan`, `publish_outcome_and_fold`, `finish_precondition`,
+  `MacroStepBridge`, `ScenarioPlan::scope`,
+  `reporting::conversion::record_from` and the precondition skip terminal.
+  Impact: #1144 rebases onto it (D11) and replaces the stopgap with
+  `run_scenario`/`run_scenario_async` calls through the bridge.
 - Observation: #1143's `convert_skipped` records the runner's *effective*
   `allow_skipped` (`plan_allow || !fail_on_skipped`); the pre-existing skip
   tests (`skip_policy_matrix`, `row_tags`, `collector`) still assert the
   tag-derived flag. Impact: this is #1143's contract question; #1144 publishes
-  through `record_from` unchanged and does not mask the difference. Verify
-  when #1143's full test suite runs.
+  through `record_from` unchanged and does not mask the difference. Verify when
+  #1143's full test suite runs.
 
 ## Decision log
 
@@ -253,14 +257,15 @@ retained for this item; the survey below sets initial budgets.
   `drive_sync::drive`, `drive_async::drive`). Rationale: it already holds every
   decision; D23 forbids a shared poller. Date: 2026-12-31, implementing agent.
 - D2. Decision: lowering computes both the semantic keyword (primary, for
-  lookup and `StepInvocation::keyword`) and keeps the authored keyword (for
-  the failure-context step line). Rationale: the runner resolves by keyword
+  lookup and `StepInvocation::keyword`) and keeps the authored keyword (for the
+  failure-context step line). Rationale: the runner resolves by keyword
   equality and the diagnostics show what the author wrote (`And`, `*`).
 - D3. Decision: harness-selected execution branches on `RunMode::is_async()`
-  inside the generated async body: awaited arm calls `run_scenario_async(...).await`,
-  blocking arm calls `run_scenario(...)` without suspending. Rationale: keeps
-  the harness contract (`complete_without_suspending` panics on `Pending`) and
-  retains genuine async steps for `TokioHarness` and custom async harnesses.
+  inside the generated async body: awaited arm calls
+  `run_scenario_async(...).await`, blocking arm calls `run_scenario(...)`
+  without suspending. Rationale: keeps the harness contract
+  (`complete_without_suspending` panics on `Pending`) and retains genuine async
+  steps for `TokioHarness` and custom async harnesses.
 - D4. Decision: generated code reaches the runtime through a `#[doc(hidden)]`
   public re-export in `rstest-bdd` (like `__rstest_bdd_catch_unwind_future`),
   resolved by `rstest_bdd_path()`. Rationale: renamed-crate safe, no new
@@ -268,19 +273,21 @@ retained for this item; the survey below sets initial budgets.
 - D5. Decision: the macro boundary translates a returned step failure by
   stripping the runner's `scenario failed at step` prefix and reusing the
   localized `ExecutionError` rendering followed by the existing context block;
-  forced skips panic with the existing `Scenario skipped with fail_on_skipped
-  enabled` text. Rationale: #934 and #1111 messages stay byte-identical.
+  forced skips panic with the existing
+  `Scenario skipped with fail_on_skipped enabled` text. Rationale: #934 and
+  #1111 messages stay byte-identical.
 - D6. Decision: `skip_unless` rejection is routed through the runtime
   bridge and the promoted report conversion before fixture extraction, without
-  calling a runner driver or the harness. Rationale: #1143 CodeRabbit plan
-  Task 1; keeps precondition behaviour and bypass records.
+  calling a runner driver or the harness. Rationale: #1143 CodeRabbit plan Task
+  1; keeps precondition behaviour and bypass records.
 - D7. Decision: the macro bridge is designed against #1143's uncommitted
-  production API: `reporting::conversion::record_from(&ScenarioPlan, &ScenarioOutcome)`,
+  production API:
+  `reporting::conversion::record_from(&ScenarioPlan, &ScenarioOutcome)`,
   `runner::precondition_skip(plan, ScenarioScope, Option<String>)`,
   `runner::engine::{absorb, assemble, step_outcome, Terminal, SkipPolicy}`,
   `ScenarioSkip::{skip_index, is_precondition}`, `Terminal::PreconditionSkip`,
-  `FailureSite::ForcedPreconditionSkip`, and the hidden
-  `__macro_support` publisher (`publish_outcome`, `publish_outcome_and_fold`,
+  `FailureSite::ForcedPreconditionSkip`, and the hidden `__macro_support`
+  publisher (`publish_outcome`, `publish_outcome_and_fold`,
   `finish_precondition`, `scenario_plan`, `RecordIdentity`,
   `failure_context_line`). Rationale: #1143 is the prerequisite that promotes
   the conversion; #1144 must reuse it rather than duplicate it, so the bridge
@@ -288,12 +295,12 @@ retained for this item; the survey below sets initial budgets.
   2026-12-31, implementing agent.
 - D8. Decision: the bridge publishes the record through
   `reporting::conversion::record_from` unchanged and hands the runner and the
-  conversion the same plan. Rationale: #1143's conversion is the one
-  production projection and validates the plan/outcome pair; a second plan
-  would let the two disagree. The pre-existing `allow_skipped` semantics
-  question (effective permission vs tag-derived flag) is #1143's contract to
-  reconcile and is recorded as a discovery rather than masked here. Date:
-  2026-12-31, implementing agent.
+  conversion the same plan. Rationale: #1143's conversion is the one production
+  projection and validates the plan/outcome pair; a second plan would let the
+  two disagree. The pre-existing `allow_skipped` semantics question (effective
+  permission vs tag-derived flag) is #1143's contract to reconcile and is
+  recorded as a discovery rather than masked here. Date: 2026-12-31,
+  implementing agent.
 - D10. Decision: the runtime bridge lives in
   `crates/rstest-bdd/src/context/runner_bridge.rs` re-exported from
   `context::__macro_support` (the #1143 hidden seam), not in a new public
@@ -306,20 +313,21 @@ retained for this item; the survey below sets initial budgets.
   precondition skip bridge and `macro_plan` that #1143 introduces. Date:
   2026-12-31, implementing agent.
 - D12. Decision (`EP-M2` shape): the macro emits static data only. Regular
-  scenarios keep `const __RSTEST_BDD_STEPS: &[(StepKeyword, &str, Option<&str>,
-  Option<&[&[&str]]>)]` and `const __RSTEST_BDD_STEP_LINES`; outlines keep the
-  per-row const arrays plus `const __RSTEST_BDD_ALL_STEP_SOURCES`. Generated
-  code binds `__rstest_bdd_scenario_name`, `__rstest_bdd_allow_skipped` and
-  the selected case's tags, evaluates `skip_unless` before the fixture
-  prelude, builds `macro_plan` once, and calls the bridge. The guard becomes a
-  runtime `PassRecorder` (`__macro_support`) that publishes the pass record on
-  drop when `!recorded && !panicking` and, for harness bodies, only after
-  `complete`. The generated executor wrappers, `for` loop, skip extractor,
-  skip handler, deferred failure handler and `__rstest_bdd_failure_context`
-  are deleted; failure context is rendered by the bridge from
-  `FailureReporting`. Rationale: one plan per run, one runner call per shape,
-  no decision `if`/`match` in generated code. Date: 2026-12-31, implementing
-  agent.
+  scenarios keep
+  `const __RSTEST_BDD_STEPS: &[(StepKeyword, &str, Option<&str>,
+  Option<&[&[&str]]>)]`
+  and `const __RSTEST_BDD_STEP_LINES`; outlines keep the per-row const arrays
+  plus `const __RSTEST_BDD_ALL_STEP_SOURCES`. Generated code binds
+  `__rstest_bdd_scenario_name`, `__rstest_bdd_allow_skipped` and the selected
+  case's tags, evaluates `skip_unless` before the fixture prelude, builds
+  `macro_plan` once, and calls the bridge. The guard becomes a runtime
+  `PassRecorder` (`__macro_support`) that publishes the pass record on drop when
+  `!recorded && !panicking` and, for harness bodies, only after `complete`.
+  The generated executor wrappers, `for` loop, skip extractor, skip handler,
+  deferred failure handler and `__rstest_bdd_failure_context` are deleted;
+  failure context is rendered by the bridge from `FailureReporting`. Rationale:
+  one plan per run, one runner call per shape, no decision `if`/`match` in
+  generated code. Date: 2026-12-31, implementing agent.
 - D13. Decision: the failure-context step line keeps the authored keyword
   (`And`, `*`) because `ProcessedStepTokens.step_sources` already carries the
   authored keyword; the plan's `StepInvocation.keyword` carries the resolved
@@ -338,31 +346,31 @@ retained for this item; the survey below sets initial budgets.
   pass-recording contract with the runtime that owns the non-panicking pass
   rule. Date: 2026-12-31, implementing agent.
 - D16. Decision: #1143 has a local checkpoint `d7ea825aa` (route generated
-  scenario reporting through the stopgap bridge, refresh snapshots) that is
-  not yet pushed here; #1144's cutover retires the stopgap `MacroStepBridge`,
+  scenario reporting through the stopgap bridge, refresh snapshots) that is not
+  yet pushed here; #1144's cutover retires the stopgap `MacroStepBridge`,
   `scenario_plan` and `RecordIdentity`, so #1144 does not depend on that
   checkpoint. The only #1143 behaviour carried is the step-mismatch guard in
   `record_from`. Date: 2026-12-31, implementing agent.
 - D17. Decision: rebased the cutover onto the pushed #1143 head `cec0230b2`
-  (which records the plan's own `allow_skipped` permission in converted
-  records and restores precondition bypass diagnostics in
-  `context/precondition_bypassed.rs`). The cutover's `runner_bridge`
-  handles both step and precondition bypass recording in `record_bypassed`,
-  so `precondition_bypassed.rs` and its `mod` registration are deleted; the
-  stopgap `MacroStepBridge`, `publish_outcome_and_fold`, `macro_plan` and
+  (which records the plan's own `allow_skipped` permission in converted records
+  and restores precondition bypass diagnostics in
+  `context/precondition_bypassed.rs`). The cutover's `runner_bridge` handles
+  both step and precondition bypass recording in `record_bypassed`, so
+  `precondition_bypassed.rs` and its `mod` registration are deleted; the stopgap
+  `MacroStepBridge`, `publish_outcome_and_fold`, `macro_plan` and
   `failure_context_line` re-exports are gone with the cutover.
-  `skip_policy_matrix` passes on the rebased tree (10 passed, 2 ignored).
-  Date: 2026-12-31, implementing agent.
+  `skip_policy_matrix` passes on the rebased tree (10 passed, 2 ignored). Date:
+  2026-12-31, implementing agent.
 - D18. Decision: `runner::engine` no longer re-exports `Terminal`, `absorb`
-  or `step_outcome` from `runner/mod.rs`; only `SkipPolicy` and `assemble`
-  are used outside the engine, so callers that need the others name
+  or `step_outcome` from `runner/mod.rs`; only `SkipPolicy` and `assemble` are
+  used outside the engine, so callers that need the others name
   `engine::policy::*`. Rationale: the cutover removed the only external
   consumers, and an unused `pub(crate)` re-export is a warning under
   `-D warnings`. Date: 2026-12-31, implementing agent.
 - D19. Decision: `PassRecorder` is interior-mutable (`Cell<bool>`), so the
-  generated binding is not `mut` and an infallible scenario body does not
-  trip `unused_mut`. `mark_recorded` and `complete` take `&self`.
-  Date: 2026-12-31, implementing agent.
+  generated binding is not `mut` and an infallible scenario body does not trip
+  `unused_mut`. `mark_recorded` and `complete` take `&self`. Date: 2026-12-31,
+  implementing agent.
 
 ## Outcomes & retrospective
 
@@ -372,20 +380,21 @@ Pending.
 
 Before the change, `generate_scenario_code`
 (`crates/rstest-bdd-macros/src/codegen/scenario/mod.rs`) chooses between
-`assemble_regular_scenario` and `assemble_outline_scenario`
-(`outline.rs`). Both call `runtime::generate_test_tokens`
-(`runtime/mod.rs`), which builds `CodeComponents` (`runtime/components.rs`):
-a `StepDriver` (`Blocking`, `Awaited`, `HarnessSelected`) chooses
-`generate_step_executor`, `generate_async_step_executor` or
-`generate_harness_step_executor` (`runtime/generators/step.rs`), then
-`generate_step_executor_loop` or `generate_step_executor_loop_outline`
-(`step_loop.rs`, `outline.rs`), `generate_skip_extractor` (`step.rs`),
-`generate_scenario_guard` and `generate_skip_handler` (`scenario.rs`), and
-`generate_failure_context` (`failure_context.rs`). Harness scenarios go through
-`runtime/harness.rs`, which wraps the same loop in
+`assemble_regular_scenario` and `assemble_outline_scenario` (`outline.rs`).
+Both call `runtime::generate_test_tokens` (`runtime/mod.rs`), which builds
+`CodeComponents` (`runtime/components.rs`): a `StepDriver` (`Blocking`,
+`Awaited`, `HarnessSelected`) chooses `generate_step_executor`,
+`generate_async_step_executor` or `generate_harness_step_executor`
+(`runtime/generators/step.rs`), then `generate_step_executor_loop` or
+`generate_step_executor_loop_outline` (`step_loop.rs`, `outline.rs`),
+`generate_skip_extractor` (`step.rs`), `generate_scenario_guard` and
+`generate_skip_handler` (`scenario.rs`), and `generate_failure_context`
+(`failure_context.rs`). Harness scenarios go through `runtime/harness.rs`,
+which wraps the same loop in
 `ScenarioRunner::new_async(move |ctx, run_mode| async move { .. })`.
 
-Runtime pieces the macro will reuse: `crate::runner::{ScenarioPlanBuilder,
+Runtime pieces the macro will reuse:
+`crate::runner::{ScenarioPlanBuilder,
 StepInvocation, SourceLocation, run_scenario, run_scenario_async,
 ScenarioScope, ScenarioOutcome, ScenarioFailure, FailureSite}`,
 `crate::execution::{ExecutionError, StepExecutionRequest}`, `StepContext`,
@@ -395,15 +404,14 @@ Tests that pin current expansion: `runtime/tests/`, `tests/harness_body.rs`,
 `tests/assembly_snapshot.rs` and its four snapshots, `tests/runtime_split.rs`,
 `tests/failure_context.rs` + `common/failure_context_support.rs`,
 `tests/skip_policy_matrix.rs`, `tests/skip_precondition_props.rs`,
-`tests/skip_parity.rs`, `tests/runner_wire.rs`,
-`tests/runner_sequence_props*`, `tests/parser_neutral_runner.rs`,
-`tests/trybuild_macros*`.
+`tests/skip_parity.rs`, `tests/runner_wire.rs`, `tests/runner_sequence_props*`,
+`tests/parser_neutral_runner.rs`, `tests/trybuild_macros*`.
 
-Gate commands: `make check-fmt`, `make lint`, `make markdownlint`,
-`make nixie`, `make spelling`, `make public-api`, `make test`, `make verus`,
-`make verus-negative`, `make verus-trust-audit`, `make typecheck`.
-Focused: `cargo nextest run --profile local --offline -p rstest-bdd-macros`
-and `-p rstest-bdd --test <name>`.
+Gate commands: `make check-fmt`, `make lint`, `make markdownlint`, `make nixie`,
+`make spelling`, `make public-api`, `make test`, `make verus`,
+`make verus-negative`, `make verus-trust-audit`, `make typecheck`. Focused:
+`cargo nextest run --profile local --offline -p rstest-bdd-macros` and
+`-p rstest-bdd --test <name>`.
 
 ## Conformance basis
 
@@ -427,12 +435,11 @@ REQ-proof    (#1144 verification 2)            -> EP-M4        -> verus/scenario
 
 ## Verification plan
 
-Abstract model: a plan is a sequence of invocations `0..n`; each invocation
-has a deterministic result that passes with no value or one value, skips with
-an optional reason, or fails with an error. A terminal is the first skip or
-fail. The fold turns
-the executed prefix plus terminal plus the resolved skip policy into a status,
-steps, skip and failure.
+Abstract model: a plan is a sequence of invocations `0..n`; each invocation has
+a deterministic result that passes with no value or one value, skips with an
+optional reason, or fails with an error. A terminal is the first skip or fail.
+The fold turns the executed prefix plus terminal plus the resolved skip policy
+into a status, steps, skip and failure.
 
 - INV-first-terminal: only the first skip or fail stops the run; later
   invocations are `Bypassed`. Method: proptest over plans with both drivers
@@ -443,13 +450,14 @@ steps, skip and failure.
 - INV-terminal-identity: the terminal's index, message/error and source come
   from invocation `t` and are preserved unchanged by `assemble` and the fold.
   Method: proptest over generated sources + Verus.
-- INV-forced-skip: a skip fails exactly when `!allow_skipped && fail_on_skipped`.
-  Method: parameterized table (`skip_parity`), proptest, Verus.
+- INV-forced-skip: a skip fails exactly when
+  `!allow_skipped && fail_on_skipped`. Method: parameterized table
+  (`skip_parity`), proptest, Verus.
 - INV-differential: for generated plans, both drivers, and equivalent macro
   fixtures produce the same status, step statuses, action log and bypass
   records. Method: rollout-time differential test comparing a test-only
-  reference interpreter and the pre-migration macro output against the
-  migrated lowering; retained small oracle afterwards.
+  reference interpreter and the pre-migration macro output against the migrated
+  lowering; retained small oracle afterwards.
 - INV-multipoll: an `Async`-mode step that yields several times runs all polls
   and cleanup counts match. Method: behavioural test with manual poll.
 
@@ -480,8 +488,8 @@ Feature: Gherkin macros execute through the parser-neutral runner
 ### `EP-M1` Plan scope and resolved keywords
 
 Add `scope: StepScope` (default `StepScope::global()`) to `ScenarioPlanBuilder`
-and `ScenarioPlan`; make `runner/engine/drive.rs::request` use the plan's
-scope in both drivers. Keep `ScenarioPlan` construction private. Emit resolved
+and `ScenarioPlan`; make `runner/engine/drive.rs::request` use the plan's scope
+in both drivers. Keep `ScenarioPlan` construction private. Emit resolved
 primary keywords into plans; keep authored keywords for the failure context.
 Tests: `runner/tests/plan.rs` scope default and override, a step-library test
 executing a scoped plan, public API baseline update. Red: a plan with a
@@ -510,21 +518,21 @@ macro's own tests and snapshots. Acceptance: macro tests, `failure_context`,
 `runner_wire`, `skip_*`, `harness_body`, `scenario_harness`, `async_scenario`,
 `outline_*`, `row_tags_*`, `rule_background`, `step_libraries`,
 `bulk_migration_cookbook_*`, `callable_scenario`, `fallible_scenario`,
-`result_fixture`, and `step_macros_compile` pass; `cargo expand`-style
-string checks in `runtime/tests` show `run_scenario`.
+`result_fixture`, and `step_macros_compile` pass; `cargo expand`-style string
+checks in `runtime/tests` show `run_scenario`.
 
 ### `EP-M3` Differential, oracle, properties and mutation
 
 Add a test-only reference interpreter
-(`crates/rstest-bdd/tests/runner_sequence_props/oracle.rs` or a sibling
-module) computing the expected action log and outcome from a generated plan
-and per-kind results; compare with both drivers and with macro-generated
-fixtures covering regular, outline, filtered, custom harness, Tokio. Extend
-the proptest generator with value returns, fixture errors, skip policies and
-terminal positions if not already covered; keep shrunk regressions. Multi-poll
-async test with cleanup counts. Run `cargo-mutants` on
-`crates/rstest-bdd/src/runner/engine/` and record survivors with dispositions in
-the issue #1134 comment and `docs/testing-strategy.md` follow-ups.
+(`crates/rstest-bdd/tests/runner_sequence_props/oracle.rs` or a sibling module)
+computing the expected action log and outcome from a generated plan and
+per-kind results; compare with both drivers and with macro-generated fixtures
+covering regular, outline, filtered, custom harness, Tokio. Extend the proptest
+generator with value returns, fixture errors, skip policies and terminal
+positions if not already covered; keep shrunk regressions. Multi-poll async
+test with cleanup counts. Run `cargo-mutants` on
+`crates/rstest-bdd/src/runner/engine/` and record survivors with dispositions
+in the issue #1134 comment and `docs/testing-strategy.md` follow-ups.
 
 ### `EP-M4` Verus proof of the production fold
 
