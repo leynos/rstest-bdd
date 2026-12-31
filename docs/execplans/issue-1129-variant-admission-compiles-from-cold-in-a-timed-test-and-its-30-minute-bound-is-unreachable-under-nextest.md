@@ -379,6 +379,30 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
   Impact: the test now seeds the tag before its baseline hash, so it detects a
   regression in the skip rather than the directory's first appearance.
 
+- Observation: the fourteen-step e2e run on `8abd3f526` passed steps 1 to 13
+  but step 14's interrupt control failed with
+  `the stand-in compiler recorded no -vV acknowledgement within the bound` (log
+  `/tmp/variant-workflow-14step.log`). The stand-in itself is sound: a manual
+  run of `make prepare-nested-fixtures PREPARE_FLAGS=...` against the warm main
+  target accepted the scratch `[build] rustc = <stand-in>` configuration and
+  wrote `-vV` to the ack file after 9 s, blocking until terminated. In step
+  14's isolated root, however, the started preparation first builds the outer
+  test binary and runs the Nextest setup scripts before the key probe reaches
+  the stand-in, and on the contended host, that outer build took longer than
+  the 120 s acknowledgement bound. Impact: `ACK_TIMEOUT_SECONDS` now equals
+  `PREPARATION_TIMEOUT_SECONDS` (the preparation step's whole allowance), the
+  started step's output is written to a log file under the isolated root
+  instead of undrained pipes so a failed wait quotes the log tail, and four
+  unit tests pin the wait's success, exit, bound-expiry and log-tail branches.
+  The fourteen-step rerun is pending.
+
+- Observation: a bounded seeding run of `make prepare-nested-fixtures` in the
+  main worktree's target (600 s limit) was terminated without publishing a
+  record, and the shared compile queue at the time held 92-105 requests ahead
+  of a single `cargo nextest run`; the outer build in a fresh isolated root is
+  therefore expected to take many minutes on this host, which is why the
+  fourteen-step rerun needs a long foreground budget.
+
 - Observation: the issue's "30 minute bound is unreachable under nextest" is
   accurate for the old test bodies, but the preparation override already runs
   `nested_fixture_preparation$` tests first with 80 m/240 m. Moving the

@@ -156,20 +156,24 @@ class Runner:
             timeout_seconds=step_timeout_seconds(argv),
         )
 
-    def start(self, argv: list[str]) -> subprocess.Popen[str]:
+    def start(
+        self, argv: list[str], *, log_path: Path | None = None
+    ) -> subprocess.Popen[str]:
         """Start one step without waiting, for the interrupted-preparation control.
 
         Parameters
         ----------
         argv : list[str]
             The command and its arguments.
+        log_path : Path | None
+            When given, the file that receives the step's combined output.
 
         Returns
         -------
         subprocess.Popen[str]
             The running step in its own process group.
         """
-        return start_step(argv, target_dir=self.target_dir)
+        return start_step(argv, target_dir=self.target_dir, log_path=log_path)
 
     @staticmethod
     def interrupt(process: subprocess.Popen[str]) -> None:

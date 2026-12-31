@@ -23,6 +23,7 @@ from variant_admission_workflow_judgements import (
 )
 from variant_admission_workflow_step import (
     ASSERTION_CASES,
+    PREPARATION_TIMEOUT_SECONDS,
     default_nextest_argv,
     nextest_run_argv,
     pinned_build_env,
@@ -37,7 +38,11 @@ if typ.TYPE_CHECKING:
     import check_variant_admission_workflow as driver
 
 #: Bound on waiting for the stand-in compiler to acknowledge ``-vV``.
-ACK_TIMEOUT_SECONDS = 120.0
+#:
+#: The started preparation builds the outer test binary against the isolated
+#: target root before the key probe reaches the stand-in, so the bound is the
+#: preparation step's whole allowance rather than a warm-binary figure.
+ACK_TIMEOUT_SECONDS = float(PREPARATION_TIMEOUT_SECONDS)
 
 #: How often the acknowledgement file is polled.
 ACK_POLL_SECONDS = 0.05
@@ -47,6 +52,9 @@ STAND_IN_ACK_NAME = ".variant-admission-stand-in.ack"
 
 #: The stand-in compiler script's name under the scratch root.
 STAND_IN_SCRIPT_NAME = ".variant-admission-stand-in-rustc"
+
+#: The file capturing the interrupted preparation's output under the target root.
+INTERRUPTED_LOG_NAME = "variant-admission-interrupted-preparation.log"
 
 
 def _assert_no_new_reports(runner: driver.Runner, before: int, message: str) -> None:
@@ -284,10 +292,11 @@ def _require_interrupted_preparation_leaves_no_record(runner: driver.Runner) -> 
         config,
         f'[build]\nrustc = "{script.as_posix()}"\n',
     )
+    log_path = runner.target_dir / INTERRUPTED_LOG_NAME
     try:
-        process = runner.start(preparation_argv())
+        process = runner.start(preparation_argv(), log_path=log_path)
         try:
-            _await_acknowledgement(ack, process)
+            _await_acknowledgement(ack, process, log_path)
         except BaseException:
             if process.poll() is None:
                 runner.interrupt(process)
@@ -322,13 +331,7 @@ def _require_interrupted_preparation_leaves_no_record(runner: driver.Runner) -> 
 
 
 def _require_record_invalidated(record: Path) -> None:
-    """Require the preparation to have discarded the previous record.
-
-    Raises
-    ------
-    StepFailureError
-        If the record is still present when the stand-in acknowledged.
-    """
+    """Require the preparation to have discarded the previous record."""
     if record.exists():
         msg = (
             "the preparation had not invalidated the previous record when "
@@ -337,8 +340,17 @@ def _require_record_invalidated(record: Path) -> None:
         raise StepFailureError(msg)
 
 
-def _await_acknowledgement(ack: Path, process: subprocess.Popen[str]) -> None:
+def _await_acknowledgement(
+    ack: Path,
+    process: subprocess.Popen[str],
+    log_path: Path,
+    *,
+    bound: float = ACK_TIMEOUT_SECONDS,
+) -> None:
     """Wait until the stand-in acknowledges ``-vV``, or the preparation exits.
+
+    The output goes to *log_path*, not a pipe, so a failure quotes it without
+    draining a buffer the running tree might fill.
 
     Raises
     ------
@@ -346,17 +358,27 @@ def _await_acknowledgement(ack: Path, process: subprocess.Popen[str]) -> None:
         If the preparation exits before acknowledging, or the bound expires.
     """
     waited = 0.0
-    while waited < ACK_TIMEOUT_SECONDS:
+    while waited < bound:
         if ack.exists():
             return
         if process.poll() is not None:
-            stdout, stderr = process.communicate()
             msg = (
                 "the preparation exited before the stand-in acknowledged "
-                f"`-vV`: rc={process.returncode}\nstdout:\n{stdout}\nstderr:\n{stderr}"
+                f"`-vV`: rc={process.returncode}\noutput tail:\n{_log_tail(log_path)}"
             )
             raise StepFailureError(msg)
         time.sleep(ACK_POLL_SECONDS)
         waited += ACK_POLL_SECONDS
-    msg = "the stand-in compiler recorded no `-vV` acknowledgement within the bound"
+    msg = (
+        "the stand-in compiler recorded no `-vV` acknowledgement within the "
+        f"{bound:g} s bound; output tail:\n{_log_tail(log_path)}"
+    )
     raise StepFailureError(msg)
+
+
+def _log_tail(log_path: Path, limit: int = 4000) -> str:
+    """Return the last *limit* characters of *log_path*, or a missing note."""
+    try:
+        return log_path.read_text(encoding="utf-8", errors="replace")[-limit:]
+    except OSError as error:
+        return f"<no log: {error}>"

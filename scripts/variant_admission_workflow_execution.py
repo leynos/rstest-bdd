@@ -120,6 +120,7 @@ def start_step(
     *,
     target_dir: Path,
     env_overrides: dict[str, str] | None = None,
+    log_path: Path | None = None,
 ) -> subprocess.Popen[str]:
     """Start one validation command against *target_dir* without waiting.
 
@@ -136,6 +137,12 @@ def start_step(
         The isolated target root every step shares.
     env_overrides : dict[str, str] | None
         Extra environment values for the step.
+    log_path : Path | None
+        When given, the step's stdout and stderr are written to this file
+        (created if its directory is missing) instead of pipes, so a caller
+        that leaves the step running can inspect its output without reading a
+        pipe that may fill. A failure to create or open the file propagates as
+        an [`OSError`].
 
     Returns
     -------
@@ -144,6 +151,18 @@ def start_step(
         which [`prepared_fixture_tree.settle`] does.
     """
     env = _step_environment(target_dir, env_overrides)
+    if log_path is not None:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        with log_path.open("w", encoding="utf-8") as log:
+            return subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell.
+                argv,
+                cwd=REPO_ROOT,
+                env=env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                text=True,
+                start_new_session=True,
+            )
     return subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell.
         argv,
         cwd=REPO_ROOT,

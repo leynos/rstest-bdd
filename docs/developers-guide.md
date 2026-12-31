@@ -1939,17 +1939,23 @@ refuse once the configuration is restored. A failed probe and an interruption
 are different failures, so neither control stands in for the other. The
 driver's step timeout is the preparation's own 75-minute deadline plus the
 assertion steps' 30-minute bound, so a preparation that legitimately spends its
-deadline is not killed earlier by the checker than by the policy it validates.
-Its helper modules are `scripts/variant_admission_workflow_step.py` (commands,
-environment and step timeout),
-`scripts/variant_admission_workflow_execution.py` (starting steps and clearing
-inherited activation), `scripts/variant_admission_workflow_routes.py` (reader
-route tables and their judgements),
-`scripts/variant_admission_workflow_report.py` (the command-boundary report
-grammar and reader), `scripts/variant_admission_workflow_judgements.py`
-(outcome rules) and `scripts/variant_admission_workflow_records.py` (record
-guards). `RSTEST_BDD_VARIANT_ADMISSION_CMD_REPORT` is the environment variable
-the binary appends its `variant-admission-command:` lines to; the driver
+deadline is not killed earlier by the checker than by the policy it validates;
+the interruption control's wait for the stand-in's `-vV` acknowledgement uses
+that same whole-step allowance, because the started preparation builds the
+outer test binary against the isolated root before reaching the key probe, and
+its combined output is written to
+`variant-admission-interrupted-preparation.log` under the isolated root so a
+failed control quotes the log tail rather than an undrained pipe. Its helper
+modules are `scripts/variant_admission_workflow_step.py` (commands, environment
+and step timeout), `scripts/variant_admission_workflow_execution.py` (starting
+steps and clearing inherited activation),
+`scripts/variant_admission_workflow_routes.py` (reader route tables and their
+judgements), `scripts/variant_admission_workflow_report.py` (the
+command-boundary report grammar and reader),
+`scripts/variant_admission_workflow_judgements.py` (outcome rules) and
+`scripts/variant_admission_workflow_records.py` (record guards).
+`RSTEST_BDD_VARIANT_ADMISSION_CMD_REPORT` is the environment variable the
+binary appends its `variant-admission-command:` lines to; the driver
 (`scripts/variant_admission_workflow_execution.py`) sets its path and
 `scripts/prepared_fixture_step.py` owns the line grammar, so a different report
 path or grammar must change both sides and their unit tests. It is not a leg of

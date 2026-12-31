@@ -116,9 +116,14 @@ class _DriverFakeRunner:
             names = (*names, step.PREPARATION_CASE)
         return a_result(stdout=passing_lines(names))
 
-    def start(self, argv: list[str]) -> subprocess.Popen[str]:
+    def start(
+        self, argv: list[str], *, log_path: Path | None = None
+    ) -> subprocess.Popen[str]:
         """Simulate starting the preparation for the interrupt control."""
         self.seen.append(argv)
+        if log_path is not None:
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            log_path.write_text("the stand-in blocks\n", encoding="utf-8")
         # The real preparation discards the record before probing the key; the
         # stand-in compiler then acknowledges `-vV`.
         self._record_path().unlink(missing_ok=True)
