@@ -139,7 +139,9 @@ fn json_reports_failure_kind_and_terminal_coordinates() {
             .with_terminal("notes/cases.toml", 9, Some(3)),
     );
     let entry = Entry::new("notes/cases.toml", "failed scenario", Some(4));
-    let json = json::to_string(&[entry.record(failed)]).expect("JSON serialization must succeed");
+    let Ok(json) = json::to_string(&[entry.record(failed)]) else {
+        panic!("JSON serialization must succeed");
+    };
     let scenario = single_scenario(&json);
     let object = as_object(&scenario);
     assert_string(object, "status", "failed");
@@ -159,7 +161,9 @@ fn json_reports_failure_kind_and_terminal_coordinates() {
 fn json_omits_absent_failure_coordinates() {
     let failed = ScenarioStatus::Failed(FailedScenario::new(FailureKind::Other));
     let entry = Entry::new("notes/cases.toml", "empty plan", None);
-    let json = json::to_string(&[entry.record(failed)]).expect("JSON serialization must succeed");
+    let Ok(json) = json::to_string(&[entry.record(failed)]) else {
+        panic!("JSON serialization must succeed");
+    };
     let scenario = single_scenario(&json);
     assert_eq!(
         scenario.get("line"),
@@ -187,7 +191,9 @@ fn json_reports_skip_terminal_coordinates() {
         ),
     );
     let entry = Entry::new("spec/cases.toml", "pending", Some(10)).with_tags(&["@allow_skipped"]);
-    let json = json::to_string(&[entry.record(skipped)]).expect("JSON serialization must succeed");
+    let Ok(json) = json::to_string(&[entry.record(skipped)]) else {
+        panic!("JSON serialization must succeed");
+    };
     let scenario = single_scenario(&json);
     let skip = object_member(as_object(&scenario), "skip");
     assert_string(skip, "message", "maintenance");
@@ -238,7 +244,9 @@ fn junit_counts_follow_the_documented_table() {
 /// Render one record to a `JUnit` document.
 fn render_junit(entry: &Entry<'_>, status: ScenarioStatus) -> String {
     let mut output = String::new();
-    junit::write(&mut output, &[entry.record(status)]).expect("JUnit rendering must succeed");
+    if let Err(error) = junit::write(&mut output, &[entry.record(status)]) {
+        panic!("JUnit rendering must succeed: {error}");
+    }
     output
 }
 
@@ -319,17 +327,22 @@ fn registry_dump_reports_failure_fields_and_nullable_line() {
     );
     let entry = Entry::new("notes/cases.toml", "dump failed", None);
     record_scenario(entry.record(failed));
-    let dump = dump_registry().expect("registry dump must serialize");
+    let Ok(dump) = dump_registry() else {
+        panic!("registry dump must serialize");
+    };
     let _ = reporting::drain();
-    let parsed: Value = serde_json::from_str(&dump).expect("registry dump must parse");
-    let scenarios = parsed
-        .get("scenarios")
-        .and_then(Value::as_array)
-        .expect("scenarios array must exist");
-    let dumped = scenarios
+    let Ok(parsed) = serde_json::from_str::<Value>(&dump) else {
+        panic!("registry dump must parse");
+    };
+    let Some(scenarios) = parsed.get("scenarios").and_then(Value::as_array) else {
+        panic!("scenarios array must exist");
+    };
+    let Some(dumped) = scenarios
         .iter()
         .find(|entry| entry.get("scenario_name") == Some(&Value::String("dump failed".into())))
-        .expect("the failed scenario must be dumped");
+    else {
+        panic!("the failed scenario must be dumped");
+    };
     let Some(object) = dumped.as_object() else {
         panic!("a dumped scenario must be a JSON object: {dumped}");
     };

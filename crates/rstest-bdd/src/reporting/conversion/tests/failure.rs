@@ -229,6 +229,28 @@ fn a_forced_precondition_skip_failure_converts_without_a_terminal() {
     assert_eq!(details.terminal_path(), None);
 }
 
+/// The outcome a forced-skip failure is built over: a failed status over one
+/// skipped step, whose failure is the forced fold of `skip`.
+fn forced_skip_failure_outcome(
+    plan: &crate::runner::ScenarioPlan,
+    skip: ScenarioSkip,
+) -> ScenarioOutcome {
+    ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: RunnerStatus::Failed,
+        steps: vec![StepOutcome::skipped(
+            0,
+            &crate::runner::test_invocation(StepKeyword::Given, "a calculator", None),
+            None,
+        )],
+        skip: None,
+        failure: Some(ScenarioFailure::forced_skip(
+            ScenarioIdentity::of(plan),
+            skip,
+        )),
+        scenario: ScenarioIdentity::of(plan),
+    })
+}
+
 /// A plan that permits skipping cannot produce a forced-skip failure.
 #[test]
 fn a_forced_skip_failure_under_a_permissive_plan_is_rejected() {
@@ -244,20 +266,7 @@ fn a_forced_skip_failure_under_a_permissive_plan_is_rejected() {
             forced_failure: true,
         },
     );
-    let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
-        status: RunnerStatus::Failed,
-        steps: vec![StepOutcome::skipped(
-            0,
-            &crate::runner::test_invocation(StepKeyword::Given, "a calculator", None),
-            None,
-        )],
-        skip: None,
-        failure: Some(ScenarioFailure::forced_skip(
-            ScenarioIdentity::of(&plan),
-            skip,
-        )),
-        scenario: ScenarioIdentity::of(&plan),
-    });
+    let outcome = forced_skip_failure_outcome(&plan, skip);
 
     assert!(
         matches!(
@@ -320,7 +329,8 @@ fn a_failing_step_index_outside_the_plan_is_rejected() {
     );
 }
 
-/// A passing outcome carrying a skip payload is rejected as inconsistent.
+/// An outcome whose status and payload contradict each other is rejected as
+/// inconsistent rather than converted.
 #[test]
 fn a_pass_with_a_skip_payload_is_rejected() {
     let plan = one_step_plan(false);

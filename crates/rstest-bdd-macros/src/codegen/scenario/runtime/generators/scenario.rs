@@ -33,13 +33,15 @@ pub(in crate::codegen::scenario::runtime) fn generate_scenario_guard_instance(
     quote! {
         let __rstest_bdd_tags = #tags_expr;
         let __rstest_bdd_scenario_plan = #path::__macro_support::macro_plan(
-            __rstest_bdd_scenario_name,
-            __RSTEST_BDD_FEATURE_PATH,
-            __RSTEST_BDD_SCENARIO_LINE,
-            __RSTEST_BDD_STEP_SCOPE,
-            &__rstest_bdd_tags,
-            __rstest_bdd_allow_skipped,
-            &__rstest_bdd_steps,
+            #path::__macro_support::MacroPlanSpec {
+                scenario_name: __rstest_bdd_scenario_name,
+                feature_path: __RSTEST_BDD_FEATURE_PATH,
+                scenario_line: __RSTEST_BDD_SCENARIO_LINE,
+                scope: __RSTEST_BDD_STEP_SCOPE,
+                tags: &__rstest_bdd_tags,
+                allow_skipped: __rstest_bdd_allow_skipped,
+                steps: &__rstest_bdd_steps,
+            },
         );
         let mut __rstest_bdd_scenario_guard = __RstestBddScenarioReportGuard::new(
             __rstest_bdd_scenario_plan,
@@ -128,12 +130,17 @@ fn guard_variant(pass_recording: PassRecording) -> GuardVariant {
 
 /// Generates the guard struct and its inherent implementation.
 fn guard_definition(path: &TokenStream2, variant: &GuardVariant) -> TokenStream2 {
-    let GuardVariant {
-        completed_field,
-        completed_init,
-        complete_method,
-        ..
-    } = variant;
+    let struct_def = guard_struct(path, variant);
+    let impl_def = guard_impl(path, variant);
+    quote! {
+        #struct_def
+        #impl_def
+    }
+}
+
+/// Generates the guard's struct declaration.
+fn guard_struct(path: &TokenStream2, variant: &GuardVariant) -> TokenStream2 {
+    let completed_field = &variant.completed_field;
     quote! {
         struct __RstestBddScenarioReportGuard {
             recorded: bool,
@@ -142,7 +149,26 @@ fn guard_definition(path: &TokenStream2, variant: &GuardVariant) -> TokenStream2
             tags: #path::reporting::ScenarioTags,
             bridge: ::core::option::Option<#path::__macro_support::MacroStepBridge>,
         }
+    }
+}
 
+/// Generates the guard's inherent implementation.
+fn guard_impl(path: &TokenStream2, variant: &GuardVariant) -> TokenStream2 {
+    let core = guard_core_impl(path, &variant.completed_init, &variant.complete_method);
+    let access = guard_access_impl(path);
+    quote! {
+        #core
+        #access
+    }
+}
+
+/// Generates the guard's construction and step-recording methods.
+fn guard_core_impl(
+    path: &TokenStream2,
+    completed_init: &TokenStream2,
+    complete_method: &TokenStream2,
+) -> TokenStream2 {
+    quote! {
         impl __RstestBddScenarioReportGuard {
             fn new(
                 plan: #path::runner::ScenarioPlan,
@@ -170,11 +196,7 @@ fn guard_definition(path: &TokenStream2, variant: &GuardVariant) -> TokenStream2
                 >,
                 ctx: &mut #path::StepContext<'_>,
             ) {
-                let plan = self.plan.clone();
-                let bridge = self.bridge.get_or_insert_with(|| {
-                    #path::__macro_support::MacroStepBridge::new(plan)
-                });
-                bridge.record_step(index, result, |value| {
+                self.bridge_mut().record_step(index, result, |value| {
                     ctx.insert_step_return(value).into()
                 });
             }
@@ -184,13 +206,18 @@ fn guard_definition(path: &TokenStream2, variant: &GuardVariant) -> TokenStream2
                 index: ::core::option::Option<usize>,
                 message: ::core::option::Option<::std::string::String>,
             ) {
-                let plan = self.plan.clone();
-                let bridge = self.bridge.get_or_insert_with(|| {
-                    #path::__macro_support::MacroStepBridge::new(plan)
-                });
-                bridge.mark_skipped(index.unwrap_or(0), message);
+                self.bridge_mut().mark_skipped(index.unwrap_or(0), message);
             }
 
+            #complete_method
+        }
+    }
+}
+
+/// Generates the guard's bridge and plan accessors.
+fn guard_access_impl(path: &TokenStream2) -> TokenStream2 {
+    quote! {
+        impl __RstestBddScenarioReportGuard {
             fn finish_bypassed(&mut self) {
                 if let ::core::option::Option::Some(bridge) = self.bridge.as_mut() {
                     bridge.finish_bypassed();
@@ -215,14 +242,19 @@ fn guard_definition(path: &TokenStream2, variant: &GuardVariant) -> TokenStream2
                 self.tags.as_ref()
             }
 
+            fn bridge_mut(&mut self) -> &mut #path::__macro_support::MacroStepBridge {
+                let plan = self.plan.clone();
+                self.bridge.get_or_insert_with(|| {
+                    #path::__macro_support::MacroStepBridge::new(plan)
+                })
+            }
+
             fn take_bridge(&mut self) -> #path::__macro_support::MacroStepBridge {
                 let plan = self.plan.clone();
                 self.bridge.take().unwrap_or_else(|| {
                     #path::__macro_support::MacroStepBridge::new(plan)
                 })
             }
-
-            #complete_method
         }
     }
 }

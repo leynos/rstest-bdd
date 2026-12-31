@@ -186,15 +186,18 @@ impl SkipPolicy {
         }
     }
 
-    /// The permission and the forced-failure flag, for `ScenarioSkip`.
+    /// The permission and the forced-failure flag, as the record `ScenarioSkip`
+    /// carries.
     ///
-    /// Returned as a pair rather than as two accessors so the record cannot be
-    /// built with one of them and then the other read from a different policy:
-    /// the two are a property of one resolved run, and a caller that asked for
-    /// them separately could interleave another resolve between the two.
+    /// The constructors are the only way to carry the pair together, so a
+    /// caller cannot build a skip record whose two flags came from different
+    /// resolves.
     #[must_use]
-    pub(crate) const fn record(self) -> (bool, bool) {
-        (self.allow_skipped(), self.forced_failure())
+    pub(crate) const fn into_record(self) -> SkipPolicyRecord {
+        SkipPolicyRecord {
+            allow_skipped: self.allow_skipped(),
+            forced_failure: self.forced_failure(),
+        }
     }
 
     /// Resolve the policy for `plan`, applying the current `fail_on_skipped`.
@@ -292,13 +295,10 @@ pub(crate) fn assemble(
     scenario: ScenarioIdentity,
 ) -> ScenarioOutcome {
     match terminal {
-        None if details.is_empty() => ScenarioOutcome::new(ScenarioOutcomeParts {
-            status: ScenarioStatus::Failed,
-            steps: details,
-            skip: None,
-            failure: Some(ScenarioFailure::empty_plan(scenario.clone())),
-            scenario,
-        }),
+        None if details.is_empty() => {
+            let failure = ScenarioFailure::empty_plan(scenario.clone());
+            assemble_terminated(details, scenario, Termination::Fail(failure))
+        }
         None => ScenarioOutcome::new(ScenarioOutcomeParts {
             status: ScenarioStatus::Passed,
             steps: details,
@@ -307,43 +307,17 @@ pub(crate) fn assemble(
             scenario,
         }),
         Some(Terminal::PreconditionSkip { message }) => {
-            let (allow_skipped, forced_failure) = policy.record();
-            let skip = ScenarioSkip::precondition(
-                message,
-                SkipPolicyRecord {
-                    allow_skipped,
-                    forced_failure,
-                },
-            );
-            ScenarioOutcome::new(ScenarioOutcomeParts {
-                status: ScenarioStatus::Skipped,
-                steps: details,
-                skip: Some(skip),
-                failure: None,
-                scenario,
-            })
+            let skip = ScenarioSkip::precondition(message, policy.into_record());
+            assemble_terminated(details, scenario, Termination::Skip(skip))
         }
         Some(Terminal::Skip {
             index,
             message,
             source,
         }) => {
-            let (allow_skipped, forced_failure) = policy.record();
-            let skip = ScenarioSkip::new(
-                index,
-                SkipRecord { message, source },
-                SkipPolicyRecord {
-                    allow_skipped,
-                    forced_failure,
-                },
-            );
-            ScenarioOutcome::new(ScenarioOutcomeParts {
-                status: ScenarioStatus::Skipped,
-                steps: details,
-                skip: Some(skip),
-                failure: None,
-                scenario,
-            })
+            let skip =
+                ScenarioSkip::new(index, SkipRecord { message, source }, policy.into_record());
+            assemble_terminated(details, scenario, Termination::Skip(skip))
         }
         Some(Terminal::Fail {
             index,
@@ -351,13 +325,34 @@ pub(crate) fn assemble(
             source,
         }) => {
             let failure = ScenarioFailure::step(scenario.clone(), index, error, source);
-            ScenarioOutcome::new(ScenarioOutcomeParts {
-                status: ScenarioStatus::Failed,
-                steps: details,
-                skip: None,
-                failure: Some(failure),
-                scenario,
-            })
+            assemble_terminated(details, scenario, Termination::Fail(failure))
         }
     }
+}
+
+/// The terminal payload a stopped run contributes to its outcome.
+enum Termination {
+    /// The run skipped; policy decides whether that fails the suite.
+    Skip(ScenarioSkip),
+    /// The run failed, for the recorded reason.
+    Fail(ScenarioFailure),
+}
+
+/// Assemble the outcome of a run stopped by a skip or a failure.
+fn assemble_terminated(
+    details: Vec<StepOutcome>,
+    scenario: ScenarioIdentity,
+    termination: Termination,
+) -> ScenarioOutcome {
+    let (status, skip, failure) = match termination {
+        Termination::Skip(skip) => (ScenarioStatus::Skipped, Some(skip), None),
+        Termination::Fail(failure) => (ScenarioStatus::Failed, None, Some(failure)),
+    };
+    ScenarioOutcome::new(ScenarioOutcomeParts {
+        status,
+        steps: details,
+        skip,
+        failure,
+        scenario,
+    })
 }

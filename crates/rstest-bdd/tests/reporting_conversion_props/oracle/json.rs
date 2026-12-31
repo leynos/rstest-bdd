@@ -8,7 +8,7 @@
 use rstest_bdd::reporting::{ScenarioRecord, json};
 use serde_json::Value;
 
-use super::{Oracle, RecordStatus};
+use super::{FailedCause, Oracle, RecordStatus};
 
 impl Oracle {
     /// Assert the JSON document for one record matches the oracle.
@@ -32,6 +32,25 @@ impl Oracle {
 
     /// Assert one parsed JSON scenario object against the oracle.
     pub(crate) fn assert_json_value(&self, scenario: &Value) {
+        self.assert_json_identity(scenario);
+        let expected_label = match self.status {
+            RecordStatus::Passed => "passed",
+            RecordStatus::Skipped { .. } => "skipped",
+            RecordStatus::Failed(_) => "failed",
+        };
+        assert_eq!(
+            scenario.get("status").and_then(Value::as_str),
+            Some(expected_label),
+        );
+        match self.status {
+            RecordStatus::Passed => assert_json_pass(scenario),
+            RecordStatus::Skipped { forced } => self.assert_json_skip(scenario, forced),
+            RecordStatus::Failed(cause) => self.assert_json_failure(scenario, cause),
+        }
+    }
+
+    /// Assert the identity fields every JSON scenario object carries.
+    fn assert_json_identity(&self, scenario: &Value) {
         assert_eq!(
             scenario.get("scenario_name").and_then(Value::as_str),
             Some(self.name.as_str()),
@@ -55,73 +74,68 @@ impl Oracle {
             tags.iter().filter_map(Value::as_str).collect::<Vec<_>>(),
             self.tags.iter().map(String::as_str).collect::<Vec<_>>(),
         );
-        let expected_label = match self.status {
-            RecordStatus::Passed => "passed",
-            RecordStatus::Skipped { .. } => "skipped",
-            RecordStatus::Failed(_) => "failed",
+    }
+
+    /// Assert the skip object of a skipped JSON scenario.
+    fn assert_json_skip(&self, scenario: &Value, forced: bool) {
+        let Some(skip) = scenario.get("skip").and_then(Value::as_object) else {
+            panic!("skip object missing: {scenario}");
         };
         assert_eq!(
-            scenario.get("status").and_then(Value::as_str),
-            Some(expected_label),
+            skip.get("message"),
+            Some(&self.skip_message.clone().map_or(Value::Null, Value::String)),
+            "the skip message must be preserved",
         );
-        match self.status {
-            RecordStatus::Passed => {
-                assert!(
-                    scenario.get("skip").is_none(),
-                    "a pass has no skip: {scenario}",
-                );
-                assert!(
-                    scenario.get("failure").is_none(),
-                    "a pass has no failure: {scenario}",
-                );
-            }
-            RecordStatus::Skipped { forced } => {
-                let Some(skip) = scenario.get("skip").and_then(Value::as_object) else {
-                    panic!("skip object missing: {scenario}");
-                };
-                assert_eq!(
-                    skip.get("message"),
-                    Some(&self.skip_message.clone().map_or(Value::Null, Value::String)),
-                    "the skip message must be preserved",
-                );
-                assert_eq!(
-                    skip.get("allow_skipped").and_then(Value::as_bool),
-                    Some(self.allow_skipped),
-                    "the JSON skip must carry the plan's own permission",
-                );
-                assert_eq!(
-                    skip.get("forced_failure").and_then(Value::as_bool),
-                    Some(forced),
-                );
-                assert_terminal_fields(skip, self.terminal.as_ref(), "skip", scenario);
-                if forced {
-                    assert!(
-                        scenario.get("failure").is_none(),
-                        "a skipped record carries no failure object: {scenario}",
-                    );
-                }
-            }
-            RecordStatus::Failed(cause) => {
-                let Some(failure) = scenario.get("failure").and_then(Value::as_object) else {
-                    panic!("failure object missing: {scenario}");
-                };
-                let Some(kind) = self.failure_kind() else {
-                    panic!("missing kind for {cause:?}");
-                };
-                let expected_kind = Self::wire_label(kind);
-                assert_eq!(
-                    failure.get("kind").and_then(Value::as_str),
-                    Some(expected_kind),
-                    "failure kind label must match the oracle",
-                );
-                assert_terminal_fields(failure, self.terminal.as_ref(), "failure", scenario);
-                assert!(
-                    scenario.get("skip").is_none(),
-                    "a failure carries no skip object: {scenario}",
-                );
-            }
+        assert_eq!(
+            skip.get("allow_skipped").and_then(Value::as_bool),
+            Some(self.allow_skipped),
+            "the JSON skip must carry the plan's own permission",
+        );
+        assert_eq!(
+            skip.get("forced_failure").and_then(Value::as_bool),
+            Some(forced),
+        );
+        assert_terminal_fields(skip, self.terminal.as_ref(), "skip", scenario);
+        if forced {
+            assert!(
+                scenario.get("failure").is_none(),
+                "a skipped record carries no failure object: {scenario}",
+            );
         }
     }
+
+    /// Assert the failure object of a failed JSON scenario.
+    fn assert_json_failure(&self, scenario: &Value, cause: FailedCause) {
+        let Some(failure) = scenario.get("failure").and_then(Value::as_object) else {
+            panic!("failure object missing: {scenario}");
+        };
+        let Some(kind) = self.failure_kind() else {
+            panic!("missing kind for {cause:?}");
+        };
+        let expected_kind = Self::wire_label(kind);
+        assert_eq!(
+            failure.get("kind").and_then(Value::as_str),
+            Some(expected_kind),
+            "failure kind label must match the oracle",
+        );
+        assert_terminal_fields(failure, self.terminal.as_ref(), "failure", scenario);
+        assert!(
+            scenario.get("skip").is_none(),
+            "a failure carries no skip object: {scenario}",
+        );
+    }
+}
+
+/// Assert that a passing JSON scenario carries neither a skip nor a failure.
+fn assert_json_pass(scenario: &Value) {
+    assert!(
+        scenario.get("skip").is_none(),
+        "a pass has no skip: {scenario}",
+    );
+    assert!(
+        scenario.get("failure").is_none(),
+        "a pass has no failure: {scenario}",
+    );
 }
 
 /// Assert optional terminal fields on a JSON object, present only when known.
