@@ -5,8 +5,7 @@ This ExecPlan is a living document. The sections `Constraints`,
 `Outcomes and retrospective`, `Conformance basis`, and `Verification plan`
 must be kept up to date as work proceeds.
 
-Status: IN PROGRESS (implementation complete; awaiting gate completion and
-draft PR)
+Status: COMPLETE (draft PR #1161)
 
 Branch:
 `issue-1140-use-one-escape-aware-examples-cell-scanner-for-compiler-diagnostics-and-editor-ranges`
@@ -99,11 +98,15 @@ model.
       `--workspace --all-targets --all-features` finished cleanly. Markdown
       lint, spelling, nixie, script contract tests, Verus main and N6, and the
       bridge check pass.
+- [x] (2026-12-31) Opened draft PR
+      <https://github.com/leynos/rstest-bdd/pull/1161> against
+      `issue-1012-support-block-local-headers-in-scenario-outline-examples`.
 - [ ] (pending) `make test` full run (cargo-bdd CLI tests are environment-
       sensitive on a contended host: preparation stamps race across concurrent
       sessions; the failures observed were `owned packages that contributed no
       recorded artefact` and nested build-lock diagnostics, not this change),
-      `make public-api` (times out on the shared rustdoc queue), and draft PR.
+      `make public-api` (times out on the shared rustdoc queue); draft PR #1161
+      opened against PR #1110's branch.
 
 ### Mutation-testing evidence
 
