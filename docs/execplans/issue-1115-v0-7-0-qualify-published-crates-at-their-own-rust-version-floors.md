@@ -30,7 +30,7 @@ graph exposes as floor violations.
 Success is observable when:
 
 - `make release-qualify` packages the v0.7.0 release train once, inspects every
-  archive's normalised manifest, and builds fresh resolver-2 consumers at the
+  archive's normalized manifest, and builds fresh resolver-2 consumers at the
   declared floors, writing a digest-bound report.
 - `make release-publish` refuses to upload unless that report matches the
   archives about to be sent, byte for byte.
@@ -94,9 +94,9 @@ Key files:
   excluded.
 - `Makefile` — `stage-published-gpui-e2e` packages the eight archives into
   `target/published-gpui-e2e-package/package/*.crate`;
-  `check-published-workspace-dependencies` reads their normalised manifests;
+  `check-published-workspace-dependencies` reads their normalized manifests;
   `publish-check` runs the lading dry run.
-- `scripts/check_published_workspace_dependencies.py` — existing normalised
+- `scripts/check_published_workspace_dependencies.py` — existing normalized
   manifest reader.
 - `.github/workflows/ci.yml` — `msrv` job (lines 1385-1457) runs
   `cargo +1.88.0 check --locked --workspace --exclude cargo-bdd --lib --bins`
@@ -124,7 +124,7 @@ External references:
 ## Facts established by prototyping (2026-12-30)
 
 Candidate archives were staged with `make stage-published-gpui-e2e` and
-inspected. Normalised manifests declare `rust-version = "1.88"` for the seven
+inspected. Normalized manifests declare `rust-version = "1.88"` for the seven
 library/adapter crates and `1.89` for `cargo-bdd`.
 
 Fresh resolver-2 (`resolver = "2"`, `incompatible-rust-versions = "allow"`)
@@ -170,20 +170,27 @@ here.
 ### Milestone 0 — ExecPlan and floor fixes
 
 1. Write this ExecPlan.
-2. Bound `cargo-platform`: add
-   `cargo-platform = { version = ">=0.3.0, <0.3.3" }` (a caret range with an
-   upper bound is allowed by the dependency policy only where required; or use a
-   `0.3.2`-equivalent range). Because Cargo takes the tightest intersection of
-   all requirements on a package, a direct bounded requirement in the crates
-   that pull `cargo_metadata` (`rstest-bdd-harness` behind `test-support`, and
-   `cargo-bdd`) constrains a fresh resolver-2 graph. Verify this with a
-   resolver-2 probe.
-3. Bound `uuid` for the GPUI adapter: add
-   `uuid = { version = ">=1.1.2, <1.27" }` with `default-features = false` to
-   `rstest-bdd-harness-gpui`, matching the features `gpui` itself enables.
-   Verify the resolver-2 GPUI probe selects `uuid 1.26.1` and no active
-   dependency exceeds 1.88.
-4. Regenerate `Cargo.lock` and confirm the locked MSRV checks still pass.
+2. Bound `cargo-platform` in `[workspace.dependencies]` as
+   `cargo-platform = "^0.3.0, <0.3.3"` and `uuid` as `uuid = "^1.1.2, <1.27"`.
+   The caret requirement keeps the repository's dependency policy, and the
+   upper bound is what stops Cargo selecting a release whose floor exceeds the
+   shipped `rust-version`. A probe showed that an optional requirement in a
+   non-root path dependency does not constrain a consumer's resolution unless
+   its feature is enabled, and that a normal requirement adds a compiled edge.
+   Each crate that pulls the offending transitive dependency therefore names a
+   never-active target dependency, `[target.'cfg(any())'.dependencies]`, which
+   adds a resolution requirement but no compiled edge and no unused-dependency
+   warning:
+   - `rstest-bdd-harness`: `cargo-platform` (needed when `test-support` pulls
+     `cargo_metadata`).
+   - `cargo-bdd`: `cargo-platform` (needed for the CLI's 1.89 floor).
+   - `rstest-bdd-harness-gpui`: `uuid` (needed for the crates.io `gpui 0.2.2`
+     graph).
+   Confirmed the normalized package manifests retain the target requirement and
+   that the active trees select `cargo-platform 0.3.2` and `uuid 1.26.1`.
+3. Regenerate `Cargo.lock` (`cargo metadata --format-version 1` online) and
+   confirm the locked metadata still resolves. The locked MSRV checks run in CI
+   and through the release gate.
 
 ### Milestone 1 — Release candidate preparation and archive inspection
 
@@ -192,7 +199,7 @@ Add a script package under `scripts/release/`:
 - `freshenv` / `rc_release_train.py` — read the release train from
   `lading.toml`, package the eight crates into a retained candidate directory
   (reusing the existing `stage-published-gpui-e2e` recipe or a release-specific
-  target), inspect each archive's normalised `Cargo.toml`, and write a
+  target), inspect each archive's normalized `Cargo.toml`, and write a
   candidate manifest with package, version, effective `rust-version`, SHA-256,
   and the release order.
 - Reuse `scripts/check_published_workspace_dependencies.py` for internal lower
@@ -314,7 +321,10 @@ Obligations:
 - [x] (2026-12-30) Prototyped resolver-2 candidates; recorded the three floor
       violations above.
 - [x] (2026-12-30) Branch renamed, session titled, issue comment posted.
-- [ ] Milestone 0: floor fixes and lock refresh.
+- [x] (2026-12-31) Milestone 0: bound `cargo-platform` and `uuid` through
+      never-active target dependencies, refreshed `Cargo.lock`, confirmed the
+      normalized package manifests carry the bounds and the active trees select
+      `cargo-platform 0.3.2` and `uuid 1.26.1`.
 - [ ] Milestone 1: release candidate preparation and inspection.
 - [ ] Milestone 2: fresh consumer runner and case matrix.
 - [ ] Milestone 3: admission, guarded upload, registry verification.
@@ -339,11 +349,20 @@ Obligations:
   the shared gate is not ready, and this release needs a CLI binary lane and a
   GPUI adapter lane that the shared library-only action does not cover.
 - D-2: Fix floor violations with bounded shipped requirements
-  (`cargo-platform >=0.3.0, <0.3.3`, `uuid >=1.1.2, <1.27`) rather than a
+  (`cargo-platform = "^0.3.0, <0.3.3"`, `uuid = "^1.1.2, <1.27"`) declared in
+  `[workspace.dependencies]` and applied by each affected crate as a
+  never-active `[target.'cfg(any())'.dependencies]` requirement, rather than a
   lockfile pin or a floor raise. Rationale: Cargo intersects requirements, so a
-  bounded direct requirement constrains a fresh resolver-2 consumer.
+  bounded requirement constrains a fresh resolver-2 consumer; a probe showed
+  optional requirements in a non-root path dependency do not constrain unless
+  enabled, and a normal requirement would add an unused compiled edge.
 - D-3: Judge active normal/build edges for the floor, recording the full
   resolved graph for diagnostics.
+- D-4: Rejected downgrading `cargo_metadata` to 0.21 for the `cargo-platform`
+  bound. The 0.21 API differs only in a couple of re-exports, but the CLI and
+  harness already depend on 0.23 elsewhere, and the never-active target
+  requirement fixes the transitive range without changing the direct API
+  version.
 
 ## Conformance basis
 
@@ -357,3 +376,10 @@ Obligations:
 ## Outcomes & retrospective
 
 Not yet complete.
+
+## Revision note
+
+- 2026-12-31: Milestone 0 recorded the actual bound spelling
+  (`^0.3.0, <0.3.3`, `^1.1.2, <1.27`) and the never-active target-dependency
+  mechanism, plus the decision not to downgrade `cargo_metadata`. Remaining
+  milestones are unchanged.

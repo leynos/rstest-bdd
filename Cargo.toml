@@ -62,6 +62,13 @@ serial_test = "4"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 cargo_metadata = "0.23"
+# `cargo_metadata` accepts any `cargo-platform` from 0.3.0; 0.3.3 raises its
+# floor to Rust 1.91. `gpui 0.2.2` accepts `uuid` from 1.1.2; 1.27 raises its
+# floor to Rust 1.89. Each is named as a never-active target dependency by the
+# crate that pulls it, so a fresh resolver-2 consumer selects a release the
+# declared floor builds without the crate compiling either as a direct edge.
+cargo-platform = "^0.3.0, <0.3.3"
+uuid = "^1.1.2, <1.27"
 eyre = "0.6"
 ctor = "1.0.13"
 newt-hype = "0.2.0"

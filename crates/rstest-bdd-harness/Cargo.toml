@@ -68,6 +68,14 @@ rustix = "1.1"
 # passed to the API, so no path is reopened ambiently.
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 
+# `cargo_metadata` accepts any `cargo-platform` from 0.3.0, and 0.3.3 raises its
+# floor to Rust 1.91. The requirement below is never active, so it adds no
+# compiled edge, but Cargo applies it to resolution: a fresh consumer that
+# enables `test-support` resolves `cargo-platform` 0.3.2 instead of a release
+# the declared 1.88 floor refuses to build.
+[target.'cfg(any())'.dependencies]
+cargo-platform.workspace = true
+
 [dev-dependencies]
 # Self dev-dependency so this crate's own test targets always see the
 # `testing`-gated helpers (notably `FailingHarness`) without relying on the

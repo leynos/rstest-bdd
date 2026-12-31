@@ -27,6 +27,13 @@ rstest-bdd-harness = { workspace = true, features = ["localization"] }
 rstest-bdd-patterns.workspace = true
 tracing.workspace = true
 
+# `gpui 0.2.2` accepts any `uuid` from 1.1.2, and uuid 1.27 raises its floor to
+# Rust 1.89, above this crate's declared 1.88. The never-active target
+# requirement adds no compiled edge but constrains a fresh resolver-2 consumer
+# of the adapter to a `uuid` release the declared floor builds.
+[target.'cfg(any())'.dependencies]
+uuid.workspace = true
+
 [dev-dependencies]
 rstest.workspace = true
 rstest-bdd-test-macros.workspace = true
