@@ -31,6 +31,8 @@ WORKFLOW = REPO_ROOT / ".github/workflows/proofs.yml"
 PROOF_ROOT = "verus/harness_borrow/main.rs"
 DOCSTRING_PROOF_ROOT = "verus/docstring_location/main.rs"
 EXTRA_PROOF_ROOT = "verus/source_admission/main.rs"
+OUTLINE_PROOF_ROOT = "verus/outline_substitution/main.rs"
+PROOF_ROOT_FILES = [PROOF_ROOT, DOCSTRING_PROOF_ROOT, EXTRA_PROOF_ROOT, OUTLINE_PROOF_ROOT]
 
 
 # Make hands recipe words to its recipe shell, which on MinGW/MSYS is a POSIX
@@ -56,12 +58,7 @@ EXPECTED_VERUS_ARGUMENTS: list[tuple[str, ...]] = [
         ".",
         "--z3",
         "pinned",
-        "--proof-file",
-        PROOF_ROOT,
-        "--proof-file",
-        DOCSTRING_PROOF_ROOT,
-        "--proof-file",
-        EXTRA_PROOF_ROOT,
+        *[argument for root in PROOF_ROOT_FILES for argument in ("--proof-file", root)],
     )
 ]
 
@@ -201,6 +198,12 @@ def test_pin_files_are_well_formed() -> None:
     sums = SUMS_FILE.read_text(encoding="utf-8")
     assert f"verus-{version}-x86-linux.zip" in sums, sums
     assert re.search(r"^[0-9a-f]{64}\s", sums, flags=re.MULTILINE), sums
+
+
+def test_verus_runs_every_registered_proof_root() -> None:
+    """The proof target registers the outline root beside the kernel."""
+    roots = make_variable_with_continuations("VERUS_PROOF_FILES").split()
+    assert roots == PROOF_ROOT_FILES, roots
 
 
 def test_verus_runs_the_registered_proof(tmp_path: Path) -> None:

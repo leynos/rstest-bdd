@@ -5283,6 +5283,41 @@ zero trusted items. It refuses wildcard imports, so the proof imports each
 `external_type_specification`, which the audit treats as trust. The bridge
 scripts check the two branches and the docstring contracts mechanically.
 
+### Scenario Outline substitution proof
+
+The single Scenario Outline substitution kernel in
+`crates/rstest-bdd-macros/src/parsing/outline_substitution/kernel.rs` and its
+child `kernel/fill.rs` is verified by the second registered proof root,
+`verus/outline_substitution/main.rs`, which imports the kernel with `#[path]`.
+`VERUS_PROOF_FILES` in the Makefile lists both roots, and `make verus` passes
+each to `prover-tools verus run` as a repeated `--proof-file`.
+
+- `verus/outline_substitution/spec.rs` defines the ordered-splice model:
+  `well_formed` (each reference in bounds, on UTF-8 character boundaries, and
+  ordered after the previous end; each header index inside the declared
+  columns), `prefix_out`/`full_out` (each original gap copied once, each
+  reference replaced by its owning cell's encoded contents), and
+  `accepted_len` (template length minus replaced tokens plus inserted cells).
+- `verus/outline_substitution/lemmas.rs` proves the boundary-shift, step, tail,
+  and length lemmas the kernel body cites.
+- `verus/outline_substitution/witnesses.rs` instantiates the model on concrete
+  templates: empty, literal-only with an unknown angle token, one reference,
+  adjacent references with a zero-length gap, and a multibyte character before
+  a reference.
+- `verus/outline_substitution/negative/` holds two seeded controls. The
+  missing-cell control accepts a row one cell short (`accept_row`), so its
+  postcondition fails; the double-substitution control appends an extra
+  character after a non-empty cell, so the fill loop's invariant fails.
+
+The verified properties are: each original gap appears exactly once, each
+reference selects its owning row's cell, inserted material is never revisited,
+and the accepted checked length equals the emitted byte count.
+
+`scripts/check_verus_kernel_bridge.py` also checks that the outline proof root
+imports the production kernel, that `render_active` carries its exact
+`verus_spec` contract, and that the kernel's ghost `OutlinePlaceholder` twin
+agrees with the shipped `rstest_bdd_patterns::OutlinePlaceholder`.
+
 The other targets are `make install-verus`, which installs the pinned Verus
 release and Z3, and `make verus`, which runs every proof file in
 `VERUS_PROOF_FILES`. The pins live in `tools/verus/VERSION`,

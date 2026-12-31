@@ -32,6 +32,8 @@ use crate::{
     validation::examples::{RowLocation, validate_row_width},
 };
 
+mod kernel;
+
 /// Describes one text-bearing template rendered from Examples rows.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct TemplateSpec<'t> {
@@ -162,10 +164,12 @@ impl<'h> SubstitutionPlan<'h> {
             });
         }
         let context = self.context(*spec, local_row);
-        splice(spec.template, references, cells).map_err(|reason| SubstitutionFailure {
-            width_error: None,
-            message: format!("{reason}: {context}"),
-        })
+        kernel::render_active(spec.template, references, cells, self.headers.len()).map_err(
+            |error| SubstitutionFailure {
+                width_error: None,
+                message: format!("{}: {context}", kernel::describe(&error)),
+            },
+        )
     }
 
     /// Describe the field, block, and row of one render attempt.
@@ -198,55 +202,6 @@ impl SubstitutionFailure {
     /// Return the human-readable message, for tests.
     #[cfg(test)]
     pub(crate) fn message(&self) -> &str { &self.message }
-}
-
-/// Perform the ordered splice of one template.
-///
-/// The exact emitted byte length is computed with checked arithmetic before
-/// the output buffer is reserved; the loop then copies each original gap once
-/// and each value once. Inserted text is never scanned for further references.
-fn splice(
-    template: &str,
-    references: &[OutlinePlaceholder],
-    cells: &[String],
-) -> Result<String, String> {
-    let length = checked_length(template.len(), references, cells)
-        .ok_or_else(|| "rendered outline text exceeds the addressable byte length".to_owned())?;
-    let mut rendered = String::with_capacity(length);
-    let mut cursor = 0usize;
-    for reference in references {
-        let gap = template
-            .get(cursor..reference.range.start)
-            .ok_or_else(|| "reference range is not on a character boundary".to_owned())?;
-        rendered.push_str(gap);
-        rendered.push_str(value_for(reference, cells));
-        cursor = reference.range.end;
-    }
-    let tail = template
-        .get(cursor..)
-        .ok_or_else(|| "reference range is not on a character boundary".to_owned())?;
-    rendered.push_str(tail);
-    Ok(rendered)
-}
-
-/// Return the row's cell for `reference`, or empty text if the row is short.
-fn value_for<'a>(reference: &OutlinePlaceholder, cells: &'a [String]) -> &'a str {
-    cells.get(reference.header_index).map_or("", String::as_str)
-}
-
-/// Compute the exact byte length of the splice, or `None` on overflow.
-fn checked_length(
-    template_len: usize,
-    references: &[OutlinePlaceholder],
-    cells: &[String],
-) -> Option<usize> {
-    let mut total = u128::try_from(template_len).ok()?;
-    for reference in references {
-        let replaced = u128::try_from(reference.range.len()).ok()?;
-        let inserted = u128::try_from(value_for(reference, cells).len()).ok()?;
-        total = total.checked_sub(replaced)?.checked_add(inserted)?;
-    }
-    usize::try_from(total).ok()
 }
 
 /// Build one compile-time diagnostic.

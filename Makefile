@@ -632,10 +632,13 @@ endif
 VERUS_PROOF_FILE ?= verus/harness_borrow/main.rs
 # The DocString range and splice kernel is a second independent proof root.
 VERUS_DOCSTRING_PROOF_FILE ?= verus/docstring_location/main.rs
+# The Scenario Outline substitution kernel is a fourth independent proof root.
+VERUS_OUTLINE_PROOF_FILE ?= verus/outline_substitution/main.rs
 # Additional proof roots verified alongside `VERUS_PROOF_FILE`. The
 # source-admission root verifies the checked byte-admission kernel shared by
-# the macro loader and language-server indexing.
-VERUS_EXTRA_PROOF_FILES ?= verus/source_admission/main.rs
+# the macro loader and language-server indexing; the outline root verifies the
+# ordered-splice substitution kernel.
+VERUS_EXTRA_PROOF_FILES ?= verus/source_admission/main.rs $(VERUS_OUTLINE_PROOF_FILE)
 # Every root `make verus` verifies, one `--proof-file` argument each.
 VERUS_PROOF_FILES ?= $(VERUS_PROOF_FILE) $(VERUS_DOCSTRING_PROOF_FILE) $(VERUS_EXTRA_PROOF_FILES)
 VERUS_FLAGS ?=
@@ -661,7 +664,9 @@ VERUS_NEGATIVE_CONTROLS ?= \
 	verus/source_admission/negative/main_n0.rs:verus/source_admission/negative/n0_probe.rs:16-16 \
 	verus/source_admission/negative/main_n1.rs:verus/source_admission/negative/n1_kernel.rs:193-199 \
 	verus/source_admission/negative/main_n2.rs:verus/source_admission/negative/n2_kernel.rs:316-316 \
-	verus/source_admission/negative/main_n3.rs:verus/source_admission/negative/n3_kernel.rs:316-316
+	verus/source_admission/negative/main_n3.rs:verus/source_admission/negative/n3_kernel.rs:316-316 \
+	verus/outline_substitution/negative/main_missing_cell.rs:verus/outline_substitution/negative/missing_cell_kernel.rs:180-190 \
+	verus/outline_substitution/negative/main_double_substitution.rs:verus/outline_substitution/negative/double_substitution_fill.rs:60-70
 VERUS_TRUST_ROOTS ?= $(VERUS_PROOF_FILES) $(foreach control,$(VERUS_NEGATIVE_CONTROLS),$(firstword $(subst :, ,$(control))))
 
 # The prover-tools runner accepts `VERUS_BIN`/`INPUT_VERUS_BIN` as an override

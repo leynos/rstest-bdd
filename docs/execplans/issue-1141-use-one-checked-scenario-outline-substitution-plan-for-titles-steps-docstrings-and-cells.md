@@ -201,9 +201,19 @@ The ExecPlan for the prerequisite block-local work is
       own loop, `substitute_text`/`substitute_table_placeholders`/
       `substitute_step_content` and the `StepText`/`Docstring`/
       `ExampleHeaders`/`ExampleRow` wrappers.
-- [ ] Run full macro gates on the integrated renderer; commit as a checkpoint.
+- [x] (2026-12-31) Split the checked substitution into a Verus-verified
+      ordered-splice kernel (`parsing/outline_substitution/kernel.rs` and
+      `kernel/fill.rs`): row-width acceptance, checked emitted length, checked
+      capacity reservation, and the ordered splice loop. The plan's `render`
+      now calls `kernel::render_active` and the superseded `splice`,
+      `checked_length`, `value_for` helpers are deleted. 8 substitution tests
+      pass.
+- [x] (2026-12-31) Verus proof root `verus/outline_substitution/main.rs`
+      verifies the production kernel and its child module (31 verified, 0
+      errors): model `spec.rs`, lemmas `lemmas.rs`, non-vacuity witnesses
+      `witnesses.rs`.
+- [ ] Negative controls and multi-root proof registration.
 - [ ] `proptest` oracle coverage across fields and block permutations.
-- [ ] Verus proof of the ordered-splice fold with negative controls.
 - [ ] `cargo-mutants` evidence and compile-time/allocation measurements.
 - [ ] Documentation updates and full gates.
 - [ ] Push, assessments, review, merge.

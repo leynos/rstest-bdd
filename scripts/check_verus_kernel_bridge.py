@@ -17,7 +17,11 @@ It verifies that:
   contract attribute attached directly to it;
 * the top-level `cfg(verus_keep_ghost)` and `cfg(not(verus_keep_ghost))`
   declarations of `HarnessAccess` and `BorrowConflict` agree on their derives,
-  variants, and fields.
+  variants, and fields;
+* the outline-substitution proof root `verus/outline_substitution/main.rs`
+  imports the production kernel, `render_active` carries the verified
+  row-width and emits contract, and the kernel's ghost `OutlinePlaceholder`
+  twin agrees with the shipped definition in `rstest-bdd-patterns`.
 
 Usage
 -----
@@ -40,6 +44,7 @@ from cyclopts import App, Parameter
 from kernel_bridge_source import attached_attributes, comment_free_code, strip_comments
 from verus_kernel_bridge_declarations import (
     BridgeError,
+    Declaration,
     DeclarationSet,
     brace_depths,
     check_declaration_pair,
@@ -50,6 +55,11 @@ PROOF_ROOT = Path("verus/harness_borrow/main.rs")
 KERNEL_PATH = Path(
     "crates/rstest-bdd-macros/src/codegen/wrapper/args/harness_borrow/kernel.rs"
 )
+OUTLINE_PROOF_ROOT = Path("verus/outline_substitution/main.rs")
+OUTLINE_KERNEL_PATH = Path(
+    "crates/rstest-bdd-macros/src/parsing/outline_substitution/kernel.rs"
+)
+PATTERNS_OUTLINE_PATH = Path("crates/rstest-bdd-patterns/src/outline.rs")
 
 
 def _kernel_declaration_path(
@@ -325,6 +335,238 @@ def _require_kernel_contract(text: str) -> None:
     _require_contract_attributes(attributes)
 
 
+# The exact verified contract attached to `render_active` behind
+# `cfg(verus_keep_ghost)`. Whitespace is normalised before comparison so
+# rustfmt's wrapping does not matter, while any extra clause or renamed
+# predicate still differs.
+_OUTLINE_CONTRACT_ATTRIBUTE = re.compile(
+    r"#\[\s*cfg_attr\s*\(\s*verus_keep_ghost\s*,\s*"
+    r"verus_spec\s*\((?P<body>.*)\)\s*\)\s*\]",
+    flags=re.DOTALL,
+)
+_OUTLINE_CONTRACT_BODY = (
+    "result => requires "
+    "crate::spec::well_formed("
+    "template.spec_bytes(), references@, expected_cells as int), "
+    "ensures match result { "
+    "Ok(out) => crate::spec::emits("
+    "template.spec_bytes(), references@, cells@, out@), "
+    "Err(_) => true, }"
+)
+
+
+def _normalise_contract(text: str) -> str:
+    """Remove whitespace and trailing commas so formatting is irrelevant."""
+    tight = "".join(text.split())
+    return tight.replace(",)", ")").replace(",}", "}").rstrip(",")
+
+
+def _is_outline_contract_attribute(attribute: str) -> bool:
+    """Return whether `attribute` applies the exact verified render contract."""
+    match = _OUTLINE_CONTRACT_ATTRIBUTE.fullmatch(attribute)
+    return match is not None and _normalise_contract(
+        match.group("body")
+    ) == _normalise_contract(_OUTLINE_CONTRACT_BODY)
+
+
+def _outline_kernel_import(active: str) -> str:
+    """
+    Return the `#[path]` of the outline proof root's one kernel import.
+
+    Parameters
+    ----------
+    active : str
+        Comment-free proof root text.
+
+    Returns
+    -------
+    str
+        The declared relative path.
+
+    Raises
+    ------
+    BridgeError
+        Raised when the import is missing, repeated, conditional, nested, or
+        lacks a `#[path]` attribute.
+    """
+    matches = list(re.finditer(r"\bmod\s+kernel\s*;", active))
+    if len(matches) != 1:
+        msg = f"{OUTLINE_PROOF_ROOT} must import kernel exactly once by #[path]"
+        raise BridgeError(msg)
+    match = matches[0]
+    if brace_depths(active)[match.start()] != 0:
+        msg = f"{OUTLINE_PROOF_ROOT} imports kernel inside a nested scope"
+        raise BridgeError(msg)
+    attributes = attached_attributes(active[: match.start()])
+    if any(
+        re.match(r"#\[\s*cfg(?:_attr)?\s*\(", attribute) for attribute in attributes
+    ):
+        msg = f"{OUTLINE_PROOF_ROOT} imports kernel conditionally"
+        raise BridgeError(msg)
+    for attribute in attributes:
+        candidate = re.fullmatch(r'#\[\s*path\s*=\s*"([^"]+)"\s*\]', attribute)
+        if candidate is not None:
+            return candidate.group(1)
+    msg = f"{OUTLINE_PROOF_ROOT} imports kernel without #[path]"
+    raise BridgeError(msg)
+
+
+def _require_outline_proof_import(root: Path) -> Path:
+    """
+    Return the outline kernel the outline proof root imports.
+
+    Parameters
+    ----------
+    root : Path
+        Repository root.
+
+    Returns
+    -------
+    Path
+        Absolute path of the imported kernel file.
+
+    Raises
+    ------
+    BridgeError
+        Raised when the proof root is absent, does not import `kernel` by an
+        unconditional top-level `#[path]`, or imports a different file.
+    """
+    proof_root = root / OUTLINE_PROOF_ROOT
+    if not proof_root.is_file():
+        msg = f"proof root does not exist: {OUTLINE_PROOF_ROOT}"
+        raise BridgeError(msg)
+    active = strip_comments(proof_root.read_text(encoding="utf-8"))
+    declared = _outline_kernel_import(active)
+    imported = (proof_root.parent / declared).resolve()
+    expected = (root / OUTLINE_KERNEL_PATH).resolve()
+    if imported != expected:
+        msg = (
+            f"{OUTLINE_PROOF_ROOT} imports kernel from {imported}, expected {expected}"
+        )
+        raise BridgeError(msg)
+    if not imported.is_file():
+        msg = f"imported outline kernel does not exist: {imported}"
+        raise BridgeError(msg)
+    return imported
+
+
+def _require_outline_contract(text: str) -> None:
+    """
+    Check `render_active` carries the verified contract unconditionally.
+
+    Parameters
+    ----------
+    text : str
+        The outline kernel file's text.
+
+    Raises
+    ------
+    BridgeError
+        Raised when the contract is absent, altered, or behind a cfg gate.
+    """
+    active = strip_comments(text)
+    matches = list(
+        re.finditer(r"\bpub\s*\(\s*crate\s*\)\s+fn\s+render_active\b", active)
+    )
+    if not matches:
+        matches = list(re.finditer(r"\bpub\s+fn\s+render_active\b", active))
+    if len(matches) != 1:
+        msg = f"{OUTLINE_KERNEL_PATH} must define render_active exactly once"
+        raise BridgeError(msg)
+    attributes = attached_attributes(active[: matches[0].start()])
+    has_contract = any(
+        _is_outline_contract_attribute(attribute) for attribute in attributes
+    )
+    if not has_contract:
+        msg = (
+            f"{OUTLINE_KERNEL_PATH} does not attach the verified render contract "
+            "(verus_spec) to render_active"
+        )
+        raise BridgeError(msg)
+    for attribute in attributes:
+        if re.match(r"#\[\s*cfg\s*\(", attribute):
+            msg = (
+                f"{OUTLINE_KERNEL_PATH} conditionally compiles render_active; "
+                "the proof contract must attach to the unconditional definition"
+            )
+            raise BridgeError(msg)
+
+
+def _shipped_outline_placeholder(text: str) -> Declaration:
+    """Parse the shipped `OutlinePlaceholder` from the patterns crate."""
+    active = strip_comments(text)
+    pattern = re.compile(
+        r"(?P<derives>(?:#\[derive\([^)]*\)\]\s*)*)"
+        r"pub\s+struct\s+OutlinePlaceholder\s*\{"
+    )
+    match = pattern.search(active)
+    if match is None:
+        msg = f"{PATTERNS_OUTLINE_PATH} does not declare OutlinePlaceholder"
+        raise BridgeError(msg)
+    depth = 0
+    for index in range(match.end() - 1, len(active)):
+        if active[index] == "{":
+            depth += 1
+        elif active[index] == "}":
+            depth -= 1
+            if depth == 0:
+                derives = tuple(
+                    sorted(
+                        part.strip()
+                        for group in re.findall(
+                            r"#\[derive\(([^)]*)\)\]", match.group("derives")
+                        )
+                        for part in group.split(",")
+                    )
+                )
+                body = " ".join(active[match.end() : index].split())
+                return Declaration("struct", "OutlinePlaceholder", derives, body)
+    msg = "shipped OutlinePlaceholder body is not closed"
+    raise BridgeError(msg)
+
+
+def _check_outline_bridge(root: Path) -> None:
+    """
+    Check the outline proof root, its import, the contract, and the twin.
+
+    Parameters
+    ----------
+    root : Path
+        Repository root.
+
+    Raises
+    ------
+    BridgeError
+        Raised when a bridge or declaration check fails.
+    """
+    kernel_path = _require_outline_proof_import(root)
+    text = kernel_path.read_text(encoding="utf-8")
+    _require_outline_contract(text)
+    gated = [
+        declaration
+        for declaration in parse_declarations(text).gated
+        if declaration.name == "OutlinePlaceholder"
+    ]
+    if len(gated) != 1:
+        msg = f"{OUTLINE_KERNEL_PATH} must declare one ghost OutlinePlaceholder twin"
+        raise BridgeError(msg)
+    shipped_text = (root / PATTERNS_OUTLINE_PATH).read_text(encoding="utf-8")
+    shipped = _shipped_outline_placeholder(shipped_text)
+    twin = gated[0]
+    if (twin.kind, twin.derives, twin.body) != (
+        shipped.kind,
+        shipped.derives,
+        shipped.body,
+    ):
+        msg = (
+            "OutlinePlaceholder declarations disagree between the kernel twin "
+            "and the shipped type\n"
+            f"  twin:   {twin.kind} derives={twin.derives} body={twin.body}\n"
+            f"  shipped: {shipped.kind} derives={shipped.derives} body={shipped.body}"
+        )
+        raise BridgeError(msg)
+
+
 def check_bridge(root: Path) -> None:
     """
     Run every bridge and declaration check.
@@ -343,6 +585,7 @@ def check_bridge(root: Path) -> None:
     declarations: DeclarationSet = parse_declarations(text)
     for name in ("HarnessAccess", "BorrowConflict"):
         check_declaration_pair(declarations, name)
+    _check_outline_bridge(root)
 
 
 #: The command-line application, following the scripting standards' Cyclopts
