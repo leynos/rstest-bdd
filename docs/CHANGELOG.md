@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Step-candidate resolution now has one shared owner in `rstest-bdd-patterns`
+  (`resolve_candidates`, `CandidateRank`, `CandidateResolution`). Runtime
+  lookup, compile-time validation and language-server attachment diagnostics
+  apply the same rule: keyword and scope eligibility first, then raw exact
+  pattern text priority, then specificity score, with every tied identity
+  retained and canonical diagnostics. Compile-time and editor eligibility now
+  accepts raw exact pattern text even when its regex would not match;
+  all-match `textDocument/implementation` navigation is unchanged. A
+  `proptest` suite and a Verus proof (`verus/step_resolution/`) verify the
+  fold. See the step candidate resolution decision table. See issue 1137.
+
 - Generated scenario tests now append a localized source block to deferred
   non-skip step-failure panics. After the existing `ExecutionError` prefix, the
   panic names the failing step's `at <feature path>:<line>`, the owning `rule:`

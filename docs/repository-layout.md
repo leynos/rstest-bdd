@@ -159,6 +159,13 @@ controls.
   imports the production kernel with `#[path]`; `spec.rs`, `kernel_lemmas.rs`,
   `model_lemmas.rs`, `neutrality_lemmas.rs`, and `witnesses.rs` hold the model,
   lemmas, and contract instantiations; `negative/` holds six seeded controls.
+- [verus/step_resolution/](../verus/step_resolution/) is the Verus proof tree
+  for the shared step-candidate resolution fold in `rstest-bdd-patterns`.
+  `main.rs` is the proof root and imports `score.rs` and `resolution.rs` with
+  `#[path]`; `spec.rs`, `order_lemmas.rs`, `fold_lemmas.rs`,
+  `max_indices_lemmas.rs`, `contract_lemmas.rs`, and `witnesses.rs` hold the
+  model, lemmas, and contract instantiations; `negative/` holds five seeded
+  controls.
 - [tools/verus/](../tools/verus/) pins the Verus release in `VERSION`, records
   its archive digest in `SHA256SUMS`, and documents the install, run, and bump
   commands.
@@ -175,6 +182,13 @@ controls.
   that the `cfg(verus_keep_ghost)`/`cfg(not(verus_keep_ghost))` declaration
   pairs for `HarnessAccess` and `BorrowConflict` agree. It does not run Verus;
   use `make verus` to validate the proofs.
+- [scripts/verus_step_resolution_bridge.py](../scripts/verus_step_resolution_bridge.py)
+  is the second bridge check run by `make lint`. It verifies the
+  step-resolution proof root imports the shipped `score.rs` and
+  `resolution.rs`, that the contract attributes and Verus-native twins match
+  the shipped declarations, and that the seeded controls target the intended
+  file-and-line regions. It does not run Verus; use `make verus` and
+  `make verus-negative`.
 
 ## Vendored support code
 

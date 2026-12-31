@@ -5760,6 +5760,38 @@ step appear executed, while `cargo bdd unused` still reflects steps that ran.
 The two rules do not conflict: the scoped query is the pure read, and
 `ResolvedStep::new` is where a read that is meant to count as usage becomes one.
 
+### Shared candidate resolution ownership
+
+`crates/rstest-bdd-patterns/src/resolution.rs` owns the single selection rule
+over eligible candidate ranks: `resolve_candidates` returns `Missing`,
+`Unique(index)` or `Tied(indices)`, with `CandidateRank::cmp_rank` and
+`SpecificityScore::cmp_score` providing the rank order. The crate is the
+lowest-level shared owner and must not depend on runtime, proc-macro or LSP
+crates.
+
+- **Permitted call-sites:** runtime selection
+  (`crates/rstest-bdd/src/registry/selection.rs`), macro validation
+  (`crates/rstest-bdd-macros/src/validation/steps/{mod,registration,scoped}.rs`)
+  and editor attachment diagnostics
+  (`crates/rstest-bdd-server/src/handlers/diagnostics/table_docstring.rs`).
+  Adapters own keyword and scope eligibility, pattern matching and
+  diagnostics; they build one rank row per distinct definition identity and
+  never deduplicate by pattern or score. Repeated library references are
+  excluded before ranking.
+- **Error treatment:** pattern compilation errors stay on each layer's
+  existing registration or indexing error path; a scoring-only failure uses
+  `SpecificityScore::default()` with the layer's existing warning.
+- **Compile-time and editor parity:** macros and the server treat a raw exact
+  pattern as eligible even when its compiled regex would not match the same
+  text, matching the runtime fast path. `textDocument/implementation` stays
+  all-match. The complete-versus-partial contract is in the
+  [step candidate resolution decision table](step-resolution-decision-table.md).
+- The rule is verified by `proptest` cases in
+  `crates/rstest-bdd-patterns/src/resolution_props.rs` and a Verus proof under
+  `verus/step_resolution/`; `scripts/verus_step_resolution_bridge.py` (run by
+  `make lint`) checks the proof imports the shipped files and that the shipped
+  and Verus-native declarations agree.
+
 ## Canonical step-definition registry keying
 
 `StepDefinitionRegistry` in `crates/rstest-bdd-server/src/indexing/registry.rs`

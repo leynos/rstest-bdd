@@ -51,6 +51,11 @@ verus/harness_borrow/model_lemmas.rs       T1, T2, and request-boundary uniquene
 verus/harness_borrow/neutrality_lemmas.rs  T3 and the insertion shift
 verus/harness_borrow/witnesses.rs          concrete contract instantiations
 verus/harness_borrow/negative/             six seeded negative controls
+verus/step_resolution/main.rs              proof root; imports score.rs and resolution.rs by #[path]
+verus/step_resolution/spec.rs              rank and resolution model, cmp contracts
+verus/step_resolution/*_lemmas.rs          order, fold, maximal-index, and contract lemmas
+verus/step_resolution/witnesses.rs         concrete contract instantiations
+verus/step_resolution/negative/            five seeded negative controls
 ```
 
 The production kernel lives at
@@ -58,3 +63,14 @@ The production kernel lives at
 `scripts/check_verus_kernel_bridge.py` (run by `make lint`) checks that the
 proof root imports that file, that the function and contract are present, and
 that the `cfg(verus_keep_ghost)` and shipped type declarations agree.
+
+The step-resolution proof root imports
+`crates/rstest-bdd-patterns/src/score.rs` and `resolution.rs`, which hold the
+shipped `SpecificityScore` and `resolve_candidates` fold. The proof establishes
+that the exact class ranks above every regex-only row, that the score order is
+total and transitive, that the returned row is maximal, and that `Tied`
+retains exactly the maximal indices. Candidate construction and regex matching
+remain adapter responsibilities outside the proved fold.
+`scripts/verus_step_resolution_bridge.py` (run by `make lint`) checks the
+imports, contract attributes, gated/shipped twin declarations, and the seeded
+control regions.
