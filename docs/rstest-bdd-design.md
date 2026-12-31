@@ -2799,13 +2799,17 @@ importing `gherkin` or supplying a filesystem path.
 #### 2.8.3 Source recovery and lowering
 
 Read a feature once, retain its source, and parse and scan that same snapshot.
-The cache must hold the source and abstract syntax tree (AST) together. If a
-trailing newline is necessary for the parser, prepare the common buffer before
-both operations and record the original length. Do not reread a file while
-resolving positions from an older AST or report a synthetic byte as original
-source. Convert byte-based Gherkin positions to the runtime's one-based
-Unicode-scalar columns explicitly; do not copy byte columns into
-`SourceLocation`.
+The language-server cache holds the retained source and the line index derived
+from it together in `FeatureFileIndex`, and the proc-macro cache holds one
+shared `Arc<Feature>` AST per feature for both canonical and requested path
+aliases. If a trailing newline is necessary for the parser, prepare the common
+buffer before both operations and record the original length; the server
+appends it in place at the end of the authorized buffer so authored byte
+offsets never shift, and the macro loader records the authored length before
+appending. Do not reread a file while resolving positions from an older AST or
+report a synthetic byte as original source. Convert byte-based Gherkin
+positions to the runtime's one-based Unicode-scalar columns explicitly; do not
+copy byte columns into `SourceLocation`.
 
 Extract the language server's existing fence-location logic into a small
 `rstest-bdd-patterns::docstring` source utility. Both macros and the language

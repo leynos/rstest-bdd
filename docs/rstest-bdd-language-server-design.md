@@ -979,17 +979,28 @@ feature step locations.
 
 The handler converts `gherkin::Span` (byte offsets) to `lsp::Range` (0-based
 line/column) through a `line-index` `LineIndex` cached on `FeatureFileIndex`.
-The index is built once from the normalized feature source and replaced when
-the feature is reindexed, so navigation and diagnostic requests do not rescan
-the source and never re-read the file from disk. Sources of `u32::MAX` bytes or
-more cannot be indexed by `line-index` 0.1.2: feature indexing returns
-`FeatureIndexError::SourceTooLarge`, any retained index for the file is dropped
-together with its diagnostics, and the source-taking adapters fall back to a
-linear scan. Columns are UTF-16 code units, matching the LSP
-`Position::character` convention. Columns past the end of a line clamp to the
-line's content end, excluding a trailing `\n` or `\r\n` terminator; positions
-past the end of the text clamp to the end of the text, and a column inside a
-surrogate pair snaps forward to the next character boundary. A utility module
+The index is built once from the retained normalized feature source and
+replaced when the feature is reindexed, so navigation and diagnostic requests
+do not rescan the source and never re-read the file from disk. One owned source
+buffer is carried from admission through parsing, span scanning, and the cached
+line index; the synthetic terminal `\n` is appended in place at the end, so
+authored byte offsets never shift and the only byte beyond the authored range
+is that terminal line feed. Disk-backed saves read through the workspace-root
+capability with the shared bounded reader (`rstest-bdd-patterns::source`),
+which admits at most 1 MiB of raw bytes and requires an observed zero-byte read
+before parsing; supplied save text is admitted in memory with the same rule
+before any copy, and a newline-terminated `String` moves into the index without
+a second copy. Sources that exceed the raw cap, reach the exclusive `u32::MAX`
+normalized `line-index` ceiling, are malformed UTF-8, or fail to read are
+rejected distinctly: feature indexing returns
+`FeatureIndexError::SourceTooLarge` or `FeatureIndexError::Read`, and any
+retained index for the file is dropped together with its diagnostics. The
+source-taking adapters fall back to a linear scan for out-of-bounds lengths.
+Columns are UTF-16 code units, matching the LSP `Position::character`
+convention. Columns past the end of a line clamp to the line's content end,
+excluding a trailing `\n` or `\r\n` terminator; positions past the end of the
+text clamp to the end of the text, and a column inside a surrogate pair snaps
+forward to the next character boundary. A utility module
 (`handlers/util/mod.rs`) provides `span_to_lsp_range()` over a cached
 `LineIndex` and `position_to_byte_offset()` over a `FeatureFileIndex`, so the
 source and its index cannot be supplied inconsistently. The source-taking

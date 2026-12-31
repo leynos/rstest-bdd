@@ -194,10 +194,14 @@ points reject sources that the index cannot represent.
 ### 4.1 Add an arm for `FeatureIndexError::SourceTooLarge`
 
 `indexing::index_feature_source` returns
-`FeatureIndexError::SourceTooLarge { len, max }` when the normalized source is
-`u32::MAX` bytes or more. Exhaustive `match` expressions over
-`FeatureIndexError` must add an arm, or a wildcard, for this variant. The error
-is raised before parsing and before the index retains its source copy.
+`FeatureIndexError::SourceTooLarge { len, max }` when the source exceeds the 1
+MiB inclusive raw byte cap or reaches the exclusive `u32::MAX` normalized
+`line-index` ceiling. `len` is the first rejected length in the domain named by
+the limit (or the observed lower bound when a disk stream exceeds its raw cap)
+and `max` is the inclusive raw cap or the exclusive ceiling. Exhaustive `match`
+expressions over `FeatureIndexError` must add an arm, or a wildcard, for this
+variant. The error is raised before parsing and before the index retains its
+source copy.
 
 ### 4.2 Stop constructing or destructuring `FeatureFileIndex` directly
 
@@ -222,12 +226,17 @@ rather than mutating it independently.
 `handlers::util::position_to_byte_offset` apply the same rules through a cached
 `LineIndex`.
 
-### 4.4 Expect oversized sources to be rejected
+### 4.4 Expect oversized sources and malformed input to be rejected
 
-`indexing::index_feature_source` rejects a source whose normalized length is
-`u32::MAX` bytes or more with `FeatureIndexError::SourceTooLarge`. The check
-runs before parsing and before normalization copies the text, so a source that
-`line-index` 0.1.2 cannot represent is never indexed.
+Feature indexing rejects a source whose raw length exceeds 1 MiB or whose
+normalized length reaches `u32::MAX` bytes with
+`FeatureIndexError::SourceTooLarge`; malformed UTF-8 and read failures are
+reported through `FeatureIndexError::Read` with their `ErrorKind` preserved
+(`InvalidData` for malformed UTF-8). The checks run before parsing and before
+an oversized source is copied, so a source that the bounds or `line-index`
+0.1.2 cannot represent is never indexed. Rust step indexing similarly rejects
+sources above 2 MiB raw bytes and malformed UTF-8 as
+`RustStepIndexError::Read(InvalidData)` with a typed payload.
 
 ### 4.5 Optionally adopt the new helpers
 
@@ -345,10 +354,12 @@ reject `attributes = []`.
 - The language server's diagnostics, navigation, and deferred-save replay are
   unchanged.
 - `.feature` files and step definitions need no changes except for the source
-  size limit: a feature whose normalized text reaches `u32::MAX` bytes is
-  rejected with `FeatureIndexError::SourceTooLarge` and must be reduced before
-  indexing (see step 4.4). The clamping changes affect only embedders that
-  convert LSP positions or spans directly.
+  limits: a feature source above 1 MiB raw bytes or whose normalized text
+  reaches `u32::MAX` bytes is rejected with
+  `FeatureIndexError::SourceTooLarge`, a Rust step source above 2 MiB raw bytes
+  or malformed UTF-8 is rejected as a `RustStepIndexError::Read`, and oversized
+  sources must be reduced before indexing (see step 4.4). The clamping changes
+  affect only embedders that convert LSP positions or spans directly.
 - The four `cargo-bdd` boolean flags keep their names, help text, and
   precedence.
 - A relative or drive-less rooted `HOME` or `USERPROFILE` is still resolved

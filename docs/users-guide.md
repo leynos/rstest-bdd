@@ -4877,23 +4877,35 @@ The language server provides the following capabilities:
 - **Feature indexing (on save)**: Parses saved `.feature` files using the
   `gherkin` parser and records steps, doc strings, data tables, and Examples
   header columns with byte offsets. Parse failures are logged. Feature sources
-  of `u32::MAX` bytes or more (just under 4 GiB) are not indexed; the rejection
-  is logged and no index is retained for that file, so navigation and
-  diagnostics do not apply to it. A non-zero column on a final empty line
-  clamps to the end of the text, and a column past a line's content clamps
-  before its `\n` or `\r\n` terminator.
+  are admitted before parsing: the raw file or supplied text may contain at
+  most 1 MiB (1,048,576 bytes), and the normalized length (raw length plus one
+  when the source is empty or does not already end in `\n`) must stay below the
+  `line-index` ceiling of `u32::MAX` bytes. A source over the raw cap, at or
+  over that ceiling, malformed UTF-8, or unreadable is rejected with a distinct
+  error (`FeatureIndexError::SourceTooLarge` or `FeatureIndexError::Read`); the
+  rejection is logged, no truncated prefix is parsed, and any retained index
+  and its diagnostics for that file are dropped so navigation cannot resolve
+  stale steps. Files that were previously accepted between 1 MiB and just under
+  4 GiB are now rejected and must be reduced. A non-zero column on a final
+  empty line clamps to the end of the text, and a column past a line's content
+  clamps before its `\n` or `\r\n` terminator.
 - **Rust step indexing (on save)**: Parses saved `.rs` files with `syn` and
   records `#[given]`, `#[when]`, and `#[then]` functions, including the step
   keyword, pattern string (including inferred patterns when the attribute has
   no arguments), the parameter list, and whether the step expects a data table
   or doc string. The `RustStepIndexResult` API owns the file index and any
   recoverable per-function diagnostics. Invalid functions are reported without
-  discarding valid neighbouring step definitions. Both Rust indexing entry
-  points return this result after a successful read and whole-source parse;
-  file-read and parse failures remain `RustStepIndexError` values. Disk-backed
-  feature saves read through the validated workspace root using a root-relative
-  path, while saves that supply source text use `index_feature_source` without
-  rereading the file from disk.
+  discarding valid neighbouring step definitions. Rust sources are admitted
+  before parsing under an inclusive raw cap of 2 MiB (2,097,152 bytes) with no
+  newline normalization; excess is reported as `RustStepIndexError::Read` with
+  `InvalidData` carrying a typed payload, and malformed UTF-8 or file-read
+  failures remain distinct read errors. A failed save removes the file's stale
+  step index and scenario bindings. Both Rust indexing entry points return this
+  result after a successful read and whole-source parse; file-read and parse
+  failures remain `RustStepIndexError` values. Disk-backed feature saves read
+  through the validated workspace root using a root-relative path, while saves
+  that supply source text use the owned input buffer without rereading the file
+  from disk.
 - **Step pattern registry (on save)**: Compiles the indexed step patterns with
   `rstest-bdd-patterns` and caches compiled regex matchers in a keyword-keyed
   in-memory registry. The registry is updated incrementally per file save, so

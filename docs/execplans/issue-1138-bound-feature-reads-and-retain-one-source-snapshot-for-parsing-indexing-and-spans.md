@@ -1,0 +1,379 @@
+# Bound feature reads and retain one source snapshot for parsing, indexing and spans (#1138)
+
+This ExecPlan (execution plan) is a living document. The sections `Constraints`,
+`Tolerances`, `Risks`, `Progress`, `Surprises & discoveries`, `Decision log`,
+`Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
+be kept up to date as work proceeds.
+
+Status: IN PROGRESS
+
+Branch:
+`issue-1138-bound-feature-reads-and-retain-one-source-snapshot-for-parsing-indexing-and-spans`
+
+Roadmap item: none directly; tracked by NIH reduction programme #1134.
+
+## Purpose / big picture
+
+Feature files are currently acquired without a size bound by the proc-macro
+feature loader (`read_feature_source`) and by the language server's
+`WorkspaceRoot::read_feature_source`, and Rust step files are acquired with
+`std::fs::read_to_string` in `indexing/rust/entry.rs`. The server checks a
+normalized length ceiling after the disk read and after copying in-memory text,
+and `index_feature_source_owned` clones the full normalized source after
+parsing. The macro loader caches parsed `Feature` values by way of
+`Feature::clone` under both the canonical and the requested path.
+
+After this change one shared checked admission rule and bounded reader over
+standard `Read` rejects or admits a source before parsing, distinguishes excess
+from invalid UTF-8 and from I/O errors, never parses a truncated prefix, and
+carries one owned buffer through the server index construction. Macro aliases
+share one `Arc<Feature>`. Limits are practical: an inclusive raw cap of 1 MiB
+for feature sources and 2 MiB for Rust source indexing, with the language
+server retaining its independent exclusive normalized `line-index` ceiling of
+`u32::MAX` bytes. Larger feature or Rust files that were previously accepted
+are now rejected with a clear diagnostic.
+
+## Constraints
+
+- File size: no code file may exceed 400 lines. Split by cohesion.
+- Every module begins with a `//!` module comment; every public and private
+  item has docs (`missing_docs`, `missing_docs_in_private_items`).
+- Assertions in tests include diagnostic messages.
+- No `.expect()` or `.unwrap()` in production or shared fixtures; tests use
+  `.expect(...)` only in `#[cfg(test)]` or `#[test]` functions.
+- No `unsafe` code. No lint silence except item-scoped
+  `#[expect(lint, reason = "...")]`.
+- en-GB-oxendict spelling in prose; wrap Markdown paragraphs at 80 columns,
+  code blocks at 120 columns.
+- No new production dependency; use standard I/O and existing workspace crates.
+- Keep macro path resolution and workspace-relative capability access distinct.
+- Keep `#765` public position helpers and cached line index tied to the exact
+  retained source text; keep deferred-save queue policy independent.
+- Keep #952 recorded public-API surfaces updated only by
+  `make update-public-api` for deliberate changes; keep #1115 release
+  qualification separate.
+- Do not post evidence to #1134; prepare it in the workspace record.
+- Keep attributed DocString metadata and decoding out of scope (owned by #1017).
+
+## Tolerances (exception triggers)
+
+- Files: more than 30 non-ExecPlan files changed -> stop and escalate.
+- Code: net lines over the whole workstream are bounded by reviewable
+  milestones; no fixed numeric cap is set because the proof tree and tests are
+  substantial. Stop at any unreviewable growth.
+- Interface: any public API change beyond the source admission module in
+  `rstest-bdd-patterns` and its recorded surface requires escalation.
+- Dependencies: any new dependency requires escalation.
+- Proof: any Verus `admit()` or trusted item fails the trust audit and is
+  escalated as an obstacle, not silenced.
+- Iterations: three failed attempts at the same proof obligation -> escalate
+  with the exact goal and options.
+
+## Risks
+
+- Verus proof obligations over `Seq<u8>` and string properties may take
+  several iterations; mitigate by keeping the kernel pure, small, and reviewed
+  as a separable module, and by using `vstd` sequence axioms where needed.
+- `line-index` 0.1.2 asserts `src.len() < u32::MAX`; the server admission must
+  reject the normalized length at that ceiling; mitigate with the shared
+  kernel's strict normalized ceiling and tests at `ceiling - 1` and `ceiling`.
+- Gherkin's parser asserts on missing final newline by allocating; the macro
+  loader must append the terminal LF before its first parse; mitigate by
+  construction and tests.
+- Mutation and proof runs plus a long `make test` may be contended on a shared
+  host; run sequentially and log output.
+
+## Progress
+
+- [x] (2026-12-31) Reconnaissance of callers, tests, docs, gates and proof
+      infrastructure.
+- [x] (2026-12-31) `EP-M1` Source admission module in `rstest-bdd-patterns`
+      (`src/source/{mod,kernel}.rs`, proptest oracle in `tests.rs`, kernel
+      boundaries in `kernel_tests.rs`).
+- [x] (2026-12-31) `EP-M2` Server migration: `WorkspaceRoot` bounded read with
+      capability-scoped open, owned buffer into `FeatureFileIndex`, Rust
+      indexing bounded admission with typed `InvalidData` payloads, owned save
+      text moved through immediate and deferred saves. Focused tests pending
+      compile queue in `cargo check --all-targets`.
+- [x] (2026-12-31) `EP-M3` Macro migration: capability bounded read, terminal
+      LF appended in place before first parse with authored length retained,
+      first-parse reuse when no media-type rewrite, `Arc<Feature>` cache shared
+      by canonical and requested aliases; compile check pending.
+- [x] (2026-12-31) `EP-M4` Verus proof root `verus/source_admission/` with
+      independent model/contracts, arithmetic and transition lemmas, stream
+      fold theorem, witnesses, four negative controls, bridge checker and
+      tests; multi-root `make verus` (`harness_borrow` and `source_admission`),
+      negative controls, trust audit, workflow triggers and README updated.
+      Local pinned Verus 0.2026.11.02.8bf68ee run: 43 + 23 verified, 0 errors;
+      all negative controls matched; trust audit 0 trusted items.
+- [ ] `EP-M5` Integration tests for cache replacement, aliases, UTF-16
+      positions; documentation; measurements; mutation run; full gates.
+- [ ] `EP-M6` Draft PR, CodeRabbit review milestones, merge through
+      `$pr-babysitting`.
+
+## Surprises & discoveries
+
+- The pinned trust audit refuses `use super::*;` because it cannot determine
+  which names a wildcard imports. `source/kernel_tests.rs` now lists its
+  imports explicitly.
+- The pinned `prover-tools verus` runner accepts repeated `--proof-file`
+  arguments and runs each root in turn, matching the existing multi-root
+  convention; no separate `verus-source-admission` target is needed.
+- `verus_spec` contracts need `result => ensures ...` so `result` is in scope;
+  the kernel's contracts use `nat` arguments at the bridge boundary.
+- The local Verus and Z3 caches were populated from the pinned sibling
+  worktree install because network install is restricted; both are gitignored
+  (`.verus/`, `.cache/z3/`) and are not committed.
+- Exit status of `make verus-negative` is surfaced by the controller; the
+  analyser requires exactly one diagnostic with a matching file/line region, so
+  the off-by-one kernel control asserts a single post-condition boundary and
+  its region is file-wide (the report repeats the same location twice).
+
+## Decision log
+
+- D1. Source admission owner is a new `source` module in
+  `crates/rstest-bdd-patterns`, a workspace dependency of both the macro crate
+  and the server crate. No new publishable crate; no duplicate logic.
+  Date/Author: 2026-12-31, implementer.
+- D2. Raw limits are inclusive (1 MiB feature, 2 MiB Rust) and the server's
+  normalized line-index ceiling is exclusive
+  (`MAX_LINE_INDEX_SOURCE_LEN = u32::MAX`). Normalized length adds one iff the
+  raw text is empty or does not end in LF. A stream reports raw excess with
+  `len = raw_limit + 1` (saturated) and normalized excess with the observed
+  normalized length, so the error says which limit rejected the source without
+  allocating a second buffer.
+- D3. Precedence: raw excess is enforced while reading, before UTF-8 decoding
+  and before any normalized check; malformed UTF-8 is reported before a
+  normalized ceiling rejection; normalized memory admission checks raw first.
+- D4. Error surfaces keep existing enums:
+  `FeatureIndexError::SourceTooLarge { len, max }` carries the first rejected
+  length/lower bound and the limit; `FeatureIndexError::Read(InvalidData)`
+  carries malformed UTF-8; Rust indexing wraps distinct typed
+  `RustSourceAdmissionError::{TooLarge, InvalidUtf8}` inside
+  `RustStepIndexError::Read(InvalidData)` and preserves other `ErrorKind`s.
+- D5. One owned buffer: the server admits before copying, appends a synthetic
+  LF in place for owned text, parses and scans by borrowing that buffer, and
+  moves it into `FeatureFileIndex::new`; supplied save text moves without a
+  clone. The macro loader appends the LF in place before the first parse and
+  retains the authored length for diagnostics and Examples validation; it
+  reuses the first AST unless a docstring media-type rewrite is needed, and
+  caches one `Arc<Feature>` under both canonical and requested aliases.
+- D6. Verus proof root `verus/source_admission/` imports the production kernel
+  by `#[path]`; `admit_normalized_len` is a thin proved kernel helper used by
+  the post-decode normalized check, and `spec.rs` holds the independent model.
+  The stream-fold theorem is stated over valid traces (every pre-final event is
+  Positive or Interrupted) and treats the standard-library `Read` contract as
+  the sole trusted premise.
+
+## Outcomes & retrospective
+
+Pending.
+
+## Context and orientation
+
+- Admission consumer 1: `crates/rstest-bdd-macros/src/parsing/feature/io.rs`
+  (`read_feature_source`) and `parsing/feature/mod.rs`
+  (`parse_and_load_feature`), whose callers are `#[scenario]` selection
+  (`macros/scenario/expansion.rs`), `scenarios!` generation
+  (`macros/scenarios/mod.rs`) and the naming prepass
+  (`macros/scenarios/naming.rs`).
+- Admission consumer 2: `crates/rstest-bdd-server/src/indexing/workspace.rs`
+  (`WorkspaceRoot::read_feature_source`), used by
+  `ServerState::index_feature_file` (`server.rs`) and deferred disk replay
+  (`handlers/deferred_replay.rs::index_disk_backed_feature`).
+- In-memory feature paths: `indexing/feature/mod.rs::index_feature_source`
+  (public) and `index_feature_source_owned` (crate), reached from immediate
+  `didSave` (`handlers/text_document.rs`) and deferred replay.
+- Rust source indexing: `indexing/rust/entry.rs`
+  (`index_rust_file_with_bindings`, `index_rust_source_with_bindings`) and
+  `indexing/rust/mod.rs` (`parse_rust_source_with_bindings`).
+- Cached revision owner: `FeatureFileIndex` in `indexing/mod.rs` and
+  `indexing/feature_index.rs`; position helpers in `handlers/util/mod.rs`.
+- Proof infrastructure: existing root `verus/harness_borrow/main.rs`,
+  `scripts/check_verus_kernel_bridge.py`,
+  `scripts/tests/test_verus_makefile_contract.py`, `Makefile` `verus*` targets
+  and `.github/workflows/proofs.yml`.
+- Base revision inspected: `1bf8d5eabc0881f3a66175d4b2273e06b3dd1257`.
+
+## Conformance basis
+
+- `docs/rstest-bdd-design.md` §2.8.3 requires reading a feature once, retaining
+  the source snapshot, and parsing and scanning that same snapshot; a necessary
+  trailing newline is prepared in the common buffer before parsing.
+- `docs/rstest-bdd-language-server-design.md` documents the cached line index
+  and size ceiling for #765.
+- `docs/testing-strategy.md` requires `proptest` oracles, `cargo-mutants` as
+  negative controls and Verus for unbounded invariants on executable kernels.
+- Issue #1138 acceptance criteria and coding plan (comment of 2026-12-30).
+
+## Verification plan
+
+### Abstract model
+
+Input is a sequence of raw bytes produced by a `Read` source, partitioned into
+chunks; each chunk read either yields `n` bytes (0 <= n <= requested), or an
+`Interrupted` error, or another `io::Error`. The admission kernel computes a
+raw limit and a normalized limit (`raw + 1` iff the raw input does not end in
+LF, checked addition; empty input has normalized length 1). A source is
+admitted iff its exact raw length is <= the raw limit and its exact normalized
+length is < the normalized ceiling (where applicable). Admission requires
+observing an actual zero-byte read (EOF) after all bytes, or a positive probe
+proving excess without appending.
+
+### Invariants and lemmas
+
+- `INV-01`: Checked arithmetic never overflows for any `usize` limit.
+- `INV-02`: Accepted raw length is <= raw limit; accepted normalized length
+  (for feature policy) is strictly < normalized ceiling when one is set.
+- `INV-03`: No rejection returns a prefix as accepted input; accepted bytes
+  equal the complete observed stream bytes exactly.
+- `INV-04`: Completion is possible only after a successful zero-byte read;
+  `Interrupted` never completes or extends; a positive probe rejects without
+  appending.
+- `INV-05`: Raw excess takes precedence over invalid UTF-8; invalid UTF-8
+  produces distinct typed error; I/O errors preserve `ErrorKind`; the buffer
+  allocation is reused for the returned `String`.
+
+### Axioms (trusted, not verified here)
+
+- `AXIOM-read`: `std::io::Read::read` returns `Ok(0)` only at end of stream
+  and `Ok(n)` for observed bytes; this is the standard library contract.
+- `AXIOM-paths`: filesystem metadata is not used as proof of file length or
+  completeness; only observed `Read` results decide admission.
+- `AXIOM-gherkin`: the pinned `gherkin` 0.16 parser accepts any text ending in
+  `\n` without appending a newline copy.
+
+### Methods per obligation
+
+- `INV-01..04` arithmetic/completeness: Verus proof in a new proof root under
+  `verus/source_admission/` importing the production kernel module by
+  `#[path]`, with negative controls for overflow, off-by-one acceptance and
+  completion without EOF; bridge check extended and registered in `make lint`.
+- Stream oracle: `proptest` with arbitrary non-empty chunk partitions,
+  interleaved `Interrupted`, CRLF, missing LF, multibyte scalars split across
+  chunks, malformed UTF-8 and small injected limits; compare accepted bytes and
+  normalized length with a test-only whole-buffer oracle.
+- Boundary tests: exact fit with EOF probe, one byte over, normalized length
+  at the exclusive ceiling, simulated maximal counters.
+- Mutation: focused `cargo-mutants` over the admission module and changed
+  callers.
+- Resource measurement: test-only counting reader and structural retention
+  checks.
+
+## Plan of work
+
+### `EP-M1` Source admission module
+
+Add `crates/rstest-bdd-patterns/src/source/mod.rs` and `kernel.rs` containing:
+`SourceLimits`, `SourcePolicy`, `SourceAdmissionError`, checked arithmetic
+(`normalized_len`, `check_memory`, `check_stream`), and `read_source` over
+`std::io::Read`. Add proptest oracle tests in `source/tests.rs`. Run
+`cargo test -p rstest-bdd-patterns --all-features`.
+
+### `EP-M2` Server migration
+
+Use bounded read in `WorkspaceRoot`, move owned buffers into
+`FeatureFileIndex`, return typed
+`FeatureIndexError::SourceTooLarge`/`Read(InvalidData)`, bounded Rust indexing,
+and owned didSave paths. Run focused server tests.
+
+### `EP-M3` Macro migration
+
+Bounded reader in `parsing/feature/io.rs`; `parse_and_load_feature` returns
+`Arc<Feature>`; append LF before first parse; reuse initial AST when no
+DocString annotation rewrite; keep derived parser text temporary when
+rewritten; update callers and tests.
+
+### `EP-M4` Verus proof
+
+Create `verus/source_admission/` with `main.rs`, `spec.rs`, `lemmas.rs`,
+`witnesses.rs` and negative controls; extend bridge validator and Makefile/CI
+registration; run `make verus`, `make verus-negative`, `make verus-trust-audit`.
+
+### `EP-M5` Integration, docs, measurements, mutations, gates
+
+Add integration tests; update users', language-server, developers' guides and
+design; record measurements and mutation results in the workspace record (not
+posted to #1134); run full gates sequentially.
+
+### `EP-M6` PR and reviews
+
+Commit checkpoints, run CodeRabbit review after milestones, create draft PR
+with required title/summary/references, babysit to equilibrium and merge.
+
+## Concrete steps
+
+```plaintext
+Working directory: repository root
+Red/Green (patterns): cargo test -p rstest-bdd-patterns --all-features
+Server focused: cargo test -p rstest-bdd-server --all-features
+Macro focused: cargo test -p rstest-bdd-macros --all-features
+Proof: make verus && make verus-negative && make verus-trust-audit
+Gates: make check-fmt, make lint, make typecheck, make test (sequentially)
+```
+
+## Validation and acceptance
+
+- `cargo test -p rstest-bdd-patterns --all-features` passes including proptest
+  oracle tests over arbitrary chunk partitions.
+- Server tests reject sources above 1 MiB raw or normalized at `u32::MAX`,
+  report `SourceTooLarge` and drop stale index; owned path retains one source.
+- Macro tests show aliases share one `Arc<Feature>`, warm lookup after removal
+  still succeeds, and DocString media-type behavior is unchanged.
+- Verus proof and negative controls pass without trusted items.
+- Documentation states limits and rejection behavior.
+
+## Idempotence and recovery
+
+All steps are re-runnable; tests use temporary directories and local recorders.
+No destructive actions beyond scratch build artefacts.
+
+## Artefacts and notes
+
+- Pending implementation transcripts.
+
+## Interfaces and dependencies
+
+In `crates/rstest-bdd-patterns/src/source/mod.rs`:
+
+```rust
+pub struct SourceLimits { raw_limit: usize, max_normalized_len: Option<usize> }
+pub enum LineFeedPolicy { Feature, RawOnly }
+pub enum AdmissionError {
+    TooLarge { len: usize, limit: usize, domain: ByteDomain },
+    InvalidUtf8 { valid_up_to: usize },
+    Io(std::io::Error),
+}
+pub const MAX_FEATURE_RAW_BYTES: usize = 1024 * 1024;
+pub const MAX_RUST_RAW_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_LINE_INDEX_SOURCE_LEN: usize = u32::MAX as usize;
+pub const FEATURE_SOURCE_LIMITS: SourceLimits;
+pub const SERVER_FEATURE_SOURCE_LIMITS: SourceLimits;
+pub const RUST_SOURCE_LIMITS: SourceLimits;
+pub fn check_feature_memory(source: &str, limits: SourceLimits) -> Result<(), AdmissionError>
+pub fn check_rust_memory(source: &str, limits: SourceLimits) -> Result<(), AdmissionError>
+pub fn read_feature_source<R: std::io::Read>(
+    reader: &mut R,
+    limits: SourceLimits,
+) -> Result<String, AdmissionError>
+pub fn read_source_with<R: std::io::Read>(
+    reader: &mut R,
+    limits: SourceLimits,
+    policy: LineFeedPolicy,
+) -> Result<String, AdmissionError>
+pub fn ensure_feature_terminal_lf(source: &mut String) -> usize
+```
+
+`source/kernel.rs` exports the pure checked arithmetic and transition functions
+(`checked_add`, `normalized_len`, `first_rejected_len`, `admit_feature_len`,
+`admit_normalized_len`, `read_transition`, `AdmissionExcess`, `ReadEvent`,
+`ReaderState`, `ByteDomain`), imported by the Verus proof root.
+
+No new dependencies.
+
+## Revision note
+
+- 2026-12-31: Initial plan created from reconnaissance at `1bf8d5eab`.
+- 2026-12-31: Interface names and decisions updated to the implemented
+  `SourceLimits`/`AdmissionError` API, normalized rejection length semantics,
+  and multi-root Verus wiring; progress updated through EP-M4.

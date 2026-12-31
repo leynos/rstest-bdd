@@ -4654,38 +4654,40 @@ the `scenario_name_and_index` and `scenario_index_and_name` trybuild fixtures
 under `crates/rstest-bdd/tests/fixtures_macros/`, whose snapshots pin both
 conflict messages and spans in both argument orders.
 
-## Docstring media-type normalization: `strip_media_type_from_source`
+## Docstring media-type normalization: `rewrite_source_if_needed`
 
 `gherkin` 0.16 keeps a media type written after the opening docstring delimiter
 (`"""json`, ```` ```application/json ````) as the first content line, at column
 zero, so its dedent usually removes little or nothing.
-`parsing::feature::docstring::strip_media_type_from_source` parses the original
-source once to locate the docstring openers, then rewrites the source before
-the loader's own `Feature::parse`, removing the annotation from the delimiter
-line. The final parse sees the same input as a bare docstring and applies its
-own dedent to the original body whitespace, so an annotated docstring is
-byte-identical to the same docstring with a bare delimiter. The rewrite cannot
-repair invalid Gherkin: a rejection during the leading parse is returned
-unchanged, before any line is rewritten.
+`parsing::feature::docstring::rewrite_source_if_needed` takes the first parse
+of the prepared loader source, locates annotated docstring openers, and returns
+a derived rewrite only when at least one opener carries an annotation.
+`parse_and_load_feature` parses the loader source once, reuses that AST when
+there is nothing to rewrite, and otherwise parses the temporary derived source
+and interprets its spans only against that derived text. The final parse sees
+the same input as a bare docstring and applies its own dedent to the original
+body whitespace, so an annotated docstring is byte-identical to the same
+docstring with a bare delimiter.
 
-- **Ownership:** `strip_media_type_from_source` and its private helpers live in
+- **Ownership:** `rewrite_source_if_needed` and its private helpers live in
   `crates/rstest-bdd-macros/src/parsing/feature/docstring.rs`. The module is
-  private to `parsing::feature`.
+  private to `parsing::feature`. The test-only `strip_media_type_from_source`
+  helper mirrors the rewrite for the table-driven tests.
 - **Permitted call-sites:** only `parse_and_load_feature` in
   `crates/rstest-bdd-macros/src/parsing/feature/mod.rs` calls the rewrite, once
-  per feature source before parsing. Every consumer of `ParsedStep::docstring`
-  therefore sees the parser's bare-delimiter result; do not re-normalize parsed
-  docstrings in codegen or validation modules.
+  per feature source. Every consumer of `ParsedStep::docstring` therefore sees
+  the parser's bare-delimiter result; do not re-normalize parsed docstrings in
+  codegen or validation modules.
 - **Composition rules:** normalize the source, not the parsed value. The
   parser has already emptied whitespace-only lines whose content influenced its
   dedent prefix, so a second dedent cannot recover them. Only a multiline
   opener is rewritten; a same-line docstring such as `"""json"""` is content
-  and is left unchanged.
-- **Fallibility:** the rewrite returns
-  `Result<String, gherkin::ParseError>`; the leading parse is not hidden behind
-  a string-returning transform. `parse_and_load_feature` is the only consumer.
-  It maps the error to the feature-path diagnostic after giving the Examples
-  validator the original source when the `compile-time-validation` feature is
+  and is left unchanged. When no opener is annotated, no second source buffer
+  or second parse is allocated.
+- **Fallibility:** the leading `Feature::parse` in `parse_and_load_feature` is
+  the only parse that can report a rejection before a rewrite. Its error is
+  mapped to the feature-path diagnostic after giving the Examples validator the
+  original authored source when the `compile-time-validation` feature is
   enabled, so the more specific diagnostic still wins; without that feature the
   parser error is reported directly.
 - **Removal condition:** delete the module and its call site once the pinned
@@ -4705,8 +4707,14 @@ by the compile-fail fixtures `scenario_parse_error`, `scenario_invalid_utf8` and
 `parse_and_load_feature` resolves the requested path with
 `std::fs::canonicalize` when one exists, then reads the source through
 `read_feature_source`. That helper opens the resolved file's parent directory
-as a `cap_std::fs_utf8::Dir` capability and reads the file name through it, so
-the read never falls back to ambient filesystem access.
+as a `cap_std::fs_utf8::Dir` capability, opens the file name through it, and
+reads it with the shared bounded reader in `rstest_bdd_patterns::source` under
+`FEATURE_SOURCE_LIMITS` (an inclusive raw cap of 1 MiB, no normalized ceiling).
+The reader retries `Interrupted`, reads through a fixed scratch buffer limited
+to the remaining raw budget, and requires an observed zero-byte read before
+accepting the complete source. Over the cap, malformed UTF-8, and I/O failures
+are distinct `AdmissionError` values; the loader never parses a truncated
+prefix.
 
 Resolution happens before the parent capability is chosen: a feature symlink
 whose target lies outside the link's own directory remains readable, because
@@ -4714,11 +4722,16 @@ the capability is opened on the target's directory. The requested path is kept
 for diagnostics regardless. Read failures are mapped through `read_diagnostic`
 and parse failures through `parse_diagnostic`; both name the requested feature
 path, and `parse_diagnostic` runs the Examples validation over the original
-source when `compile-time-validation` is enabled.
+authored source (before the synthetic terminal line feed) when
+`compile-time-validation` is enabled.
 
-The loader no longer calls `Feature::parse_path`: it parses the rewritten
-source with `Feature::parse`, so the media-type rewrite and the parser see the
-same text and a parse error can be reported with the feature path.
+The loader no longer calls `Feature::parse_path`. It appends the synthetic
+terminal `\n` in place when absent before the first `Feature::parse`, so the
+parser never allocates a newline copy, and it keeps the authored length so
+diagnostics and Examples validation observe the original text. Parsed features
+are cached as `Arc<Feature>` under the canonical and requested paths; both
+aliases share one AST allocation, and the write lock is held only for insertion
+after reading and parsing.
 
 ## Staged `#[scenario]` expansion
 
@@ -6594,11 +6607,27 @@ together.
 
 - **Dependency:** `line-index` 0.1.2, the rust-analyzer line index. It asserts
   that the indexed text is shorter than `u32::MAX` bytes.
-- **Size boundary:** `MAX_LINE_INDEX_SOURCE_LEN` records that limit. The
-  entry points compute the normalized length without copying and reject sources
-  at or above it with `FeatureIndexError::SourceTooLarge` before normalization
-  or parsing; `index_feature_text` re-checks before parsing. On that error the
-  save pipeline calls `ServerState::remove_feature_index` and
+- **Size boundary and admission:** the shared source-admission module in
+  `crates/rstest-bdd-patterns/src/source/` owns the single checked admission
+  rule and bounded reader used by the macro loader, workspace reads, supplied
+  save text, and Rust indexing. Feature limits are an inclusive raw cap of 1 MiB
+  (`MAX_FEATURE_RAW_BYTES`) and, in the language server, the exclusive
+  normalized ceiling `MAX_LINE_INDEX_SOURCE_LEN` (`u32::MAX`); Rust indexing
+  uses an independent inclusive raw cap of 2 MiB (`MAX_RUST_RAW_BYTES`) with no
+  newline policy. The pure arithmetic and completion kernel is in
+  `source/kernel.rs` and is verified by Verus. Entry points check in-memory
+  text before copying or reserving; stream reads require an observed zero-byte
+  read and reject raw excess before UTF-8 validation, with the normalized
+  ceiling checked after decode. Excess maps to
+  `FeatureIndexError::SourceTooLarge { len, max }` (first rejected length in
+  the domain, or the observed lower bound on disk; `max` is the inclusive raw
+  cap or exclusive ceiling), malformed UTF-8 to
+  `FeatureIndexError::Read(InvalidData)`, and other read failures keep their
+  `ErrorKind`. Owned save text moves into the index and a missing terminal LF
+  is appended in place; the parser, span scanners, and `FeatureFileIndex`
+  constructor borrow or move the same buffer, and `FeatureFileIndex::new`
+  builds the line index once from it. On `SourceTooLarge` the save pipeline
+  calls `ServerState::remove_feature_index` and
   `clear_feature_index_diagnostics` from `handlers/text_document.rs`, dropping
   the stale index and its diagnostics so navigation cannot resolve stale steps.
 - **Fallbacks:** the source-taking adapters (`gherkin_span_to_lsp_range`,
@@ -7083,13 +7112,19 @@ MiB of combined URI and source text. A save that would exceed either limit is
 dropped and recorded as a deferred-save outcome; the queue therefore cannot
 retain unbounded editor input while preparation is blocked.
 
-`ServerState::index_feature_file` owns the disk boundary: it reads through
-`WorkspaceRoot` and then passes the resulting text to `index_feature_source`.
-The feature indexer therefore parses source text and does not perform
-filesystem access. A save notification that includes source text goes directly
-to `index_feature_source`, avoiding a second read and a race with the editor's
-on-disk write. `index_feature_source` applies the canonical trailing-newline
-normalization before parsing.
+`ServerState::index_feature_file` delegates the disk boundary to
+`WorkspaceRoot::index_feature_file`, the single server-side disk adapter shared
+by immediate saves and deferred replay. It validates the workspace-relative
+path, opens the file through the retained directory capability, reads it with
+the shared bounded reader, and passes the owned buffer to
+`index_feature_source_owned`. The feature indexer therefore parses source text
+and does not perform filesystem access. A save notification that includes
+source text moves that `String` directly to the owned indexer, avoiding a
+second read and a race with the editor's on-disk write; the borrowed public
+`index_feature_source` admits before copying and allocates one buffer with room
+for the optional terminal line feed. Both owned paths append the synthetic line
+feed in place after admission and move the buffer into `FeatureFileIndex::new`
+without a post-parse clone.
 
 Navigation reads must use the retained index rather than the filesystem.
 `FeatureFileIndex::source()` returns the same normalized text the indexer

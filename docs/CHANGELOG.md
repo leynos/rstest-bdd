@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Feature and Rust sources are now size-bounded before parsing. The macro
+  feature loader and language server admit at most 1 MiB of raw feature bytes
+  (and the server keeps its exclusive `u32::MAX` normalized line-index
+  ceiling), and Rust step indexing admits at most 2 MiB; excess, malformed
+  UTF-8, and read failures are distinct errors and no truncated prefix is
+  parsed. The language server carries one owned source buffer through parsing,
+  span scanning, and its cached line index, appending the synthetic terminal
+  newline in place, and supplied save text moves into that buffer without a
+  second copy. The macro loader shares one `Arc<Feature>` across canonical and
+  requested path aliases and reuses its first parse when no docstring media
+  type needs rewriting. Feature sources larger than 1 MiB that previously
+  indexed are now rejected with `FeatureIndexError::SourceTooLarge`. See issue
+  1138.
+
 - Generated scenario tests now append a localized source block to deferred
   non-skip step-failure panics. After the existing `ExecutionError` prefix, the
   panic names the failing step's `at <feature path>:<line>`, the owning `rule:`
