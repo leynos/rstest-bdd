@@ -5,7 +5,8 @@ This ExecPlan is a living document. The sections `Constraints`,
 `Outcomes and retrospective`, `Conformance basis`, and `Verification plan`
 must be kept up to date as work proceeds.
 
-Status: IN PROGRESS
+Status: IN PROGRESS (implementation complete; awaiting gate completion and
+draft PR)
 
 Branch:
 `issue-1140-use-one-escape-aware-examples-cell-scanner-for-compiler-diagnostics-and-editor-ranges`
@@ -91,8 +92,18 @@ model.
       `compile-time-validation` (45 and 29 cases), server indexing tests pass
       (75 cases), and the scanner tests pass (17 cases). Recorded the new
       `rstest-bdd-patterns::examples` items in the public API baseline.
-- [ ] (pending) Run mutation testing and record evidence; run all gates; open
-      draft PR.
+- [x] (2026-12-31) Focused tests re-run after the final edits: macro
+      validation 45 passed with `compile-time-validation` and 46 passed without
+      it (the no-feature run includes the disabled-feature test); patterns
+      scanner 17 passed; server indexing 75 passed; workspace build with
+      `--workspace --all-targets --all-features` finished cleanly. Markdown
+      lint, spelling, nixie, script contract tests, Verus main and N6, and the
+      bridge check pass.
+- [ ] (pending) `make test` full run (cargo-bdd CLI tests are environment-
+      sensitive on a contended host: preparation stamps race across concurrent
+      sessions; the failures observed were `owned packages that contributed no
+      recorded artefact` and nested build-lock diagnostics, not this change),
+      `make public-api` (times out on the shared rustdoc queue), and draft PR.
 
 ### Mutation-testing evidence
 
@@ -184,7 +195,15 @@ Manual negative controls (outside `cargo-mutants`, per the testing strategy):
 
 ## Outcomes and retrospective
 
-Pending.
+Implementation is complete on the branch: one shared escape-aware scanner
+(`rstest_bdd_patterns::examples`), both macro paths and server indexing
+migrated, superseded pipe counting removed, Verus proof root with 29 verified
+functions and a seeded negative control registered, and the public API baseline
+updated. Full-repository gates that depend on the shared build queue
+(`make test`, `make public-api`) could not finish in this environment; the
+relevant crates' tests and the workspace build pass. Partial mutation evidence
+is recorded above with survivor dispositions; a quiet-host mutation run for the
+scanner remains a follow-up.
 
 ## Conformance basis
 
@@ -223,3 +242,11 @@ Obligations and methods:
 Axioms: the pinned `gherkin 0.16` parser is the accepted-row oracle; the
 Verus toolchain and Z3 are trusted; line endings are `\n` or `\r\n` as Gherkin
 accepts.
+
+## Revision note
+
+Revised 2026-12-31 to record the completed milestones, the framing decision
+(comments may contain pipes), the single-malformed-block ambiguity rule,
+partial mutation evidence with survivor dispositions, the post-edit focused
+test counts, and the environment obstacles to `make test` and `make
+public-api`. Remaining work is the draft PR and babysitting to merge.
