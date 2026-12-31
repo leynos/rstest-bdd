@@ -248,3 +248,65 @@ proptest! {
         prop_assert_eq!(base, other);
     }
 }
+
+/// Independent lexicographic order over specificity facts.
+fn oracle_score_order(left: SpecificityScore, right: SpecificityScore) -> std::cmp::Ordering {
+    (right.literal_chars.cmp(&left.literal_chars))
+        .then_with(|| left.placeholder_count.cmp(&right.placeholder_count))
+        .then_with(|| {
+            left.typed_placeholder_count
+                .cmp(&right.typed_placeholder_count)
+        })
+}
+
+fn score_strategy() -> impl Strategy<Value = SpecificityScore> {
+    (0usize..5usize, 0usize..4usize, 0usize..4usize).prop_map(
+        |(literal_chars, placeholder_count, typed_placeholder_count)| SpecificityScore {
+            literal_chars,
+            placeholder_count,
+            typed_placeholder_count,
+        },
+    )
+}
+
+proptest! {
+    #[test]
+    fn score_order_matches_lexicographic_oracle(
+        left in score_strategy(),
+        right in score_strategy(),
+    ) {
+        prop_assert_eq!(
+            left.cmp_score(&right),
+            oracle_score_order(left, right),
+            "score order must rank more literals, fewer placeholders and more typed placeholders first"
+        );
+        prop_assert_eq!(left.cmp(&right), oracle_score_order(left, right));
+    }
+
+    #[test]
+    fn exact_rank_ignores_score_and_dominates_regex(
+        exact_score in score_strategy(),
+        second_exact_score in score_strategy(),
+        other_score in score_strategy(),
+    ) {
+        let exact = CandidateRank::exact(exact_score);
+        let regex = CandidateRank::regex(other_score);
+        prop_assert_eq!(
+            exact.cmp_rank(&exact),
+            std::cmp::Ordering::Equal,
+            "a rank compares equal with itself"
+        );
+        prop_assert_eq!(
+            exact.cmp_rank(&CandidateRank::exact(second_exact_score)),
+            std::cmp::Ordering::Equal,
+            "two exact candidates compare equal regardless of score"
+        );
+        prop_assert_eq!(
+            regex.cmp_rank(&CandidateRank::regex(other_score)),
+            other_score.cmp_score(&other_score),
+            "regex candidates compare by specificity score"
+        );
+        prop_assert_eq!(exact.cmp_rank(&regex), std::cmp::Ordering::Greater);
+        prop_assert_eq!(regex.cmp_rank(&exact), std::cmp::Ordering::Less);
+    }
+}
