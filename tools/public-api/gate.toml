@@ -1,0 +1,19 @@
+# Reviewed settings for the rstest-bdd public-API surface gate.
+#
+# `package` names the workspace crate whose surface is recorded beside this
+# file as `<package>.api`. `published-version` is the most recent version on
+# crates.io and is moved only as part of a release; see
+# docs/releasing-crates.md. `all-features = true` makes the recording cover the
+# union of the features, and the same selection is applied to the published
+# comparison.
+#
+# The recording is the all-features surface, not the default surface. It
+# catches a removal or change of any item an opt-in feature reaches, but not a
+# change in which features are *default*: dropping `diagnostics` from `default`
+# leaves `rstest_bdd::dump_registry` in the all-features recording while
+# breaking a default-feature import. The `--no-default-features` CI leg's
+# positive probe requires `diagnostics` in the default feature graph, so
+# dropping it from `default` fails that leg as well.
+package = "rstest-bdd"
+published-version = "0.6.0"
+all-features = true

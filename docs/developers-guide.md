@@ -53,8 +53,8 @@ tests that pinned the exact label and expression were deleted under the waiver
 on tests that pin runner labels or placement.
 
 The Linux lane wires the Ubicloud cache proxy by hand, so a hosted run needs
-the local sccache directory. Set `RSTEST_BDD_SCCACHE_LOCAL` to `true` whenever
-`UBICLOUD_RUNNERS` is `off`; the estate flip script sets the pair together.
+the local sccache directory. `off` selects it too: the workflows derive local
+mode from the same variable, so there is nothing else to set.
 
 Every other event reaches Ubicloud exactly as before. A `push` to `main` or a
 dispatch leaves both properties as empty strings (falsy). A pull request from
@@ -490,10 +490,9 @@ configure step therefore sets `SCCACHE_GHA_ENABLED=false` and skips the
 credential re-export, so sccache uses the local `.sccache` directory like the
 Windows lanes, bounded by `SCCACHE_CACHE_SIZE`. Those runs are cold and the
 store counts against the runner's disk, because nothing archives it, unless
-`RSTEST_BDD_SCCACHE_LOCAL` is `true`: the `UBICLOUD_RUNNERS=off` fallback sets
-it, and `coverage-warmup` then saves `.sccache` and later jobs restore it,
-which uses repository cache quota. The same step gives a GitHub-hosted Linux
-runner its 4 vCPUs instead of Ubicloud's 2.
+`UBICLOUD_RUNNERS` is `off`: `coverage-warmup` then saves `.sccache` and later
+jobs restore it, which uses repository cache quota. The same step gives a
+GitHub-hosted Linux runner its 4 vCPUs instead of Ubicloud's 2.
 
 Exporting `ACTIONS_RESULTS_URL` instead does not work, and the workflow must
 not: that variable addresses GitHub's own results service rather than the
@@ -516,11 +515,11 @@ merely a duplicate.
 
 The Windows lane has no backend of that kind because nothing else wires one. It
 uses the workspace directory, restored by the cache action with a
-`restore-keys` prefix. Setting the `RSTEST_BDD_SCCACHE_LOCAL` repository
-variable moves the Linux lanes onto that same local directory, which is the
-documented fallback if the backend ever stops reaching Ubicloud. The
-compiler-cache step is guarded so that exactly one mechanism owns the directory
-on any given lane.
+`restore-keys` prefix. Setting the `UBICLOUD_RUNNERS` repository variable to
+`off` moves the Linux lanes onto that same local directory, on GitHub-hosted
+runners. That is also the fallback if the backend ever stops reaching Ubicloud.
+The compiler-cache step is guarded so that exactly one mechanism owns the
+directory on any given lane.
 
 Linux trunk coverage is split three ways, because Ubicloud keeps its own cache
 store and nothing a GitHub-hosted job saves reaches an Ubicloud lane. The
@@ -532,11 +531,25 @@ there could never fail, since GitHub's store never holds the baseline the
 Ubicloud lane reads, so the comparison lives in `coverage-baseline`, on the
 smallest Ubicloud runner: it restores the current baseline, ratchets the figure
 and saves under the key the pull-request lane restores, and it runs only if
-`coverage-upload` passed. `coverage-warmup`, also on Ubicloud and independent
-of test results, compiles the instrumented build without running it
-(`build-only`) and so keeps the compiler cache the pull-request lane reads
-warm. Windows is unchanged: it already runs on a GitHub-hosted runner, whose
-store its pull-request lanes read.
+`coverage-upload` passed. `coverage-baseline-hosted` does the same on
+`ubuntu-latest` from the same artefact, so that GitHub's store holds a baseline
+for the hosted Linux lane: fork and Dependabot pull requests, and every pull
+request while `UBICLOUD_RUNNERS` is `off`. Each store is ratcheted on its own,
+from the same figures. `coverage-warmup`, also on Ubicloud and independent of
+test results, compiles the instrumented build without running it (`build-only`)
+and so keeps the compiler cache the pull-request lane reads warm. Windows is
+unchanged: it already runs on a GitHub-hosted runner, whose store its
+pull-request lanes read.
+
+The instrumented build alone leaves out what the suite compiles from inside its
+own tests: the trybuild, fixture and macro-expansion crates. On Ubicloud,
+`coverage-warmup` therefore also runs the `nested_fixture_preparation` tests as
+the pull-request coverage step runs them (`cargo llvm-cov nextest`, all
+features). Those tests build fixtures and assert no behaviour; a failed
+experiment is recorded, not raised. The no-default-features preparations are
+left out, because warming them costs more trunk minutes than it saves. The step
+is skipped when `UBICLOUD_RUNNERS` is `off`. Judge it by the compiler-cache hit
+rate of a new pull request's first run against that of its later runs.
 
 The first run after the split measured the shape. On Ubicloud,
 `coverage-warmup` took 4 minutes and `coverage-baseline` 14 seconds, against
@@ -1054,6 +1067,191 @@ resolves facade and step aliases, `rust_source_blanking.py` blanks comments and
 literals, `rust_source_syntax.py` finds facade paths and use-tree members,
 `rust_use_trees.py` reads prelude imports, and `rust_attribute_syntax.py`
 detects step attributes. Each helper has a test module under `scripts/tests/`.
+
+## Public-API surface gate
+
+`make public-api` compares each configured crate's public surface with its
+reviewed recording, and compares it with the last published release named in
+the same configuration. It exists because `rstest_bdd::prelude` is a
+glob-import target: adding a name can make a downstream
+`use rstest_bdd::prelude::*;` ambiguous, and the Cargo Book classifies that
+addition as a permitted minor change, so `cargo-semver-checks` does not report
+it. The recorded surface makes every addition a visible decision in review.
+
+There are three configurations. `tools/public-api/gate.toml` records
+`rstest-bdd` in `rstest-bdd.api`. `tools/public-api/harness.toml` records
+`rstest-bdd-harness` in `rstest-bdd-harness.api`: the facade re-exports the
+harness's `localization` module with `#[doc(inline)]`, which stops rustdoc
+emitting those members under `rstest_bdd`, so the defining crate is recorded to
+keep their signatures reviewed. `tools/public-api/patterns.toml` records
+`rstest-bdd-patterns` in `rstest-bdd-patterns.api`, whose `StepKeyword` enum
+the facade re-exports, so a new or removed variant is reviewed before it can
+break an exhaustive match. A new inline re-export of another crate needs its
+own configuration and an entry in `CONFIGURATION_PATHS`; the gate does not
+discover them. Every configured surface is checked, and any difference from a
+recording fails the run. A difference from the published release is reported as
+a summary, but does not by itself fail the gate.
+
+The gate runs `cargo public-api` with the pinned `CARGO_PUBLIC_API_VERSION` on
+`PUBLIC_API_TOOLCHAIN`. The tool version is defined in the `Makefile` and
+repeated in CI; the toolchain is the same nightly the repository installs for
+rustfmt. The gate refuses to run when the installed tool's version differs from
+the pin, so a tool upgrade cannot silently rewrite the surface. The
+working-tree listing builds rustdoc JSON in Cargo's target and cache
+directories and can access the network when Cargo needs missing dependencies.
+The published comparison is a separate effectful operation: it may reach the
+registry and writes its own selection-keyed published-comparison cache
+directory outside the workspace. The Python gate sets `CARGO_NET_OFFLINE=false`
+for all of its `cargo public-api` children only. An absolute `XDG_CACHE_HOME`
+whose complete published target leaf resolves outside the workspace is used
+when present, otherwise the user's home cache is used, and a relative,
+in-workspace, or symlinked-into-workspace candidate is ignored or refused. If
+neither yields a cache target outside the workspace, the gate reports an
+actionable error and exits `2` rather than handing Cargo an in-workspace build
+root.
+
+Each child runs under a finite wall-clock bound (`CHILD_TIMEOUT_SECONDS`, 900
+seconds by default, overridden by `--timeout`, which must be a positive finite
+number no greater than `MAX_CHILD_TIMEOUT_SECONDS` (86,400 seconds, one day)).
+A larger finite value would overflow the platform wait before any deadline
+could be established, so it is rejected before a child starts. When the bound
+expires or the gate is interrupted, the child's whole process tree is ended
+before the error or interrupt is reported. On POSIX the child starts in a
+process group of its own and that group is signalled. On Windows the child
+starts suspended inside a Job Object created with `KILL_ON_JOB_CLOSE`, joins
+the job before it can run, and is resumed only after the assignment succeeds;
+termination clears breakaway rights, sets a zero active-process limit,
+terminates every member, and waits boundedly for each member and each captured
+pipe reader. A tree, member, or reader that cannot be confirmed gone within the
+deadline is reported as a gate error rather than waited for, and closing a
+captured pipe from the Windows side is avoided while a reader thread may still
+be blocked on it.
+
+A difference from the recording makes the script exit `1` and prints a unified
+diff when every published comparison succeeded; the reported delta against the
+published release does not itself make the script fail. A failed published
+comparison raises the exit to `2` even when the recording also differs, so a
+network, timeout, or cache failure is never reported as an unrecorded API
+decision. A deliberate change is recorded in the same pull request with
+`make update-public-api`; the recording diff is the decision. An addition to
+`rstest_bdd::prelude` must also be noted in `docs/CHANGELOG.md` as a possible
+disambiguation for glob importers. The script exits `2` when it cannot run: bad
+configuration, a mismatched tool version, an empty listing, or a failed listing
+or published comparison. A failed check never writes. Because Make does not
+preserve a recipe's status, `make public-api` exits `2` for either a `1` or a
+`2` from the script; run `scripts/check_public_api.py` directly to tell them
+apart.
+
+The target is deliberately outside `make lint`: it needs a nightly rustdoc JSON
+build, the pinned tool binary, and network access. CI runs it in the hosted
+`lint` job, which also runs `make lint` and the type check. The recording
+contract, exit statuses, and release-time baseline bump are documented in
+[`tools/public-api/README.md`](../tools/public-api/README.md).
+
+The gate's Python modules split by responsibility. `public_api_timeout` owns
+the child's wall-clock bound constants, validation, and the shared `ReapBounds`
+record carrying the grace period, poll interval, monotonic clock, and sleep
+function. `public_api_bounded` runs one fixed child under a finite, positive
+wall-clock bound and ends its process tree on timeout or interruption.
+`public_api_process_start` builds that child's start request and supports an
+optional POSIX pre-exec hook that runs after the new session exists and before
+`exec`. `public_api_windows` owns that tree through a Job Object, with closing
+and drain waits using the same injected clock and sleep, against the kernel32
+bindings in `public_api_win32` and the Win32 constants and ctypes layouts in
+`public_api_win32_types`. `public_api_cache` validates each XDG and home cache
+root and its resolved published target leaf for the published comparison, and
+names the failure when neither is usable or a path cannot be resolved. It takes
+the environment mapping and home directory explicitly; `check_public_api`
+captures them at the CLI edge. `public_api_invocation` builds each fixed
+`cargo public-api` argv and resolves the published target directory through the
+injected cache environment. `public_api_commands` owns the command boundary,
+including the pinned tool-version check and the `CARGO_NET_OFFLINE=false`
+override for every gate child; each `PublicApiInvocation` carries the
+environment captured once at the CLI edge, and `_run` copies that mapping
+rather than the ambient process environment. The listing builds rustdoc JSON in
+Cargo's target and cache directories and can access the network when Cargo
+needs missing dependencies, while the published diff may reach the registry and
+write its separate published cache. `public_api_inputs` obtains the generated
+listing and the published comparison; `build_working_tree_listing` and
+`fetch_published_comparison` are the explicit effectful steps, with
+`fetch_published_comparison` returning a structured comparison or failure.
+`public_api_configuration` validates each TOML document, including explicit
+SemVer 2.0.0 with ASCII digits. `public_api_gate` separates `record_surface`,
+the command that rewrites a recording, from `acquire_and_decide_surface`, which
+acquires the effectful inputs, and from `decide_surface`, the read-only
+decision over those inputs and the recording; it also combines per-surface
+outcomes. `public_api_outcome` holds the exit codes, `GateOutcome`, and the
+structured reports the decisions return. `public_api_report` renders those
+reports into operator messages. `public_api_surface` compares listings and
+parses the published-release diff. `public_api_write` performs the atomic
+recording write, creating its temporary with explicit mode `0o666` so the
+kernel applies the caller's umask without probing or changing process-wide
+state. `cyclopts` is a `python-tools` dependency loaded only when
+`check_public_api` runs as a script, so the in-process tests do not instrument
+it in the coverage measurement.
+
+The gate's tests split by what they need.
+`scripts/tests/test_check_public_api.py` drives the script through `main` in
+process, with `cargo` replaced at the subprocess seam by a fake that records
+the argv and the `CARGO_NET_OFFLINE` value it received, so every exit status,
+message, and written recording is checked on every platform.
+`scripts/tests/test_check_public_api_process.py` keeps the promises that need a
+real child: that the script parses its own command line, that a spawned process
+inherits the environment the gate set, and, against the real gate script, that
+a stalled child and the descendant holding its captured pipes are ended within
+a bounded time and reported, on both POSIX and Windows. Its stand-in is a
+Python program behind a `.cmd` or `sh` launcher, so it runs on every platform.
+`scripts/tests/test_public_api_gate.py` drives recording, checking, and
+combination over replaced input seams, checks that the effectful orchestration
+passes acquired inputs to `decide_surface`, and calls `decide_surface` twice
+with pre-acquired inputs and an unchanged recording to assert that every file
+under the temporary directory is untouched; `public_api_gate_seams.py` supplies
+those shared seam helpers. `scripts/tests/test_public_api_inputs.py` and
+`test_public_api_report.py` cover the structured input failures and their
+rendering, while `test_check_public_api_main.py` covers option resolution and
+stream selection. `scripts/tests/test_public_api_bounded_logic.py` states the
+POSIX termination rules against a recorded operating system and an injected
+clock on every platform, `scripts/tests/test_public_api_bounded_windows.py`
+covers the Windows platform dispatch, injected-clock deadline, reader wait, and
+abandonment rules, and `scripts/tests/test_public_api_win32.py`,
+`test_public_api_windows.py`, and `test_public_api_windows_start.py` drive the
+kernel32 bindings and Job Object lifecycle against stand-ins and an injected
+clock on every platform. `scripts/tests/test_public_api_cache.py` passes the
+cache environment and home directory directly to check the published build
+directory stays outside the workspace, and
+`scripts/tests/test_public_api_cargo_stand_in.py` pins both launcher formats
+and runs the stand-in from a directory holding shell-expansion characters.
+`scripts/tests/test_public_api_bounded.py` proves the POSIX rules against real
+process groups: an interrupted run ends the whole tree, including a descendant
+holding the captured pipes open, and a tree that cannot be confirmed gone is
+reported rather than waited for; a finished run returns its captured output for
+both zero and non-zero statuses.
+`scripts/tests/test_public_api_bounded_supervisor.py` enforces a deadline from
+a separate supervisor process, kills a stalled runner, and cleans up a runner
+whose PID publication fails. The bounded child publishes its process-group id
+from its POSIX `preexec` hook before `exec`, independently of both the program
+and the runner. A child that cannot publish aborts before starting, so no gate
+program runs without a recorded id. If the pre-exec hook itself stalls before
+writing its file, only the forked hook process exists in the unrecorded group;
+with discovery also unavailable, that process cannot be identified, so cleanup
+cannot be guaranteed in that pre-publication window, and no gate program has
+started in it. The runner also records the child's id after spawning it, so a
+child stopped before its program writes a PID, or whose program publication
+fails, still leaves the group reclaimable. If both recorded files are
+unavailable, supervisor cleanup finds the child group from the runner's direct
+children in the process table. If discovery is unavailable or outlives the
+supervisor's grace period, the outer wrapper reads the recorded ids and, when
+the runner is still present, discovers its child groups; it reclaims a started
+child and its descendants using the recorded id when available, or through
+discovery otherwise. `scripts/tests/test_public_api_supervisor_discovery.py`
+covers unavailable, stalled, and slow empty supervisor discovery, including
+unavailable discovery in both the supervisor and the outer wrapper, plus a
+failed pre-exec publication that aborts before the program starts. The
+supervisor test modules are listed in `POSIX_ONLY_MODULES` in
+`scripts/tests/conftest.py`, so they are left uncollected rather than skipped
+where process groups do not exist; a skipped module's lines still count as
+uncovered, which would pull a platform's coverage figure down by the size of
+the module.
 
 ## Staging fixtures for trybuild tests
 
@@ -1690,6 +1888,17 @@ pull request check and not a required check. Run
 `make check-prepared-fixture-workflow` locally when changing the preparation,
 the stamp or either target.
 
+The same workflow runs the `stable-cases` job. Users on stable Rust receive
+policy warnings through deprecated items, a route compiled only under
+`cfg(not(rstest_bdd_nightly))`, so the pinned nightly never tests it. The job
+runs the `rstest-bdd-macros` unit tests and the `macro_compile` binaries of the
+Tokio and GPUI harnesses on current stable, after removing `-Zthreads` from its
+copy of `.cargo/config.toml`. It leaves out `rstest-bdd`'s `trybuild_macros`,
+whose snapshots record how nightly renders errors. It is not a pull request
+check and not a required check. To run it on a branch, dispatch the workflow on
+that ref. A `.stderr` mismatch that changes only compiler wording means stable
+moved; a missing or altered warning is a fault for users.
+
 ### A bound must bound its own bookkeeping
 
 `run_bounded_with_timeout` pipes both streams and drains them on background
@@ -2015,8 +2224,16 @@ The file sets the timeout policy for the test suite:
   `local` profile below gives the Makefile's passes 120 m instead. The strict
   60 s default remains in force elsewhere.
 - A further override raises the `slow-timeout` to 600 s for
-  `rstest-bdd::feature_rebuild_invalidation`, whose three scenarios run nested
-  `cargo` commands for dependency tracking, rebuilding, and file addition.
+  `rstest-bdd::feature_rebuild_invalidation`, whose three scenarios cover
+  dependency tracking, rebuilding, and file addition. The scenarios compile
+  nothing under nextest. The binary's `nested_fixture_preparation` test runs
+  the three experiments, fixture recompiles included, and writes one record per
+  experiment beside its family's stamp. Its commands share one 75-minute
+  deadline, so it stays inside the preparation period. A record is keyed by the
+  stamp's compiler, environment and input identity and by
+  `docs/users-guide.md`, and a scenario that finds no current record says to run
+  `make prepare-nested-fixtures`. Plain `cargo test` has no per-test limit, so
+  a scenario there always runs its experiment itself and reads no record.
 - Another override raises the `slow-timeout` to 600 s for
   `rstest-bdd-harness::variant_admission`, whose cases prepare two feature
   variants into one shared profile, evict one selectively, and rebuild the
@@ -2574,10 +2791,19 @@ GitHub-hosted `ubuntu-24.04` job that needs only the config-only classifier, so
 it starts beside `build-test` and not after it, and it carries its own 60-minute
 `timeout-minutes`. Its steps are the checkout, the pinned shared Rust setup
 (which provides `uv` for the Python linters and `mold` for proc-macro linking),
-the shared `install-whitaker` action, `make lint`, and `make typecheck`, with
-the registry and Whitaker caches described in the cache section above. It uses
-no compiler cache: the work is a check-mode build that a hosted runner compiles
-cold, and a hosted run needs no Ubicloud quota.
+the shared `install-whitaker` action, `make lint`, `make typecheck`, an
+"Install cargo-public-api" step, and a "Public API surface" step running
+`make public-api`, with the registry and Whitaker caches described in the cache
+section above. The install step checks the installed version and runs
+`cargo install cargo-public-api --version "${CARGO_PUBLIC_API_VERSION}"
+--locked`
+only when it differs from the pin; the tool binary installs on stable and the
+invocation selects `PUBLIC_API_TOOLCHAIN`. The "Public API surface" step is the
+one gate in this lane allowed to reach the registry, because it builds the
+working-tree listing and diffs it against the last published release; both
+Cargo invocations can access the network, and the install step may also fetch
+on a cache miss. It uses no compiler cache: the work is a check-mode build that
+a hosted runner compiles cold, and a hosted run needs no Ubicloud quota.
 
 `make typecheck` runs `cargo check` and `ty check` over the Python targets. It
 stays in this job, after the lint, so that its Cargo half can reuse the
@@ -2589,9 +2815,10 @@ The job's check name is `lint`. A config-only pull request skips the job, and
 `lint-config-only` publishes the same name, so the context is always reported.
 `tests/workflow_contracts/lint_job_test.py` holds the arrangement: neither
 target runs in `build-test`, each runs in `lint` as a step's whole command with
-no condition and no tolerated failure, the type check follows the lint, the job
-is hosted and needs only `changes`, and the job and its twin split on the
-classifier under one name. A change to the lint recipe itself stays covered by
+no condition and no tolerated failure, the type check follows the lint, the
+public-API install and surface steps follow them, the job is hosted and needs
+only `changes`, and the job and its twin split on the classifier under one
+name. A change to the lint recipe itself stays covered by
 `build_standard_test.py` and the other Makefile contracts.
 
 ## Published GPUI fixture check (`make check-published-gpui`)
@@ -2793,6 +3020,21 @@ The users-guide reference block is generated from one recorded base URL by
 `make update-users-guide-links`; see the users-guide link validation section
 above.
 
+## Python tooling environment (`make build-python`)
+
+`make build-python` runs `uv sync --python 3.14 --group python-tools`, and
+`make test-workflow-contracts` passes `--python 3.14` to its `uv run` too. Both
+must name the baseline interpreter: `pyproject.toml` sets only a `>=3.14`
+floor, so an unpinned `uv sync` builds `.venv` for the newest release uv
+resolves. A later `uv run --python 3.14` then removes and recreates that
+environment. In the workflow-contract suite, `pylint_gate_test` runs Make
+targets that expand `$(PYLINT)`, whose recipe names Python 3.14. Once that
+recreated `.venv` mid-run, a later test's lazy import from the deleted
+`site-packages` tree raised `ModuleNotFoundError`, and CPython 3.15's traceback
+formatter raised `FileNotFoundError` while reporting it. Pinning both commands
+keeps one environment in step;
+`tests/workflow_contracts/python_baseline_test.py` protects the pins.
+
 ## Python lint gate (Pylint on CPython 3.14)
 
 `make lint` runs the standard Pylint pass over `scripts` and
@@ -2879,9 +3121,22 @@ The helper modules — `workflow_support`, `cache_step_support`,
 `pull_request_reach`, `guard_conditions`, `feature_off_lane`,
 `feature_off_commands`, `feature_off_probes`, `feature_off_shell`,
 `feature_off_fixtures`, `coverage_support`, `coverage_lane_pairs`,
-`runner_label_support`, and `job_name_support` — are private to the directory.
-They are importable only because pytest puts the test directory on `sys.path`,
-and nothing outside `tests/workflow_contracts` imports them.
+`runner_label_support`, `job_name_support`, and `source_build_support` — are
+private to the directory. They are importable only because pytest puts the test
+directory on `sys.path`, and nothing outside `tests/workflow_contracts` imports
+them.
+
+`source_build_support` detects `cargo install` in workflow `run` scripts. It
+scans the YAML-decoded `run` values, falling back to the raw text for a bare
+snippet, joins backslash continuations, skips whole-line comments, and applies
+a conservative line scan rather than a shell parser: any executable line naming
+`cargo` and a standalone `install` word in that order is reported unless the
+normalized line equals the single entry in `SOURCE_BUILD_EXCEPTIONS`. Its
+contract tests are `source_build_support_test`, which pins the workflow shapes
+seen in the repository and the detector's negatives, and
+`source_build_support_properties_test`, which varies spacing, environment
+prefixes, toolchains, global options, shell operators, wrappers, and package
+names around the same commands.
 
 `feature_off_lane` owns the identity, the pull-request guard, and the one
 direct-runner exemption `runner_placement_test` consumes for the blocking
@@ -2955,6 +3210,24 @@ its own contract test, driven over documents written for each form it reads.
   a named context. Contracts that ask whether a step runs for an event, a ref,
   or a matrix leg ask this evaluator rather than searching the guard for a
   phrase, because a substring check accepts a guard with an `||` appended.
+
+### Workflow source-build contract
+
+Workflows install tools from checksum-verified or signed prebuilt binaries.
+`cargo-public-api` publishes no release binaries, so its pinned `--locked`
+install
+(`cargo install cargo-public-api --version "${CARGO_PUBLIC_API_VERSION}" --locked`
+in the hosted `lint` job) is the single exception, recorded in
+`SOURCE_BUILD_EXCEPTIONS` in
+[`source_build_support.py`](../tests/workflow_contracts/source_build_support.py).
+Any other `cargo install` line in any workflow fails
+`runner_placement_test.test_workflows_never_fall_back_to_a_source_build`, and
+`source_build_support_test` pins that the approved line is exempt while a
+changed version, extra arguments, a different toolchain, a wrapper, or an
+environment prefix cannot hide an install. Assignments to
+`CARGO_PUBLIC_API_VERSION` in a `run` script (including `+=`) or a step-level
+`env:` entry are rejected as well. The decision is recorded in
+[ADR-0040](adrs/adr-0040-public-api-surface-gate.md).
 
 ## Mutation-testing workflow contract tests
 
@@ -3436,12 +3709,14 @@ the nested build and could replace an inherited value first. It never runs the
 command it inspects, since observing such a replacement in the nested build's
 output would mean building into a directory other than the shared warm workspace
 `target/`, which forces a full cold rebuild of the fixture graph. The
-absent-target case additionally removes the fixture's own `target/` and asserts
-it is still absent after a successful `cargo-bdd steps` run, and that the run
-reported steps. An unredirected build is what recreates that directory. All
-three tests drive the helper with an explicit variable snapshot rather than the
-process environment, so a `CARGO_TARGET_DIR` set by the test runner or a
-coverage job cannot displace the branch under test.
+absent-target case makes the same two observations: the directory
+`cargo metadata` names, and the `CARGO_TARGET_DIR` the process would be started
+with. It builds nothing, because a build into the workspace `target/` from
+inside the test is a cold build under the test's time limit; the prepared CLI
+tests show that `cargo bdd steps` works. All three tests drive the helper with
+an explicit variable snapshot rather than the process environment, so a
+`CARGO_TARGET_DIR` set by the test runner or a coverage job cannot displace the
+branch under test.
 
 ### `binary_test_support` API reference
 
@@ -4129,6 +4404,235 @@ emerge from classification as the same `Arg::Fixture` under
 the classifier unit tests and the wrapper equivalence tests in
 `codegen/wrapper/equivalence_tests.rs` pin that identity, and an `insta`
 snapshot trips if the emitted shape drifts.
+
+### The harness-extractor classifier stage
+
+Roadmap 12.2.1 adds a second harness-context stage. A step parameter typed
+`Harness<T>` or `HarnessMut<T>` requests the reserved harness-context fixture
+with a shared or exclusive borrow, so the request is visible in the type rather
+than in an attribute. `classify_argument` in `args/extract.rs` owns the
+precedence contract recorded as ExecPlan decision D15:
+
+1. Receiver check: `self` is rejected, unchanged.
+2. Pattern gate: `syn::Pat::Ident` (with or without `mut` or `ref`) is admitted
+   as before. `syn::Pat::Wild` (`_`) is admitted only when stage 4 claims the
+   parameter; every other pattern keeps the existing unsupported-pattern error.
+3. Opt-out resolution, read without stripping attributes: a bare `#[from]` or
+   `#[from(name)]` whose name is not the reserved key is never an extractor and
+   continues to stage 5 unchanged. A reference type carrying a reserved-key
+   spelling — `#[harness_context] cx: &app::Harness<Ctx>`,
+   `#[from(rstest_bdd_harness_context)] cx: &app::Harness<Ctx>`, or the
+   parameter named `rstest_bdd_harness_context` — likewise opts out: stage 4
+   leaves it to the classifier that owns that spelling, so the marker path
+   keeps its legacy meaning and the extractor stage does not reject the
+   reference. The owned lookalike boundary is recorded as D40: an owned type
+   whose final path segment is `Harness` or `HarnessMut` does not defer, so the
+   marker and reserved `#[from]` remain stage-4 diagnostics and the
+   parameter-named spelling is an extractor request; migrate an owned foreign
+   lookalike with a non-extractor-shaped alias.
+4. Extractor stage: when the type, or a reference's referent, is
+   extractor-shaped and stage 3 did not defer it, `classify_harness_extractor`
+   owns the parameter before the `#[step_args]` classifier can consume it. It
+   rejects `#[step_args]`, `#[harness_context]`, `#[datatable]`, and
+   `#[from(rstest_bdd_harness_context)]`, a reference to an extractor, a
+   placeholder binding, the reserved parameter names `datatable` and
+   `docstring`, an explicit `'static` outer lifetime, any non-`'static`
+   lifetime (named or `'_`) inside the context type, and an unsized context. On
+   success it rewrites only the outer lifetime and pushes `Arg::Fixture` with
+   `harness: Some(HarnessRequest)`.
+5. The previous pipeline, unchanged: `#[step_args]`, then
+   `#[harness_context]`, then the data-table and doc-string classifiers for
+   non-placeholder names, then `classify_fixture_or_step`.
+6. After the loop, `check_harness_borrows` runs over the whole argument list,
+   followed by the existing missing-placeholder check.
+
+The first stage that claims a parameter owns it, and every diagnostic is
+spanned at that parameter.
+
+`HarnessRequest` carries the `HarnessAccess` mode and the written `HarnessForm`
+(`Extractor`, `Reference`, `MutReference`, or `Owned`). `ParamLabel` replaces
+the bare `syn::Ident` in `Arg::Fixture::pat` so each parameter has one
+diagnostic label: `Named(ident)` renders as `` `cx` ``, and
+`Wildcard { position, span }` renders as `` `_` (parameter 3) ``. The extractor
+stage records the context type for wrapper code generation; the marker and
+fixture stages call `harness_request_for_type`, so every spelling contributes
+an access mode to the conflict check.
+
+`extractor_shape` is owned by
+`codegen/wrapper/args/classify/harness_extractor/`. It recognizes a
+`syn::Type::Path` with no qualified self whose final segment is exactly
+`Harness` or `HarnessMut`, carrying one type argument and at most one lifetime,
+and it also recognizes that shape behind a reference so the classifier can
+reject it with the targeted message. Its only caller is `classify_argument` in
+`extract.rs`, where one call serves both the D15 pattern gate — a wildcard is
+admitted only because the shape matched — and the extractor stage. No other
+classifier calls it. Keeping the recognizer in one place is what lets the alias
+rule be stated once: the macro sees tokens, so an alias or renamed import is
+not recognized, and a foreign type that merely has the same final segment is
+rejected by the sealed `HarnessView` trait rather than silently mis-bound.
+
+Lifetime rewriting lives in `harness_extractor/lifetimes.rs`. `user_type`
+inserts `'_` when the author wrote no outer lifetime, keeps a written `'_` or
+named lifetime, and rejects an explicit `'static`; `wrapper_type` always emits
+`'_` because the generated wrapper cannot name the author's lifetimes.
+`validate_context` rejects any non-`'static` lifetime (named or `'_`) inside
+the context type and any syntactically unsized context (`str`, a slice, a trait
+object, or `impl Trait`). The context is otherwise emitted verbatim, so a sized
+`T: Any` context is the whole supported set.
+
+The runtime side lives in `crates/rstest-bdd/src/context/extractors.rs`.
+`Harness<'a, T>` and `HarnessMut<'a, T>` keep `?Sized` so handwritten code can
+construct a view over an unsized context, while the step macros accept only
+sized contexts. Generated wrappers construct the view through the sealed
+`HarnessView` trait's `from_borrow`, never by calling `Harness::new`; the
+trait's `#[diagnostic::on_unimplemented]` message names the `#[from(..)]`
+opt-out. `Harness::new(&ctx)` and `HarnessMut::new(&mut ctx)` exist for unit
+tests that call a step directly. Both types are part of the recorded
+`rstest-bdd` public-API surface in `tools/public-api/rstest-bdd.api`; the
+`make public-api` gate fails on drift, and a reviewed public-surface change
+refreshes the recording with `make update-public-api` (ADR-0040).
+
+`check_harness_borrows` in `codegen/wrapper/args/harness_borrow/mod.rs`
+projects the classified arguments with `access_requests`, calls the pure kernel
+`kernel::first_harness_conflict(&[Option<HarnessAccess>])`, and renders the
+conflict at the `ParamLabel` of the reported parameter. The kernel accepts a
+signature exactly when it holds at most one exclusive harness borrow and no
+shared borrow alongside it; on failure it reports the earliest incompatible
+parameter and the first harness request as
+`BorrowConflict { request, earlier }`. The diagnostic names both parameters and
+their recorded types.
+
+The kernel file is the verified unit. `verus/harness_borrow/main.rs` imports it
+with `#[path]`, and `scripts/check_verus_kernel_bridge.py` (run by `make lint`)
+checks that the import names the production kernel, that the single
+unconditional `first_harness_conflict` definition carries its `verus_spec`
+contract attribute (a duplicate or conditionally compiled definition is
+refused), and that the two `cfg(verus_keep_ghost)` type declarations agree. The
+bridge check does not run Verus; use `make verus` to validate the proofs. Any
+change to `HarnessAccess`, `BorrowConflict`, or the kernel contract must keep
+both green.
+
+The `ui_lints` lane carries both a positive and a negative control. The
+positive fixture,
+`crates/rstest-bdd/tests/ui_lints/src/bin/harness_extractor_lint_clean.rs`,
+must be Clippy-clean. The permanent control,
+`crates/rstest-bdd/tests/ui_lints/src/bin/harness_extractor_lint_negative_control.rs`,
+is a guard-holding by-value view that must fail for
+`clippy::needless_pass_by_value`. The runner in
+`crates/rstest-bdd/tests/trybuild_macros/lint.rs`,
+`run_lint_ui_case_expecting(bin, lint_args, expected_lint)`, runs the same
+`ui_clippy_command` the positive cases use and returns an error when Clippy
+succeeds or fails without naming the expected lint. That is what prevents a
+green lane from being green because the lint never ran.
+
+### Proof inventory
+
+The proof tree has no Cargo manifest, so `make test`, `make lint`, and
+`make all` never compile it, and the Verus toolchain never replaces the
+workspace's stable channel. The proof and the tests partition the obligations:
+Verus owns the pure decision over every sequence length, and the classifier,
+code generation, and run-time contract stay covered by tables, snapshots,
+compile tests, and behavioural tests.
+
+`make verus` must report zero errors for every registered proof root, and the
+verified-function count is a revision measurement recorded in the ExecPlan's
+transcripts: a silent drop means part of the proof stopped being checked. The
+registered roots are `VERUS_PROOF_FILES`: `verus/harness_borrow/main.rs` and
+`verus/examples/main.rs`.
+
+The Examples row scanner is the second verified production owner.
+`verus/examples/main.rs` imports
+`crates/rstest-bdd-patterns/src/examples/scanner.rs` and `bounds.rs` with
+`#[path]`, so the `scan_row` loop proved there is the loop both the macro and
+the language server call. The statement proved is that the recorded separator
+offsets equal the recursive reference list of every unescaped `|`; a separate
+lemma relates the prefix separator count to the logical cell width when the row
+is framed by an opening and closing separator. Malformed-row recovery in the
+macro is recovery over parser-rejected text and is deliberately outside any
+claim about valid AST construction.
+
+- `verus/examples/spec.rs` defines escape parity (`escaped_at`), the separator
+  recursion, and `scan_contract`.
+- `verus/examples/lemma_state.rs` holds the four loop-step lemmas the
+  production `scan_row` body cites, plus the ascending and bounds properties.
+- `verus/examples/lemma_spans.rs` proves trimmed cell spans are ordered and
+  disjoint and that the span count equals the logical width under framing.
+- `verus/examples/witnesses.rs` instantiates the contract on framed, odd/even
+  backslash, and multibyte rows, so the contract is not vacuous.
+- `verus/examples/negative/main_sticky_spec.rs` is control N6: it pairs the
+  production scanner with `spec_negative.rs`, whose escape parity sticks after
+  an escaped byte, and must be rejected at the seeded region.
+  `scripts/check_verus_kernel_bridge.py` also checks that the scanner proof
+  root imports the production scanner and bounds files, that `scan_row`
+  carries its `verus_spec` contract, and that the shipped and Verus-native
+  `RowScan` declarations agree.
+
+- `verus/harness_borrow/main.rs` is the proof root. It imports the production
+  kernel with `#[path]` and assembles the modules; the verified-function count
+  is measured here.
+- `verus/harness_borrow/spec.rs` defines the counting rule, the modelled
+  `RefCell` transition system, and the kernel contract. It carries the
+  specification behind T1, T4, and T5, and N5 replaces part of it.
+- `verus/harness_borrow/kernel_lemmas.rs` holds the count and sequence lemmas
+  the kernel body uses. It supports T1, T2, T4, and T5.
+- `verus/harness_borrow/model_lemmas.rs` proves fold success and failure,
+  prefix closure, and request-boundary uniqueness: T1 and T2. N5's faulty
+  transition makes its proof fail.
+- `verus/harness_borrow/neutrality_lemmas.rs` proves T3, that ordinary
+  parameters are neutral and shift the report by one.
+- `verus/harness_borrow/witnesses.rs` instantiates the kernel contract on
+  concrete signatures, covering the T5 examples.
+- `verus/harness_borrow/negative/` holds six committed roots: five replace one
+  item with a seeded fault, and N0 adds a vacuity probe. N0–N5 must each be
+  rejected at its named region.
+
+The five properties are:
+
+- T1: the modelled `RefCell` fold succeeds exactly when the counting rule
+  accepts the sequence, and its final state reports the counts.
+- T2: a failing prefix makes every extension fail, so the earliest failing
+  index is unique; the contract's reported request is that index.
+- T3: ordinary parameters are neutral; removing them preserves compatibility,
+  and inserting one shifts the reported request by exactly one when the
+  insertion precedes it.
+- T4: the production decision accepts exactly the compatible sequences.
+- T5: the reported conflict is the earliest incompatible parameter, names the
+  first harness request as its witness, and the pair is itself incompatible.
+
+The six negative controls must each be rejected:
+
+- N0 is a vacuity probe that asserts `false` after using T1–T3, so a passing
+  probe would mean the proof context is contradictory.
+- N1 makes the count rule permissive.
+- N2 compares only adjacent parameters.
+- N3 stops at the first exclusive request.
+- N4 reports the most recent witness rather than the first.
+- N5 makes an exclusive transition succeed while readers are held.
+- N6 makes an even backslash run before a pipe escape the pipe in the scanner
+  specification; the production scanner's contract then fails its loop-step
+  lemma.
+
+`make verus-negative` runs every control and uses
+`prover-tools verus analyse-log --expect-failure` to require exactly one
+failure in the named file and line region. The mapping lives in
+`VERUS_NEGATIVE_CONTROLS` in the Makefile, so a control that starts passing
+fails the target.
+
+The trust audit is `make verus-trust-audit`. It runs `prover-tools audit trust`
+over every registered proof root and control root and requires zero trusted
+items. It
+refuses wildcard imports, so the proof imports each `vstd` name explicitly, and
+the kernel declares `HarnessAccess` and `BorrowConflict` once per configuration
+branch rather than using `external_type_specification`, which the audit treats
+as trust. The bridge script checks the two branches mechanically.
+
+The other targets are `make install-verus`, which installs the pinned Verus
+release and Z3, and `make verus`, which runs every registered proof root. The
+pins live in
+`tools/verus/VERSION`, `tools/verus/SHA256SUMS`, and
+`tools/rust-prover-tools/REF`. CI runs the same three proof targets in
+`.github/workflows/proofs.yml`; that workflow is not a required check, because
+a path-filtered workflow that does not run reports no status.
 
 ## Shared policy crate (`rstest-bdd-policy`)
 

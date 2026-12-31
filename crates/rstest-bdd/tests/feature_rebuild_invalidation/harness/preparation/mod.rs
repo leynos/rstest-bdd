@@ -1,11 +1,10 @@
 //! Prerequisite compilation for the rebuild-invalidation experiments.
 //!
 //! Each experiment deliberately recompiles the fixture after mutating it: the
-//! rebuild itself is the contract under test. What the experiments must not
-//! do is compile the fixture's *dependencies* inside their own 300-second
-//! bound, which is what happens when the shared `target/` has been evicted.
-//! The downstream issue this module closes saw that cold graph build exhaust
-//! the bound while Cargo waited in a healthy but busy compiler queue.
+//! rebuild itself is the contract under test. No compile may sit inside a timed
+//! assertion, where it can exhaust the limit while Cargo waits in a healthy but
+//! busy compiler queue. This module compiles the dependency graph, and its
+//! `record` child then runs the experiments and records what they observed.
 //!
 //! Preparation therefore does exactly what the baselines would do first —
 //! copy the scratch trees, restore the pristine feature file, remove
@@ -389,6 +388,8 @@ fn run_prepared(
     })
 }
 
+// Records the experiments' observations so timed assertions compile nothing.
+pub(crate) mod record;
 // The registry half of each family's ownership claim, read from its lockfile.
 mod registry;
 

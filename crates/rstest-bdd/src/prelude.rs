@@ -112,7 +112,11 @@
 //! );
 //!
 //! let result: StepResult<(), StepError> = Ok(());
-//! assert!(result.is_ok());
+//! assert!(result.is_ok(), "a successful step result should stay Ok");
+//!
+//! let context_value = 7_u32;
+//! let view: Harness<'_, u32> = Harness::new(&context_value);
+//! assert_eq!(*view, 7, "the prelude view should read the context");
 //! ```
 
 pub use rstest_bdd_macros::{
@@ -129,6 +133,8 @@ pub use rstest_bdd_macros::{
 
 pub use crate::{
     DataTableError,
+    Harness,
+    HarnessMut,
     Rows,
     StepError,
     StepResult,

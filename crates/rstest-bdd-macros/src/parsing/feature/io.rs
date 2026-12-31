@@ -2,18 +2,18 @@
 //!
 //! The loader parses a rewritten source, so a read failure and a parse failure
 //! reach users as compiler errors raised here rather than by `gherkin`'s own
-//! path-based entry points. Both diagnostics name the requested path, and the
-//! parse diagnostic prefers a substantiated Examples width mismatch over the
-//! parser's own error.
+//! path-based entry points. Both diagnostics name the requested path. A parse
+//! diagnostic prefers a substantiated Examples width mismatch over the
+//! parser's own error only when `compile-time-validation` is enabled; without
+//! it the parser error is reported unchanged.
 
 use std::path::Path;
 
 use camino::Utf8PathBuf;
 
-use crate::{
-    utils::errors::error_to_tokens,
-    validation::examples::validate_examples_in_feature_text,
-};
+use crate::utils::errors::error_to_tokens;
+#[cfg(feature = "compile-time-validation")]
+use crate::validation::examples::validate_examples_in_feature_text;
 
 /// Read a feature file through a capability scoped to its directory.
 ///
@@ -66,16 +66,20 @@ pub(super) fn read_diagnostic(
 
 /// Build the diagnostic for a feature source that does not parse.
 ///
-/// Surfaces the Examples validation over the original source first, because
-/// that diagnostic is more specific than the parser's.
+/// With `compile-time-validation` enabled, a substantiated Examples width
+/// mismatch is more specific than the parser's error and replaces it. Without
+/// the feature, the parser error is reported unchanged.
 pub(super) fn parse_diagnostic(
     feature_path: &Path,
     source: &str,
     error: &gherkin::ParseError,
 ) -> proc_macro2::TokenStream {
+    #[cfg(feature = "compile-time-validation")]
     if let Err(validation_err) = validate_examples_in_feature_text(source) {
         return validation_err;
     }
+    #[cfg(not(feature = "compile-time-validation"))]
+    let _ = source;
     let msg = format!(
         "failed to parse feature file {}: {error}",
         feature_path.display()

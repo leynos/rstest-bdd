@@ -1,0 +1,26 @@
+error: invalid step function signature: conflicting harness-context borrows: `second` borrows the harness context exclusively (`rstest_bdd :: HarnessMut < '_, Ctx >`) while `first` already borrows it exclusively (`rstest_bdd :: HarnessMut < '_, Ctx >`); a step may hold one exclusive borrow or any number of shared borrows
+
+         = help: Use a step attribute (such as `#[when]`) on `fn name(...args...)` with supported step arguments/fixtures (step attributes include `#[given]`, `#[when]`, and `#[then]`); remove `self` if present.
+
+  --> tests/ui_macros/harness_borrow_conflicts.rs:23:54
+   |
+23 | fn two_exclusive(first: rstest_bdd::HarnessMut<Ctx>, second: rstest_bdd::HarnessMut<Ctx>) { let _ = (first, second); }
+   |                                                      ^^^^^^
+
+error: invalid step function signature: conflicting harness-context borrows: `second` borrows the harness context shared (`& Ctx`) while `first` already borrows it exclusively (`rstest_bdd :: HarnessMut < '_, Ctx >`); a step may hold one exclusive borrow or any number of shared borrows
+
+         = help: Use a step attribute (such as `#[when]`) on `fn name(...args...)` with supported step arguments/fixtures (step attributes include `#[given]`, `#[when]`, and `#[then]`); remove `self` if present.
+
+  --> tests/ui_macros/harness_borrow_conflicts.rs:26:80
+   |
+26 | fn exclusive_and_marker(first: rstest_bdd::HarnessMut<Ctx>, #[harness_context] second: &Ctx) {
+   |                                                                                ^^^^^^
+
+error: invalid step function signature: conflicting harness-context borrows: `last` borrows the harness context exclusively (`rstest_bdd :: HarnessMut < '_, Ctx >`) while `first` already borrows it shared (`rstest_bdd :: Harness < '_, Ctx >`); a step may hold one exclusive borrow or any number of shared borrows
+
+         = help: Use a step attribute (such as `#[when]`) on `fn name(...args...)` with supported step arguments/fixtures (step attributes include `#[given]`, `#[when]`, and `#[then]`); remove `self` if present.
+
+  --> tests/ui_macros/harness_borrow_conflicts.rs:35:88
+   |
+35 | fn separated(first: rstest_bdd::Harness<Ctx>, one: &World, two: &World, three: &World, last: rstest_bdd::HarnessMut<Ctx>) {
+   |                                                                                        ^^^^

@@ -1,6 +1,8 @@
 //! Basic fixture and placeholder classification tests.
 
-use super::*;
+// Relative because `args/mod.rs` is included by `#[path]` in the standalone
+// `tests/args.rs` crate, where `crate::codegen` does not exist.
+use super::{super::super::harness_extractor::ParamLabel, *};
 
 #[test]
 fn context_new_links_borrows() {
@@ -37,10 +39,15 @@ fn classify_fixture_or_step_falls_back_to_fixture() {
     let pat = ident("dep");
     let name = ident("dep");
 
-    assert!(handled);
-    assert!(matches!(
-        extracted.args.as_slice(),
-        [Arg::Fixture { pat: fixture_pat, name: fixture_name, .. }]
-        if fixture_pat == &pat && fixture_name == &name
-    ));
+    assert!(handled, "the argument should classify as a fixture");
+    assert!(
+        matches!(
+            extracted.args.as_slice(),
+            [Arg::Fixture { pat: fixture_pat, name: fixture_name, .. }]
+            if matches!(fixture_pat, ParamLabel::Named(label_ident) if label_ident == &pat)
+                && fixture_name == &name
+        ),
+        "expected one `dep` fixture with the label `dep`, got {} arguments",
+        extracted.args.len()
+    );
 }

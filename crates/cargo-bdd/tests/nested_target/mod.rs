@@ -26,25 +26,6 @@ use serial_test::serial;
 
 use super::{cargo_bdd_program, cli_child_environment, fixture_dir};
 
-/// Run `cargo-bdd steps` for the fixture with *snapshot* as the starting
-/// environment.
-///
-/// The snapshot is handed to `cli_child_environment`, so the helper under test
-/// is the only thing deciding the child's variable set; the ambient environment
-/// is never consulted.
-///
-/// *snapshot* replaces only the target-directory decision. The caller supplies
-/// the ambient variable pairs — `PATH` above all, which the filtered child needs
-/// to find `cargo` — and this function strips `CARGO_TARGET_DIR` from them, so
-/// the helper's own precedence rule is what the test observes.
-fn run_fixture_with(snapshot: Vec<(OsString, OsString)>) -> Result<std::process::Output> {
-    let env = cli_child_environment(snapshot)?;
-    let program = cargo_bdd_program();
-    let mut cmd = nested_cargo::filtered_command(program, &env, &fixture_dir());
-    cmd.args(["steps"]);
-    Ok(cmd.output()?)
-}
-
 /// The `cargo metadata` fields this module reads.
 #[derive(Debug, Deserialize)]
 struct MetadataTargets {
@@ -123,9 +104,9 @@ fn workspace_target() -> std::path::PathBuf { workspace_root().join("target") }
 
 /// The `CARGO_TARGET_DIR` applied to the command that starts `cargo-bdd`.
 ///
-/// The command is built through [`nested_cargo::filtered_command`] exactly as
-/// [`run_fixture_with`] builds it, so what this reads is the value the CLI
-/// process would be started with rather than a re-derivation of it.
+/// The command is built through [`nested_cargo::filtered_command`], as the CLI
+/// tests build it, so what this reads is the value the CLI process would be
+/// started with rather than a re-derivation of it.
 ///
 /// Returns
 ///
@@ -228,16 +209,9 @@ fn an_inherited_target_reaches_the_cli_process_that_runs_the_nested_build() -> R
 #[test]
 #[serial]
 fn an_absent_target_falls_back_to_the_workspace_target() -> Result<()> {
-    // The fixture's own directory is the witness. Cargo writes
-    // `<manifest dir>/target` when nothing redirects it, so that directory's
-    // absence after a successful build is what shows the fallback was applied.
-    // Running the fixture with the variable genuinely unset does create it, so
-    // this discriminates rather than observing an incidental absence.
-    let fixture_target = fixture_dir().join("target");
-    if fixture_target.exists() {
-        fs::remove_dir_all(&fixture_target)?;
-    }
-
+    // Neither observation compiles anything: a build into the workspace target
+    // here would be a cold build inside this test's time limit. The prepared
+    // CLI tests already show that `cargo bdd steps` works.
     let snapshot = ambient_without_target_dir();
     let resolved = resolved_target_directory(snapshot.clone())?;
     assert!(
@@ -246,24 +220,13 @@ fn an_absent_target_falls_back_to_the_workspace_target() -> Result<()> {
         resolved.display()
     );
 
-    let output = run_fixture_with(snapshot)?;
-    let stderr = String::from_utf8_lossy(&output.stderr);
-
+    let applied = cli_target_dir(snapshot)?;
     assert!(
-        output.status.success(),
-        "the nested build must succeed against the workspace target; stderr was: {stderr}"
-    );
-    assert!(
-        !output.stdout.is_empty(),
-        concat!(
-            "a successful run must report steps, which requires the nested build to have produced the ",
-            "fixture's test binaries",
-        )
-    );
-    assert!(
-        !fixture_target.exists(),
-        "the nested build must not write to the fixture's own `{}`; that is the directory an absent `CARGO_TARGET_DIR` selects without the workspace fallback. stderr was: {stderr}",
-        fixture_target.display()
+        applied
+            .as_deref()
+            .is_some_and(|dir| names_same_directory(Path::new(dir), &workspace_target())),
+        "the `cargo-bdd` process must be started with the workspace fallback `{}`; got {applied:?}",
+        workspace_target().display()
     );
     Ok(())
 }

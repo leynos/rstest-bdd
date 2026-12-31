@@ -28,7 +28,11 @@
   table-line and local-row diagnostics, while escaped pipes, CRLF, and a
   missing final newline are handled correctly. On parse failure, raw validation
   ignores closed DocStrings, comments, and Examples-like text outside a
-  scenario, and still finds a short row after a blank or comment line.
+  scenario, still finds a short row after a blank or comment line, and keeps
+  the parser error when the feature declares a non-English language or more
+  than one block is malformed. The macro diagnostics and the language server's
+  editor ranges share one escape-aware Examples cell scanner in
+  `rstest-bdd-patterns::examples`.
 
 - Tag expressions in `tags = "..."` filters now accept `:` and `.` in tag
   names, as `gherkin` does in feature files, so filters such as `@stage:draft`
@@ -41,6 +45,24 @@
   a fixture, and a placeholder with no matching parameter remains a compile
   error. See the v0.7.0 migration guide and RFC 0002.
 
+- Added `make public-api`, a recorded public-API surface gate for
+  `rstest-bdd`, `rstest-bdd-harness`, and `rstest-bdd-patterns`. It fails a
+  pull request whose surface changes without updating the matching
+  `tools/public-api/*.api` recording, and reports the delta against the last
+  published release. This guards the prelude's additive re-exports, which
+  `cargo-semver-checks` treats as minor even though they can break glob
+  importers; the definitions the facade re-exports with `#[doc(inline)]`, which
+  its own recording would otherwise hide; and the re-exported `StepKeyword`
+  variants. See ADR-0040.
+
+- The recorded `rstest-bdd` surface under `tools/public-api/rstest-bdd.api` was
+  refreshed after the typed data table set entered the prelude. The recording
+  now carries the four datatable items and their members under
+  `rstest_bdd::prelude`, and `DataTableError` is recorded at its crate-root
+  path. The addition is the one issue #955 already announced; refreshing the
+  recording is what the gate requires of it, and the prelude-addition reminder
+  names each item so the glob-import caveat above stays visible.
+
 - Scenario Outline substitution now replaces only `<name>` tokens whose
   interior exactly matches a declared Examples header. Other angle-bracket
   text, including XML/HTML tags, attributes, and generic-type-like text, is
@@ -51,6 +73,13 @@
   text rather than a compile error, so the `example-column-missing` editor
   warning is removed; the `example-column-surplus` warning remains. See
   ADR-0038.
+
+- `StepError` gained a `Skipped` variant. `StepError` was already exported from
+  the prelude, so `use rstest_bdd::prelude::*;` still imports the enum; the new
+  variant is reached as `StepError::Skipped` through that enum, and a crate
+  that writes `use ...::StepError::*;` now also gains `Skipped`. The recorded
+  surface under `tools/public-api/rstest-bdd.api` was refreshed with this
+  release's delta.
 
 - Doc strings annotated with a media type after the opening delimiter
   (`"""json`, ```` ```application/json ````) now reach steps without the
@@ -122,6 +151,34 @@
   `TestAttribute`, and their canonical values are unchanged: adapters still
   describe `rstest::rstest`, and the macro substitutes the consumer's resolved
   root when it emits the attribute. See ADR-0031.
+- Added typed harness-context extractors (roadmap 12.2.1, ADR-0041).
+  `Harness<'a, T>` and `HarnessMut<'a, T>` are shared and exclusive views over
+  the scenario harness context, re-exported from the crate root and from
+  `rstest_bdd::prelude`. A step parameter typed `Harness<T>` or `HarnessMut<T>`
+  requests the harness context without spelling the reserved fixture key; a bare
+  `#[from]` or `#[from(other_name)]` opts out. The marker and the two legacy
+  spellings keep compiling unchanged, except that an owned foreign lookalike
+  type ending in `Harness` or `HarnessMut` is claimed by the extractor stage;
+  the v0.7.0 migration guide gives the alias migration. `Harness::new` lets a
+  unit test call an extractor step directly. The extractor classifier runs
+  before `#[step_args]` and the placeholder short-circuit, admits `_` only for
+  extractor parameters, and inserts `'_` for an elided outer lifetime. Aliases
+  and renamed imports are not recognized; targeted diagnostics cover every
+  rejected attribute, reference, placeholder, reserved name, unsized context,
+  and lifetime combination. A crate that glob-imports `rstest_bdd::prelude`
+  alongside another module exporting `Harness` or `HarnessMut` can now need to
+  disambiguate the name.
+- A step whose harness borrows can never all be held is now a compile error
+  rather than a run-time missing-fixture failure: at most one exclusive harness
+  borrow, and no shared borrow alongside it. The diagnostic is spanned at the
+  earliest incompatible parameter and names both it and the first harness
+  request. The decision kernel is verified with Verus (T1–T5), its six
+  committed negative controls are each rejected, and the trust audit reports
+  zero trusted items. The proof lane runs in `.github/workflows/proofs.yml`
+  through the pinned tooling in `tools/verus/` and `tools/rust-prover-tools/`,
+  and `make lint` runs `scripts/check_verus_kernel_bridge.py` to keep the proof
+  and the shipped kernel in step. The run-time missing-harness wording still
+  names the reserved key; that residual is tracked in `docs/known-issues.md`.
 
 - `cargo-bdd` now uses OrthoConfig v0.12.0. The four settings keep their file,
   environment and command-line spellings and precedence. A field key overlapped

@@ -17,9 +17,6 @@ impl<'a> LineContent<'a> {
 
     /// Return the unmodified line content.
     pub(super) fn as_str(&self) -> &'a str { self.0 }
-
-    /// Return the line content with leading whitespace removed.
-    pub(super) fn trim_start(&self) -> &'a str { self.0.trim_start() }
 }
 
 impl AsRef<str> for LineContent<'_> {

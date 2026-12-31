@@ -153,10 +153,10 @@ jobs:
           LINUX_VCPUS: ${{ env.UBICLOUD_LINUX_VCPUS }}
           HOSTED_LINUX_VCPUS: ${{ env.GITHUB_LINUX_VCPUS }}
           WINDOWS_VCPUS: ${{ env.GITHUB_WINDOWS_VCPUS }}
-          # One workflow variable selects the documented local-directory
-          # fallback. Leave it unset to use the GitHub Actions cache backend
-          # on the Ubicloud lanes.
-          SCCACHE_LOCAL_MODE: ${{ vars.RSTEST_BDD_SCCACHE_LOCAL }}
+          # Local-directory mode follows the runner toggle: it is on only
+          # when `UBICLOUD_RUNNERS` is `off`. Otherwise the Ubicloud lanes
+          # use the GitHub Actions cache backend.
+          SCCACHE_LOCAL_MODE: ${{ vars.UBICLOUD_RUNNERS == 'off' }}
         run: |
           set -euo pipefail
           if [[ "$RUNNER_OS" == 'Windows' ]]; then
@@ -179,8 +179,8 @@ jobs:
           # pull request, or the `UBICLOUD_RUNNERS=off` fallback) the same
           # address is GitHub's retired v1 service and answers 400, so the
           # server would not start. Those runners use the local directory,
-          # like Windows. It is cold unless `RSTEST_BDD_SCCACHE_LOCAL` also
-          # selects the archive steps, which then save and restore it.
+          # like Windows. It is cold unless `UBICLOUD_RUNNERS` is `off`,
+          # which also selects the archive steps that save and restore it.
           gha_enabled=false
           if [[ "$RUNNER_OS" != 'Windows' &&
             "$RUNNER_ENVIRONMENT" != 'github-hosted' &&
@@ -281,7 +281,7 @@ jobs:
       - name: Setup Rust
         # Merged shared-actions PR #421 cache-provider revision. No compiler
         # cache on this job: see the job comment.
-        uses: leynos/shared-actions/.github/actions/setup-rust@b7195f5013886bb74b3d423dcaf34cf58df56d11
+        uses: leynos/shared-actions/.github/actions/setup-rust@e4193921e37f79a246609f55f0c8eff17a81c23f
         with:
           cache-provider: external
           use-sccache: 'false'
@@ -301,7 +301,7 @@ jobs:
       # with the same feature selection after the instrumented run, because
       # llvm-cov's nextest path cannot execute doc tests.
       - name: Test and Measure Coverage
-        uses: leynos/shared-actions/.github/actions/generate-coverage@b7195f5013886bb74b3d423dcaf34cf58df56d11
+        uses: leynos/shared-actions/.github/actions/generate-coverage@e4193921e37f79a246609f55f0c8eff17a81c23f
         env:
           # The cargo watchdog, one of four tiers that can end a run. It
           # must cover the 90 m nextest global-timeout in
@@ -379,7 +379,7 @@ jobs:
         # f68e8e2e the action rejects a non-empty value and pins `cs-coverage`
         # through its own manifest, which is what fixed the parse break.
         if: steps.codescene_token.outputs.available == 'true' && github.ref == 'refs/heads/main'
-        uses: leynos/shared-actions/.github/actions/upload-codescene-coverage@b7195f5013886bb74b3d423dcaf34cf58df56d11
+        uses: leynos/shared-actions/.github/actions/upload-codescene-coverage@e4193921e37f79a246609f55f0c8eff17a81c23f
         with:
           path: coverage.xml
           format: cobertura
@@ -427,7 +427,25 @@ jobs:
       contents: read
     steps:
       - name: Publish the ratchet baseline
-        uses: leynos/shared-actions/.github/actions/publish-coverage-baseline@b7195f5013886bb74b3d423dcaf34cf58df56d11
+        uses: leynos/shared-actions/.github/actions/publish-coverage-baseline@e4193921e37f79a246609f55f0c8eff17a81c23f
+        with:
+          artefact-name: coverage-baseline-handover
+
+  # The same figures, ratcheted again for GitHub's cache store. A fork or
+  # Dependabot pull request, and every Linux lane while `UBICLOUD_RUNNERS` is
+  # `off`, restores from there, and nothing the job above saves from Ubicloud
+  # reaches it. Without this publisher that lane would find no baseline, start
+  # at zero and never fail. With the variable `off` both jobs write GitHub's
+  # store; the second save finds its key taken and only warns.
+  coverage-baseline-hosted:
+    needs: coverage-upload
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Publish the ratchet baseline
+        uses: leynos/shared-actions/.github/actions/publish-coverage-baseline@e4193921e37f79a246609f55f0c8eff17a81c23f
         with:
           artefact-name: coverage-baseline-handover
 
@@ -436,7 +454,7 @@ jobs:
   # lane's compiler-cache reads hit. It depends on nothing, because a failing
   # test is no reason to leave the cache cold. The setup repeats the merge
   # gate's; the compiler cache is written through sccache's backend on this
-  # runner, or the local directory in the RSTEST_BDD_SCCACHE_LOCAL fallback.
+  # runner, or the local directory when `UBICLOUD_RUNNERS` is `off`.
   coverage-warmup:
     runs-on: ${{ vars.UBICLOUD_RUNNERS == 'off' && 'ubuntu-latest' || 'ubicloud-standard-2' }}
     # The watchdog below plus the job's measured non-coverage work; see
@@ -492,7 +510,7 @@ jobs:
           LINUX_VCPUS: ${{ env.UBICLOUD_LINUX_VCPUS }}
           HOSTED_LINUX_VCPUS: ${{ env.GITHUB_LINUX_VCPUS }}
           WINDOWS_VCPUS: ${{ env.GITHUB_WINDOWS_VCPUS }}
-          SCCACHE_LOCAL_MODE: ${{ vars.RSTEST_BDD_SCCACHE_LOCAL }}
+          SCCACHE_LOCAL_MODE: ${{ vars.UBICLOUD_RUNNERS == 'off' }}
         run: |
           set -euo pipefail
           if [[ "$RUNNER_OS" == 'Windows' ]]; then
@@ -512,8 +530,8 @@ jobs:
           # pull request, or the `UBICLOUD_RUNNERS=off` fallback) the same
           # address is GitHub's retired v1 service and answers 400, so the
           # server would not start. Those runners use the local directory,
-          # like Windows. It is cold unless `RSTEST_BDD_SCCACHE_LOCAL` also
-          # selects the archive steps, which then save and restore it.
+          # like Windows. It is cold unless `UBICLOUD_RUNNERS` is `off`,
+          # which also selects the archive steps that save and restore it.
           gha_enabled=false
           if [[ "$RUNNER_OS" != 'Windows' &&
             "$RUNNER_ENVIRONMENT" != 'github-hosted' &&
@@ -596,7 +614,7 @@ jobs:
 
       - name: Restore compiler cache
         id: sccache-linux
-        if: ${{ vars.RSTEST_BDD_SCCACHE_LOCAL == 'true' }}
+        if: ${{ vars.UBICLOUD_RUNNERS == 'off' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ${{ github.workspace }}/.sccache
@@ -611,7 +629,7 @@ jobs:
         # gate: the action's sccache wiring clobbers the Actions cache
         # credential re-export below, so every sccache write fails on
         # Ubicloud. Do not set this to 'true'.
-        uses: leynos/shared-actions/.github/actions/setup-rust@b7195f5013886bb74b3d423dcaf34cf58df56d11
+        uses: leynos/shared-actions/.github/actions/setup-rust@e4193921e37f79a246609f55f0c8eff17a81c23f
         with:
           cache-provider: external
           use-sccache: 'false'
@@ -625,7 +643,7 @@ jobs:
       - name: Export Actions cache credentials
         if: >-
           runner.environment != 'github-hosted' &&
-          vars.RSTEST_BDD_SCCACHE_LOCAL != 'true'
+          vars.UBICLOUD_RUNNERS != 'off'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3  # v9.0.0
         with:
           script: |
@@ -645,7 +663,7 @@ jobs:
       # wrapper and the server stay with the step below.
       - name: Install sccache
         id: sccache
-        uses: leynos/shared-actions/.github/actions/install-tool@13eaa238c0bf61414cf04ade055bd94db68bf8ef
+        uses: leynos/shared-actions/.github/actions/install-tool@e4193921e37f79a246609f55f0c8eff17a81c23f
         with:
           tool: sccache
           version: ${{ env.SCCACHE_VERSION }}
@@ -687,7 +705,7 @@ jobs:
       # environment, so the compiler-cache entries it writes are the ones that
       # lane reads. Nothing runs, so no test result can keep the cache cold.
       - name: Compile the instrumented tests
-        uses: leynos/shared-actions/.github/actions/generate-coverage@b7195f5013886bb74b3d423dcaf34cf58df56d11
+        uses: leynos/shared-actions/.github/actions/generate-coverage@e4193921e37f79a246609f55f0c8eff17a81c23f
         env:
           # The cargo watchdog, one of four tiers that can end a run. This
           # step stops after the build, so nextest's timers never start, but
@@ -705,6 +723,25 @@ jobs:
           use-cargo-nextest: 'true'
           build-only: 'true'
 
+      # The build above does not reach the crates the suite compiles from
+      # inside its own tests, so a pull request's first run built them cold
+      # (rstest-bdd#1107). The preparation tests build fixtures and assert no
+      # behaviour (a failed experiment is recorded, not raised): run them here,
+      # as the pull-request coverage step does, so that their compiler-cache
+      # entries exist on the trunk. No other test is selected. The
+      # no-default-features preparations are left cold: warming them costs more
+      # trunk minutes than it saves.
+      - name: Warm the nested fixture builds
+        if: ${{ vars.UBICLOUD_RUNNERS != 'off' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sccache --show-stats | grep -E 'Compile requests|Cache hits|Cache misses' || true
+          make prefetch-fixture-deps
+          cargo llvm-cov nextest --no-report --manifest-path Cargo.toml \
+            --workspace --all-features --all-targets \
+            -E 'test(/nested_fixture_preparation$/)'
+
       - name: Report compiler cache statistics
         if: ${{ always() }}
         shell: bash
@@ -714,7 +751,7 @@ jobs:
 
       - name: Save compiler cache
         if: >-
-          vars.RSTEST_BDD_SCCACHE_LOCAL == 'true' &&
+          vars.UBICLOUD_RUNNERS == 'off' &&
           github.event_name == 'push' && github.ref == 'refs/heads/main' &&
           steps.sccache-linux.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
@@ -798,10 +835,10 @@ jobs:
           LINUX_VCPUS: ${{ env.UBICLOUD_LINUX_VCPUS }}
           HOSTED_LINUX_VCPUS: ${{ env.GITHUB_LINUX_VCPUS }}
           WINDOWS_VCPUS: ${{ env.GITHUB_WINDOWS_VCPUS }}
-          # One workflow variable selects the documented local-directory
-          # fallback. Leave it unset to use the GitHub Actions cache backend
-          # on the Ubicloud lanes.
-          SCCACHE_LOCAL_MODE: ${{ vars.RSTEST_BDD_SCCACHE_LOCAL }}
+          # Local-directory mode follows the runner toggle: it is on only
+          # when `UBICLOUD_RUNNERS` is `off`. Otherwise the Ubicloud lanes
+          # use the GitHub Actions cache backend.
+          SCCACHE_LOCAL_MODE: ${{ vars.UBICLOUD_RUNNERS == 'off' }}
         run: |
           set -euo pipefail
           if [[ "$RUNNER_OS" == 'Windows' ]]; then
@@ -824,8 +861,8 @@ jobs:
           # pull request, or the `UBICLOUD_RUNNERS=off` fallback) the same
           # address is GitHub's retired v1 service and answers 400, so the
           # server would not start. Those runners use the local directory,
-          # like Windows. It is cold unless `RSTEST_BDD_SCCACHE_LOCAL` also
-          # selects the archive steps, which then save and restore it.
+          # like Windows. It is cold unless `UBICLOUD_RUNNERS` is `off`,
+          # which also selects the archive steps that save and restore it.
           gha_enabled=false
           if [[ "$RUNNER_OS" != 'Windows' &&
             "$RUNNER_ENVIRONMENT" != 'github-hosted' &&
@@ -937,7 +974,7 @@ jobs:
         # re-export for every later step; the server then addresses GitHub's
         # results service and every write fails. Measured on
         # ubicloud-standard-2. Do not set this to 'true'.
-        uses: leynos/shared-actions/.github/actions/setup-rust@b7195f5013886bb74b3d423dcaf34cf58df56d11
+        uses: leynos/shared-actions/.github/actions/setup-rust@e4193921e37f79a246609f55f0c8eff17a81c23f
         with:
           cache-provider: external
           use-sccache: 'false'
@@ -949,7 +986,7 @@ jobs:
       # wrapper and the server stay with the step below.
       - name: Install sccache
         id: sccache
-        uses: leynos/shared-actions/.github/actions/install-tool@13eaa238c0bf61414cf04ade055bd94db68bf8ef
+        uses: leynos/shared-actions/.github/actions/install-tool@e4193921e37f79a246609f55f0c8eff17a81c23f
         with:
           tool: sccache
           version: ${{ env.SCCACHE_VERSION }}
@@ -996,7 +1033,7 @@ jobs:
       # lane this baseline is written for.
       - name: Test and Measure Coverage
         # Merged shared-actions whole-workspace coverage revision.
-        uses: leynos/shared-actions/.github/actions/generate-coverage@b7195f5013886bb74b3d423dcaf34cf58df56d11
+        uses: leynos/shared-actions/.github/actions/generate-coverage@e4193921e37f79a246609f55f0c8eff17a81c23f
         env:
           # Windows coverage runs (build plus doctests) needed headroom
           # over the shared action's default, and take the same budget as

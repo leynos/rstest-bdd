@@ -15,6 +15,9 @@ The decision to keep `rstest` out of the prelude is unchanged.
 Amended (2026-12-09): the premise that no blocking gate builds with the feature
 off no longer holds; see [Amendments](#amendments).
 
+Amended by [ADR-0040](adr-0040-public-api-surface-gate.md) (2026-12-08): the
+absent public-API gate recorded under Known risks is now `make public-api`.
+
 Amended (2026-12-13): the typed data table set (`DataTable`, `DataTableRow`,
 `Rows`, `DataTableError`) is admitted to the prelude and the crate root as a
 recorded exception to the example-based entry rule; see
@@ -238,6 +241,18 @@ The original decision is unchanged. `rstest` is still not re-exported and stays
 the consumer's direct dependency and version choice; the static
 `AttributePolicy` values remain canonical descriptions rather than resolved
 paths.
+
+### 2026-12-08: the public-API gate exists
+
+The Known risks section above recorded that the repository had no public-API
+gate and that the admission bar and changelog note were proportionate
+mitigation rather than enforcement.
+[ADR-0040](adr-0040-public-api-surface-gate.md) now records the `rstest-bdd`
+surface in `tools/public-api/rstest-bdd.api` and fails a pull request whose
+surface changes without a matching recording update. The known risk is
+therefore gated for items that `cargo-public-api` reports; the admission bar
+and the prelude drift check remain in force for the macro re-exports that
+rustdoc JSON does not necessarily surface separately.
 
 ### 2026-12-09: a blocking gate builds with the feature off
 

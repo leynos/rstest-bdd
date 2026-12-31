@@ -11,6 +11,8 @@ use rstest_bdd::{
     DataTable,
     DataTableError,
     DataTableRow,
+    Harness,
+    HarnessMut,
     Rows,
     ScenarioState,
     Slot,

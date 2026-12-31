@@ -9,7 +9,7 @@ VALE ?= vale
 .PHONY: update-feature-rebuild-fixtures-lock
 .PHONY: check-fixture-lockfiles update-fixture-lockfiles prefetch-fixture-deps prepare-nested-fixtures nextest-run
 .PHONY: check-prepared-fixture-workflow
-.PHONY: test-workflow-contracts
+.PHONY: test-workflow-contracts public-api update-public-api
 .PHONY: test-skip-abort test-skip-cranelift test-doc-compile-fail
 
 SHELL := bash
@@ -30,6 +30,12 @@ ABORT_TEST_TOOLCHAIN ?= $(FMT_TOOLCHAIN)
 # Error-number annotations on `compile_fail` doctests are also nightly-only, so
 # the diagnostic check reuses the same pinned nightly.
 DOC_COMPILE_FAIL_TOOLCHAIN ?= $(FMT_TOOLCHAIN)
+# `cargo-public-api` reads rustdoc JSON, so it runs on a nightly toolchain even
+# though the binary itself installs on stable. Both pins are repeated in CI; the
+# tool-version pair is protected by tests/workflow_contracts/tool_version_sync_test.py.
+# See tools/public-api/README.md for the recording contract.
+PUBLIC_API_TOOLCHAIN ?= nightly-2026-08-07
+CARGO_PUBLIC_API_VERSION ?= 0.53.0
 BUILD_JOBS ?=
 RUST_FLAGS ?= -D warnings
 # The development build standard (concordat rule `rust-build-defaults`): the
@@ -118,7 +124,7 @@ WHITAKER ?= whitaker
 
 build: target/debug/$(APP) ## Build debug binary
 build-python: pyproject.toml ## Build Python tooling environment
-	$(UV_ENV) $(UV) sync --group python-tools
+	$(UV_ENV) $(UV) sync --python 3.14 --group python-tools
 release: target/release/$(APP) ## Build release binary
 
 all: release spelling test-workflow-contracts ## Build the release binary and enforce spelling
@@ -253,7 +259,23 @@ lint: ## Run Clippy and the Whitaker Dylint suite with warnings denied
 	$(PROJECT_PYTHON) scripts/check_gpui_mapping_table.py
 	$(PROJECT_PYTHON) scripts/check_example_imports.py
 	$(PROJECT_PYTHON) scripts/check_prelude_exports.py
+	$(PROJECT_PYTHON) scripts/check_verus_kernel_bridge.py --repo-root .
 	$(PROJECT_PYTHON) scripts/check_serial_nextest_matrix.py
+
+# The public-API gate is deliberately outside `lint`: it needs a nightly
+# rustdoc JSON build, the pinned cargo-public-api binary, and registry access to
+# fetch the last published release. CI runs it in the hosted `lint` job, beside
+# `make lint` and `make typecheck`; the recording contract lives in
+# tools/public-api/README.md.
+public-api: build-python ## Check the recorded rstest-bdd public API surface
+	$(PROJECT_PYTHON) scripts/check_public_api.py \
+		--toolchain $(PUBLIC_API_TOOLCHAIN) \
+		--tool-version $(CARGO_PUBLIC_API_VERSION)
+
+update-public-api: build-python ## Record the current rstest-bdd public API surface
+	$(PROJECT_PYTHON) scripts/check_public_api.py --update \
+		--toolchain $(PUBLIC_API_TOOLCHAIN) \
+		--tool-version $(CARGO_PUBLIC_API_VERSION)
 
 # Select the aggregated suite by name rather than with `--all`. The suite
 # already registers every constituent lint, so naming it loads the same lint
@@ -400,7 +422,7 @@ publish-check: build-python check-published-workspace-dependencies ## Package cr
 
 test-workflow-contracts: ## Validate the mutation-testing caller contract
 	$(CV005_CONTRACTS) check --repository .
-	$(UV_ENV) $(UV) run --with 'pytest>=8' --with 'pyyaml>=6' pytest tests/workflow_contracts -q
+	$(UV_ENV) $(UV) run --python 3.14 --with 'pytest>=8' --with 'pyyaml>=6' pytest tests/workflow_contracts -q
 
 update-ui-lints-lock: ## Refresh ui_lints trybuild lockfile for `--locked` CI
 	$(CARGO) generate-lockfile --manifest-path crates/rstest-bdd/tests/ui_lints/Cargo.toml
@@ -560,3 +582,90 @@ dev-build: ## Build debug binaries with Cranelift and mold
 
 dev-test: ## Run tests with Cranelift and mold
 	$(CARGO) +$(DEV_FAST_TOOLCHAIN) --config "$(DEV_FAST_CONFIG)" test
+# ---------------------------------------------------------------------------
+# Verus proofs (roadmap 12.2.1)
+#
+# The proof tree in `verus/` has no Cargo manifest, so `make test`, `make lint`
+# and `make all` never compile it, and Verus's toolchain never replaces the
+# workspace's stable channel. The shared rust-prover-tools package owns Verus,
+# Z3, and the run; CI installs through the shared install-prover-tools action.
+# The revision is read from one file.
+# ---------------------------------------------------------------------------
+override PROVER_TOOLS_REF_FILE := tools/rust-prover-tools/REF
+override PROVER_TOOLS_REF := $(strip $(shell awk '/^ref:/ { print $$2; exit }' $(PROVER_TOOLS_REF_FILE)))
+ifeq ($(shell printf '%s' '$(PROVER_TOOLS_REF)' | grep -Ec '^[0-9a-f]{40}$$'),0)
+$(error PROVER_TOOLS_REF missing or malformed; expected "ref: <40-hex>" in $(PROVER_TOOLS_REF_FILE))
+endif
+override PROVER_TOOLS_SOURCE := git+https://github.com/leynos/rust-prover-tools.git@$(PROVER_TOOLS_REF)
+# Contract tests substitute a recording fake only when both variables are
+# supplied on the make command line; environment values never unlock the seam.
+PROVER_TOOLS_ORIGINS := $(origin PROVER_TOOLS_CONTRACT_TEST),$(origin PROVER_TOOLS)
+ifeq ($(PROVER_TOOLS_ORIGINS),command line,command line)
+else
+override PROVER_TOOLS := $(UV_ENV) $(UV) tool run --python 3.14 --from "$(PROVER_TOOLS_SOURCE)" prover-tools
+endif
+
+# One or more proof roots; each is passed to `prover-tools verus run` as a
+# repeated `--proof-file`.
+VERUS_PROOF_FILES ?= verus/harness_borrow/main.rs verus/examples/main.rs
+VERUS_PROOF_FILE ?= $(firstword $(VERUS_PROOF_FILES))
+VERUS_FLAGS ?=
+VERUS_INSTALL_FLAGS ?=
+# Each entry is `<proof root>:<diagnostic region>`; the region names the file
+# and lines the analyser must report the single seeded failure in.
+VERUS_NEGATIVE_CONTROLS ?= \
+	verus/harness_borrow/negative/main_n0.rs:verus/harness_borrow/negative/n0_probe.rs:14-22 \
+	verus/harness_borrow/negative/main_n1.rs:verus/harness_borrow/negative/n1_kernel.rs:92-98 \
+	verus/harness_borrow/negative/main_n2.rs:verus/harness_borrow/negative/n2_kernel.rs:111-117 \
+	verus/harness_borrow/negative/main_n3.rs:verus/harness_borrow/negative/n3_kernel.rs:109-115 \
+	verus/harness_borrow/negative/main_n4.rs:verus/harness_borrow/negative/n4_kernel.rs:82-88 \
+	verus/harness_borrow/negative/main_n5.rs:verus/harness_borrow/negative/../model_lemmas.rs:88-98 \
+	verus/examples/negative/main_sticky_spec.rs:verus/examples/negative/../lemma_state.rs:18-24
+VERUS_TRUST_ROOTS ?= $(VERUS_PROOF_FILES) $(foreach control,$(VERUS_NEGATIVE_CONTROLS),$(firstword $(subst :, ,$(control))))
+
+# The prover-tools runner accepts `VERUS_BIN`/`INPUT_VERUS_BIN` as an override
+# of the verifier it runs. An ambient value would let a proof target verify
+# with a binary other than the pinned release, so clear both before any recipe
+# runs (the completeness assessment's reproducibility finding).
+unexport VERUS_BIN INPUT_VERUS_BIN
+
+.PHONY: install-verus verus verus-negative verus-trust-audit
+
+install-verus: ## Install the pinned Verus release and Z3
+	$(PROVER_TOOLS) verus install --repo-root . $(VERUS_INSTALL_FLAGS)
+	$(PROVER_TOOLS) z3 install --repo-root .
+
+verus: ## Run every pinned Verus proof root
+	$(PROVER_TOOLS) verus run --repo-root . --z3 pinned $(foreach root,$(VERUS_PROOF_FILES),--proof-file "$(root)") $(VERUS_FLAGS)
+
+verus-negative: ## Reject every seeded negative control and locate its failure
+	@set -e; for entry in $(VERUS_NEGATIVE_CONTROLS); do \
+		root=$${entry%%:*}; region=$${entry#*:}; \
+		log=$$(mktemp "$${TMPDIR:-/tmp}/verus-negative-XXXXXX.log"); \
+		if $(PROVER_TOOLS) verus run --repo-root . --z3 pinned --proof-file "$$root" >"$$log" 2>&1; then \
+			printf 'verus-negative: %s unexpectedly verified\n' "$$root" >&2; \
+			rm -f "$$log"; \
+			exit 1; \
+		fi; \
+		status=0; \
+		$(PROVER_TOOLS) verus analyse-log --log "$$log" --repo-root . --expect-failure "$$region" || status=$$?; \
+		rm -f "$$log"; \
+		if [ "$$status" -ne 0 ]; then exit "$$status"; fi; \
+	done
+
+verus-trust-audit: ## Fail when the proof tree contains a trusted item
+	@set -e; total=0; \
+	for root in $(VERUS_TRUST_ROOTS); do \
+		out=$$($(PROVER_TOOLS) audit trust --repo-root . "$$root"); \
+		printf '%s\n' "$$out"; \
+		count=$$(printf '%s\n' "$$out" | sed -nE 's/.*audited [0-9]+ files?, ([0-9]+) trusted items?.*/\1/p' | tail -1); \
+		if [ -z "$$count" ]; then \
+			printf 'verus-trust-audit: %s produced no summary line\n' "$$root" >&2; \
+			exit 2; \
+		fi; \
+		total=$$((total + count)); \
+	done; \
+	if [ "$$total" -ne 0 ]; then \
+		printf 'verus-trust-audit: %s trusted items in the proof tree\n' "$$total" >&2; \
+		exit 1; \
+	fi

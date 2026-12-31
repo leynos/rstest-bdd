@@ -4,11 +4,11 @@ use gherkin::{Feature, GherkinEnv};
 use rstest::rstest;
 
 use super::{
-    RowLocation,
     raw::count_row_columns,
     validate_example_table_spans,
     validate_examples_in_feature_text,
     validate_row_width,
+    RowLocation,
 };
 
 fn text_error(source: &str) -> String {
@@ -107,6 +107,42 @@ fn accepts_sources_without_a_width_mismatch(#[case] source: &str) {
     assert!(
         validate_examples_in_feature_text(source).is_ok(),
         "source should validate without a width mismatch: {source:?}",
+    );
+}
+
+#[test]
+fn two_malformed_blocks_are_ambiguous_and_do_not_replace_the_parser_error() {
+    let source = concat!(
+        "Feature: f\n",
+        "  Scenario Outline: s\n",
+        "    Examples: first\n",
+        "      | a | b |\n",
+        "      | 1 |\n",
+        "    Examples: second\n",
+        "      | a | b |\n",
+        "      | 2 |\n",
+    );
+    assert!(
+        validate_examples_in_feature_text(source).is_ok(),
+        "two malformed blocks are ambiguous and must not substantiate a width error",
+    );
+}
+
+#[test]
+fn a_comment_lookalike_does_not_make_an_otherwise_valid_block_ambiguous() {
+    let source = concat!(
+        "Feature: f\n",
+        "  Scenario Outline: s\n",
+        "    # Examples:\n",
+        "    #   | a | b |\n",
+        "    #   | 1 |\n",
+        "    Examples: real\n",
+        "      | a | b |\n",
+        "      | 1 | 2 |\n",
+    );
+    assert!(
+        validate_examples_in_feature_text(source).is_ok(),
+        "a commented lookalike is not an Examples block: {source:?}",
     );
 }
 
