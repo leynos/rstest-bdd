@@ -351,10 +351,21 @@ def test_a_changed_hash_changes_only_its_own_key(tmp_path: Path) -> None:
         ("cat <<EOF\nfoo \\\\\nEOF\nmake lint\n", [_LINT]),
         ("printf '%s\\n' \\; make lint", []),
         ("true; \\make lint", [_LINT]),
+        ('"make" "lint"', [_LINT]),
+        ('echo "make lint"', []),
+        ("n=$(( $(printf 1 # don't scan this\n) + 1 ))\nmake lint\n", [_LINT]),
     ],
 )
 def test_paid_job_command_matcher_handles_shell_heredocs(
     script: str, expected: list[str]
 ) -> None:
-    """Heredoc bodies and comments never hide or invent forbidden targets."""
+    """Heredoc bodies and comments never hide or invent forbidden targets.
+
+    Parameters
+    ----------
+    script : str
+        Shell script text to scan.
+    expected : list[str]
+        Forbidden ``make`` commands the script should yield.
+    """
     assert _direct_make_commands(script) == expected, script

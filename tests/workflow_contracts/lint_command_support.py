@@ -159,15 +159,39 @@ class _Scanner:
         self._index += 2 if next_char == "\n" else 3
         return True
 
+    def _consume_arithmetic(self) -> None:
+        """Copy arithmetic expansion, protecting shifts from heredoc matching."""
+        end = self._script.find("))", self._index + 3)
+        if end == -1:
+            end = len(self._script)
+            close = ""
+        else:
+            close = "))"
+        chunk = self._script[self._index : end]
+        # Inside arithmetic, a `#` after whitespace starts a comment; blank its
+        # text so apostrophes there cannot pair with later quotes.
+        cleaned: list[str] = []
+        word_start = False
+        index = 0
+        while index < len(chunk):
+            char = chunk[index]
+            if char == "#" and word_start:
+                newline = chunk.find("\n", index)
+                index = len(chunk) if newline == -1 else newline
+                word_start = True
+                continue
+            cleaned.append(char)
+            word_start = char in " \t\r\n;&|()<>"
+            index += 1
+        self._out.append("".join(cleaned) + close)
+        self._index = end + len(close)
+        self._at_start = self._word_start = False
+
     def _consume_unquoted(self) -> None:
         """Consume one character in unquoted executable shell text."""
         char = self._script[self._index]
         if char == "$" and self._script[self._index : self._index + 3] == "$((":
-            end = self._script.find("))", self._index + 3)
-            end = len(self._script) if end == -1 else end + 2
-            self._out.append(self._script[self._index : end])
-            self._index = end
-            self._at_start = self._word_start = False
+            self._consume_arithmetic()
             return
         if char == "\\" and self._consume_backslash():
             return
