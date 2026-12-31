@@ -3,11 +3,11 @@
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::{LazyLock, RwLock},
+    sync::{Arc, LazyLock, RwLock},
 };
 
 use gherkin::{Feature, GherkinEnv, Step};
-use rstest_bdd_patterns::RwLockExt;
+use rstest_bdd_patterns::{RwLockExt, source::ensure_feature_terminal_lf};
 
 mod docstring;
 mod io;
@@ -94,7 +94,10 @@ pub(crate) struct ScenarioData {
 }
 
 /// Cache parsed features to avoid repeated filesystem IO.
-static FEATURE_CACHE: LazyLock<RwLock<HashMap<PathBuf, Feature>>> =
+///
+/// Entries are shared by `Arc`, so aliases (canonical and requested paths)
+/// retain one `Feature` AST rather than cloning it.
+static FEATURE_CACHE: LazyLock<RwLock<HashMap<PathBuf, Arc<Feature>>>> =
     LazyLock::new(|| RwLock::new(HashMap::new()));
 
 /// Convert a Gherkin step to a `ParsedStep`.
@@ -162,47 +165,70 @@ fn validate_feature_file_exists(feature_path: &Path) -> Result<(), syn::Error> {
 ///
 /// On parse errors, attempts to surface validation diagnostics for Examples
 /// tables where possible.
-pub(crate) fn parse_and_load_feature(path: &Path) -> Result<Feature, proc_macro2::TokenStream> {
-    let feature_path = std::env::var("CARGO_MANIFEST_DIR")
+pub(crate) fn parse_and_load_feature(
+    path: &Path,
+) -> Result<Arc<Feature>, proc_macro2::TokenStream> {
+    let requested_path = std::env::var("CARGO_MANIFEST_DIR")
         .map_or_else(|_| PathBuf::from(path), |dir| PathBuf::from(dir).join(path));
-
-    // Canonicalize for stable cache keys; missing files fall back to the joined path.
-    let canonical = std::fs::canonicalize(&feature_path).ok();
-    if let Some(feature) = {
-        // Recover from a poisoned lock: the cache only holds parsed features,
-        // so a writer panicking mid-insert cannot leave it logically invalid.
-        let cache = FEATURE_CACHE.read_ignoring_poison();
-        canonical
-            .as_ref()
-            .into_iter()
-            .chain(std::iter::once(&feature_path))
-            .find_map(|p| cache.get(p).cloned())
-    } {
+    // Canonicalize for stable cache keys; missing files fall back to the
+    // requested path. Diagnostics keep naming the requested path.
+    let canonical = std::fs::canonicalize(&requested_path).ok();
+    let keys = cache_keys(&requested_path, canonical.as_deref());
+    if let Some(feature) = cached_feature(&keys) {
         return Ok(feature);
     }
 
-    if let Err(err) = validate_feature_file_exists(&feature_path) {
+    if let Err(err) = validate_feature_file_exists(&requested_path) {
         return Err(error_to_tokens(&err));
     }
 
-    let resolved = canonical.as_deref().unwrap_or(&feature_path);
-    let source =
-        read_feature_source(resolved).map_err(|err| read_diagnostic(&feature_path, &err))?;
-    let rewritten = docstring::strip_media_type_from_source(&source)
-        .map_err(|err| parse_diagnostic(&feature_path, &source, &err))?;
-    let feature = Feature::parse(&rewritten, GherkinEnv::default())
-        .map_err(|err| parse_diagnostic(&feature_path, &source, &err))?;
+    let resolved = canonical.as_deref().unwrap_or(&requested_path);
+    let mut source =
+        read_feature_source(resolved).map_err(|err| read_diagnostic(&requested_path, &err))?;
+    let edited_source = ensure_feature_terminal_lf(&mut source);
+    let original_source = source.get(..edited_source).unwrap_or(source.as_str());
+    let initial = Feature::parse(&source, GherkinEnv::default())
+        .map_err(|err| parse_diagnostic(&requested_path, original_source, &err))?;
+    let feature = match docstring::rewrite_source_if_needed(&source, &initial) {
+        None => Arc::new(initial),
+        Some(rewritten) => {
+            // Derived text is temporary; spans from this parse are interpreted
+            // only against this derived text, never against authored offsets.
+            let reparsed = Feature::parse(&rewritten, GherkinEnv::default())
+                .map_err(|err| parse_diagnostic(&requested_path, original_source, &err))?;
+            Arc::new(reparsed)
+        }
+    };
+    cache_feature(&keys, &feature);
+    Ok(feature)
+}
 
-    let key = canonical.unwrap_or_else(|| feature_path.clone());
+/// Cache keys for one feature, canonical first when it differs.
+fn cache_keys(requested: &Path, canonical: Option<&Path>) -> Vec<PathBuf> {
+    match canonical {
+        Some(canonical) if canonical != requested => {
+            vec![canonical.to_path_buf(), requested.to_path_buf()]
+        }
+        _ => vec![requested.to_path_buf()],
+    }
+}
+
+/// Return the cached parsed feature for the first matching alias key.
+fn cached_feature(keys: &[PathBuf]) -> Option<Arc<Feature>> {
+    // Recover from a poisoned lock: the cache only holds parsed features,
+    // so a writer panicking mid-insert cannot leave it logically invalid.
+    let cache = FEATURE_CACHE.read_ignoring_poison();
+    keys.iter().find_map(|key| cache.get(key).cloned())
+}
+
+/// Insert `feature` under every alias key while holding the write lock once.
+fn cache_feature(keys: &[PathBuf], feature: &Arc<Feature>) {
     // Recover from a poisoned lock: the cache only holds parsed features,
     // so a writer panicking mid-insert cannot leave it logically invalid.
     let mut cache = FEATURE_CACHE.write_ignoring_poison();
-    cache.insert(key.clone(), feature.clone());
-    if key != feature_path {
-        cache.insert(feature_path.clone(), feature.clone());
+    for key in keys {
+        cache.insert(key.clone(), Arc::clone(feature));
     }
-
-    Ok(feature)
 }
 
 #[cfg(test)]

@@ -2,10 +2,37 @@
 
 use std::path::{Path, PathBuf};
 
+use rstest_bdd_patterns::source::{
+    AdmissionError,
+    LineFeedPolicy,
+    RUST_SOURCE_LIMITS,
+    check_rust_memory,
+    read_source_with,
+};
+
 use super::{
     super::{IndexedScenarioBinding, RustStepIndexError, RustStepIndexResult},
     scenario_bindings::ScenarioBindingIndexDiagnostic,
 };
+
+/// Typed failure carried in `Read(InvalidData)` for Rust admission rejections.
+#[derive(Debug, thiserror::Error)]
+enum RustSourceAdmissionError {
+    /// Raw source length exceeded the Rust cap.
+    #[error("rust source is too large: {len} bytes exceeds the raw limit {limit}")]
+    TooLarge {
+        /// First rejected raw length, or the observed lower bound on disk.
+        len: usize,
+        /// Inclusive raw byte cap.
+        limit: usize,
+    },
+    /// Disk source bytes were not valid UTF-8.
+    #[error("rust source is not valid UTF-8 at byte {valid_up_to}")]
+    InvalidUtf8 {
+        /// Offset of the first invalid byte sequence.
+        valid_up_to: usize,
+    },
+}
 
 /// Rust step and scenario-binding indexes produced by one source traversal.
 pub(crate) struct RustSourceIndexResult {
@@ -15,6 +42,25 @@ pub(crate) struct RustSourceIndexResult {
     pub(crate) scenario_bindings: Vec<IndexedScenarioBinding>,
     /// Recoverable diagnostics emitted while indexing scenario bindings.
     pub(crate) scenario_binding_diagnostics: Vec<ScenarioBindingIndexDiagnostic>,
+}
+
+/// Convert a shared admission rejection to the Rust index error surface.
+fn rust_admission_error(error: AdmissionError) -> RustStepIndexError {
+    match error {
+        AdmissionError::TooLarge { len, limit, .. } => {
+            RustStepIndexError::Read(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                RustSourceAdmissionError::TooLarge { len, limit },
+            ))
+        }
+        AdmissionError::InvalidUtf8 { valid_up_to } => {
+            RustStepIndexError::Read(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                RustSourceAdmissionError::InvalidUtf8 { valid_up_to },
+            ))
+        }
+        AdmissionError::Io(error) => RustStepIndexError::Read(error),
+    }
 }
 
 /// Parse and index a Rust source file from disk.
@@ -53,8 +99,20 @@ pub fn index_rust_file(path: &Path) -> Result<RustStepIndexResult, RustStepIndex
 pub(crate) fn index_rust_file_with_bindings(
     path: &Path,
 ) -> Result<RustSourceIndexResult, RustStepIndexError> {
-    let source = std::fs::read_to_string(path)?;
-    index_rust_source_with_bindings(path.to_path_buf(), &source)
+    index_rust_file_with_limits(path, RUST_SOURCE_LIMITS)
+}
+
+/// Read and index a Rust file with an explicit admission policy.
+fn index_rust_file_with_limits(
+    path: &Path,
+    limits: rstest_bdd_patterns::source::SourceLimits,
+) -> Result<RustSourceIndexResult, RustStepIndexError> {
+    // Keep the ambient path authority used by std::fs::File::open; the bounded
+    // reader replaces unbounded read_to_string without creating a second copy.
+    let mut file = std::fs::File::open(path)?;
+    let source = read_source_with(&mut file, limits, LineFeedPolicy::RawOnly)
+        .map_err(rust_admission_error)?;
+    super::parse_rust_source_with_bindings(path.to_path_buf(), &source)
 }
 
 /// Parse and index Rust step definitions from source text.
@@ -95,5 +153,125 @@ pub(crate) fn index_rust_source_with_bindings(
     path: PathBuf,
     source: &str,
 ) -> Result<RustSourceIndexResult, RustStepIndexError> {
+    index_rust_source_with_limits(path, source, RUST_SOURCE_LIMITS)
+}
+
+/// Parse borrowed Rust source with an explicit admission policy.
+fn index_rust_source_with_limits(
+    path: PathBuf,
+    source: &str,
+    limits: rstest_bdd_patterns::source::SourceLimits,
+) -> Result<RustSourceIndexResult, RustStepIndexError> {
+    check_rust_memory(source, limits).map_err(rust_admission_error)?;
     super::parse_rust_source_with_bindings(path, source)
+}
+
+/// Parse owned Rust source supplied by a save notification without cloning it.
+pub(crate) fn index_rust_source_owned_with_bindings(
+    path: PathBuf,
+    source: String,
+) -> Result<RustSourceIndexResult, RustStepIndexError> {
+    check_rust_memory(&source, RUST_SOURCE_LIMITS).map_err(rust_admission_error)?;
+    super::parse_rust_source_with_bindings(path, &source)
+}
+
+#[cfg(test)]
+mod tests {
+    //! Admission-boundary tests for borrowed, owned, and disk Rust indexing.
+
+    use std::io::ErrorKind;
+
+    use rstest_bdd_patterns::source::SourceLimits;
+
+    use super::*;
+
+    #[test]
+    fn borrowed_rust_source_admits_exact_fit_and_rejects_one_byte_over() {
+        let source = "fn step() {}";
+        let limits = SourceLimits::new(source.len(), None);
+        let fits = index_rust_source_with_limits(PathBuf::from("fits.rs"), source, limits);
+        let fit_error = fits.err().map(|error| error.to_string());
+        assert!(
+            fit_error.is_none(),
+            "a source at the inclusive raw cap must index: {fit_error:?}"
+        );
+        let over =
+            index_rust_source_with_limits(PathBuf::from("over.rs"), &format!("{source} "), limits);
+        let Err(RustStepIndexError::Read(error)) = over else {
+            panic!("a source one byte over the cap must fail as an I/O error");
+        };
+        assert_eq!(
+            error.kind(),
+            ErrorKind::InvalidData,
+            "raw excess is reported as InvalidData"
+        );
+        let payload = error
+            .get_ref()
+            .and_then(|inner| inner.downcast_ref::<RustSourceAdmissionError>())
+            .expect("too-large payload must be typed");
+        assert!(
+            matches!(payload, RustSourceAdmissionError::TooLarge { len, limit } if *len == source.len() + 1 && *limit == source.len()),
+            "the typed payload must report the observed length and limit: {payload:?}"
+        );
+    }
+
+    #[test]
+    fn disk_rust_source_uses_raw_cap_and_is_distinct_from_invalid_utf8() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let oversized = dir.path().join("oversized.rs");
+        std::fs::write(
+            &oversized,
+            "fn step() {}
+",
+        )
+        .expect("write oversized fixture");
+        let error = index_rust_file_with_limits(&oversized, SourceLimits::new(4, None))
+            .err()
+            .expect("oversized disk source must fail");
+        let RustStepIndexError::Read(io_error) = error else {
+            panic!("disk admission failures are I/O errors");
+        };
+        assert_eq!(io_error.kind(), ErrorKind::InvalidData);
+        assert!(
+            matches!(
+                io_error
+                    .get_ref()
+                    .and_then(|inner| inner.downcast_ref::<RustSourceAdmissionError>()),
+                Some(RustSourceAdmissionError::TooLarge { len: 5, limit: 4 })
+            ),
+            "disk excess reports the first rejected raw length: {io_error:?}"
+        );
+
+        let malformed = dir.path().join("malformed.rs");
+        std::fs::write(&malformed, b"fn step() {}\n\xff").expect("write malformed fixture");
+        let error = index_rust_file_with_limits(&malformed, RUST_SOURCE_LIMITS)
+            .err()
+            .expect("malformed UTF-8 must fail");
+        let RustStepIndexError::Read(io_error) = error else {
+            panic!("malformed UTF-8 maps to an I/O error");
+        };
+        assert_eq!(io_error.kind(), ErrorKind::InvalidData);
+        assert!(
+            matches!(
+                io_error
+                    .get_ref()
+                    .and_then(|inner| inner.downcast_ref::<RustSourceAdmissionError>()),
+                Some(RustSourceAdmissionError::InvalidUtf8 { valid_up_to: 13 })
+            ),
+            "malformed UTF-8 carries its own typed payload: {io_error:?}"
+        );
+
+        let missing = dir.path().join("missing.rs");
+        let error = index_rust_file_with_limits(&missing, RUST_SOURCE_LIMITS)
+            .err()
+            .expect("missing file must fail");
+        let RustStepIndexError::Read(io_error) = error else {
+            panic!("missing file maps to Read");
+        };
+        assert_eq!(
+            io_error.kind(),
+            ErrorKind::NotFound,
+            "an open failure must preserve its ErrorKind"
+        );
+    }
 }

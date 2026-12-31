@@ -26,10 +26,9 @@ use crate::{
         RustSourceIndexResult,
         RustStepIndexError,
         WorkspaceRoot,
-        index_feature_source,
         index_feature_source_owned,
         index_rust_file_with_bindings,
-        index_rust_source_with_bindings,
+        index_rust_source_owned_with_bindings,
     },
     lsp::DidSaveTextDocumentParams,
     server::ServerState,
@@ -167,17 +166,21 @@ fn index_deferred_document_save(
     params: DidSaveTextDocumentParams,
     workspace_root: Option<&WorkspaceRoot>,
 ) -> Option<DeferredDocumentSaveIndex> {
-    let path = params.text_document.uri.to_file_path().ok()?;
+    let DidSaveTextDocumentParams {
+        text_document,
+        text,
+    } = params;
+    let path = text_document.uri.to_file_path().ok()?;
     if has_extension(&path, "feature") {
-        let result = params.text.map_or_else(
+        let result = text.map_or_else(
             || index_disk_backed_feature(&path, workspace_root),
-            |source| index_feature_source(path.clone(), &source),
+            |source| index_feature_source_owned(path.clone(), source),
         );
         Some(DeferredDocumentSaveIndex::Feature { path, result })
     } else if has_extension(&path, "rs") {
-        let result = params.text.map_or_else(
+        let result = text.map_or_else(
             || index_rust_file_with_bindings(&path),
-            |source| index_rust_source_with_bindings(path.clone(), &source),
+            |source| index_rust_source_owned_with_bindings(path.clone(), source),
         );
         Some(DeferredDocumentSaveIndex::Rust { path, result })
     } else {
@@ -191,8 +194,7 @@ fn index_disk_backed_feature(
     workspace_root: Option<&WorkspaceRoot>,
 ) -> Result<FeatureFileIndex, FeatureIndexError> {
     let workspace_root = workspace_root.ok_or(FeatureIndexError::WorkspaceRootUnavailable)?;
-    let source = workspace_root.read_feature_source(path)?;
-    index_feature_source_owned(path.to_path_buf(), source)
+    workspace_root.index_feature_file(path)
 }
 
 #[cfg(test)]
@@ -206,7 +208,11 @@ mod tests {
     use tokio::sync::oneshot;
 
     use super::*;
-    use crate::{config::ServerConfig, handlers::workspace_metrics::WorkspaceRecorder};
+    use crate::{
+        config::ServerConfig,
+        handlers::workspace_metrics::WorkspaceRecorder,
+        indexing::index_feature_source,
+    };
 
     struct CancellationSignal(Option<oneshot::Sender<()>>);
 

@@ -90,6 +90,70 @@ fn did_save_prefers_provided_text_over_filesystem_contents() {
 }
 
 #[test]
+fn did_save_removes_stale_rust_index_after_oversized_source() {
+    let dir = TempDir::new().expect("temp dir");
+    let path = dir.path().join("steps.rs");
+    let uri = Url::from_file_path(&path).expect("file URI");
+    let mut state = ServerState::new(ServerConfig::default());
+    handle_did_save_text_document(
+        &mut state,
+        DidSaveTextDocumentParams {
+            text_document: TextDocumentIdentifier { uri: uri.clone() },
+            text: Some("#[given(\"a message\")]\nfn a_message() {}\n".to_owned()),
+        },
+    );
+    assert!(
+        state.rust_step_index(&path).is_some(),
+        "the small Rust source must be cached"
+    );
+    let oversized = format!("{}// {}", "x".repeat(2 * 1024 * 1024), "over cap");
+    handle_did_save_text_document(
+        &mut state,
+        DidSaveTextDocumentParams {
+            text_document: TextDocumentIdentifier { uri },
+            text: Some(oversized),
+        },
+    );
+    assert!(
+        state.rust_step_index(&path).is_none(),
+        "an oversized Rust save must drop the stale step index"
+    );
+}
+
+#[test]
+fn did_save_removes_stale_rust_index_after_invalid_utf8_disk_source() {
+    let dir = TempDir::new().expect("temp dir");
+    let path = dir.path().join("steps.rs");
+    std::fs::write(&path, "#[given(\"a message\")]\nfn a_message() {}\n")
+        .expect("write valid Rust source");
+    let uri = Url::from_file_path(&path).expect("file URI");
+    let mut state = ServerState::new(ServerConfig::default());
+    handle_did_save_text_document(
+        &mut state,
+        DidSaveTextDocumentParams {
+            text_document: TextDocumentIdentifier { uri: uri.clone() },
+            text: None,
+        },
+    );
+    assert!(
+        state.rust_step_index(&path).is_some(),
+        "the valid disk source must be cached"
+    );
+    std::fs::write(&path, b"\xff\xfe").expect("write malformed Rust source");
+    handle_did_save_text_document(
+        &mut state,
+        DidSaveTextDocumentParams {
+            text_document: TextDocumentIdentifier { uri },
+            text: None,
+        },
+    );
+    assert!(
+        state.rust_step_index(&path).is_none(),
+        "malformed UTF-8 must invalidate the stale Rust index"
+    );
+}
+
+#[test]
 fn did_save_retains_valid_steps_after_recoverable_attribute_diagnostic() {
     let dir = TempDir::new().expect("temp dir");
     let path = dir.path().join("steps.rs");

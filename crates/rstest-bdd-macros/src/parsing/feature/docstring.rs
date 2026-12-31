@@ -7,20 +7,24 @@
 //! step receives `json` followed by the body with much of its source
 //! indentation.
 //!
-//! [`strip_media_type_from_source`] removes the annotation from the delimiter
+//! [`rewrite_source_if_needed`] removes the annotation from the delimiter
 //! line before the feature is parsed for code generation. The parser then
 //! sees the same input as a bare docstring and applies its own dedent to the
 //! original body whitespace, so the result is byte-identical. Stripping the
 //! parsed value instead could not reproduce this: the parser has already
 //! erased whitespace-only lines whose content influenced its dedent prefix.
 //!
-//! The rewrite is driven by a first parse: only a step's own docstring opener
-//! is rewritten, so description lines, comments containing the delimiter, and
-//! body content are never mistaken for annotations.
+//! The rewrite is driven by the first parse: only a step's own docstring
+//! opener is rewritten, so description lines, comments containing the
+//! delimiter, and body content are never mistaken for annotations. When no
+//! opener is annotated, `parse_and_load_feature` reuses that first parse
+//! without allocating or reparsing.
 //!
 //! Scope: this module is private to `parsing::feature` and is called only by
-//! `parse_and_load_feature`, once per feature source. Remove it once the
-//! pinned `gherkin` release parses media-type annotations itself.
+//! `parse_and_load_feature`, once per feature source. The test-only
+//! [`strip_media_type_from_source`] helper mirrors the rewrite for table-driven
+//! tests. Remove this rewrite once the pinned `gherkin` release parses
+//! media-type annotations itself.
 //!
 //! The tests below pin the token grammar from both sides: the parameterized
 //! cases name the accepted and rejected forms, and the `proptest` properties
@@ -28,7 +32,7 @@
 
 use std::collections::BTreeSet;
 
-use gherkin::{Feature, GherkinEnv, Step};
+use gherkin::{Feature, Step};
 
 /// Remove media-type annotations from docstring delimiter lines in `source`.
 ///
@@ -69,10 +73,29 @@ use gherkin::{Feature, GherkinEnv, Step};
 ///     "the annotation is removed and the body is left for gherkin to dedent"
 /// );
 /// ```
+#[cfg(test)]
 pub(crate) fn strip_media_type_from_source(source: &str) -> Result<String, gherkin::ParseError> {
-    let feature = Feature::parse(source, GherkinEnv::default())?;
+    let feature = Feature::parse(source, gherkin::GherkinEnv::default())?;
+    Ok(rewrite_source(source, &feature).unwrap_or_else(|| source.to_owned()))
+}
+
+/// Rewrite media-type annotations using an already parsed feature.
+///
+/// Returns `None` when no opener carries an annotation, so the caller can
+/// reuse the parsed feature without allocating a second source buffer or
+/// parsing again. Otherwise the derived source is temporary and only its
+/// spans are interpreted against it.
+pub(super) fn rewrite_source_if_needed(source: &str, feature: &Feature) -> Option<String> {
+    rewrite_source(source, feature)
+}
+
+/// Build the rewritten source when at least one opener is annotated.
+fn rewrite_source(source: &str, feature: &Feature) -> Option<String> {
     let lines = source.split_inclusive('\n').collect::<Vec<_>>();
-    let annotated = annotated_opener_lines(&feature, &lines);
+    let annotated = annotated_opener_lines(feature, &lines);
+    if annotated.is_empty() {
+        return None;
+    }
     let mut output = String::with_capacity(source.len());
     for (index, raw) in lines.iter().enumerate() {
         if annotated.contains(&(index + 1))
@@ -83,7 +106,7 @@ pub(crate) fn strip_media_type_from_source(source: &str) -> Result<String, gherk
             output.push_str(raw);
         }
     }
-    Ok(output)
+    Some(output)
 }
 
 /// Line numbers of docstring openers that carry a media-type annotation.

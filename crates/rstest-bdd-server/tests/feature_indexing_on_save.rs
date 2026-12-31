@@ -154,3 +154,127 @@ fn did_save_with_text_indexes_paths_outside_workspace_root(
 
     assert!(state_for_workspace.feature_index(&path).is_some());
 }
+
+#[rstest]
+fn did_save_replacement_invalidates_spans_and_utf16_offsets_use_retained_revision(
+    workspace_root: TempDir,
+    #[with(workspace_root.path())] mut state_for_workspace: ServerState,
+) {
+    let path = workspace_root.path().join("revision.feature");
+    let original = concat!(
+        "Feature: revision\r\n",
+        "  Scenario: s\r\n",
+        "    Given café \u{1f9ea} step\r\n",
+        "      | a |\r\n",
+    );
+    std::fs::write(&path, original).expect("write initial feature");
+    let uri = Url::from_file_path(&path).expect("file URI");
+    handle_did_save_text_document(
+        &mut state_for_workspace,
+        DidSaveTextDocumentParams {
+            text_document: TextDocumentIdentifier { uri: uri.clone() },
+            text: None,
+        },
+    );
+    let first = state_for_workspace
+        .feature_index(&path)
+        .expect("first revision indexed");
+    let first_step = first.steps.first().expect("first revision step");
+    let original_range =
+        rstest_bdd_server::handlers::util::span_to_lsp_range(first.line_index(), first_step.span);
+    assert_eq!(original_range.start.line, 2, "step is on line 2");
+    assert_eq!(original_range.start.character, 4, "step starts at column 4");
+    assert!(
+        original_range.end.character > original_range.start.character,
+        "the multibyte step must produce a non-empty UTF-16 range"
+    );
+
+    let revised = concat!(
+        "Feature: revision\r\n",
+        "  Scenario: s\r\n",
+        "    Given a\r\n",
+    );
+    let revised_index = rstest_bdd_server::indexing::index_feature_source(path.clone(), revised)
+        .expect("revised feature indexes");
+    assert_eq!(
+        state_for_workspace
+            .feature_index(&path)
+            .map(|index| index.source()),
+        Some(first.source()),
+        "the cache must retain the first revision until replaced"
+    );
+    state_for_workspace.upsert_feature_index(revised_index);
+    let second = state_for_workspace
+        .feature_index(&path)
+        .expect("replacement indexed");
+    assert_eq!(
+        second.source(),
+        revised,
+        "the cache key must hold the replacement source"
+    );
+    let second_step = second.steps.first().expect("replacement step");
+    let replacement_range =
+        rstest_bdd_server::handlers::util::span_to_lsp_range(second.line_index(), second_step.span);
+    assert_eq!(
+        replacement_range.start.line, 2,
+        "the replacement uses its own line index"
+    );
+    assert!(
+        replacement_range.end.character < original_range.end.character,
+        "the old span must be invalidated by the replacement"
+    );
+}
+
+#[rstest]
+fn did_save_oversized_owned_text_drops_stale_index(
+    workspace_root: TempDir,
+    #[with(workspace_root.path())] mut state_for_workspace: ServerState,
+) {
+    let path = workspace_root.path().join("stale.feature");
+    let uri = Url::from_file_path(&path).expect("file URI");
+    let small = "Feature: small\n  Scenario: s\n    Given a message\n".to_owned();
+    handle_did_save_text_document(
+        &mut state_for_workspace,
+        DidSaveTextDocumentParams {
+            text_document: TextDocumentIdentifier { uri: uri.clone() },
+            text: Some(small),
+        },
+    );
+    assert!(
+        state_for_workspace.feature_index(&path).is_some(),
+        "the small revision must be cached"
+    );
+    let oversized = format!("Feature: large\n{}", "x".repeat(1024 * 1024 + 1));
+    handle_did_save_text_document(
+        &mut state_for_workspace,
+        DidSaveTextDocumentParams {
+            text_document: TextDocumentIdentifier { uri },
+            text: Some(oversized),
+        },
+    );
+    assert!(
+        state_for_workspace.feature_index(&path).is_none(),
+        "an oversized save must remove the stale feature index"
+    );
+}
+
+#[rstest]
+fn did_save_malformed_utf8_disk_feature_is_not_cached(
+    workspace_root: TempDir,
+    #[with(workspace_root.path())] mut state_for_workspace: ServerState,
+) {
+    let path = workspace_root.path().join("malformed.feature");
+    std::fs::write(&path, b"Feature: bad\n\xff").expect("write malformed feature");
+    let uri = Url::from_file_path(&path).expect("file URI");
+    handle_did_save_text_document(
+        &mut state_for_workspace,
+        DidSaveTextDocumentParams {
+            text_document: TextDocumentIdentifier { uri },
+            text: None,
+        },
+    );
+    assert!(
+        state_for_workspace.feature_index(&path).is_none(),
+        "malformed UTF-8 must not produce a retained feature index"
+    );
+}

@@ -35,7 +35,7 @@ pub use registry::{CompiledStepDefinition, StepDefinitionRegistry, StepPatternCo
 pub(crate) use rust::{
     RustSourceIndexResult,
     index_rust_file_with_bindings,
-    index_rust_source_with_bindings,
+    index_rust_source_owned_with_bindings,
 };
 pub use rust::{index_rust_file, index_rust_source};
 pub use workspace::WorkspaceRoot;
@@ -186,12 +186,14 @@ pub enum FeatureIndexError {
     /// be located in the source text.
     #[error("failed to locate doc string span for step at {0:?}")]
     DocstringSpanNotFound(Span),
-    /// The normalized feature source is too large for the line index.
+    /// The feature source exceeded the raw cap or the line-index ceiling.
     #[error("feature source is too large to index: {len} bytes (maximum {max})")]
     SourceTooLarge {
-        /// Length of the normalized source in bytes.
+        /// First rejected length in the domain identified by `max`, or the
+        /// observed lower bound when a disk stream exceeded its raw cap.
         len: usize,
-        /// Largest source length the line index accepts.
+        /// Inclusive raw cap or exclusive normalized line-index ceiling
+        /// (`u32::MAX`).
         max: usize,
     },
 }

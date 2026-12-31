@@ -18,7 +18,6 @@ use crate::{
         RustStepFileIndex,
         StepDefinitionRegistry,
         WorkspaceRoot,
-        index_feature_source_owned,
     },
     lsp::{ClientCapabilities, WorkspaceFolder},
 };
@@ -248,8 +247,7 @@ impl ServerState {
             .workspace_root
             .as_ref()
             .ok_or(FeatureIndexError::WorkspaceRootUnavailable)?;
-        let source = workspace_root.read_feature_source(path)?;
-        index_feature_source_owned(path.to_path_buf(), source)
+        workspace_root.index_feature_file(path)
     }
 
     /// Access the current server configuration.

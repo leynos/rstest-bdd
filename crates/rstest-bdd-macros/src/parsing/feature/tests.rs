@@ -378,3 +378,6 @@ fn tag_filter_retains_whole_example_records() {
         "the retained display name must belong to the retained row",
     );
 }
+
+#[path = "cache_tests.rs"]
+mod cache_tests;
