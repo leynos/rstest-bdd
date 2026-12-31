@@ -18,7 +18,7 @@ use std::{
         Arc,
         atomic::{AtomicUsize, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use proptest::prelude::*;
@@ -36,9 +36,8 @@ use super::{Outcome, Wait, record_drain, wait_loop};
 const NO_SLEEP: Duration = Duration::from_millis(0);
 /// A short bound, so a "never exits" fake still returns promptly as `TimedOut`.
 const SHORT: Duration = Duration::from_millis(20);
-/// A bound far above any test's runtime, so a child that exits on a fixed poll
-/// can never race the deadline; the loop returns `Exited` first.
-const PATIENT: Duration = Duration::from_secs(600);
+/// How far a fake clock moves per read, so a few polls cross any short bound.
+const CLOCK_STEP: Duration = Duration::from_secs(1);
 
 /// A drain result that always fails, so the test drives the warning path.
 fn failing_drain() -> io::Result<()> { Err(io::Error::other("injected drain failure")) }
@@ -59,6 +58,31 @@ fn exited_status(code: u8) -> ExitStatus {
 
 /// Whether an `Outcome` is `Exited` (never `Failed`).
 fn is_exited(outcome: &Outcome) -> bool { matches!(outcome, Outcome::Exited(_)) }
+
+/// A clock that never advances, so a poll sequence cannot race the deadline.
+///
+/// Scheduling delay between polls cannot trip `TimedOut` because the clock the
+/// loop reads is frozen, which removes wall-clock dependence from the tests
+/// that only care about which outcome or ordering occurs.
+fn frozen_clock() -> impl FnMut() -> Instant {
+    let now = Instant::now();
+    move || now
+}
+
+/// A clock that moves `CLOCK_STEP` on every read.
+///
+/// A child that never exits crosses any short bound deterministically: the
+/// first read sets the deadline and the next is already past it, with no
+/// reliance on how long a poll or sleep takes.
+fn advancing_clock() -> impl FnMut() -> Instant {
+    let start = Instant::now();
+    let mut reads = 0_u32;
+    move || {
+        let now = start + CLOCK_STEP * reads;
+        reads += 1;
+        now
+    }
+}
 
 /// A minimal subscriber that counts `WARN` events and ignores everything else.
 ///
@@ -101,6 +125,7 @@ fn failing_drain_with_a_finished_child_returns_exited() {
             drain: |_child: &mut u8| failing_drain(),
             poll: |_child: &mut u8| Ok(Some(exited_status(0))),
             sleep: NO_SLEEP,
+            now: frozen_clock(),
         },
     );
     assert!(
@@ -121,6 +146,7 @@ fn failing_drain_with_a_running_child_times_out_rather_than_fails() {
             drain: |_child: &mut u8| failing_drain(),
             poll: |_child: &mut u8| Ok(None),
             sleep: NO_SLEEP,
+            now: advancing_clock(),
         },
     );
     assert!(
@@ -141,6 +167,7 @@ fn a_status_error_is_reported_as_failed() {
             drain: |_child: &mut u8| Ok(()),
             poll: |_child: &mut u8| Err(io::Error::other("injected query failure")),
             sleep: NO_SLEEP,
+            now: frozen_clock(),
         },
     );
     assert!(
@@ -154,15 +181,15 @@ fn the_drain_runs_before_every_poll() {
     // The loop must drain before each poll. Count drain calls and poll calls
     // with `Cell` counters; the child exits on the third poll, so the drain
     // must also have run three times. A mutant that dropped the drain from the
-    // loop would leave the drain count zero. The timeout is generous so the
-    // three immediate polls can never race the deadline (deadline expiry has its
-    // own test), which keeps this free of any scheduling dependency.
+    // loop would leave the drain count zero. The clock is frozen, so the
+    // deadline cannot expire between the three polls whatever the scheduling,
+    // and the test carries no wall-clock dependency.
     let drains = Cell::new(0_u8);
     let polls = Cell::new(0_u8);
     let mut child = 0_u8;
     let outcome = wait_loop(
         &mut child,
-        PATIENT,
+        SHORT,
         Wait {
             drain: |_child: &mut u8| {
                 drains.set(drains.get() + 1);
@@ -173,6 +200,7 @@ fn the_drain_runs_before_every_poll() {
                 Ok((polls.get() >= 3).then(|| exited_status(0)))
             },
             sleep: NO_SLEEP,
+            now: frozen_clock(),
         },
     );
     assert!(is_exited(&outcome), "the loop must return Exited");
@@ -269,7 +297,7 @@ proptest! {
         let mut child = 0_u8;
         let outcome = wait_loop(
             &mut child,
-            PATIENT,
+            SHORT,
             Wait {
                 drain: |_child: &mut u8| {
                     let index = drains.get();
@@ -285,6 +313,7 @@ proptest! {
                     Ok((count > exit_at).then(|| exited_status(0)))
                 },
                 sleep: NO_SLEEP,
+                now: frozen_clock(),
             },
         );
         prop_assert!(is_exited(&outcome), "a finished child must return Exited");

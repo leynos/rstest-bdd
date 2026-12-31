@@ -261,8 +261,8 @@ lines are additions minus deletions.
   replayed identically. Head `1bc6b2516`, force-pushed with lease. The three
   final commits were `9a3c2bac7` (replace the tautological drain test with the
   `wait_loop` seam), `d386eb368` (bundle the drain, poll, and sleep hooks into
-  `Wait<D, P>`), and `1bc6b2516` (drop the scheduling dependency from the
-  drain-ordering test with a patient deadline).
+  `Wait<D, P>`), and `1bc6b2516` (remove the deadline race from the
+  drain-ordering test with a generous bound; replaced by the clock seam below).
 - [x] (2026-12-30) Hosted CI on `1bc6b2516` (run `52855329418`) is green on
   every job: Linux, both Windows lanes, `lint`, both MSRV lanes,
   `published-gpui`, Proofs, and CodeScene; all five required checks pass.
@@ -280,7 +280,9 @@ lines are additions minus deletions.
   milestones) and Testing (Property / Proof) (fixed drain examples only). Both
   are addressed: `drain_tests.rs` now has `proptest` properties over arbitrary
   drain-result sequences for `record_drain` and `wait_loop`, and this plan is
-  refreshed.
+  refreshed (`fcc49bb31`). A further commit replaces the ordering test's
+  generous deadline with a frozen injectable clock, answering the last
+  substantive reply on the ordering-test thread.
 - [ ] `EP-M5` Pull request merged.
 
 ## Surprises & discoveries
@@ -379,13 +381,16 @@ lines are additions minus deletions.
     platform-independent test seam the re-review asked for.
   - Addendum 2026-12-30: the per-poll hooks are bundled into `Wait<D, P>`
     (`drain`, `poll`, `sleep`), so the loop takes few arguments and each hook
-    still receives the child by `&mut` reborrow. The drain-ordering test uses a
-    patient deadline (600 s) so its three immediate polls cannot race the
-    expiry, which removes the scheduling dependency from the test.
-  - Addendum 2026-12-31: the fixed examples in `drain_tests.rs` are joined by
-    `proptest` properties over arbitrary drain-result sequences, asserting one
-    warning per failing run with the flag equal to the last result for
-    `record_drain`, and `Exited` with a drain before every poll for `wait_loop`.
+    still receives the child by `&mut` reborrow.
+  - Addendum 2026-12-31: CodeRabbit's reply on the ordering-test thread asked
+    for a controlled clock, not a longer deadline. The wait hooks are
+    `Wait<D, P, N>` with an injectable `now` clock; `tests` pass a frozen
+    clock for the ordering and exit tests and an advancing clock for the
+    timeout test, so no test depends on wall-clock scheduling. The fixed
+    examples are also joined by `proptest` properties over arbitrary
+    drain-result sequences, asserting one warning per failing run with the
+    flag equal to the last result for `record_drain`, and `Exited` with a
+    drain before every poll for `wait_loop`.
 
 ## Outcomes & retrospective
 

@@ -152,14 +152,18 @@ enum Outcome {
 /// its error is folded into the warning state as bookkeeping, never a child
 /// outcome. `poll` then reports the child's own status. Both take the child by
 /// `&mut` reborrow rather than capturing it, so they never hold two mutable
-/// borrows at once. `sleep` paces the polls between iterations.
-struct Wait<D, P> {
+/// borrows at once. `sleep` paces the polls between iterations, and `now` is
+/// the clock the deadline is measured against, injectable so tests can freeze
+/// or advance it without depending on wall-clock scheduling.
+struct Wait<D, P, N> {
     /// Consumes the job-notification queue before each poll (a no-op elsewhere).
     drain: D,
     /// Reports the child's own exit status, or `None` while it still runs.
     poll: P,
     /// The pause between polls once the child has not exited.
     sleep: Duration,
+    /// Reads the clock the deadline is compared against.
+    now: N,
 }
 
 /// Poll the child until it exits, the deadline passes, or waiting fails.
@@ -167,28 +171,31 @@ struct Wait<D, P> {
 /// Each iteration runs [`Wait::drain`], folds its result into the warning state
 /// with [`record_drain`], then asks [`Wait::poll`] for the child's status. The
 /// poll result is returned unchanged, so a drain failure can never turn a
-/// finished child into `Failed`. `timeout` bounds the wall-clock wait.
+/// finished child into `Failed`. `timeout` bounds the wait as measured by
+/// [`Wait::now`].
 ///
 /// This is the seam the tests drive with a fake child, exercising the real loop
 /// on every platform instead of asserting on a hand-built constant.
-fn wait_loop<C, D, P>(child: &mut C, timeout: Duration, wait: Wait<D, P>) -> Outcome
+fn wait_loop<C, D, P, N>(child: &mut C, timeout: Duration, wait: Wait<D, P, N>) -> Outcome
 where
     D: FnMut(&mut C) -> io::Result<()>,
     P: FnMut(&mut C) -> io::Result<Option<ExitStatus>>,
+    N: FnMut() -> Instant,
 {
     let Wait {
         mut drain,
         mut poll,
         sleep,
+        mut now,
     } = wait;
-    let deadline = Instant::now() + timeout;
+    let deadline = now() + timeout;
     let mut was_failing = false;
     loop {
         record_drain(&mut was_failing, drain(child));
         match poll(child) {
             Ok(Some(status)) => return Outcome::Exited(status),
             Ok(None) => {
-                if Instant::now() >= deadline {
+                if now() >= deadline {
                     return Outcome::TimedOut;
                 }
             }
@@ -238,6 +245,7 @@ fn wait_bounded(child: &mut Spawned, timeout: Duration) -> Outcome {
             drain,
             poll: Spawned::try_wait,
             sleep: Duration::from_millis(50),
+            now: Instant::now,
         },
     )
 }
