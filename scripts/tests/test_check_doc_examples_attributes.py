@@ -154,6 +154,22 @@ def test_parse_source_reads_an_indented_doc_attribute(tmp_path: Path) -> None:
     )
 
 
+def test_parse_source_keeps_indent_on_multiline_raw_doc_continuations(
+    tmp_path: Path,
+) -> None:
+    """A physically multi-line indented ``#[doc = r"..."]`` keeps its fences."""
+    source = tmp_path / "lib.rs"
+    source.write_text(
+        '    #[doc = r" Exposed.\n```rust\nexposed();\n```"]\n    pub fn exposed() {}\n'
+    )
+
+    functions, _ = parse_source(source)
+
+    assert has_fenced_example(functions[0].docs) is True, (
+        f"continuation lines were stripped: {functions[0].docs}"
+    )
+
+
 def test_parse_source_rejects_a_four_slash_comment(tmp_path: Path) -> None:
     """``////`` is a plain comment, not documentation for the next item."""
     source = tmp_path / "lib.rs"

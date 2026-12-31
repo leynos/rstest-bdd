@@ -198,6 +198,55 @@ pub fn f() {}
     )
 
 
+def test_parse_source_spans_a_multiline_inner_bracket(
+    tmp_path: Path,
+) -> None:
+    """A ``stringify!([x])`` on an inner physical line stays in the attribute."""
+    source = tmp_path / "lib.rs"
+    source.write_text(
+        """#[doc = concat!(
+    " Exposed.\\n",
+    stringify!([header]),
+    "\\n```rust\\nexposed();\\n```"
+)]
+pub fn exposed() {}
+"""
+    )
+
+    functions, _ = parse_source(source)
+
+    assert [item.name for item in functions] == ["exposed"], (
+        f"the multi-line attribute dropped the item: {functions}"
+    )
+    assert has_fenced_example(functions[0].docs) is True, (
+        f"the multi-line attribute truncated at the inner bracket: {functions[0].docs}"
+    )
+
+
+def test_parse_source_splits_only_on_newline_for_offset_alignment(
+    tmp_path: Path,
+) -> None:
+    """A form feed inside a doc literal must not desynchronise the line index."""
+    source = tmp_path / "lib.rs"
+    source.write_text(
+        '#[doc = r" Example.\n```rust\n'
+        "\x0cexample();\n"
+        '```"]\n/// Real.\npub fn f() {}\n'
+    )
+
+    functions, _ = parse_source(source)
+
+    assert [item.name for item in functions] == ["f"], (
+        f"a form feed split the line index away from the masker: {functions}"
+    )
+    assert has_fenced_example(functions[0].docs) is True, (
+        f"the form-fed example or the following doc was lost: {functions[0].docs}"
+    )
+    assert " Real." in functions[0].docs, (
+        f"the following `///` line was lost: {functions[0].docs}"
+    )
+
+
 def test_parse_source_survives_an_out_of_range_unicode_escape(
     tmp_path: Path,
 ) -> None:
