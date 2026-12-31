@@ -190,6 +190,8 @@ pub(crate) struct CodeComponents {
     pub(super) skip_extractor: TokenStream2,
     /// Stores the internal `scenario_guard` value.
     pub(super) scenario_guard: TokenStream2,
+    /// Step declarations the guard and loop share (`__rstest_bdd_steps` etc.).
+    pub(super) step_declarations: TokenStream2,
     /// Stores the internal `step_executor_loop` value.
     pub(super) step_executor_loop: TokenStream2,
     /// Stores the internal `skip_handler` value.

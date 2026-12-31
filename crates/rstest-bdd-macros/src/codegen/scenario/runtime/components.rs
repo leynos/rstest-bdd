@@ -77,6 +77,7 @@ impl CommonComponents {
     /// Assemble the final bundle with the shape's step loop and steps declaration.
     fn with_loop(
         self,
+        step_declarations: TokenStream2,
         step_executor_loop: TokenStream2,
         precondition_steps: TokenStream2,
         failure_handler: TokenStream2,
@@ -85,6 +86,7 @@ impl CommonComponents {
             step_executor: self.step_executor,
             skip_extractor: self.skip_extractor,
             scenario_guard: self.scenario_guard,
+            step_declarations,
             step_executor_loop,
             skip_handler: self.skip_handler,
             skip_precondition: self.skip_precondition,
@@ -111,16 +113,32 @@ fn generate_common_components(config: &ComponentConfig<'_>) -> CommonComponents 
     }
 }
 
-/// Declares the regular scenario's steps for the precondition bridge.
+/// Declares the regular scenario's steps outside the harness closure.
 ///
-/// The same `__rstest_bdd_steps` and `__RSTEST_BDD_STEP_LINES` the guard and
-/// loop use are emitted by [`generate_step_declarations`]; the precondition
-/// prelude runs after those declarations, so nothing extra is needed here.
+/// The harness precondition evaluates before the adapter closure, so it needs
+/// its own declarations of the step lines and steps in that outer scope. The
+/// closure body declares its own shadowed copies for the loop.
 fn generate_precondition_steps(
-    _processed_steps: &ProcessedSteps,
-    _skip_unless: Option<&syn::Path>,
+    processed_steps: &ProcessedSteps,
+    skip_unless: Option<&syn::Path>,
 ) -> TokenStream2 {
-    TokenStream2::new()
+    if skip_unless.is_none() {
+        return TokenStream2::new();
+    }
+    let path = crate::codegen::rstest_bdd_path();
+    let ProcessedSteps {
+        keyword_tokens,
+        values,
+        docstrings,
+        tables,
+        step_lines,
+        ..
+    } = processed_steps;
+    quote! {
+        const __RSTEST_BDD_STEP_LINES: &[Option<u32>] = &[#(#step_lines),*];
+        let __rstest_bdd_steps: &[(#path::StepKeyword, &str, Option<&str>, Option<&[&[&str]]>)] =
+            &[#((#keyword_tokens, #values, #docstrings, #tables)),*];
+    }
 }
 
 /// Generate the executor-loop components for a regular scenario.
@@ -155,12 +173,8 @@ pub(super) fn generate_code_components(
     );
     let failure_handler = generate_failure_handler(config.failure, false);
     let precondition_steps = generate_precondition_steps(processed_steps, config.skip_unless);
-    let step_executor_loop = quote! {
-        #declarations
-        #step_executor_loop
-    };
 
-    common.with_loop(step_executor_loop, precondition_steps, failure_handler)
+    common.with_loop(declarations, step_executor_loop, precondition_steps, failure_handler)
 }
 
 /// Generates code components for scenario outlines with per-row step substitution.
@@ -190,12 +204,8 @@ pub(super) fn generate_code_components_outline(
     } else {
         TokenStream2::new()
     };
-    let step_executor_loop = quote! {
-        #declarations
-        #step_executor_loop
-    };
 
-    common.with_loop(step_executor_loop, precondition_steps, failure_handler)
+    common.with_loop(declarations, step_executor_loop, precondition_steps, failure_handler)
 }
 
 /// Emits the precondition binding and plan/publish branch.

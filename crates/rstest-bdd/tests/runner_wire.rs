@@ -47,6 +47,7 @@ use rstest_bdd::{
     StepContext,
     StepKeyword,
     runner::{
+        FailureSite,
         ScenarioPlanBuilder,
         ScenarioScope,
         ScenarioStatus,
