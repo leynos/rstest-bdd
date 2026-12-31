@@ -315,6 +315,14 @@ baseline until M3.
 - `docs/testing-strategy.md`: property tests and `cargo-mutants` negative
   controls.
 
+## Execution log: M4 alignment and README rationale
+
+- `docs/execplans/issue-1136-constraint-marker` notes:
+
+  1. The branch was rebased onto the rewritten #1135 tip `e897468c0` (dropping the superseded `0efb4aa5c`) with `git rebase --onto origin/issue-1135 0efb4aa5c`; only `docs/CHANGELOG.md` conflicted and both entries were kept. The force-with-lease push moved the remote branch to `7fc64c258`.
+  2. `make update-public-api` was then run to record the new `binding` module in `tools/public-api/rstest-bdd-patterns.api`.
+  3. Focused `cargo-mutants` is pending until the shared build queue admits the targeted package tests.
+
 ## Verification plan
 
 - The spelling policy: `proptest` over identifier spelling, explicit pattern
