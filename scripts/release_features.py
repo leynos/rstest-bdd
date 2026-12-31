@@ -28,11 +28,14 @@ class DependencySpec:
         Dependency key in the manifest when it differs from *name*.
     optional:
         Whether the declaration is optional.
+    target:
+        Target cfg expression the declaration is gated on, when any.
     """
 
     name: str
     rename: str | None
     optional: bool
+    target: str | None = None
 
     @property
     def key(self) -> str:

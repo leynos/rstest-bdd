@@ -119,7 +119,11 @@ class ResolvedEdge:
         """
         if not self.is_active:
             return False
-        declarations = _declarations_for(self, package, packages)
+        declarations = [
+            d
+            for d in _declarations_for(self, package, packages)
+            if d.target != NEVER_ACTIVE_CFG
+        ]
         if not declarations or any(not d.optional for d in declarations):
             return True
         return any(

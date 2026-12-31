@@ -246,8 +246,7 @@ def test_retain_candidate_replaces_stale_stamped_archives(tmp_path: Path) -> Non
 
     # Change the packaged bytes so an implementation that only refreshed the
     # stamp would leave stale archives and pass the assertion below.
-    changed = min(archives.glob("*.crate"))
-    write_crate(
+    changed = write_crate(
         archives,
         ManifestSpec("rstest-bdd-patterns"),
         options=CrateOptions(extra='description = "changed"\n'),

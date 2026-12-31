@@ -151,3 +151,63 @@ def test_hyphenated_renamed_alias_stays_active() -> None:
     assert [o["name"] for o in too_new_active(graph, "1.88")] == ["helper"], (
         "the enabled alias reports the too-new helper"
     )
+
+
+def _never_active_required_graph(enabled: list[str]) -> object:
+    """Build a graph with required ``cfg(any())`` and optional ``cfg(unix)``."""
+    return parse_metadata(
+        _meta(
+            [
+                _pkg("root", "0.0.0", "1.88"),
+                _pkg(
+                    "candidate",
+                    "0.7.0",
+                    "1.88",
+                    {
+                        "deps": [
+                            {
+                                "name": "probe",
+                                "optional": False,
+                                "target": "cfg(any())",
+                            },
+                            {
+                                "name": "probe",
+                                "optional": True,
+                                "target": "cfg(unix)",
+                            },
+                        ],
+                        "features": {"probe": ["dep:probe"]},
+                    },
+                ),
+                _pkg("probe", "0.1.0", "1.90"),
+            ],
+            [
+                _node(
+                    "root",
+                    "0.0.0",
+                    [("candidate", [(None, None)])],
+                    {"versions": {"candidate": "0.7.0"}},
+                ),
+                _node(
+                    "candidate",
+                    "0.7.0",
+                    [("probe", [(None, "cfg(unix)")])],
+                    {"features": enabled, "versions": {"probe": "0.1.0"}},
+                ),
+                _node("probe", "0.1.0", []),
+            ],
+        )
+    )
+
+
+def test_never_active_required_declaration_does_not_hide_optional_edge() -> None:
+    """A required ``cfg(any())`` declaration never compiles, so it is ignored."""
+    disabled = _never_active_required_graph([])
+    assert not too_new_active(disabled, "1.88"), (
+        "a disabled optional edge with a never-active required sibling is inactive"
+    )
+
+    enabled = _never_active_required_graph(["probe"])
+    assert [o["name"] for o in too_new_active(enabled, "1.88")] == ["probe"], (
+        "enabling the feature makes the probe edge active"
+    )

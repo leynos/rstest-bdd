@@ -79,10 +79,12 @@ def _dependencies(entry: Json) -> dict[str, tuple[DependencySpec, ...]]:
         if not isinstance(dep, dict) or not isinstance(dep.get("name"), str):
             continue
         rename = dep.get("rename")
+        target = dep.get("target")
         declaration = DependencySpec(
             name=str(dep["name"]),
             rename=str(rename) if isinstance(rename, str) else None,
             optional=bool(dep.get("optional", False)),
+            target=str(target) if isinstance(target, str) else None,
         )
         grouped.setdefault(declaration.key, []).append(declaration)
     return {key: tuple(specs) for key, specs in grouped.items()}
