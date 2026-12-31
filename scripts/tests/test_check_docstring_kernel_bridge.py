@@ -197,6 +197,15 @@ def test_missing_kernel_function_is_refused(tmp_path: Path) -> None:
         check_bridge(tmp_path)
 
 
+def test_kernel_function_in_nested_module_is_refused(tmp_path: Path) -> None:
+    """A kernel wrapped in a conditional module is not the compiled kernel."""
+    wrapped = f"#[cfg(any())]\nmod disabled {{\n{KERNEL_BODY}}}\n"
+    write_tree(tmp_path, kernel=wrapped)
+
+    with pytest.raises(BridgeError, match="nested scope"):
+        check_bridge(tmp_path)
+
+
 def test_missing_contract_attribute_is_refused(tmp_path: Path) -> None:
     """A kernel function without its verified contract is refused."""
     body = KERNEL_BODY.replace(

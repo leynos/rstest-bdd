@@ -32,16 +32,16 @@ impl Fence {
     /// Recognize the fence at the start of `line` after its indentation.
     ///
     /// Returns the fence and the opening suffix: the text between the fence
-    /// and the end of the line, excluding the line ending. `None` when the
-    /// trimmed line does not start with either delimiter.
+    /// and the end of the line, excluding a terminal CRLF or LF line ending.
+    /// `None` when the trimmed line does not start with either delimiter.
     ///
     /// # Examples
     ///
     /// ```
     /// use rstest_bdd_patterns::docstring::Fence;
     ///
-    /// let Some((fence, suffix)) = Fence::from_opening_line("  \"\"\"json") else {
-    ///     panic!("a quoted opener");
+    /// let Some((fence, suffix)) = Fence::from_opening_line("  \"\"\"json\r\n") else {
+    ///     panic!("a quoted opener with a CRLF ending");
     /// };
     /// assert_eq!(fence, Fence::Quotes);
     /// assert_eq!(suffix, "json");
@@ -49,6 +49,10 @@ impl Fence {
     /// ```
     #[must_use]
     pub fn from_opening_line(line: &str) -> Option<(Self, &str)> {
+        let line = line
+            .strip_suffix("\r\n")
+            .or_else(|| line.strip_suffix('\n'))
+            .unwrap_or(line);
         let trimmed = line.trim_start_matches([' ', '\t']);
         [Self::Quotes, Self::Backticks]
             .into_iter()

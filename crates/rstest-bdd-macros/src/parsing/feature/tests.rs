@@ -164,8 +164,8 @@ fn caches_features_by_path() {
     use std::io::Write;
 
     use tempfile::NamedTempFile;
-    super::clear_feature_cache();
-    let mut tf = NamedTempFile::new().expect("create temp feature");
+    let dir = tempfile::tempdir().expect("create temp feature dir");
+    let mut tf = NamedTempFile::new_in(dir.path()).expect("create temp feature");
     write!(
         tf,
         "Feature: cache

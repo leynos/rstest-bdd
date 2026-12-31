@@ -14,9 +14,10 @@ use super::kernel::{ranges_disjoint, spliced_len};
 /// other byte verbatim.
 ///
 /// The ranges are sorted by start. Returns `None` when a range is out of
-/// bounds or inverted, when two ranges overlap, or when the removals exceed
-/// the source length. An empty list is rejected rather than returning a copy,
-/// because callers use `None` to mean "nothing to rewrite".
+/// bounds, inverted or does not fall on a UTF-8 character boundary, when two
+/// ranges overlap, or when the removals exceed the source length. An empty
+/// list is rejected rather than returning a copy, because callers use `None`
+/// to mean "nothing to rewrite".
 #[must_use]
 pub fn splice_removals(source: &str, mut removals: Vec<Range<usize>>) -> Option<String> {
     if removals.is_empty() {
@@ -27,10 +28,12 @@ pub fn splice_removals(source: &str, mut removals: Vec<Range<usize>>) -> Option<
         .iter()
         .map(|range| (range.start, range.end))
         .collect();
-    if pairs
-        .iter()
-        .any(|&(start, end)| end > source.len() || start > end)
-    {
+    if pairs.iter().any(|&(start, end)| {
+        end > source.len()
+            || start > end
+            || !source.is_char_boundary(start)
+            || !source.is_char_boundary(end)
+    }) {
         return None;
     }
     if !ranges_disjoint(&pairs) {
@@ -40,13 +43,11 @@ pub fn splice_removals(source: &str, mut removals: Vec<Range<usize>>) -> Option<
     let mut output = String::with_capacity(capacity);
     let mut cursor = 0usize;
     for range in removals {
-        if let Some(before) = source.get(cursor..range.start) {
-            output.push_str(before);
-        }
+        // The bounds were checked above, so both slices are present; a `?`
+        // keeps a failed slice from silently dropping bytes around a removal.
+        output.push_str(source.get(cursor..range.start)?);
         cursor = range.end;
     }
-    if let Some(tail) = source.get(cursor..) {
-        output.push_str(tail);
-    }
+    output.push_str(source.get(cursor..)?);
     Some(output)
 }

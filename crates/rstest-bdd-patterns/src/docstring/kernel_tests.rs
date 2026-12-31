@@ -100,3 +100,21 @@ fn splice_removals_rejects_overlaps_and_orders_ranges() {
         "an out-of-bounds removal is rejected"
     );
 }
+
+#[test]
+fn splice_removals_rejects_offsets_inside_a_character() {
+    // "é" is two bytes (1..3), so offsets 2..3 split it.
+    let source = "a\u{e9}b";
+    let mid = 2..3;
+    assert_eq!(
+        splice_removals(source, vec![mid]),
+        None,
+        "a removal that starts inside a character is rejected"
+    );
+    let whole = 1..3;
+    assert_eq!(
+        splice_removals(source, vec![whole]),
+        Some("ab".to_owned()),
+        "the same range on character boundaries is accepted"
+    );
+}

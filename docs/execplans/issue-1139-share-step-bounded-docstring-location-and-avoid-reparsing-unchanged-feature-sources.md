@@ -158,8 +158,9 @@ annotated openers, return the first parse when unchanged, cache the source
 snapshot with the AST, and add a parser-call counter seam used by tests.
 
 Acceptance: macro unit tests, `docstring_media_type` behavioural test and
-trybuild fixture pass; a test proves one parse for ordinary and annotated
-features and proves cross-step closer recovery fails.
+trybuild fixture pass; a test proves one parse for an ordinary feature and two
+parses (then a zero-parse cache hit) for an annotated feature, and proves
+cross-step closer recovery fails.
 
 ### M3: language-server bounded spans and protocol ranges
 
@@ -279,6 +280,26 @@ exact commands, and the draft PR is pushed.
       timed out in the queue; the recording was generated with the pinned
       `cargo +nightly-2026-08-07 public-api -p rstest-bdd-patterns
       --all-features` and verified equal with `compare_surfaces`.
+- [x] Draft PR `#1160` pushed, with the `#1134` evidence comment posted
+      (`#issuecomment-8248548770`) and the first `coderabbit review --agent`
+      pass triaged. Accepted fixes: `locate` doc examples now start at the
+      directive line (they previously started at the fence, which
+      `resume_line_start` skips) and truncate before the closer;
+      `Fence::from_opening_line` strips a terminal CRLF/LF as its contract
+      promises, with an edge test; `parse_opening` is bounded by
+      `search.end`, so a truncated opening line cannot read an unseen suffix
+      (edge test); `splice_removals` rejects offsets inside a character and
+      propagates slice failures (kernel test); the bridge checker requires
+      each kernel function at top level (conditional-module regression
+      test); the loader tests no longer clear the process-wide feature cache
+      (unique temporary directories isolate the cache keys) and
+      `clear_feature_cache` is removed; the protocol property derives the
+      expected block from the generated parts, independently of `doc.span`;
+      the ExecPlan acceptance wording states one parse for an ordinary
+      feature and two for an annotated one.
+      Refuted: the claim that the `.expect(...)` calls in `props.rs` fail
+      `expect_used` outside test bodies; `allow-expect-in-tests = true` is
+      honoured for `proptest` blocks as well, and Clippy passes on the crate.
 - [ ] M4 docs publication and PR.
 
 ## Surprises & discoveries

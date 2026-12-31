@@ -115,3 +115,55 @@ fn scan_error_display_names_the_problem(#[case] error: DocStringScanError, #[cas
         "the error message states the failure"
     );
 }
+
+#[test]
+fn opening_line_before_a_recorded_range_end_reads_no_further() {
+    // `"""json` extends five bytes past the fence. A three-byte search sees
+    // only `"""`, so the unseen `json` suffix must not turn the opener into
+    // an unexpected statement; the range simply has no closing line.
+    let source = "\"\"\"json\n";
+    assert_eq!(
+        locate(source, 0..3),
+        Err(DocStringScanError::MissingClosingFence {
+            opener: 0,
+            fence: Fence::Quotes,
+        }),
+        "a three-byte range sees only the bare fence and no closing line"
+    );
+    let closed = format!("{source}body\n\"\"\"\n");
+    let full = locate(&closed, 0..closed.len())
+        .expect("the full range scans")
+        .expect("the full range sees the annotated opener");
+    assert_eq!(
+        full.annotation_text(&closed),
+        Some("json"),
+        "the full range still recognizes the annotation"
+    );
+    assert_eq!(
+        locate(&closed, 0..3),
+        Err(DocStringScanError::MissingClosingFence {
+            opener: 0,
+            fence: Fence::Quotes,
+        }),
+        "the truncated range still stops at its end even when a closer follows the opener line"
+    );
+}
+
+#[test]
+fn fence_opening_line_excludes_crlf_and_lf_endings() {
+    assert_eq!(
+        Fence::from_opening_line("  \"\"\"json\r\n"),
+        Some((Fence::Quotes, "json")),
+        "the CRLF ending is not part of the suffix"
+    );
+    assert_eq!(
+        Fence::from_opening_line("  ```text\n"),
+        Some((Fence::Backticks, "text")),
+        "the LF ending is not part of the suffix"
+    );
+    assert_eq!(
+        Fence::from_opening_line("  \"\"\"json"),
+        Some((Fence::Quotes, "json")),
+        "a line without an ending keeps its suffix"
+    );
+}

@@ -168,6 +168,10 @@ def _function_attributes(active: str, name: str) -> list[str]:
     if len(matches) > 1:
         msg = f"{KERNEL_PATH} defines {name} more than once"
         raise BridgeError(msg)
+    depth = brace_depths(active)[matches[0].start()]
+    if depth != 0:
+        msg = f"{KERNEL_PATH} defines {name} inside a nested scope"
+        raise BridgeError(msg)
     return attached_attributes(active[: matches[0].start()])
 
 

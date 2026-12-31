@@ -52,20 +52,25 @@ use super::{
 ///     "      ```\n",
 ///     "    And another\n",
 /// );
-/// let start = source.find("```text").expect("opener is present");
+/// // The search range starts inside the step directive line, as `step.span`
+/// // ends there, and ends where the next step begins.
+/// let start = source.find("Given").expect("the directive is present");
 /// let end = source.find("And another").expect("next step is present");
 /// let location = locate(source, start..end)
 ///     .expect("scan succeeds")
 ///     .expect("a DocString is present");
 /// assert_eq!(location.annotation_text(source), Some("text"));
 /// assert_eq!(
-///     location.block.clone().and_then(|range| source.get(range)),
+///     source.get(location.block.clone()),
 ///     Some("      ```text\n      body\n      ```"),
 ///     "the block covers the opening line through the closing fence line"
 /// );
 ///
 /// // A step range that ends before the closer never borrows a later fence.
-/// let Err(error) = locate(source, start..end - 1) else {
+/// let closer = source
+///     .find("      ```\n    And")
+///     .expect("the closer is present");
+/// let Err(error) = locate(source, start..closer) else {
 ///     panic!("the truncated range has no closing fence");
 /// };
 /// assert!(matches!(
@@ -98,7 +103,7 @@ pub fn locate(
     let unexpected = DocStringScanError::UnexpectedStatement {
         offset: statement_start,
     };
-    let Some(opener) = parse_opening(source, statement_start) else {
+    let Some(opener) = parse_opening(source, statement_start, search.end) else {
         return Err(unexpected);
     };
     scan_after_opener(source, &opener, &search).map(Some)

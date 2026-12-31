@@ -10,11 +10,28 @@ use proptest::prelude::*;
 use crate::{handlers::util::span_to_lsp_range, indexing::index_feature_source};
 
 /// Build a one-step feature whose DocString follows `prefix` with `ending`.
-fn feature(prefix: &str, fence: &str, token: Option<&str>, body: &str, ending: &str) -> String {
-    format!(
-        "Feature: demo{ending}  Scenario: s{ending}    Given {prefix}step{ending}      {fence}{}{ending}      {body}{ending}      {fence}{ending}",
-        token.unwrap_or("")
-    )
+///
+/// Returns the source and the byte range of the block: from the start of the
+/// opening line's indentation through the closing fence (excluding its line
+/// ending). The range is derived from the generated parts, not from the
+/// indexed span, so the assertions cannot be satisfied by a span that merely
+/// round-trips through the line index.
+fn feature(
+    prefix: &str,
+    fence: &str,
+    token: Option<&str>,
+    body: &str,
+    ending: &str,
+) -> (String, std::ops::Range<usize>) {
+    let open_line = format!("      {fence}{}{ending}", token.unwrap_or(""));
+    let before =
+        format!("Feature: demo{ending}  Scenario: s{ending}    Given {prefix}step{ending}");
+    let close_line = format!("      {fence}");
+    let body_line = format!("      {body}{ending}");
+    let block_start = before.len();
+    let block_end = block_start + open_line.len() + body_line.len() + close_line.len();
+    let source = format!("{before}{open_line}{body_line}{close_line}{ending}");
+    (source, block_start..block_end)
 }
 
 proptest! {
@@ -30,7 +47,8 @@ proptest! {
         body in "[A-Za-z0-9éüß漢字_.,:-]{0,10}",
         ending in prop::sample::select(vec!["\n", "\r\n"]),
     ) {
-        let source = feature(&prefix, fence, token.as_deref(), &body, ending);
+        let (source, expected_block) =
+            feature(&prefix, fence, token.as_deref(), &body, ending);
         let index = index_feature_source("props.feature".into(), &source)
             .expect("the generated feature indexes");
         let step = index.steps.first().expect("the step is indexed");
@@ -44,35 +62,61 @@ proptest! {
         let block = snapshot
             .get(doc.span.start..doc.span.end)
             .expect("the reported span is inside the snapshot");
-        prop_assert!(block.contains(fence), "the block contains its fence: {block:?}");
+        let expected_text = snapshot
+            .get(expected_block.clone())
+            .expect("the generated block range is in the snapshot");
+        prop_assert_eq!(
+            block,
+            expected_text,
+            "the indexed span covers the generated opener through the closing fence"
+        );
+        prop_assert!(
+            block.starts_with(&format!("      {fence}")),
+            "the block begins with the indented opener: {block:?}"
+        );
+        prop_assert!(
+            block.ends_with(&format!("      {fence}")),
+            "the block ends with the indented closing fence: {block:?}"
+        );
         prop_assert!(
             !block.ends_with('\n'),
             "the block excludes the closing line's newline: {block:?}"
         );
-        prop_assert_eq!(block.lines().count(), block.matches('\n').count() + 1);
+        let expected_range = span_to_lsp_range(
+            index.line_index(),
+            gherkin::Span {
+                start: expected_block.start,
+                end: expected_block.end,
+            },
+        );
         let range = span_to_lsp_range(index.line_index(), doc.span);
-        let opener_line = snapshot
-            .get(..doc.span.start)
-            .expect("the span start is in bounds")
-            .matches('\n')
-            .count();
-        let expected_start_line = u32::try_from(opener_line).expect("line count fits in u32");
-        prop_assert_eq!(range.start.line, expected_start_line);
+        prop_assert_eq!(
+            range,
+            expected_range,
+            "the protocol range is the conversion of the generated block"
+        );
+        let opener_line_start = snapshot
+            .get(..expected_block.start)
+            .expect("the block start is in bounds")
+            .rfind('\n')
+            .map_or(0, |index| index + 1);
+        prop_assert_eq!(
+            opener_line_start,
+            expected_block.start,
+            "the expected block starts at the beginning of its line"
+        );
+        let closer_line = format!("      {fence}");
+        let closer_line_start = expected_block.end - closer_line.len();
         let end_line = snapshot
-            .get(..doc.span.end)
-            .expect("the span end is in bounds")
+            .get(..closer_line_start)
+            .expect("the closer line is in the snapshot")
             .matches('\n')
             .count();
         let expected_end_line = u32::try_from(end_line).expect("line count fits in u32");
         prop_assert_eq!(range.end.line, expected_end_line);
-        prop_assert_eq!(
-            range.start.character,
-            0u32,
-            "the block starts at the start of the opener line, indentation included"
-        );
-        prop_assert!(block.starts_with("      "), "the block keeps its indentation");
-        let last_line = block.rsplit('\n').next().unwrap_or("");
-        let expected_end_character = u32::try_from(last_line.len()).expect("line fits in u32");
+        prop_assert_eq!(range.start.character, 0u32);
+        let expected_end_character =
+            u32::try_from(closer_line.len()).expect("the closing line fits in u32");
         prop_assert_eq!(range.end.character, expected_end_character);
     }
 }

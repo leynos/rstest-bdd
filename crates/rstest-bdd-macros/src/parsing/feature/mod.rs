@@ -221,14 +221,6 @@ pub(crate) fn parse_and_load_feature(
     Ok(entry)
 }
 
-/// Clear every cached feature entry.
-#[cfg(test)]
-pub(crate) fn clear_feature_cache() {
-    // Recover from a poisoned lock: clearing discards the contents anyway.
-    let mut guard = FEATURE_CACHE.write_ignoring_poison();
-    guard.clear();
-}
-
 /// Extract the scenario data for the given feature and flattened index.
 ///
 /// The index addresses the selection order documented by

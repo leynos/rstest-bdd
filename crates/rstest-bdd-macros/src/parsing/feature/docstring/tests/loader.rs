@@ -4,6 +4,10 @@
 //! the source rewrite adapter, pinning that an ordinary feature parses
 //! once, an annotated one parses twice and is cached, and a missing
 //! closer is never recovered from a later step.
+//!
+//! Each test writes its fixture into a fresh temporary directory, so its
+//! canonical cache key is unique and no test ever clears the process-wide
+//! feature cache under a concurrently running test.
 
 use super::super::{rewrite_source_if_needed, strip_media_type_from_source};
 
@@ -33,7 +37,6 @@ fn an_unchanged_source_is_parsed_once() {
         ),
     )
     .expect("write feature");
-    crate::parsing::feature::clear_feature_cache();
     let (feature, calls) = crate::parsing::feature::count_parser_calls(|| {
         crate::parsing::feature::parse_and_load_feature(&path).expect("the ordinary feature loads")
     });
@@ -77,7 +80,6 @@ fn an_annotated_source_is_parsed_twice_and_cached() {
         ),
     )
     .expect("write feature");
-    crate::parsing::feature::clear_feature_cache();
     let (first_entry, first_calls) = crate::parsing::feature::count_parser_calls(|| {
         crate::parsing::feature::parse_and_load_feature(&path).expect("the annotated feature loads")
     });
@@ -90,6 +92,8 @@ fn an_annotated_source_is_parsed_twice_and_cached() {
         "the cached snapshot is the rewritten text the AST's spans refer to: {:?}",
         first_entry.source()
     );
+    // The path lives in a fresh temporary directory, so no other test touches
+    // this entry and the second load must hit the cache.
     let (second_entry, second_calls) = crate::parsing::feature::count_parser_calls(|| {
         crate::parsing::feature::parse_and_load_feature(&path).expect("the cached feature loads")
     });

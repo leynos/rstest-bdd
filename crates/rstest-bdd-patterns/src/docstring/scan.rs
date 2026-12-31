@@ -71,12 +71,18 @@ pub(super) fn first_statement_line(window: &str, base: usize) -> Option<usize> {
     })
 }
 
-/// Parse the line at `line_start` as a DocString opener.
+/// Parse the line at `line_start` as a DocString opener, looking only at
+/// bytes before `search_end`.
 ///
-/// Returns `None` when the line does not begin with a fence after
-/// indentation.
-pub(super) fn parse_opening(source: &str, line_start: usize) -> Option<OpeningLine> {
-    let rest = source.get(line_start..)?;
+/// The opening line is truncated at `search_end`, so a short search range
+/// cannot read a suffix that continues beyond it. Returns `None` when the
+/// line does not begin with a fence after indentation.
+pub(super) fn parse_opening(
+    source: &str,
+    line_start: usize,
+    search_end: usize,
+) -> Option<OpeningLine> {
+    let rest = source.get(line_start..search_end)?;
     let (_, end) = lines(rest).next()?;
     let line_end = line_start + end;
     let body = without_line_ending(source.get(line_start..line_end)?);

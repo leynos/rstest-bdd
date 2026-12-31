@@ -9,10 +9,11 @@
 //! over a source string and a half-open byte range that the caller derives
 //! from the parsed AST for the owning step.
 //!
-//! The scan never leaves the supplied range. A missing closer is reported,
-//! never recovered from a later step, scenario, rule or table. Coordinates are
-//! byte offsets into the original source; the rewrite removes only the
-//! annotation bytes and leaves every other byte in place.
+//! The scan never reads outside the supplied range, including a truncated
+//! opening line whose suffix continues past the range end. A missing closer
+//! is reported, never recovered from a later step, scenario, rule or table.
+//! Coordinates are byte offsets into the original source; the rewrite removes
+//! only the annotation bytes and leaves every other byte in place.
 //!
 //! The fence rule follows the pinned `gherkin` grammar: an opening fence is
 //! `"""` or ```` ``` ```` at the start of the trimmed line, the rest of that
@@ -126,7 +127,7 @@ impl LocatedDocString {
     ///     "      b\n",
     ///     "      \"\"\"\n",
     /// );
-    /// let start = source.find("\"\"\"json").expect("opener");
+    /// let start = source.find("Given s").expect("the directive is present");
     /// let location = locate(source, start..source.len())
     ///     .expect("scan succeeds")
     ///     .expect("present");
@@ -162,7 +163,9 @@ impl LocatedDocString {
     ///     "      body\n",
     ///     "      \"\"\"\n",
     /// );
-    /// let start = source.find("\"\"\"json").expect("opener is present");
+    /// let start = source
+    ///     .find("Given a step")
+    ///     .expect("the directive is present");
     /// let location = locate(source, start..source.len())
     ///     .expect("scan succeeds")
     ///     .expect("a DocString is present");
