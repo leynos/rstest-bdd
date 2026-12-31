@@ -35,7 +35,7 @@ _CFG_ANY_ATTRIBUTE = re.compile(r"#\[\s*cfg(?:_attr)?\s*\(")
 _PATH_ATTRIBUTE = re.compile(r'#\[\s*path\s*=\s*"([^"]+)"\s*\]')
 
 # The exact verified contract attached to `render_active` behind
-# `cfg(verus_keep_ghost)`. Whitespace is normalised before comparison so
+# `cfg(verus_keep_ghost)`. Whitespace is normalized before comparison so
 # rustfmt's wrapping does not matter, while any extra clause or renamed
 # predicate still differs.
 _OUTLINE_CONTRACT_ATTRIBUTE = re.compile(
@@ -54,7 +54,7 @@ _OUTLINE_CONTRACT_BODY = (
 )
 
 
-def _normalise_contract(text: str) -> str:
+def _normalize_contract(text: str) -> str:
     """Remove whitespace and trailing commas so formatting is irrelevant."""
     tight = "".join(text.split())
     return tight.replace(",)", ")").replace(",}", "}").rstrip(",")
@@ -63,9 +63,9 @@ def _normalise_contract(text: str) -> str:
 def _is_outline_contract_attribute(attribute: str) -> bool:
     """Return whether `attribute` applies the exact verified render contract."""
     match = _OUTLINE_CONTRACT_ATTRIBUTE.fullmatch(attribute)
-    return match is not None and _normalise_contract(
+    return match is not None and _normalize_contract(
         match.group("body")
-    ) == _normalise_contract(_OUTLINE_CONTRACT_BODY)
+    ) == _normalize_contract(_OUTLINE_CONTRACT_BODY)
 
 
 def _declared_path(attributes: list[str]) -> str:
@@ -227,15 +227,14 @@ def _require_outline_contract(text: str) -> None:
     """
     Check `render_active` carries the verified contract unconditionally.
 
+    The two attribute checks live in `_render_active_attributes` and
+    `_require_unconditional_contract`, which raise `BridgeError`; this helper
+    only supplies the comment-free text those checks read.
+
     Parameters
     ----------
     text : str
         The outline kernel file's text.
-
-    Raises
-    ------
-    BridgeError
-        Raised when the contract is absent, altered, or behind a cfg gate.
     """
     attributes = _render_active_attributes(strip_comments(text))
     _require_unconditional_contract(attributes)

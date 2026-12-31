@@ -268,6 +268,14 @@ The ExecPlan for the prerequisite block-local work is
       `.len()` broke the Verus proof (Verus reads `str::len()` as character
       count, not UTF-8 bytes); restored `as_bytes().len()` with item-scoped
       `clippy::needless_as_bytes` expectations and the proof holds again.
+- [x] (2026-12-31) `make lint` passed on the rebased tree (`61206a0ad` plus
+      this repair): Clippy, rustdoc, Whitaker, Ruff, Pylint (10.00/10 both
+      configurations), `df12_python_lints`, interrogate (100.0%), ambrleaks,
+      and every repository script check. Pylint had one new
+      `docstring-extraneous-exception` finding on `_require_outline_contract`
+      because its docstring named `BridgeError` while the two attribute checks
+      it delegates to raise it; the docstring now names those helpers, and
+      `make lint-python` passed at 10.00/10.
 - [ ] Documentation updates and full gates (`make test`, `make markdownlint`).
 - [ ] Push, assessments, review, merge.
 
@@ -419,7 +427,7 @@ Recorded assumptions and bounds:
 - Kani was not wired in; the Verus proof and mutant evidence carry the
   counter/boundary obligations.
 
-Evidence is linked under #1134 by the authorised owner; any open claim records
+Evidence is linked under #1134 by the authorized owner; any open claim records
 its obstacle, compensating evidence, and follow-up.
 
 ## Revision note

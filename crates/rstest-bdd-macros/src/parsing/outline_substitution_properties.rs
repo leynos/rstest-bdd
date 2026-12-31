@@ -2,7 +2,7 @@
 //!
 //! An independent, deliberately naive interpreter of the declared-header rule
 //! renders each template by splitting it on the literal `<header>` tokens it
-//! recognises. The plan must agree with that interpreter on every field, must
+//! recognizes. The plan must agree with that interpreter on every field, must
 //! allocate exactly the emitted byte length, and must leave inserted material
 //! un-scanned.
 //!
