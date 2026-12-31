@@ -142,7 +142,7 @@ fn harness_scenario_records_a_pass_only_after_the_body_completes(#[case] shape: 
     let output = render(shape, Some(&harness));
 
     assert!(
-        output.contains("PassRecorder :: new (__rstest_bdd_plan , true ,)"),
+        output.contains("PassRecorder :: new (__rstest_bdd_plan , true)"),
         "{shape:?}: a harness body must require completion before recording a pass: {output}"
     );
     assert!(
@@ -194,7 +194,7 @@ fn scenario_without_a_harness_keeps_the_direct_executor(#[case] shape: Shape) {
         "{shape:?}: no runner should be built without a harness: {output}"
     );
     assert!(
-        output.contains("PassRecorder :: new (__rstest_bdd_plan , false ,)"),
+        output.contains("PassRecorder :: new (__rstest_bdd_plan , false)"),
         "{shape:?}: a test function that cannot be abandoned records its pass on drop: {output}"
     );
 }

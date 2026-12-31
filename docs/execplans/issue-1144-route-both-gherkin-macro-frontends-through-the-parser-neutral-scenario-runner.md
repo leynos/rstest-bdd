@@ -308,6 +308,26 @@ retained for this item; the survey below sets initial budgets.
   `scenario_plan` and `RecordIdentity`, so #1144 does not depend on that
   checkpoint. The only #1143 behaviour carried is the step-mismatch guard in
   `record_from`. Date: 2026-12-31, implementing agent.
+- D17. Decision: rebased the cutover onto the pushed #1143 head `cec0230b2`
+  (which records the plan's own `allow_skipped` permission in converted
+  records and restores precondition bypass diagnostics in
+  `context/precondition_bypassed.rs`). The cutover's `runner_bridge`
+  handles both step and precondition bypass recording in `record_bypassed`,
+  so `precondition_bypassed.rs` and its `mod` registration are deleted; the
+  stopgap `MacroStepBridge`, `publish_outcome_and_fold`, `macro_plan` and
+  `failure_context_line` re-exports are gone with the cutover.
+  `skip_policy_matrix` passes on the rebased tree (10 passed, 2 ignored).
+  Date: 2026-12-31, implementing agent.
+- D18. Decision: `runner::engine` no longer re-exports `Terminal`, `absorb`
+  or `step_outcome` from `runner/mod.rs`; only `SkipPolicy` and `assemble`
+  are used outside the engine, so callers that need the others name
+  `engine::policy::*`. Rationale: the cutover removed the only external
+  consumers, and an unused `pub(crate)` re-export is a warning under
+  `-D warnings`. Date: 2026-12-31, implementing agent.
+- D19. Decision: `PassRecorder` is interior-mutable (`Cell<bool>`), so the
+  generated binding is not `mut` and an infallible scenario body does not
+  trip `unused_mut`. `mark_recorded` and `complete` take `&self`.
+  Date: 2026-12-31, implementing agent.
 
 ## Outcomes & retrospective
 

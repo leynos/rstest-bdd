@@ -70,7 +70,7 @@ pub(in crate::codegen::scenario::runtime) fn generate_outline_plan_declarations(
         .iter()
         .map(|steps| {
             let step_sources = &steps.step_sources;
-            quote! { &[#(#step_sources),*] as &[(&str, &str)] }
+            quote! { &[#(#step_sources),*] }
         })
         .collect();
     quote! {

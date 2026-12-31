@@ -87,10 +87,22 @@ fn assert_row_sequences(tokens: &str) {
 }
 
 /// Assert example pairs and omitted rows match the retained sequence.
+///
+/// The cutover moved the per-row example pairs into one `const` array that
+/// each generated case indexes by its hidden case index; the retained-row
+/// order and the absence of the dropped block are the same contract as before.
 fn assert_example_pairs_and_filtered_text(tokens: &str) {
     assert!(
-        tokens.contains(r#"Some (& ["label = \"show\", value = \"42\"" , "label = \"next\", value = \"7\""] as & [& str])"#),
+        tokens.contains(
+            r#"const __RSTEST_BDD_EXAMPLE_PAIRS : & [& str] = & ["label = \"show\", value = \"42\"" , "label = \"next\", value = \"7\""] ;"#
+        ),
         "diagnostic example pairs must follow the same retained row order: {tokens}",
+    );
+    assert!(
+        tokens.contains(
+            r#"example_pairs : :: core :: option :: Option :: Some (__RSTEST_BDD_EXAMPLE_PAIRS [__rstest_bdd_case_idx])"#
+        ),
+        "each case must select its own retained-row example pairs: {tokens}",
     );
     assert!(
         !tokens.contains("the row says drop") && !tokens.contains("the row value is 1"),
