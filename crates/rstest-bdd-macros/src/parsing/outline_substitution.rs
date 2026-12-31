@@ -82,6 +82,9 @@ pub(crate) struct SubstitutionPlan<'h> {
     slots: Vec<SlotPlan>,
     /// Template identity to slot, shared by duplicate registrations.
     lookup: HashMap<(String, String), PlanSlot>,
+    /// How many times the matcher ran for this plan, for measurement tests.
+    #[cfg(test)]
+    match_list_builds: usize,
 }
 
 impl<'h> SubstitutionPlan<'h> {
@@ -102,6 +105,8 @@ impl<'h> SubstitutionPlan<'h> {
             block_line,
             slots: Vec::new(),
             lookup: HashMap::new(),
+            #[cfg(test)]
+            match_list_builds: 0,
         }
     }
 
@@ -117,6 +122,14 @@ impl<'h> SubstitutionPlan<'h> {
             .sum()
     }
 
+    /// Return how many times this plan ran the declared-header matcher.
+    #[cfg(test)]
+    pub(crate) fn match_list_builds(&self) -> usize { self.match_list_builds }
+
+    /// Return the number of template slots this plan holds.
+    #[cfg(test)]
+    pub(crate) fn slot_count(&self) -> usize { self.slots.len() }
+
     /// Register `spec` once and return the slot shared by all its rows.
     pub(crate) fn register(&mut self, spec: &TemplateSpec<'_>) -> PlanSlot {
         let key = (spec.template.to_owned(), spec.field.to_owned());
@@ -124,6 +137,10 @@ impl<'h> SubstitutionPlan<'h> {
             return *slot;
         }
         let references = find_outline_placeholders(spec.template, self.headers);
+        #[cfg(test)]
+        {
+            self.match_list_builds += 1;
+        }
         let slot = PlanSlot(self.slots.len());
         if references.is_empty() {
             self.slots.push(SlotPlan::Inert);
@@ -163,11 +180,14 @@ impl<'h> SubstitutionPlan<'h> {
                 message: self.context(*spec, local_row),
             });
         }
-        let context = self.context(*spec, local_row);
         kernel::render_active(spec.template, references, cells, self.headers.len()).map_err(
             |error| SubstitutionFailure {
                 width_error: None,
-                message: format!("{}: {context}", kernel::describe(&error)),
+                message: format!(
+                    "{}: {}",
+                    kernel::describe(&error),
+                    self.context(*spec, local_row)
+                ),
             },
         )
     }

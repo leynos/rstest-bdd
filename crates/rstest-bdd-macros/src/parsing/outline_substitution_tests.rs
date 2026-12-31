@@ -207,3 +207,66 @@ fn kernel_describes_each_refusal() {
         "the overflow refusal must describe the checked-length failure",
     );
 }
+
+#[test]
+fn shared_plan_builds_each_match_list_once_across_a_large_outline() {
+    let header_storage = headers(&["plan", "item", "count"]);
+    let templates = [
+        ("Accept the <plan> plan", "scenario title"),
+        ("a <plan> order for <item>", "step 1 text"),
+        ("<plan> <item> x <count>", "step 2 text"),
+        ("no references here", "step 3 text"),
+    ];
+    let specs: Vec<TemplateSpec<'_>> = templates
+        .iter()
+        .map(|(template, field)| TemplateSpec::new(template, field))
+        .collect();
+    let mut plan = SubstitutionPlan::for_headers(&header_storage, 0, 1);
+    let slots: Vec<_> = specs.iter().map(|spec| plan.register(spec)).collect();
+    // Registering the same four templates for every row must reuse the slots.
+    let rows = 500;
+    for _ in 0..rows {
+        for spec in &specs {
+            let slot = plan.register(spec);
+            assert!(
+                slots.contains(&slot),
+                "a repeated registration must return an existing slot",
+            );
+        }
+    }
+    let row = cells(&["pro", "apple", "5"]);
+    let mut rendered_total = 0usize;
+    for _ in 0..rows {
+        for (spec, slot) in specs.iter().zip(&slots) {
+            let rendered = match plan.render(*slot, spec, &row, 2) {
+                Ok(rendered) => rendered,
+                Err(failure) => panic!("large outline row must render: {}", failure.message()),
+            };
+            rendered_total += rendered.len();
+        }
+    }
+    assert_eq!(
+        plan.match_list_builds(),
+        4,
+        "the declared-header matcher must run once per distinct template, not per row",
+    );
+    assert_eq!(
+        plan.slot_count(),
+        4,
+        "one slot per distinct template must be retained",
+    );
+    assert_eq!(
+        plan.retained_reference_count(),
+        6,
+        "the plan must retain only each template's own references",
+    );
+    let expected_total: usize = rows
+        * (("Accept the pro plan".len())
+            + ("a pro order for apple".len())
+            + ("pro apple x 5".len())
+            + ("no references here".len()));
+    assert_eq!(
+        rendered_total, expected_total,
+        "every row must emit exactly the shared templates' accepted lengths",
+    );
+}
