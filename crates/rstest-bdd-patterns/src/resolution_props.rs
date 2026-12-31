@@ -135,7 +135,10 @@ fn oracle(definitions: &[Definition], scope: &[(usize, bool)]) -> OracleOutcome 
         .map(|row| row.id)
         .collect();
     if tied.len() == 1 {
-        OracleOutcome::Unique(tied[0])
+        match tied.first() {
+            Some(&id) => OracleOutcome::Unique(id),
+            None => unreachable!("a one-element tie has a first identity"),
+        }
     } else {
         OracleOutcome::Tied(tied.into_iter().collect())
     }
@@ -156,14 +159,29 @@ fn resolve(definitions: &[Definition], scope: &[(usize, bool)]) -> (OracleOutcom
     match resolve_candidates(&ranks) {
         CandidateResolution::Missing => (OracleOutcome::Missing, Vec::new()),
         CandidateResolution::Unique(index) => {
-            (OracleOutcome::Unique(identities[index]), Vec::new())
+            let identity = identity_at(&identities, index);
+            (OracleOutcome::Unique(identity), Vec::new())
         }
         CandidateResolution::Tied(indices) => {
-            let ids: Vec<usize> = indices.iter().map(|index| identities[*index]).collect();
+            let ids: Vec<usize> = indices
+                .iter()
+                .map(|index| identity_at(&identities, *index))
+                .collect();
             let mut sorted = ids.clone();
             sorted.sort_unstable();
             (OracleOutcome::Tied(sorted), ids)
         }
+    }
+}
+
+/// Return the identity row named by a fold index.
+fn identity_at(identities: &[usize], index: usize) -> usize {
+    match identities.get(index) {
+        Some(&identity) => identity,
+        None => unreachable!(
+            "fold index {index} out of range for {} rows",
+            identities.len()
+        ),
     }
 }
 
@@ -212,7 +230,9 @@ proptest! {
         let rows = eligible(&definitions, &scope);
         prop_assume!(!rows.is_empty());
         let (base, _) = resolve(&definitions, &scope);
-        let selected_library = rows[0].library;
+        let selected_library = rows
+            .first()
+            .map_or_else(|| unreachable!("prop_assume! rejected empty rows"), |row| row.library);
         let new_id = definitions
             .iter()
             .map(|definition| definition.id)
