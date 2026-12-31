@@ -54,34 +54,51 @@ def _normalize(line: str) -> str:
     return " ".join(line.split())
 
 
+_PROOF_ATTRIBUTE_MARKERS = (
+    "#[cfg_attr(verus_keep_ghost, verus_spec(",
+    "#[verus_spec(",
+)
+
+
+def _attribute_end(text: str, start: int, marker: str) -> int:
+    """Return the index just past a proof attribute starting at `start`."""
+    depth = 0
+    cursor = start + len(marker) - 1
+    while cursor < len(text):
+        match text[cursor]:
+            case "(":
+                depth += 1
+            case ")":
+                depth -= 1
+                if depth == 0:
+                    cursor += 1
+                    break
+        cursor += 1
+    if cursor < len(text) and text[cursor] == "]":
+        cursor += 1
+    return cursor
+
+
+def _proof_attribute_marker(text: str, index: int) -> str | None:
+    """Return the proof-attribute marker that starts at `index`, if any."""
+    return next(
+        (
+            marker
+            for marker in _PROOF_ATTRIBUTE_MARKERS
+            if text.startswith(marker, index)
+        ),
+        None,
+    )
+
+
 def _strip_proof_attributes(text: str) -> str:
     """Remove `verus_spec` attributes from a kernel text."""
     result: list[str] = []
     index = 0
-    markers = (
-        "#[cfg_attr(verus_keep_ghost, verus_spec(",
-        "#[verus_spec(",
-    )
     while index < len(text):
-        matched = next(
-            (marker for marker in markers if text.startswith(marker, index)), None
-        )
-        if matched is not None:
-            depth = 0
-            cursor = index + len(matched) - 1
-            while cursor < len(text):
-                match text[cursor]:
-                    case "(":
-                        depth += 1
-                    case ")":
-                        depth -= 1
-                        if depth == 0:
-                            cursor += 1
-                            break
-                cursor += 1
-            if cursor < len(text) and text[cursor] == "]":
-                cursor += 1
-            index = cursor
+        marker = _proof_attribute_marker(text, index)
+        if marker is not None:
+            index = _attribute_end(text, index, marker)
             continue
         result.append(text[index])
         index += 1
@@ -118,19 +135,27 @@ def _drop_proof_blocks(text: str) -> str:
     return "".join(result)
 
 
+def _continues_contract(line: str) -> tuple[str | None, bool]:
+    """Return the kept line, if any, and whether a contract is still open."""
+    stripped = line.strip()
+    if stripped != "{":
+        return None, True
+    indent = line[: len(line) - len(stripped)]
+    return indent + "{", False
+
+
 def _drop_function_contracts(text: str) -> str:
     """Remove `requires`/`ensures`/`decreases` clauses between signature and body."""
-    lines = text.splitlines()
     kept: list[str] = []
     in_contract = False
-    for line in lines:
-        stripped = line.strip()
-        if re.match(r"^(requires|ensures)\b", stripped):
-            in_contract = True
+    for line in text.splitlines():
         if in_contract:
-            if stripped == "{":
-                kept.append(line[: len(line) - len(stripped)] + "{")
-                in_contract = False
+            kept_line, in_contract = _continues_contract(line)
+            if kept_line is not None:
+                kept.append(kept_line)
+            continue
+        if re.match(r"^(requires|ensures)\b", line.strip()):
+            in_contract = True
             continue
         kept.append(line)
     return "\n".join(kept)
@@ -306,35 +331,42 @@ def check_statement_match(
     names : tuple[str, ...]
         Function names that must exist and agree.
 
-    Raises
-    ------
-    BridgeError
-        If a function is missing, its parameters differ, or its executable
-        statements differ between the two texts.
+    An inconsistent pair is reported as `BridgeError` by the helper checks.
     """
     shipped_functions = parse_functions(shipped)
     twin_functions = parse_functions(twin)
     for name in names:
-        if name not in shipped_functions:
-            msg = f"{labels.shipped} does not define {name}"
-            raise BridgeError(msg)
-        if name not in twin_functions:
-            msg = f"{labels.twin} does not define {name}"
-            raise BridgeError(msg)
-        left = shipped_functions[name]
-        right = twin_functions[name]
-        if left.params != right.params:
-            msg = (
-                f"{labels.shipped}::{name} parameters differ: "
-                f"{left.params!r} vs {right.params!r}"
-            )
-            raise BridgeError(msg)
-        if _tokens(left.statements) != _tokens(right.statements):
-            msg = (
-                f"{labels.shipped}::{name} executable statements differ from "
-                f"{labels.twin}::{name}: {left.statements!r} vs {right.statements!r}"
-            )
-            raise BridgeError(msg)
+        left = _require_function(shipped_functions, name, labels.shipped)
+        right = _require_function(twin_functions, name, labels.twin)
+        _assert_functions_agree(name, left, right, labels)
+
+
+def _require_function(
+    functions: dict[str, FunctionBody], name: str, label: str
+) -> FunctionBody:
+    """Return the named function, raising when the text does not define it."""
+    if name not in functions:
+        msg = f"{label} does not define {name}"
+        raise BridgeError(msg)
+    return functions[name]
+
+
+def _assert_functions_agree(
+    name: str, left: FunctionBody, right: FunctionBody, labels: PairLabels
+) -> None:
+    """Raise when a shipped/twin function pair differs."""
+    if left.params != right.params:
+        msg = (
+            f"{labels.shipped}::{name} parameters differ: "
+            f"{left.params!r} vs {right.params!r}"
+        )
+        raise BridgeError(msg)
+    if _tokens(left.statements) != _tokens(right.statements):
+        msg = (
+            f"{labels.shipped}::{name} executable statements differ from "
+            f"{labels.twin}::{name}: {left.statements!r} vs {right.statements!r}"
+        )
+        raise BridgeError(msg)
 
 
 def check_enum_pair(

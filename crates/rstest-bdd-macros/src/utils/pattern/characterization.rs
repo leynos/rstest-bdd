@@ -200,11 +200,6 @@ fn macro_adapter_agrees_with_shared_projection(#[case] pattern: &str) {
 fn legacy_scanner_divergence_is_characterized(#[case] pattern: &str, #[case] shared_marker: &str) {
     let legacy = macro_outcome(pattern);
     let shared = shared_outcome(pattern);
-    eprintln!(
-        "PATTERN {pattern:?}\n  legacy: {}\n  shared: {}",
-        legacy.render(),
-        shared.render()
-    );
     assert_ne!(
         legacy.render(),
         shared.render(),

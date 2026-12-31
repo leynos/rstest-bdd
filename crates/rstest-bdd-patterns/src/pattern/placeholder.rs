@@ -24,6 +24,22 @@ pub(crate) struct PlaceholderSpec {
     pub end: usize,
 }
 
+/// Builds diagnostics for one placeholder anchored at its opening brace.
+struct PlaceholderDiagnostics {
+    start: usize,
+}
+
+impl PlaceholderDiagnostics {
+    /// Return an invalid-placeholder error naming the placeholder.
+    fn invalid(&self, placeholder: Option<&str>) -> PatternError {
+        placeholder_error(
+            "invalid placeholder in step pattern",
+            self.start,
+            placeholder.map(str::to_owned),
+        )
+    }
+}
+
 /// Parse a placeholder at `start` and return its exclusive end and metadata.
 ///
 /// # Errors
@@ -34,26 +50,18 @@ pub(crate) fn parse_placeholder(
     bytes: &[u8],
     start: usize,
 ) -> Result<(usize, PlaceholderSpec), PatternError> {
-    let invalid = |placeholder: Option<&str>| {
-        placeholder_error(
-            "invalid placeholder in step pattern",
-            start,
-            placeholder.map(str::to_owned),
-        )
-    };
-    let pattern = std::str::from_utf8(bytes).map_err(|_| invalid(None))?;
+    let diagnostics = PlaceholderDiagnostics { start };
+    let pattern = std::str::from_utf8(bytes).map_err(|_| diagnostics.invalid(None))?;
     let spec = match scan_placeholder(bytes, start) {
         PlaceholderScan::Closed { close, hint } => {
-            build_spec(pattern, bytes, start, close, hint, &invalid)?
+            build_spec(pattern, bytes, start, (close, hint), &diagnostics)?
         }
         PlaceholderScan::InvalidHint { .. } => {
-            let end = scan_name(bytes, start);
-            let name = pattern.get(start.saturating_add(1)..end);
-            return Err(invalid(name));
+            let name = pattern_name(pattern, bytes, start);
+            return Err(diagnostics.invalid(name));
         }
         PlaceholderScan::Unterminated => {
-            let end = scan_name(bytes, start);
-            let name = pattern.get(start.saturating_add(1)..end);
+            let name = pattern_name(pattern, bytes, start);
             return Err(placeholder_error(
                 "missing closing '}' for placeholder",
                 start,
@@ -64,36 +72,48 @@ pub(crate) fn parse_placeholder(
     Ok(spec)
 }
 
+/// Return the name run following the opening brace, if it is valid UTF-8.
+fn pattern_name<'a>(pattern: &'a str, bytes: &[u8], start: usize) -> Option<&'a str> {
+    let end = scan_name(bytes, start);
+    pattern.get(start.saturating_add(1)..end)
+}
+
+/// Return whether `byte` is a name-start byte, rejecting whitespace-led names.
+fn is_name_start(byte: Option<u8>) -> bool {
+    byte.is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
+}
+
+/// Return whether whitespace before `:` or `}` is not allowed here.
+fn is_forbidden_whitespace(rest: Option<&str>) -> bool {
+    rest.is_some_and(|rest| rest.starts_with(':') || rest.is_empty())
+}
+
 /// Build the validated placeholder from a closed scan result.
 fn build_spec(
     pattern: &str,
     bytes: &[u8],
     start: usize,
-    close: usize,
-    hint: Option<(usize, usize)>,
-    invalid: &impl Fn(Option<&str>) -> PatternError,
+    (close, hint): (usize, Option<(usize, usize)>),
+    diagnostics: &PlaceholderDiagnostics,
 ) -> Result<(usize, PlaceholderSpec), PatternError> {
     let first = bytes.get(start.saturating_add(1)).copied();
-    if !first.is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_') {
-        return Err(invalid(None));
+    if !is_name_start(first) {
+        return Err(diagnostics.invalid(None));
     }
-    let end = scan_name(bytes, start);
-    let Some(name) = pattern.get(start.saturating_add(1)..end) else {
-        return Err(invalid(None));
+    let Some(name) = pattern_name(pattern, bytes, start) else {
+        return Err(diagnostics.invalid(None));
     };
-    let after_whitespace = skip_whitespace(bytes, end);
+    let name_end = scan_name(bytes, start);
+    let after_whitespace = skip_whitespace(bytes, name_end);
     let trimmed = pattern.get(after_whitespace..close);
-    if after_whitespace != end
-        && matches!(trimmed, Some(rest) if rest.starts_with(':') || rest.is_empty())
-    {
-        return Err(invalid(Some(name)));
+    if after_whitespace != name_end && is_forbidden_whitespace(trimmed) {
+        Err(diagnostics.invalid(Some(name)))?;
     }
-    let hint = match hint {
-        Some((hint_start, hint_end)) => {
-            Some(parse_hint(pattern, hint_start, hint_end, name, invalid)?)
-        }
-        None => None,
-    };
+    let hint = hint
+        .map(|(hint_start, hint_end)| {
+            parse_hint(pattern, (hint_start, hint_end), name, diagnostics)
+        })
+        .transpose()?;
     let end = close.saturating_add(1);
     Ok((
         end,
@@ -109,16 +129,15 @@ fn build_spec(
 /// Validate the hint text between `start` and `end`.
 fn parse_hint(
     pattern: &str,
-    start: usize,
-    end: usize,
+    (start, end): (usize, usize),
     name: &str,
-    invalid: &impl Fn(Option<&str>) -> PatternError,
+    diagnostics: &PlaceholderDiagnostics,
 ) -> Result<String, PatternError> {
     let Some(hint) = pattern.get(start..end) else {
-        return Err(invalid(Some(name)));
+        return Err(diagnostics.invalid(Some(name)));
     };
     if !is_valid_hint_format(hint) {
-        return Err(invalid(Some(name)));
+        return Err(diagnostics.invalid(Some(name)));
     }
     Ok(hint.to_owned())
 }
