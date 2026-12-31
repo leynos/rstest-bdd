@@ -455,8 +455,8 @@ with an independent filter-and-sort oracle, cross-layer fixtures in
 `crates/rstest-bdd/tests/scoped_resolution_parity.rs` and
 `crates/rstest-bdd-server/src/handlers/diagnostics/tests/resolution_parity*.rs`
 compare runtime lookup, editor diagnostics and all-match navigation on one
-fixture, and macro validation covers the same precedence in unit cases. See
-the [step candidate resolution decision table](step-resolution-decision-table.md).
+fixture, and macro validation covers the same precedence in unit cases. See the
+[step candidate resolution decision table](step-resolution-decision-table.md).
 
 ## Negative controls come from `cargo-mutants`, not fault injection
 

@@ -435,10 +435,10 @@ error. Repeating a library in the scope is idempotent, and the same phrase in
 two selected libraries is a tie rather than a precedence decision.
 
 This exact-text priority is a compatibility change where a literal definition
-and a regex match previously tied or scored differently: a raw exact
-definition now wins in compile-time validation and editor diagnostics as it
-always has at runtime. The full compatibility table, including how partial
-registries defer validation, is in the
+and a regex match previously tied or scored differently: a raw exact definition
+now wins in compile-time validation and editor diagnostics as it always has at
+runtime. The full compatibility table, including how partial registries defer
+validation, is in the
 [step candidate resolution decision table](step-resolution-decision-table.md).
 
 ### Registry lookups

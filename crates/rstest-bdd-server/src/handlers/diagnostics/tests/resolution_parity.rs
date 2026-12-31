@@ -88,7 +88,7 @@ const RUST_SOURCE: &str = concat!(
 );
 
 /// Rust source for the global-only tie: two same-spelling global definitions
-/// are an initialisation error at runtime but still navigable in the editor.
+/// are an initialization error at runtime but still navigable in the editor.
 const GLOBAL_TIE_SOURCE: &str = concat!(
     "#[given(\"global tie phrase\")]\n",
     "fn global_first() {}\n",

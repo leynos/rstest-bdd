@@ -99,9 +99,9 @@ The step-resolution proof root imports
 `crates/rstest-bdd-patterns/src/score.rs` and `resolution.rs`, which hold the
 shipped `SpecificityScore` and `resolve_candidates` fold. The proof establishes
 that the exact class ranks above every regex-only row, that the score order is
-total and transitive, that the returned row is maximal, and that `Tied`
-retains exactly the maximal indices. Candidate construction and regex matching
-remain adapter responsibilities outside the proved fold.
+total and transitive, that the returned row is maximal, and that `Tied` retains
+exactly the maximal indices. Candidate construction and regex matching remain
+adapter responsibilities outside the proved fold.
 `scripts/verus_step_resolution_bridge.py` (run by `make lint`) checks the
 imports, contract attributes, gated/shipped twin declarations, and the seeded
 control regions.

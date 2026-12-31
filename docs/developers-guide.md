@@ -6425,10 +6425,10 @@ crates.
   (`crates/rstest-bdd-macros/src/validation/steps/{mod,registration,scoped}.rs`)
   and editor attachment diagnostics
   (`crates/rstest-bdd-server/src/handlers/diagnostics/table_docstring.rs`).
-  Adapters own keyword and scope eligibility, pattern matching and
-  diagnostics; they build one rank row per distinct definition identity and
-  never deduplicate by pattern or score. Repeated library references are
-  excluded before ranking.
+  Adapters own keyword and scope eligibility, pattern matching and diagnostics;
+  they build one rank row per distinct definition identity and never
+  deduplicate by pattern or score. Repeated library references are excluded
+  before ranking.
 - **Error treatment:** pattern compilation errors stay on each layer's
   existing registration or indexing error path; a scoring-only failure uses
   `SpecificityScore::default()` with the layer's existing warning.
