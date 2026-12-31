@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use super::{
     super::{IndexedScenarioBinding, RustStepIndexError, RustStepIndexResult},
+    evidence::FileParameterEvidence,
     scenario_bindings::ScenarioBindingIndexDiagnostic,
 };
 
@@ -15,6 +16,8 @@ pub(crate) struct RustSourceIndexResult {
     pub(crate) scenario_bindings: Vec<IndexedScenarioBinding>,
     /// Recoverable diagnostics emitted while indexing scenario bindings.
     pub(crate) scenario_binding_diagnostics: Vec<ScenarioBindingIndexDiagnostic>,
+    /// Private parameter-role evidence for binding derivation, in step order.
+    pub(crate) parameter_evidence: FileParameterEvidence,
 }
 
 /// Parse and index a Rust source file from disk.

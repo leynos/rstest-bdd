@@ -6,6 +6,7 @@
 //! and the compiled regex. The lower-level helpers stay public for callers
 //! that only need a regex, a type pattern or Gherkin outline references.
 
+pub mod binding;
 mod capture;
 mod errors;
 mod hint;

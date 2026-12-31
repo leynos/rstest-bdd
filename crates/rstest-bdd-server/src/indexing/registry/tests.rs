@@ -1,7 +1,7 @@
 //! Unit tests for the step registry index.
 
 use super::*;
-use crate::indexing::index_rust_source;
+use crate::indexing::{FileParameterEvidence, index_rust_source, index_rust_source_with_bindings};
 
 #[test]
 fn replaces_file_entries_and_populates_keyword_registry() {
@@ -257,6 +257,77 @@ fn compiled_projection_populates_occurrences_and_specificity() {
     assert!(
         compiled.regex().is_match("I have 2 and 3 and \"bob\""),
         "the compiled regex matches rendered values"
+    );
+}
+
+/// Build file parameter evidence for a source string.
+fn evidence_for_source(source: &str) -> FileParameterEvidence {
+    let result = index_rust_source_with_bindings(PathBuf::from("/tmp/evidence.rs"), source)
+        .expect("index rust source with bindings");
+    result.parameter_evidence
+}
+
+#[test]
+fn evidence_tracks_steps_through_replace_and_invalidate() {
+    let path = PathBuf::from("/tmp/evidence.rs");
+    let first = concat!(
+        "use rstest_bdd_macros::given;\n",
+        "#[given(\"a\")] fn a() {}\n",
+        "#[given(\"b\")] fn b() {}\n",
+    );
+    let mut registry = StepDefinitionRegistry::default();
+    let first_evidence = evidence_for_source(first);
+    let index = index_rust_source(path.clone(), first).expect("index first source");
+    let errors = registry.replace_rust_file_with_evidence(&index, first_evidence.as_slice());
+    assert!(errors.is_empty(), "patterns should compile: {errors:?}");
+    assert_eq!(
+        registry.evidence_for_file(&path),
+        first_evidence.as_slice(),
+        "evidence stays parallel to the compiled steps"
+    );
+
+    let second = concat!(
+        "use rstest_bdd_macros::given;\n",
+        "#[given(\"a\")] fn a() {}\n",
+    );
+    let second_evidence = evidence_for_source(second);
+    let index = index_rust_source(path.clone(), second).expect("index second source");
+    let errors = registry.replace_rust_file_with_evidence(&index, second_evidence.as_slice());
+    assert!(errors.is_empty(), "patterns should compile: {errors:?}");
+    assert_eq!(
+        registry.evidence_for_file(&path),
+        second_evidence.as_slice(),
+        "a replacement save replaces the evidence as well as the steps"
+    );
+    assert_eq!(registry.evidence_for_file(&path).len(), 1);
+
+    registry.invalidate_file(&path);
+    assert!(
+        registry.evidence_for_file(&path).is_empty(),
+        "invalidating a file drops its evidence"
+    );
+}
+
+#[test]
+fn evidence_and_steps_drop_together_when_a_pattern_fails_to_compile() {
+    let path = PathBuf::from("/tmp/evidence.rs");
+    let source = concat!(
+        "use rstest_bdd_macros::given;\n",
+        "#[given(\"broken }\")] fn broken() {}\n",
+    );
+    let evidence = evidence_for_source(source);
+    let index = index_rust_source(path.clone(), source).expect("index source");
+    let mut registry = StepDefinitionRegistry::default();
+    let errors = registry.replace_rust_file_with_evidence(&index, evidence.as_slice());
+    assert_eq!(errors.len(), 1, "one pattern should fail to compile");
+    assert!(
+        registry.steps_for_file(&path).is_empty(),
+        "step is not kept on a compile error"
+    );
+    assert_eq!(
+        registry.evidence_for_file(&path),
+        evidence.as_slice(),
+        "evidence stays recorded for the file even when its step failed to compile"
     );
 }
 

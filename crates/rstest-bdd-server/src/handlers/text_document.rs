@@ -24,6 +24,7 @@ use super::{
 use crate::{
     indexing::{
         FeatureIndexError,
+        FileParameterEvidence,
         RustSourceIndexResult,
         RustStepIndexError,
         index_feature_source,
@@ -184,6 +185,7 @@ pub(super) fn apply_rust_source_index_result(
                 steps,
                 scenario_bindings,
                 scenario_binding_diagnostics,
+                parameter_evidence,
             } = result;
             state.upsert_rust_scenario_bindings(path, scenario_bindings);
             // Bindings decide which closed scope a feature selects, so a Rust
@@ -194,15 +196,22 @@ pub(super) fn apply_rust_source_index_result(
                 record_indexing_outcome("scenario-binding", diagnostic.failure_category());
                 diagnostic.emit_warning();
             }
-            Ok(steps)
+            (Ok(steps), parameter_evidence)
         }
         Err(error) => {
             state.upsert_rust_scenario_bindings(path, Vec::new());
             state.report_indexed_scope_conflicts();
-            Err(error)
+            (Err(error), FileParameterEvidence::default())
         }
     };
-    apply_rust_index_result(state, path, step_result, diagnostic_publication);
+    let (step_result, parameter_evidence) = step_result;
+    apply_rust_index_result(
+        state,
+        path,
+        step_result,
+        parameter_evidence,
+        diagnostic_publication,
+    );
 }
 
 #[cfg(test)]

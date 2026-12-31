@@ -12,7 +12,12 @@ use crate::{
         },
         save_pipeline::{IndexOutcomeMapping, SavePipeline, apply_index_result},
     },
-    indexing::{RustStepIndexDiagnostic, RustStepIndexError, RustStepIndexResult},
+    indexing::{
+        FileParameterEvidence,
+        RustStepIndexDiagnostic,
+        RustStepIndexError,
+        RustStepIndexResult,
+    },
     server::ServerState,
 };
 
@@ -25,6 +30,7 @@ pub(in crate::handlers) fn apply_rust_index_result(
     state: &mut ServerState,
     path: &std::path::Path,
     index_result: Result<RustStepIndexResult, RustStepIndexError>,
+    parameter_evidence: FileParameterEvidence,
     diagnostic_publication: FeatureDiagnosticPublication,
 ) {
     apply_index_result(
@@ -37,8 +43,10 @@ pub(in crate::handlers) fn apply_rust_index_result(
                 outcome_for_error: rust_indexing_outcome,
             },
         },
-        index_result,
-        apply_rust_index_success,
+        index_result.map(|result| (result, parameter_evidence)),
+        |state, path, (result, evidence), publication| {
+            apply_rust_index_success(state, path, result, evidence, publication);
+        },
         apply_rust_index_failure,
     );
 }
@@ -48,6 +56,7 @@ fn apply_rust_index_success(
     state: &mut ServerState,
     path: &std::path::Path,
     result: RustStepIndexResult,
+    parameter_evidence: FileParameterEvidence,
     diagnostic_publication: FeatureDiagnosticPublication,
 ) {
     record_rust_diagnostic_outcomes(result.diagnostics.len());
@@ -58,7 +67,7 @@ fn apply_rust_index_success(
         steps = index.step_definitions.len(),
         "indexed rust step file"
     );
-    state.upsert_rust_step_index(index);
+    state.upsert_rust_step_index_with_evidence(index, parameter_evidence.as_slice());
     publish_rust_index_result_diagnostics(state, path, &result.diagnostics);
     warn_rust_step_diagnostics(path, &result.diagnostics);
     if matches!(

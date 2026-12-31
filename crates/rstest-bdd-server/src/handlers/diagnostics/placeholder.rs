@@ -1,25 +1,35 @@
 //! Placeholder count validation diagnostics.
 //!
-//! This module validates that step definitions have matching placeholder and
-//! step argument counts. A placeholder count mismatch indicates that the
-//! function signature doesn't match the pattern's expectations.
+//! This module reports a step definition whose signature provably under-binds
+//! its pattern. The binding decision comes from the shared derivation in
+//! `rstest-bdd-patterns`, fed with the pattern's compiled projection and the
+//! private parameter-role evidence captured while indexing the signature. The
+//! diagnostic therefore agrees with the macro's classifier and never guesses
+//! when the indexed evidence is incomplete.
+//!
+//! A warning is emitted only when the evidence is complete and the derivation
+//! proves at least one placeholder unclaimed. A `#[step_args]` bundle supplies
+//! every placeholder at once, a repeated occurrence name needs only one
+//! parameter, and an unrecognized signature suppresses the warning rather than
+//! risking a false arity mismatch.
 
-use std::{collections::HashSet, path::Path, sync::Arc};
+use std::path::Path;
 
-use rstest_bdd_patterns::step_pattern::compare_key;
+use rstest_bdd_patterns::binding::{ArityCheck, PatternBinding, arity_check, derive_bindings};
 
 use super::{CODE_PLACEHOLDER_COUNT_MISMATCH, DIAGNOSTIC_SOURCE, compute::step_type_to_attribute};
 use crate::{
-    indexing::{CompiledStepDefinition, IndexedStepParameter},
+    indexing::{CompiledStepDefinition, StepParameterEvidence},
     lsp::{Diagnostic, DiagnosticSeverity},
     server::ServerState,
 };
 
-/// Compute diagnostics for signature mismatches in step definitions.
+/// Compute diagnostics for provable signature mismatches in step definitions.
 ///
-/// Checks that each step definition's placeholder count matches the number of
-/// step arguments in the function signature. A step argument is a function
-/// parameter whose normalized name appears in the pattern's placeholder set.
+/// Each step definition's pattern is projected through the shared compiler and
+/// its parameters are bound through the shared derivation. A diagnostic is
+/// emitted only when the index captured complete parameter evidence and a
+/// placeholder is provably unclaimed.
 ///
 /// # Example
 ///
@@ -33,7 +43,6 @@ use crate::{
 ///
 /// let diagnostics =
 ///     rstest_bdd_server::handlers::compute_signature_mismatch_diagnostics(&state, rust_path);
-/// // Returns diagnostics for any step where placeholder count != step argument count
 /// for diag in &diagnostics {
 ///     println!("{}", diag.message);
 /// }
@@ -43,93 +52,50 @@ pub fn compute_signature_mismatch_diagnostics(
     state: &ServerState,
     rust_path: &Path,
 ) -> Vec<Diagnostic> {
-    state
-        .step_registry()
-        .steps_for_file(rust_path)
+    let registry = state.step_registry();
+    let steps = registry.steps_for_file(rust_path);
+    let evidence = registry.evidence_for_file(rust_path);
+    steps
         .iter()
-        .filter_map(check_placeholder_count_mismatch)
+        .enumerate()
+        .filter_map(|(index, step)| {
+            let evidence = evidence.get(index)?;
+            check_placeholder_count_mismatch(step, evidence)
+        })
         .collect()
 }
 
-/// Check if a step definition has a placeholder count mismatch.
+/// Check one step definition for a provable placeholder arity mismatch.
 ///
-/// Returns `Some(Diagnostic)` if the number of placeholder occurrences in the
-/// pattern differs from the number of step arguments in the function signature.
-/// This mirrors the macro's `capture_count` semantics which counts every
-/// placeholder occurrence, not just distinct names.
-fn check_placeholder_count_mismatch(step_def: &Arc<CompiledStepDefinition>) -> Option<Diagnostic> {
-    // Read the occurrence count and distinct names from the projection built
-    // when the pattern was compiled; do not lex the pattern again.
-    let placeholder_count = step_def.compiled.occurrence_count();
-    let placeholder_names = extract_placeholder_names(step_def);
-    let step_arg_count = count_step_arguments(&step_def.parameters, &placeholder_names);
-
-    if placeholder_count == step_arg_count {
+/// Returns `None` when the evidence is incomplete, the pattern is not valid,
+/// the signature satisfies the pattern, or a bundle supplies every placeholder.
+fn check_placeholder_count_mismatch(
+    step_def: &CompiledStepDefinition,
+    evidence: &StepParameterEvidence,
+) -> Option<Diagnostic> {
+    if !evidence.is_complete() {
         return None;
     }
-
+    let binding = PatternBinding::from_compiled(&step_def.compiled);
+    let derived = derive_bindings(&binding, evidence.parameters());
+    let ArityCheck::Mismatch {
+        occurrence_count,
+        claimed_parameters,
+        ..
+    } = arity_check(&derived)
+    else {
+        return None;
+    };
     Some(build_placeholder_mismatch_diagnostic(
         step_def,
-        placeholder_count,
-        step_arg_count,
+        occurrence_count,
+        claimed_parameters,
     ))
-}
-
-/// Collect normalized distinct placeholder names for matching against
-/// function parameter names.
-fn extract_placeholder_names(step_def: &CompiledStepDefinition) -> HashSet<String> {
-    step_def
-        .compiled
-        .distinct_names()
-        .map(|name| compare_key(name).to_owned())
-        .collect()
-}
-
-/// Check if a parameter is a step argument.
-///
-/// A step argument is a parameter that either:
-/// - Is a step struct (`#[step_args]`) which bundles all placeholders, OR
-/// - Is not a datatable/docstring parameter AND has a normalized name that appears in the
-///   placeholder set
-///
-/// Step structs bypass the datatable/docstring exclusion because they are
-/// explicitly marked as step arguments regardless of other attributes.
-fn is_step_argument(param: &IndexedStepParameter, placeholder_names: &HashSet<String>) -> bool {
-    // Step structs bundle all placeholders, so they count as step arguments
-    // unconditionally—bypassing the datatable/docstring exclusion.
-    if param.is_step_struct {
-        return true;
-    }
-
-    // Regular parameters: exclude datatable/docstring, then check if
-    // the normalized name matches a placeholder.
-    if param.is_datatable || param.is_docstring {
-        return false;
-    }
-
-    param
-        .name
-        .as_ref()
-        .is_some_and(|name| placeholder_names.contains(compare_key(name)))
-}
-
-/// Count step arguments among the function parameters.
-///
-/// This distinguishes step arguments from fixture parameters, which do not
-/// correspond to placeholders in the pattern.
-fn count_step_arguments(
-    parameters: &[IndexedStepParameter],
-    placeholder_names: &HashSet<String>,
-) -> usize {
-    parameters
-        .iter()
-        .filter(|param| is_step_argument(param, placeholder_names))
-        .count()
 }
 
 /// Build a diagnostic for a placeholder count mismatch.
 fn build_placeholder_mismatch_diagnostic(
-    step_def: &Arc<CompiledStepDefinition>,
+    step_def: &CompiledStepDefinition,
     placeholder_count: usize,
     step_arg_count: usize,
 ) -> Diagnostic {

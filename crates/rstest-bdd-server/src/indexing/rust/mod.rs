@@ -35,6 +35,7 @@ use super::{
 };
 
 mod entry;
+mod evidence;
 mod params;
 mod scenario_bindings;
 mod type_render;
@@ -45,11 +46,12 @@ pub(crate) use entry::{
     index_rust_source_with_bindings,
 };
 pub use entry::{index_rust_file, index_rust_source};
+pub(crate) use evidence::{FileParameterEvidence, StepParameterEvidence};
 use params::parse_function_parameters;
 use scenario_bindings::index_scenario_bindings;
 
 /// Build public step metadata and internal scenario scopes in one syntax-tree traversal.
-fn parse_rust_source_with_bindings(
+pub(crate) fn parse_rust_source_with_bindings(
     path: PathBuf,
     source: &str,
 ) -> Result<RustSourceIndexResult, RustStepIndexError> {
@@ -61,11 +63,13 @@ fn parse_rust_source_with_bindings(
         library_path: None,
         step_definitions: Vec::new(),
         diagnostics: Vec::new(),
+        parameter_evidence: Vec::new(),
     };
     collector.collect_step_definitions(&file.items);
     let StepDefinitionCollector {
         step_definitions,
         diagnostics,
+        parameter_evidence,
         ..
     } = collector;
 
@@ -79,6 +83,7 @@ fn parse_rust_source_with_bindings(
         },
         scenario_bindings: scenario_binding_index.bindings,
         scenario_binding_diagnostics: scenario_binding_index.diagnostics,
+        parameter_evidence: FileParameterEvidence::new(parameter_evidence),
     })
 }
 
@@ -94,6 +99,8 @@ struct StepDefinitionCollector<'a> {
     step_definitions: Vec<IndexedStepDefinition>,
     /// Recoverable diagnostics discovered during indexing.
     diagnostics: Vec<RustStepIndexDiagnostic>,
+    /// Private parameter-role evidence, one record per indexed step.
+    parameter_evidence: Vec<StepParameterEvidence>,
 }
 
 impl StepDefinitionCollector<'_> {
@@ -108,7 +115,10 @@ impl StepDefinitionCollector<'_> {
                         &self.module_path,
                         self.library_path.as_deref(),
                     ) {
-                        Ok(Some(step)) => self.step_definitions.push(step),
+                        Ok(Some((step, evidence))) => {
+                            self.step_definitions.push(step);
+                            self.parameter_evidence.push(evidence);
+                        }
                         Ok(None) => {}
                         Err(diagnostic) => self.diagnostics.push(diagnostic),
                     }
@@ -177,7 +187,7 @@ fn index_step_function(
     source: &str,
     module_path: &[String],
     library_path: Option<&[String]>,
-) -> Result<Option<IndexedStepDefinition>, RustStepIndexDiagnostic> {
+) -> Result<Option<(IndexedStepDefinition, StepParameterEvidence)>, RustStepIndexDiagnostic> {
     let Some(step_attribute) = find_step_attribute(item_fn)? else {
         return Ok(None);
     };
@@ -197,23 +207,27 @@ fn index_step_function(
     // and any conversion overflow saturates at `u32::MAX`.
     let attribute_span = extract_attribute_span(step_attribute.attr, &item_fn.sig, source);
 
-    Ok(Some(IndexedStepDefinition {
-        library: library_path.map_or_else(
-            || String::from("rstest_bdd::global"),
-            |path| path.join("::"),
-        ),
-        keyword: step_attribute.keyword,
-        pattern,
-        pattern_inferred,
-        function: RustFunctionId {
-            module_path: module_path.to_vec(),
-            name: item_fn.sig.ident.to_string(),
+    let evidence = StepParameterEvidence::classify(&item_fn.sig.inputs);
+    Ok(Some((
+        IndexedStepDefinition {
+            library: library_path.map_or_else(
+                || String::from("rstest_bdd::global"),
+                |path| path.join("::"),
+            ),
+            keyword: step_attribute.keyword,
+            pattern,
+            pattern_inferred,
+            function: RustFunctionId {
+                module_path: module_path.to_vec(),
+                name: item_fn.sig.ident.to_string(),
+            },
+            parameters,
+            expects_table,
+            expects_docstring,
+            attribute_span,
         },
-        parameters,
-        expects_table,
-        expects_docstring,
-        attribute_span,
-    }))
+        evidence,
+    )))
 }
 
 /// Step keyword and attribute name extracted from a Rust attribute.

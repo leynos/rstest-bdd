@@ -4088,6 +4088,26 @@ literal at the identifier span; the language server stores the resolved text
 and derives `pattern_inferred` from the variant. Do not reimplement either
 policy in a frontend adapter.
 
+Binding facts are owned by `rstest_bdd_patterns::binding`. The module defines
+`ParameterRole` (named capture, excluded harness/Gherkin argument, Gherkin
+argument, or `#[step_args]` bundle), `ParameterFacts`, `PatternBinding`
+(a view over the shared `CompiledPattern` projection), `derive_bindings`,
+`arity_check`, `requested_placeholder`, and the pure
+`parameter_requests_placeholder` and `role_can_consume` predicates. Placeholder
+names are matched literally; an implicit parameter identifier removes at most
+one leading underscore through `compare_key`; an explicit `#[from(name)]` is
+matched verbatim; a `#[step_args]` bundle claims every placeholder at once; an
+excluded role never claims one. The macro's terminal classifier calls
+`requested_placeholder` while the language server's
+`placeholder-count-mismatch` diagnostic calls `derive_bindings` and
+`arity_check` with the private parameter evidence captured while indexing
+(`indexing/rust/evidence.rs`). The evidence travels through crate-private
+indexing results and the registry's private `evidence_by_file` side map, not
+through the public `IndexedStepParameter` or `CompiledStepDefinition` shapes;
+a signature whose role cannot be proven is marked incomplete and suppresses
+the warning instead of guessing. Do not add a frontend-local copy of the
+placeholder-to-parameter rule.
+
 Step wrapper argument classification enters through
 `classify_fixture_or_step()`, the terminal classifier in the pipeline. It
 strips any `#[from(...)]` attribute in place — rejecting a duplicate `#[from]`
@@ -6125,8 +6145,10 @@ The two rules do not conflict: the scoped query is the pure read, and
 owns the language server's compiled step index. The registry assigns every
 compiled step a monotonic `StepId(u64)` and uses that identity as the cross-map
 key for the reverse index (`reverse_index`) and the per-keyword position map
-(`keyword_positions`). The four maps remain: `steps_by_file`,
-`steps_by_keyword`, `reverse_index`, and `keyword_positions`.
+(`keyword_positions`). The five maps remain: `steps_by_file`,
+`steps_by_keyword`, `reverse_index`, `keyword_positions`, and the private
+`evidence_by_file` map holding each file's parameter-role evidence in step
+order for the signature diagnostic.
 
 - **Ownership:** the `indexing` module owns the registry, the `StepId` type,
   and its allocation counter. `reverse_index`, `keyword_positions`, and

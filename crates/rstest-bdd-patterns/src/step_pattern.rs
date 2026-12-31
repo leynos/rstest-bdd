@@ -122,7 +122,7 @@ impl Spelling {
 #[must_use]
 pub fn spell_step_pattern(ident: &str, literal: Option<&str>) -> Spelling {
     match literal {
-        Some(text) if is_explicit(text) => Spelling::Explicit(text.to_owned()),
+        Some(text) if is_explicit_pattern(text) => Spelling::Explicit(text.to_owned()),
         _ => Spelling::Inferred(infer_step_pattern(ident)),
     }
 }
@@ -131,7 +131,7 @@ pub fn spell_step_pattern(ident: &str, literal: Option<&str>) -> Spelling {
 ///
 /// An explicit empty string stays explicit; empty and whitespace-only literals
 /// infer. A non-empty literal with any non-whitespace character is explicit.
-fn is_explicit(text: &str) -> bool { text.is_empty() || !text.trim().is_empty() }
+pub(crate) fn is_explicit_pattern(text: &str) -> bool { text.is_empty() || !text.trim().is_empty() }
 
 /// Infer a step pattern from a Rust function identifier.
 ///

@@ -176,11 +176,72 @@ and normalization" section.
       docs updated. `cargo test -p rstest-bdd-patterns` (111 lib, 3 + 18
       integration, 28 doctest) and `cargo test -p rstest-bdd-macros --lib`
       (951 + 4 new) pass; spelling gate passes.
-- [ ] Milestone M2: shared binding-facts derivation consuming the #1135
-      projection, macro classifier and server registry migrated.
-- [ ] Milestone M3: signature diagnostic rewritten to use binding evidence.
-- [ ] Milestone M4: differential fixtures, properties, Kani proof, mutation
-      checks, documentation, and #1134 evidence note.
+- [x] 2026-12-31: rebased onto prerequisite #1135 (`0efb4aa5c`, shared
+      `CompiledPattern` projection and proof bridge); resolved the conflict in
+      the server's `placeholder.rs` by keeping #1135's projection and applying
+      `compare_key` to placeholder names. `cargo check` for the three crates
+      passes; rebased commit `faf8d6e9f` pushed.
+- [x] 2026-12-31: M2 and M3 implemented: shared `rstest_bdd_patterns::binding`
+      module (`ParameterRole`, `ParameterFacts`, `PatternBinding`,
+      `derive_bindings`, `arity_check`, `requested_placeholder`) consuming the
+      #1135 `CompiledPattern` projection; macro terminal classifier consults
+      `requested_placeholder`; server indexer collects private
+      `StepParameterEvidence` per step and the registry keeps it in a private
+      side map keyed by file; `placeholder-count-mismatch` now derives binding
+      facts through the shared module and warns only on a provable shortfall
+      with complete evidence. Existing `placeholder.rs` name/role counting is
+      removed. Server placeholder tests updated (`repeated_placeholder_name`
+      now quiet; new bundle, `#[from]`, reserved-name and incomplete-evidence
+      cases).
+- [x] 2026-12-31: Kani harness `crates/rstest-bdd-patterns/tests/kani/binding.rs`
+      with four harnesses, all `VERIFICATION:- SUCCESSFUL` (standalone
+      `kani` 0.68.0, run one harness at a time):
+      `explicit_empty_stays_explicit`,
+      `compare_key_removes_at_most_one_underscore`,
+      `excluded_role_cannot_consume_a_placeholder`, and
+      `named_capture_uses_the_shared_comparison_key`. Bounds: names from an
+      8-entry identifier table (`param`, `_param`, `__param`, `___param`, `_`,
+      `__`, `a`, `_a`), literals from a 7-entry table (`None`, `""`, `" "`,
+      `"\t"`, `"x"`, `" a "`, `"   "`), unwind 20. The harness found and fixed
+      `parameter_requests_placeholder` normalizing explicit `#[from(name)]`
+      names.
+- [x] 2026-12-31: server evidence classifier aligned with the macro's pipeline
+      order (extractors with `#[from]` opt-outs and reserved-key references,
+      `#[step_args]`, `#[harness_context]`, DataTable/DocString, terminal
+      stage); type-shape helpers split into `evidence/type_shape.rs`; unit
+      table extended to 23 classification cases.
+- [x] 2026-12-31: proptest oracle in `binding/oracle.rs` +
+      `binding/oracle_props.rs` comparing `derive_bindings` with an independent
+      decision walk over generated placeholders, underscore runs, roles and
+      explicit names.
+- [x] 2026-12-31: differential pairing fixture added:
+      `crates/rstest-bdd-server/tests/fixtures/step_pattern_pairing.rs` is
+      included with `#[path]` by `crates/rstest-bdd/tests/step_pattern_pairing.rs`
+      (real macro expansion, runtime registration, and scenario execution) and
+      indexed by `crates/rstest-bdd-server/tests/step_pattern_pairing.rs`; both
+      compare against the same independent registration table. No #1116
+      differential fixture branch is merged onto this branch, so the fixture is
+      new rather than reused.
+- [x] 2026-12-31: documentation updated: `docs/developers-guide.md`
+      (binding-facts ownership, five registry maps including
+      `evidence_by_file`), `docs/rstest-bdd-design.md` (`binding` module),
+      `docs/rstest-bdd-language-server-design.md`, `docs/users-guide.md`,
+      `crates/rstest-bdd-patterns/README.md`, and `docs/CHANGELOG.md`.
+- [x] 2026-12-31: focused verification passed: patterns binding tests (35,
+      including the oracle proptest), macro argument tests (`args` 262,
+      `args_oracle` 234), macro classify fixtures (193 plus 3 naming cases),
+      server placeholder diagnostics (10), server pairing (2) and runtime
+      pairing (2 scenarios). A server registry defect found while testing was
+      fixed: when every pattern in a file fails to compile, the evidence side
+      map now still records the file's evidence so lookups stay parallel.
+- [x] 2026-12-31: both-adapter proptests added:
+      `crates/rstest-bdd-macros/tests/args_oracle.rs` drives the real
+      `extract_args` pipeline over generated positional signatures and compares
+      placeholder claims with the decision table; `evidence/role_props.rs`
+      compares `StepParameterEvidence::classify` and the indexed
+      `derive_bindings` + `arity_check` outcome with the role table.
+- [ ] Milestone M4: mutation checks, public-API recording refresh, full gates,
+      CodeRabbit, and #1134 evidence note.
 
 ### Milestone M1 detail
 
@@ -216,6 +277,12 @@ baseline until M3.
 
 ## Surprises & discoveries
 
+- 2026-12-31: Kani cannot construct a symbolic `String`, and CBMC only models
+      `memcmp` well at long lengths; string equality on symbolic short strings
+      was either treated as unequal or timed out. The harness therefore uses a
+      fixed identifier/literal table and byte-level comparison helpers, and
+      proves the pure predicates and `step_pattern` spelling decision rather
+      than `derive_bindings` with dynamic `Vec<String>` claims.
 - 2026-12-31: `keys_match("__param", "_param")` is false because
   `compare_key("__param")` is `_param` while `compare_key("_param")` is
   `param`; the keys are not symmetric in leading underscores. The first test

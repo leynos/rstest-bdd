@@ -4999,14 +4999,19 @@ offending attributes is omitted.
   matched by any feature step, a warning diagnostic is published at the
   function definition. This helps identify dead code or typos in step patterns.
 
-- **Placeholder count mismatch** (`placeholder-count-mismatch`): When a step
-  pattern contains a different number of placeholder occurrences than the
-  function has step arguments, a warning diagnostic is published on the Rust
-  step definition. Each placeholder occurrence is counted separately (e.g.,
-  `{x} and {x}` counts as two placeholders), matching the macro's capture
-  semantics. A step argument is a function parameter whose normalized name
-  matches a placeholder name in the pattern; `datatable`, `docstring`, and
-  fixture parameters are excluded from the count.
+- **Placeholder count mismatch** (`placeholder-count-mismatch`): When the
+  shared binding derivation proves that a step pattern has a placeholder no
+  function parameter claims, a warning diagnostic is published on the Rust step
+  definition. A repeated placeholder name such as `{x} and {x}` is satisfied by
+  one parameter named `x`, a `#[step_args]` bundle supplies every placeholder,
+  and an explicit `#[from(name)]` is matched verbatim. A parameter named `_x`
+  (one leading underscore) matches `{x}` through the shared comparison rule,
+  while `{_x}` stays a distinct literal name. A placeholder matches a parameter
+  only when its literal name equals the parameter's comparison key;
+  `datatable`, `docstring`, harness-context, extractor, and fixture parameters
+  are excluded. Signatures whose parameter roles cannot be proven from source
+  (for example, receivers, wildcards, malformed attributes, or unrecognized
+  reserved-argument types) stay quiet rather than reporting a false mismatch.
 
 - **Data table expected** (`table-expected`): When a Rust step expects a data
   table (has a `datatable` parameter) but the matching feature step does not

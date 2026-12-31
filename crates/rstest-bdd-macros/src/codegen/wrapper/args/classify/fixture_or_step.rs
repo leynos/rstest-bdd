@@ -5,6 +5,13 @@
 //! name, claims a matching step-pattern placeholder where possible, and
 //! otherwise records the parameter as a fixture injection.
 
+use rstest_bdd_patterns::binding::{
+    ParameterFacts,
+    ParameterRole,
+    parameter,
+    requested_placeholder,
+};
+
 use super::{
     Arg,
     ClassificationContext,
@@ -190,6 +197,18 @@ fn resolve_fixture_name(
 /// rejected by a `#[step_args]` block on `foo` it does not collide with.
 ///
 /// Mutates `ctx` in place: it removes the matched placeholder from
+/// Build the shared request facts for a parameter in the terminal stage.
+///
+/// An explicit `#[from(name)]` is kept verbatim; an implicit parameter is
+/// normalized through the shared comparison rule when queried.
+fn placeholder_request_facts(pat_name: &str, from_name: Option<&syn::Ident>) -> ParameterFacts {
+    match from_name {
+        Some(name) => parameter(pat_name.to_owned(), ParameterRole::NamedCapture)
+            .with_explicit_name(name.to_string()),
+        None => parameter(pat_name.to_owned(), ParameterRole::NamedCapture),
+    }
+}
+
 /// `ctx.placeholders` and appends the classified [`Arg`] to `ctx.extracted`.
 ///
 /// # Errors
@@ -206,24 +225,27 @@ fn classify_by_placeholder_match(
 ) -> syn::Result<()> {
     let pat_name = pat.to_string();
     // Implicit name (the fallback) is normalized; an explicit `#[from(...)]`
-    // identifier is taken verbatim.
-    let lookup = from_name
-        .as_ref()
-        .map_or_else(|| compare_key(&pat_name).to_owned(), ToString::to_string);
+    // identifier is taken verbatim. The shared binding rule answers which
+    // placeholder that name requests.
+    let facts = placeholder_request_facts(&pat_name, from_name.as_ref());
+    let lookup = facts
+        .binding_key()
+        .map_or_else(|| compare_key(&pat_name).to_owned(), str::to_owned);
     // The `#[step_args]` conflict guard reads only `ctx.extracted`, so run it
     // once before the branch. Keeping it out of both arms stops the two paths
     // from diverging — the shape that previously let `_foo` skip the guard.
     validate_no_step_struct_conflict(ctx, &lookup, &pat)?;
-    if ctx.placeholders.remove(&lookup) {
+    let claimed = requested_placeholder(&facts, &|candidate| ctx.placeholders.contains(candidate));
+    if let Some(placeholder) = claimed.filter(|key| ctx.placeholders.remove(key)) {
         // Record the claimed name: code generation must select this
         // placeholder's capture and hint, not the parameter's position.
         ctx.extracted.push(Arg::Step {
             pat,
-            placeholder: lookup,
+            placeholder,
             ty,
         });
     } else {
-        let name = resolve_fixture_name(from_name, &pat, &lookup)?;
+        let name = resolve_fixture_name(from_name, &pat, compare_key(&pat_name))?;
         let harness = (name == rstest_bdd_policy::HARNESS_CONTEXT_FIXTURE)
             .then(|| harness_request_for_type(&ty));
         ctx.extracted.push(Arg::Fixture {
@@ -299,6 +321,8 @@ mod tests {
     use syn::parse_quote;
 
     use super::{super::ExtractedArgs, *};
+
+    mod naming_tests;
 
     fn ident(name: &str) -> syn::Ident { syn::Ident::new(name, Span::call_site()) }
 
