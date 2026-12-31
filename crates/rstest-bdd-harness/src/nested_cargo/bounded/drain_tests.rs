@@ -7,7 +7,8 @@
 //! exercises implicitly: a failing drain keeps the loop polling and never turns
 //! a finished child into `Failed`; the loop drains before each poll and returns
 //! at the deadline when the child never exits; and its warning is emitted once
-//! per failure transition.
+//! per failure transition. The fixed cases are readable regressions; the
+//! `proptest` properties range over arbitrary drain-result sequences.
 
 use std::{
     cell::Cell,
@@ -20,6 +21,7 @@ use std::{
     time::Duration,
 };
 
+use proptest::prelude::*;
 use tracing::{
     Event,
     Level,
@@ -213,4 +215,83 @@ fn drain_emits_exactly_two_warnings_across_err_err_ok_err() {
         2,
         "Err, Err, Ok, Err must warn exactly twice (first failure and post-success failure)"
     );
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    /// For any sequence of drain results, `record_drain` warns once per
+    /// failing run — each `true` that opens the sequence or follows a `false`
+    /// — and leaves the flag equal to the last result.
+    #[test]
+    fn record_drain_warns_once_per_failing_run(
+        sequence in prop::collection::vec(any::<bool>(), 0..=64),
+    ) {
+        let mut expected_warnings = 0_usize;
+        let mut previous_failed = false;
+        for &failed in &sequence {
+            if failed && !previous_failed {
+                expected_warnings += 1;
+            }
+            previous_failed = failed;
+        }
+        let count = Arc::new(AtomicUsize::new(0));
+        let subscriber = WarningCounter(Arc::clone(&count));
+        let mut was_failing = false;
+        tracing::subscriber::with_default(subscriber, || {
+            for &failed in &sequence {
+                let result = if failed { failing_drain() } else { Ok(()) };
+                record_drain(&mut was_failing, result);
+            }
+        });
+        prop_assert_eq!(
+            count.load(Ordering::SeqCst),
+            expected_warnings,
+            "one warning per failing run"
+        );
+        prop_assert_eq!(
+            was_failing,
+            sequence.last().copied().unwrap_or(false),
+            "the flag equals whether the last drain failed"
+        );
+    }
+
+    /// Whatever the drain results, `wait_loop` returns the fake child's
+    /// `Exited` outcome once it exits, with the drain running before every
+    /// poll.
+    #[test]
+    fn wait_loop_returns_exited_whatever_the_drain_results(
+        results in prop::collection::vec(any::<bool>(), 0..=12),
+        exit_at in 0_usize..=8,
+    ) {
+        let drains = Cell::new(0_usize);
+        let polls = Cell::new(0_usize);
+        let mut child = 0_u8;
+        let outcome = wait_loop(
+            &mut child,
+            PATIENT,
+            Wait {
+                drain: |_child: &mut u8| {
+                    let index = drains.get();
+                    drains.set(index + 1);
+                    match results.get(index) {
+                        Some(true) => failing_drain(),
+                        _ => Ok(()),
+                    }
+                },
+                poll: |_child: &mut u8| {
+                    let count = polls.get() + 1;
+                    polls.set(count);
+                    Ok((count > exit_at).then(|| exited_status(0)))
+                },
+                sleep: NO_SLEEP,
+            },
+        );
+        prop_assert!(is_exited(&outcome), "a finished child must return Exited");
+        prop_assert_eq!(
+            drains.get(),
+            polls.get(),
+            "the drain must run before every poll"
+        );
+    }
 }

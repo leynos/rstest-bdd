@@ -5,7 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: COMPLETE
+Status: COMPLETE for the implementation; `EP-M4` and `EP-M5` open
 
 Branch:
 `issue-997-windows-leg-of-the-nested-cargo-process-tree-kill-descendant-test-and-suspended-child-case`
@@ -187,12 +187,14 @@ lines are additions minus deletions.
   `process-wrap` 9.1.1 left the suspended child running and 10.0.2 stopped it.
   The branch and its vendored copies were deleted; the shipped test uses the
   unmodified published crate.
-- [ ] `EP-M4` `make test` on the rebased head. Two attempts were blocked by
-  the documented shared-cache contention (issue 1039): one preparation hit its
-  1500 s per-command bound under `profile.local`, and under
-  `DEEP_QUEUE_PREPARE=1` the `trybuild_macros` preparation reached that same
-  per-command bound. Hosted CI runs the same suite with a warm build and is
-  green; the local verdict remains outstanding until the queue eases.
+- [ ] `EP-M4` `make test` on the rebased head. Attempts were blocked by the
+  documented shared-cache contention (issue 1039): one preparation hit its 1500
+  s per-command bound under `profile.local`, under `DEEP_QUEUE_PREPARE=1` the
+  `trybuild_macros` preparation reached that same per-command bound, and at
+  `1bc6b2516` the `trybuild_macros` `nested_fixture_preparation` run again
+  timed out at the ui-clippy `cargo clippy` command behind the shared compile
+  queue. Hosted CI runs the same suite with a warm build and is green; the
+  local verdict remains outstanding until the queue eases.
 - [x] (2026-12-13 17:14Z) CodeRabbit's first pre-merge review asked for a
   Windows test of the successful-leader-with-lingering-descendant path; that
   test is in `nested_cargo_tree_kill_windows.rs` and green in hosted CI.
@@ -254,6 +256,31 @@ lines are additions minus deletions.
   `lint` (which the ruleset now also requires) and both Windows lanes; all five
   required checks pass. `cargo test -p rstest-bdd-harness --lib drain` runs 11
   tests, all passing on Linux.
+- [x] (2026-12-30) Rebased onto `origin/main` `1bf8d5eab` (20 commits since
+  `9eceb8d0e`) with no conflicts; `git range-diff` shows all 30 branch commits
+  replayed identically. Head `1bc6b2516`, force-pushed with lease. The three
+  final commits were `9a3c2bac7` (replace the tautological drain test with the
+  `wait_loop` seam), `d386eb368` (bundle the drain, poll, and sleep hooks into
+  `Wait<D, P>`), and `1bc6b2516` (drop the scheduling dependency from the
+  drain-ordering test with a patient deadline).
+- [x] (2026-12-30) Hosted CI on `1bc6b2516` (run `52855329418`) is green on
+  every job: Linux, both Windows lanes, `lint`, both MSRV lanes,
+  `published-gpui`, Proofs, and CodeScene; all five required checks pass.
+- [x] (2026-12-30) Local gates on `1bc6b2516`: `make check-fmt`,
+  `make typecheck`, and `make lint` all completed `EXIT=0`. `make test` failed
+  only in `trybuild_macros::preparation::nested_fixture_preparation`, where the
+  ui-clippy `cargo clippy` preparation hit its 1500 s
+  `PREPARATION_COMMAND_TIMEOUT` behind the shared compile queue (issue 1039);
+  the hosted Linux lane passes the full suite on the same head.
+- [x] (2026-12-31) CodeRabbit's pre-merge check re-ran against `1bc6b2516`
+  (summary comment updated 2026-12-31 15:05Z; the review banner still shows the
+  reviewed-commit-limit pause, with `@coderabbitai resume` queued) and raised
+  two warnings: Developer Documentation (this ExecPlan did not yet reflect
+  `9a3c2bac7`, `d386eb368`, `1bc6b2516`, the local gates, or the open
+  milestones) and Testing (Property / Proof) (fixed drain examples only). Both
+  are addressed: `drain_tests.rs` now has `proptest` properties over arbitrary
+  drain-result sequences for `record_drain` and `wait_loop`, and this plan is
+  refreshed.
 - [ ] `EP-M5` Pull request merged.
 
 ## Surprises & discoveries
@@ -350,6 +377,15 @@ lines are additions minus deletions.
     were the immediate fix for the Lint failure; the final shape is the free
     `record_drain` plus the generic `wait_loop`, which also gives the
     platform-independent test seam the re-review asked for.
+  - Addendum 2026-12-30: the per-poll hooks are bundled into `Wait<D, P>`
+    (`drain`, `poll`, `sleep`), so the loop takes few arguments and each hook
+    still receives the child by `&mut` reborrow. The drain-ordering test uses a
+    patient deadline (600 s) so its three immediate polls cannot race the
+    expiry, which removes the scheduling dependency from the test.
+  - Addendum 2026-12-31: the fixed examples in `drain_tests.rs` are joined by
+    `proptest` properties over arbitrary drain-result sequences, asserting one
+    warning per failing run with the flag equal to the last result for
+    `record_drain`, and `Exited` with a drain before every poll for `wait_loop`.
 
 ## Outcomes & retrospective
 
@@ -885,3 +921,12 @@ liveness, promote it then, not speculatively.
   with a fake child (Exited, TimedOut, Failed, and drain-before-each-poll)
   instead of asserting on a local constant. Hosted CI is green on `18e5ed98d`
   with all five required checks. `EP-M4` and `EP-M5` remain open.
+- 2026-12-30: rebased onto `origin/main` `1bf8d5eab` and force-pushed as
+  `1bc6b2516`; the hooks are bundled in `Wait<D, P>` and the ordering test no
+  longer depends on scheduling. Hosted CI is green on `1bc6b2516`; local
+  `check-fmt`, `typecheck`, and `lint` pass, and `make test` is host-bound at
+  the preparation bound as recorded in Progress. `EP-M4` and `EP-M5` remain
+  open.
+- 2026-12-31: addressed CodeRabbit's two pre-merge warnings on `1bc6b2516` by
+  adding `proptest` properties to `drain_tests.rs` and refreshing this plan. No
+  requirement, invariant, or milestone changed.
