@@ -24,7 +24,7 @@ use crate::RunMode;
 /// assert_eq!(metadata.feature_path(), "tests/features/login.feature");
 /// assert_eq!(metadata.scenario_name(), "Successful login");
 /// ```
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScenarioMetadata {
     /// The feature path containing the scenario.
     feature_path: String,
@@ -68,6 +68,10 @@ impl ScenarioMetadata {
     /// Returns the scenario tags.
     #[must_use]
     pub fn tags(&self) -> &[String] { &self.tags }
+}
+
+impl Default for ScenarioMetadata {
+    fn default() -> Self { Self::new("<unknown>", "<unknown>", 1, Vec::new()) }
 }
 
 /// A callable scenario runner owned by a harness.
