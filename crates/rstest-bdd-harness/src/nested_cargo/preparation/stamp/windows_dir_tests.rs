@@ -21,6 +21,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::fs::Dir;
 
 use super::{
@@ -37,6 +38,24 @@ fn fingerprint_of(text: &str) -> Fingerprint { Fingerprint(text.to_owned()) }
 /// The stamp name each outward link is stored under.
 const STAMP_NAME: &str = ".unit.rstest-bdd-prepared";
 
+/// Where the trailing separator of one comparison's link target sits.
+#[derive(Clone, Copy)]
+enum Separator {
+    /// The stamp link itself stores the directory spelling with a separator.
+    OnTarget,
+    /// The stamp link names an intermediate link whose target has one.
+    OnOutward,
+}
+
+/// Where the stamp link reaches the directory that is later replaced.
+#[derive(Clone, Copy)]
+enum Reach {
+    /// Through an intermediate link naming the directory.
+    Direct,
+    /// Through further absolute links before the intermediate link.
+    Chain,
+}
+
 /// The directories and links one replacement comparison works on.
 struct Fixture {
     /// The temporary root the replacement stamp is built under.
@@ -45,22 +64,24 @@ struct Fixture {
     directory: Dir,
     /// The link whose target is read as the stamp.
     link: PathBuf,
-    /// The real directory the outward link reaches, replaced by the closure.
+    /// The real directory the stamp link reaches, replaced by the closure.
     stamp: PathBuf,
-    /// The text stored as the outward link's target.
+    /// The text of the link that stores the directory spelling.
     stored_text: String,
 }
 
 impl Fixture {
-    /// Build a tree whose outward stamp link reaches `stamp` through a chain.
+    /// Build a tree whose stamp link `STAMP_NAME` reaches the real directory
+    /// `stamp` with a trailing separator in its stored targets.
     ///
-    /// `spelling` spells the absolute target of the outward link
-    /// `stamp-link`, which points at the real directory `stamp`. The stamp link
-    /// `STAMP_NAME` names `stamp-link` directly, or, when `chain_name` is
-    /// `Some`, a directory link of that name pointing at the absolute path
-    /// `stamp-link`, so the stamp link reaches the directory through a chain
-    /// of absolute targets.
-    fn new(spelling: impl Fn(&Path) -> PathBuf, chain_name: Option<&str>) -> io::Result<Self> {
+    /// A [`Reach::Direct`] stamp link stores the absolute directory spelling
+    /// itself, `stamp\`. A [`Reach::Chain`] stamp link names `alias` through
+    /// its absolute path; `alias` stores the absolute path `stamp-link`, which
+    /// stores `stamp\` when the separator is [`Separator::OnOutward`]. When it
+    /// is [`Separator::OnTarget`], the stamp link's own stored target is
+    /// `alias\` and `stamp-link` stores the directory plainly, putting the
+    /// separator on the initial spelling behind one absolute hop.
+    fn new(reach: Reach, separator: Separator) -> io::Result<Self> {
         let root = tempfile::tempdir()?;
         let preparation = root.path().join("preparation");
         let shared = root.path().join("shared");
@@ -68,54 +89,58 @@ impl Fixture {
         fs::create_dir_all(&shared)?;
         let stamp = shared.join("stamp");
         fs::create_dir(&stamp)?;
-        let stored = spelling(&stamp);
-        assert!(
-            stored.is_absolute(),
-            "the outward link must store an absolute target: {}",
-            stored.display()
-        );
-        let outward = shared.join("stamp-link");
-        std::os::windows::fs::symlink_dir(&stored, &outward)?;
-
+        let plain = Self::plain_spelling(&stamp);
+        let marked = Self::absolute_spelling(&stamp);
         let link = preparation.join(STAMP_NAME);
-        let entry = match chain_name {
-            Some(name) => {
-                let alias = shared.join(name);
-                std::os::windows::fs::symlink_dir(&outward, &alias)?;
+
+        let checked = match (reach, separator) {
+            (Reach::Direct, _) => {
+                std::os::windows::fs::symlink_dir(&marked, &link)?;
+                link.clone()
+            }
+            (Reach::Chain, Separator::OnOutward) => {
+                let outward = shared.join("stamp-link");
+                std::os::windows::fs::symlink_dir(&marked, &outward)?;
+                let alias = shared.join("alias");
+                std::os::windows::fs::symlink_dir(&Self::absolute_spelling(&outward), &alias)?;
+                std::os::windows::fs::symlink_dir(&alias, &link)?;
+                outward
+            }
+            (Reach::Chain, Separator::OnTarget) => {
+                let outward = shared.join("stamp-link");
+                std::os::windows::fs::symlink_dir(&plain, &outward)?;
+                let alias = shared.join("alias");
+                std::os::windows::fs::symlink_dir(&marked, &alias)?;
+                std::os::windows::fs::symlink_dir(&Self::absolute_spelling(&alias), &link)?;
                 alias
             }
-            None => outward.clone(),
         };
-        std::os::windows::fs::symlink_dir(&entry, &link)?;
 
         // `PathBuf` equality normalizes a trailing separator, so the stored
         // reparse data is compared as raw text to prove the separator survived.
-        let stored_raw = fs::read_link(&outward)?.into_os_string();
-        let stored_text = stored_raw.to_string_lossy().into_owned();
+        let stored_text = fs::read_link(&checked)?
+            .into_os_string()
+            .into_string()
+            .map_err(|_| io::Error::other("the stored link target is not UTF-8"))?;
         assert!(
             stored_text.ends_with('\\') || stored_text.ends_with('/'),
-            "the outward link's stored target must retain the trailing separator: {stored_text}"
+            "the link that stores the directory spelling must retain its trailing separator: {stored_text}"
         );
         assert_eq!(
-            stored_raw,
-            stored.into_os_string(),
-            "the outward link must store the exact spelling the case built"
+            stored_text,
+            marked.as_str(),
+            "the link must store the exact spelling the case built"
         );
-        let expected_name = match chain_name {
-            Some(name) => name.to_owned(),
-            None => "stamp-link".to_owned(),
-        };
-        let entry_name = fs::read_link(&link)?.file_name().map(OsStr::to_owned);
-        assert_eq!(
-            entry_name,
-            Some(OsStr::new(&expected_name).to_owned()),
-            "the stamp link must name its chain entry, not the directory: {stored_text}"
+        let metadata = fs::symlink_metadata(&stamp)?;
+        assert!(
+            metadata.file_type().is_dir(),
+            "the stored target must be a real directory the baseline cannot read: {metadata:?}"
         );
         let directory = authority::open_dir(&preparation)?;
         let baseline = fs::read_to_string(&link);
         assert!(
             baseline.is_err(),
-            "the setup must have a directory target the baseline cannot read"
+            "the setup must have a directory target the baseline cannot read: {stored_text}"
         );
         Ok(Self {
             root,
@@ -124,6 +149,23 @@ impl Fixture {
             stamp,
             stored_text,
         })
+    }
+
+    /// The text spelling of `path` without a trailing separator.
+    ///
+    /// The temporary directories are UTF-8, and comparing the stored link text
+    /// with the spelling the case built only needs the text form.
+    fn plain_spelling(path: &Path) -> Utf8PathBuf {
+        let spelling = Utf8Path::from_path(path).expect("the temporary path is UTF-8");
+        let trimmed = spelling.as_str().trim_end_matches(['\\', '/']);
+        Utf8PathBuf::from(trimmed)
+    }
+
+    /// The absolute spelling of `path` with a trailing separator.
+    fn absolute_spelling(path: &Path) -> Utf8PathBuf {
+        Utf8Path::from_path(path)
+            .expect("the temporary path is UTF-8")
+            .join("\\")
     }
 
     /// Replace the resolved directory between resolution and the read, then
@@ -165,29 +207,33 @@ impl Fixture {
 
 /// A Windows directory stamp target retains its separator through the read.
 ///
-/// The link's stored target is checked first, so a platform that dropped the
-/// trailing separator would fail before the comparison could pass.
+/// The stamp link stores the absolute directory spelling itself, and the
+/// stored raw target is checked before the replacement comparison so a
+/// platform that dropped the trailing separator fails first.
 #[test]
 fn a_directory_stamp_target_retains_its_requirement_through_the_windows_read() -> io::Result<()> {
-    let fixture = Fixture::new(
-        |stamp| PathBuf::from(format!("{}\\", stamp.display())),
-        None,
-    )?;
+    let fixture = Fixture::new(Reach::Direct, Separator::OnTarget)?;
     fixture.compare_after_replacement()
 }
 
-/// A directory requirement inside the chain of an absolute stamp target holds.
+/// A directory requirement recorded while following an absolute chain holds.
 ///
-/// The stamp link reaches a link that is absolute while the outward link it
-/// names, and the outward link stores the directory with a trailing
-/// separator. The requirement is recorded while the chain is followed, not
-/// only from the first spelling, so the read after resolution must still
-/// refuse the replacement.
+/// The stamp link reaches `alias`, which is stored with the absolute path of
+/// `stamp-link`, and `stamp-link` stores the directory with a trailing
+/// separator, so the requirement appears only while the chain is followed.
 #[test]
 fn a_directory_requirement_inside_an_absolute_stamp_target_chain_holds() -> io::Result<()> {
-    let fixture = Fixture::new(
-        |stamp| PathBuf::from(format!("{}\\", stamp.display())),
-        Some("alias"),
-    )?;
+    let fixture = Fixture::new(Reach::Chain, Separator::OnOutward)?;
+    fixture.compare_after_replacement()
+}
+
+/// An entry-spelling requirement survives following an absolute target.
+///
+/// The stamp link itself stores `alias\` behind one absolute hop, so the
+/// requirement is on its own initial target spelling, while `stamp-link`
+/// below it stores the directory plainly.
+#[test]
+fn an_entry_spelling_requirement_survives_an_absolute_hop() -> io::Result<()> {
+    let fixture = Fixture::new(Reach::Chain, Separator::OnTarget)?;
     fixture.compare_after_replacement()
 }
