@@ -1,0 +1,281 @@
+# Use supervised Cargo builds and complete bounded registry dumps in `cargo-bdd`
+
+This execution plan (ExecPlan) is a living document. The sections `Constraints`,
+`Tolerances (exception triggers)`, `Risks`, `Progress`,
+`Surprises & discoveries`, `Decision log`, `Outcomes & retrospective`,
+`Conformance basis`, and `Verification plan` must be kept up to date as work
+proceeds.
+
+Status: IN PROGRESS
+
+Branch:
+`issue-1146-use-supervised-cargo-builds-and-complete-bounded-registry-dumps-in-cargo-bdd`
+
+Issue: [issue 1146](https://github.com/leynos/rstest-bdd/issues/1146).
+
+Prerequisite: [issue 1145](https://github.com/leynos/rstest-bdd/issues/1145)
+(harness stream completeness), session
+`https://lody.ai/leynos/sessions/ccf25537-26e4-47d1-9c08-9258d99a1a36`.
+
+## Purpose / big picture
+
+`cargo-bdd` builds the workspace's integration-test targets and runs each
+resulting binary with `--dump-steps` to collect the registry that its `steps`,
+`unused`, `duplicates`, and `skipped` subcommands report. Today that collection
+runs three separate, unsupervised child processes (`crates/cargo-bdd/src/registry/mod.rs`):
+`MetadataCommand::exec()` for workspace metadata, a hand-written spawn/read/kill/wait
+loop for each `cargo test --no-run --message-format=json` target build, and
+`Command::output()` for each test binary, followed by an unbounded
+`serde_json::from_slice` of the binary's whole stdout.
+
+The consequence is that `cargo-bdd` cannot tell a complete stream from a capped,
+interrupted, or timed-out one. A descendant that inherits a build's or binary's
+pipe write ends, a build that emits more than a memory budget can hold, or a
+binary that prints a valid JSON prefix and then hangs its own output all look to
+`cargo-bdd` like a finished run: the JSON prefix is accepted, or the process
+blocks until the executor's outer timeout with no diagnostic.
+
+After this change, all three paths route through the harness supervisor that
+#1145 extends (`rstest_bdd_harness::nested_cargo`). Structured output is parsed
+only after the supervisor certifies that the required stream reached clean EOF
+with no discarded bytes, and every registry dump is admitted against checked
+per-stream, per-record, and aggregate byte and entry budgets before it changes
+the accepted registry. A refused dump aborts the whole listing; the two existing
+warning-and-skip cases (an ordinary failed target build and an unsupported
+`--dump-steps` flag) remain successful omissions.
+
+Observable success without reading internals:
+
+```plaintext
+cargo-bdd steps                                         # unchanged listing
+# a fake binary writes a valid JSON object then 2 MiB of trailing bytes
+cargo-bdd steps                                         # non-zero, names the binary and the stream bound,
+                                                        # stdout is empty (no partial registry)
+# a fake binary prints an unrecognized --dump-steps diagnostic but is killed by a descendant-held pipe
+cargo-bdd steps                                         # non-zero; the retained prefix does not authorize a skip
+```
+
+## Constraints
+
+Hard invariants. Violation requires escalation, not a workaround.
+
+- **Use #1145's completeness contract.** Process lifetime and capture belong to
+  `rstest_bdd_harness::nested_cargo`. `cargo-bdd` must not add a local
+  supervisor, a parallel pipe drainer, or its own process-tree termination.
+  Never infer EOF from exit status or from captured length; use the shared
+  completeness predicate.
+- **One Cargo JSON parser.** Cargo protocol parsing stays in `cargo_metadata`
+  and Serde. The `cargo-bdd` adapter owns byte framing and error classification
+  only; it must not reimplement Cargo's message schema.
+- **Metadata lookup unchanged.** Keep the current `MetadataCommand` command
+  line, environment, working directory, and target-directory semantics (full
+  dependency resolution, no `--no-deps`); only the capture route changes.
+- **Selective and isolated environment unchanged.** Keep package/target
+  selection (workspace members, `TargetKind::Test`, dedupe, sorted executable
+  paths) and the build's filtered coverage environment
+  (`build_child_env(..., ProfileDestination::ChildScratch)`).
+- **Bounds are internal.** Limits are named internal defaults sized from
+  measured representative inputs, never a user-facing option. They live in one
+  place and are injectable for small boundary inputs in tests.
+- **Refuse, never publish partially.** A hard failure anywhere in collection
+  aborts the listing and leaves report stdout empty; `write_listing` stays the
+  publication boundary. A valid JSON prefix of an incomplete stream is never
+  accepted. Unknown fields in a complete dump stay ignored (forward
+  compatibility) and entry ordering and duplicates are preserved.
+- **Two warning-and-skip cases stay.** An ordinary failed target build (non-zero
+  exit with complete streams) warns and is skipped; a binary that exits non-zero
+  with complete stderr matching the unsupported-`--dump-steps` matcher during a
+  complete invocation warns and is skipped. An apparently matching retained
+  prefix must never authorize a skip.
+- **Floor and feature direction.** `cargo-bdd`'s declared floor stays
+  `rust-version = "1.89"`; the workspace floor stays `1.88`. Any feature change
+  is qualified under [#1115](https://github.com/leynos/rstest-bdd/issues/1115):
+  CLI-facing dependencies stay directed from `cargo-bdd` to the library, not the
+  reverse, so the library's floor does not move.
+- **No dependency increase in `cargo-bdd`'s normal graph beyond enabling an
+  existing opt-in feature.** Enabling `nested-cargo-process-tree` on
+  `cargo-bdd`'s dependency on `rstest-bdd-harness` brings `process-wrap`
+  (9.1.1 in the lockfile, floor 1.87) into `cargo-bdd`'s graph only.
+- **Coordinate #997 / PR #1047.** Windows tree termination and the
+  successful-leader rule stay owned by the harness's existing
+  `process-wrap` integration; do not reimplement them here.
+- **Code quality.** No Rust file over 400 lines (split by cohesion), module
+  `//!` docs, Rustdoc on public items, en-GB-oxendict prose, custom diagnostics
+  on every assertion, no `unsafe`, no gate suppression.
+
+## Tolerances (exception triggers)
+
+Comparison base is `1bf8d5eab` (the branch point on `main`). ExecPlan files are
+excluded from all size budgets. Survey of comparable work: the issue names
+`crates/cargo-bdd/src/registry/mod.rs` (400+ lines with tests), the CLI tests
+under `crates/cargo-bdd/tests/cli/`, and the harness; no earlier ExecPlan in
+`docs/execplans/` sizes this exact crate, so budgets are set from the file
+inventory below and include contingency.
+
+- Code (Rust sources and tests outside the ExecPlan): more than 1,800 net lines,
+  or more than 40 files changed - stop and escalate.
+- Configuration (`Cargo.toml`, `Cargo.lock`, workflows, Makefile): more than
+  200 net lines - stop and escalate.
+- Documentation (guides, ADRs, comments outside the ExecPlan): more than 400 net
+  lines - stop and escalate.
+- Dependencies: any new external crate not already in the workspace lockfile -
+  stop and escalate.
+- Prerequisite: if #1145 has not published a usable supervisor API (per-stream
+  outcome, completeness predicate, bounded capture for arbitrary commands) on a
+  commit reachable from `origin`, stop and escalate with the gap; do not
+  substitute a local supervisor.
+- Iterations: if a gate fails three times after distinct fixes, stop and
+  escalate with the logs.
+
+## Risks
+
+- **Prerequisite not yet landed.** #1145 is being implemented concurrently in
+  its own worktree (branch
+  `issue-1145-make-the-harness-distinguish-complete-process-output-from-capped-or-interrupted-capture`).
+  Mitigation: keep the registry-admission work (pure, testable, Kani-provable)
+  independent of the harness; integrate the process paths as a separate
+  milestone on top of #1145's commit once published, and record the exact
+  commit stacked on.
+- **Build-message parser semantics.** `cargo_metadata::Message::parse_stream`
+  turns any unparsable line, including invalid JSON in a known record, into
+  `Message::TextLine`, hiding malformed build messages. Mitigation: a bounded
+  newline-record adapter that deserializes known JSON records directly into
+  `cargo_metadata::Message` with Serde and rejects malformed JSON or invalid
+  known records, while still ignoring ordinary non-JSON text.
+- **Metadata size grows with dependency graph.** A large workspace can emit
+  many megabytes of JSON. Mitigation: measure representative inputs, set the
+  metadata cap as a power-of-two multiple of the observed maximum, check the
+  selected line's byte length before decoding, and parse via
+  `MetadataCommand::parse`.
+- **Time budget of `cargo test --no-run` in CI.** The 5-minute default bound may
+  be exceeded by a cold or queued build. Mitigation: the existing
+  `cargo-bdd` build already runs the same build under the harness's per-command
+  timeout; use the harness's standard invocation deadline as the plan directs,
+  and confirm on a contended host that the CLI suite's timed tests are prepared
+  before they run (`make prepare-nested-fixtures`).
+- **Shared compile admission is contended on this host.** Builds queue.
+  Mitigation: allow for queue time in timeouts; never bypass admission.
+
+## Progress
+
+- [x] (2026-12-30) Branch renamed, Lody session titled, issue comment posted
+      with the session link.
+- [x] (2026-12-30) Surveyed `crates/cargo-bdd/src/registry/mod.rs`,
+      `crates/cargo-bdd/src/cli.rs`, `crates/rstest-bdd-harness/src/nested_cargo/`,
+      the minimal CLI fixture, and the #1145 issue plan (which names the
+      intended `run_bounded_capture` / `complete_bytes()` API shape). Sent a
+      coordination message to the #1145 session requesting its public API.
+- [x] (2026-12-30) Measured baseline inputs (below). Created this ExecPlan.
+- [x] (2026-12-31) M1/M2 pure half: `registry/admission.rs` (checked
+      all-or-nothing byte/entry budget), `registry/dump.rs` (RawValue
+      preflight measuring each entry before owned decode),
+      `registry/decode.rs` (completeness gate, bounded Cargo-message and dump
+      decoders), `registry/limits.rs`, and `registry/capture.rs` seam.
+      `serde_json` `raw_value` enabled on the cargo-bdd dependency only. 31
+      `registry` unit tests pass at checkpoint `520bada60` (proptest cases
+      included; Kani harness split into `registry/admission_kani.rs`).
+- [ ] M3: Migrate process paths onto #1145's supervisor once its harness
+      commit is published. #1145 is being implemented concurrently in session
+      `ccf25537`; its worktree already carries `run_bounded_capture`,
+      `ProcessCapture`, `StreamCapture::complete_bytes`, `ChildOutcome`,
+      `CollectionTerminal` plus `capture.rs`, `collector.rs`, `pipe_capture.rs`
+      (uncommitted as of 00:09 UTC). `registry/collector.rs` is written
+      against that API but cannot be compiled until the harness commit lands;
+      it also needs the harness's public default timeout re-export.
+- [ ] M4: CLI boundary tests with fake Cargo and fake binaries; mutation
+      testing; docs; floor checks; PR.
+
+## Baseline inventory and measurements
+
+Recorded at `1bf8d5eab` on Linux x86-64, 2026-12-30, with the checkout's pinned
+nightly toolchain.
+
+### Process paths
+
+| Path | Command | Environment | Outcome rule today |
+| --- | --- | --- | --- |
+| Metadata | `MetadataCommand::new().exec()` → `cargo metadata --format-version 1`, first line starting `{` | inherited | non-zero or unparsable → error |
+| Build | `nested_cargo::cargo_command(build_child_env(..., ChildScratch), ".")` + `test --no-run --message-format=json --all-features --package P --test T` | filtered, coverage redirected to child scratch | message parse error → kill + error; non-zero exit with complete streams → warn + skip |
+| Dump | `Command::new(bin) --dump-steps` with `RSTEST_BDD_DUMP_STEPS=1` | inherited + that variable | non-zero exit → unsupported-flag matcher warns + skips, else error; success → `serde_json::from_slice(stdout)` (unbounded) |
+
+### Measured wire sizes
+
+| Input | Bytes stdout | Bytes stderr | Notes |
+| --- | --- | --- | --- |
+| `cargo metadata` on this workspace (348 packages, 16 members) | 1,626,494 | 0 | largest package record 51,713 B (`tokio`) |
+| `cargo metadata` on `crates/cargo-bdd/tests/fixtures/minimal` | 731,343 | 0 | |
+| A `CompilerArtifact` test message | ~483 | - | per-record |
+
+(Dump sizes and minimal-fixture build message sizes are recorded in M0 once the
+minimal fixture build completes.)
+
+### Limits (frozen at end of M0)
+
+Set to four times the observed maximum, rounded up to a power of two (per the
+issue plan). See `Decision log` for the final numbers once all measurements are
+in.
+
+## Surprises & discoveries
+
+- `cargo_metadata::Message::parse_stream` silently maps *any* deserialization
+  failure (including malformed JSON inside a valid-looking JSON line) to
+  `Message::TextLine`, so preserving its behaviour verbatim would accept
+  malformed build messages. The plan therefore deserializes structured records
+  directly while still ignoring plain non-JSON text.
+- `process-wrap` 9.1.1 (already in the lockfile for `rstest-bdd-harness`'s
+  `nested-cargo-process-tree` feature) declares `rust-version = 1.87.0`, so
+  enabling the feature on `cargo-bdd`'s dependency does not raise any floor.
+
+## Decision log
+
+- **D1: Kani, not Verus, for merge admission.** The admission decision uses
+  bounded machine counters and mutates three real vectors; Kani exercises the
+  shipped function without a copy, and avoids depending on #1147's multi-root
+  Verus work. Order claims are reported within explicit sequence bounds.
+- **D2: Stack on #1145's commit.** The process-path migration cannot be correct
+  without #1145's per-stream completeness evidence; the pure admission work is
+  developed first and the harness integration lands on top of #1145's published
+  commit. (See `Risks` for the escalation trigger.)
+
+## Conformance basis
+
+- [Issue 1146](https://github.com/leynos/rstest-bdd/issues/1146) and its
+  CodeRabbit coding plan; [NIH reduction tracker #1134](https://github.com/leynos/rstest-bdd/issues/1134)
+  acceptance criteria (verification and compatibility).
+- [Issue 1145](https://github.com/leynos/rstest-bdd/issues/1145) completeness
+  contract (prerequisite); [#997](https://github.com/leynos/rstest-bdd/issues/997)
+  / PR #1047 (Windows tree termination); [#1115](https://github.com/leynos/rstest-bdd/issues/1115)
+  (packaged-floor qualification).
+- Governing standards: `AGENTS.md`, `docs/developers-guide.md`,
+  `docs/testing-strategy.md`, `docs/rstest-bdd-design.md` §3.13 (nested-cargo
+  supervisor), ADR-0030, ADR-0037.
+
+Trace chain:
+
+```plaintext
+I1146-AC1 (supervised process lifetime) -> M3 -> tests::fake_process_* + #1145 complete_bytes
+I1146-AC2 (limits, accounting, no prefix acceptance) -> M1/M2 -> registry::admission proptest + Kani
+I1146-AC3 (skip vs abort, distinguishable errors) -> M2/M3 -> cli boundary tests
+I1146-AC4 (floor, feature qualification, fake processes) -> M4 -> floor + resolver-2 consumer checks
+I1146-AC5 (owner, migrated callers, removed code) -> M3 -> diff inventory
+I1146-VER (proptest, Kani, mutation, native) -> M1..M4 -> evidence table
+```
+
+## Verification plan
+
+| Obligation | Invariant | Method | Artefact | Discharge |
+| --- | --- | --- | --- | --- |
+| Inv-1 (bounds) | For every accepted dump, accounted bytes and entries never exceed their caps; arithmetic never overflows. | Kani on the shipped accounting function with arbitrary `usize` counters, plus proptest. | `registry::admission` unit tests + a Kani harness. | All Kani checks pass, including exact-capacity and overflow cases; a seeded off-by-one fault is rejected. |
+| Inv-2 (atomic admit) | A refused dump leaves the accepted registry and counters unchanged; an accepted dump appends incoming entries after existing ones. | Kani with up to 3 dumps and 3 entries per array, symbolic limits; proptest over full decode oracle. | Kani harness + `proptest` merge test. | Refusal leaves vectors equal to the pre-state; acceptance equals `old ++ incoming`; oracle comparison passes. |
+| Inv-3 (no partial prefix) | Only a stream at clean EOF with zero discarded bytes authorizes parsing; a valid JSON prefix followed by extra bytes or an unfinished stream is refused. | Unit tests at the decode boundary; native tests with a fake binary that writes a valid object then stalls or overflows. | `registry::decode` tests + CLI boundary test. | Decode returns error before `from_slice`; CLI exits non-zero with empty stdout. |
+| Inv-4 (skip vs abort) | Unsupported-flag skip only on non-zero exit with complete invocation and complete stderr; failed build only on complete streams; anything else aborts. | Table tests + CLI boundary tests with fake binaries. | `registry` unit tests + `cli` integration tests. | Each route asserted by exit status, stdout emptiness, and stderr message category. |
+| Inv-5 (real processes) | Full pipes do not deadlock; descendant-held handles do not hang; malformed messages and oversized output are distinguishable. | Native subprocess tests under a watchdog; real Cargo on the minimal fixture. | `crates/cargo-bdd/tests` + existing CLI suite. | Tests pass; `cargo test --locked -p cargo-bdd` passes; fixture prepared per repository script. |
+
+Axioms: the OS delivers bytes written to a pipe to the reader in order and
+reports EOF when all write ends close; `serde_json` and `cargo_metadata` decode
+their documented formats; #1145's completeness predicate is the only authority
+on stream completion.
+
+## Outcomes & retrospective
+
+Pending.
