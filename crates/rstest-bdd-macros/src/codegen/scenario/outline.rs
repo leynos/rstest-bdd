@@ -15,15 +15,15 @@ use std::borrow::Cow;
 
 use proc_macro2::TokenStream as TokenStream2;
 
-use super::{ContextConfig, ExampleHeaders, ExampleRow, ScenarioConfig, ScenarioItem};
+use super::{ContextConfig, ScenarioConfig, ScenarioItem};
 use crate::{
     codegen::scenario::{
         helpers,
         helpers::{
             case_binding_columns,
             generate_indexed_case_attrs,
+            process_outline_steps,
             process_steps,
-            process_steps_substituted,
         },
         runtime::{
             ContextIterators,
@@ -34,7 +34,11 @@ use crate::{
             generate_test_tokens,
         },
     },
-    parsing::{examples::ExampleTable, feature::steps_reference_any_headers},
+    parsing::{
+        examples::{BlockRow, ExampleBlock, ExampleTable},
+        feature::steps_reference_any_headers,
+        outline_substitution::SubstitutionPlan,
+    },
 };
 
 /// Substitute each surviving Examples row's placeholders into the steps.
@@ -51,15 +55,33 @@ use crate::{
 fn substituted_outline_steps(
     config: &ScenarioConfig<'_>,
     examples: &ExampleTable,
-) -> Vec<helpers::ProcessedStepTokens> {
-    examples
-        .cases_with_headers()
-        .map(|(block, row)| {
-            let headers = ExampleHeaders::new(block.headers.clone());
-            let cells = ExampleRow::new(row.cells().to_vec());
-            process_steps_substituted(&config.steps, &headers, &cells)
-        })
-        .collect()
+) -> Result<Vec<helpers::ProcessedStepTokens>, TokenStream2> {
+    let mut rendered = Vec::new();
+    for block in &examples.blocks {
+        if !block.has_cases() {
+            continue;
+        }
+        let mut plan = SubstitutionPlan::for_block(block);
+        for row in block.rows.iter().filter(|row| row.as_case().is_some()) {
+            let local_row = local_row_index(block, row);
+            rendered.push(process_outline_steps(
+                &config.steps,
+                &mut plan,
+                row.cells(),
+                local_row,
+            )?);
+        }
+    }
+    Ok(rendered)
+}
+
+/// Return the one-based, header-inclusive row number of `row` in `block`.
+fn local_row_index(block: &ExampleBlock, row: &BlockRow) -> usize {
+    block
+        .rows
+        .iter()
+        .position(|candidate| std::ptr::eq(candidate, row))
+        .map_or(2, |index| index + 2)
 }
 
 /// Assemble the body, signature, and case attributes for a scenario outline.
@@ -88,7 +110,7 @@ where
     );
     let body = if steps_reference_any_headers(&config.steps, examples) {
         let outline_config = OutlineTestTokensConfig {
-            all_rows_steps: substituted_outline_steps(config, examples),
+            all_rows_steps: substituted_outline_steps(config, examples)?,
             step_lines,
             metadata,
         };

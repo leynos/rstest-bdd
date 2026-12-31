@@ -27,8 +27,6 @@ mod adapters;
 
 mod boundary;
 
-mod domain;
-
 mod emit;
 
 mod helpers;
@@ -46,11 +44,10 @@ pub(crate) use self::skip::scenario_allows_skip;
 pub(crate) mod test_attrs;
 
 use adapters::resolve_scenario_adapters;
-pub(crate) use domain::*;
 use emit::{ScenarioEmit, emit_scenario_test, scenario_metadata};
 pub(crate) use helpers::process_steps;
 #[cfg(test)]
-pub(crate) use helpers::{generate_indexed_case_attrs, process_steps_substituted};
+pub(crate) use helpers::{generate_indexed_case_attrs, process_outline_steps};
 pub(crate) use metadata::{FeaturePath, ScenarioName};
 use outline::assemble_outline_scenario;
 use runtime::{

@@ -17,7 +17,6 @@
 //! - All-empty rows remain in the model but generate no case and consume no label.
 
 use proc_macro2::TokenStream;
-use rstest_bdd_patterns::find_outline_placeholders;
 
 mod model;
 
@@ -55,7 +54,10 @@ pub(crate) use model::{BlockRow, ExampleBlock, ExampleTable};
 pub(crate) use model::{single_block_table, tagged_block_table};
 
 use crate::{
-    parsing::case_names::CaseNamer,
+    parsing::{
+        case_names::CaseNamer,
+        outline_substitution::{SubstitutionFailure, SubstitutionPlan, TemplateSpec},
+    },
     utils::errors::error_to_tokens,
     validation::examples::{RowLocation, validate_row_width},
 };
@@ -76,34 +78,23 @@ fn missing_examples_error(scenario: &gherkin::Scenario) -> TokenStream {
     ))
 }
 
-/// Render the declaration title for one Examples row.
+/// Render the declaration title for one Examples row through the shared plan.
 ///
 /// Matches come from the original title only and each cell value is copied
 /// once, so a value that itself looks like a placeholder stays verbatim. An
 /// undeclared angle-bracket token is literal text, exactly as it is in step
-/// content; a declared header that the row does not supply is a parse defect
-/// the width validation has already rejected.
-fn render_display_name(scenario_name: &str, headers: &[String], row: &[String]) -> String {
-    let references = find_outline_placeholders(scenario_name, headers);
-    if references.is_empty() {
-        return scenario_name.to_owned();
-    }
-
-    let mut rendered = String::with_capacity(scenario_name.len());
-    let mut cursor = 0;
-    for reference in references {
-        if let Some(fragment) = scenario_name.get(cursor..reference.range.start) {
-            rendered.push_str(fragment);
-        }
-        if let Some(value) = row.get(reference.header_index) {
-            rendered.push_str(value);
-        }
-        cursor = reference.range.end;
-    }
-    if let Some(fragment) = scenario_name.get(cursor..) {
-        rendered.push_str(fragment);
-    }
-    rendered
+/// content. The plan enforces the row's width before rendering and holds the
+/// title's match list across every row of the block.
+fn render_display_name(
+    plan: &mut SubstitutionPlan<'_>,
+    scenario_name: &str,
+    row_number: usize,
+    cells: &[String],
+) -> Result<String, TokenStream> {
+    let spec = TemplateSpec::new(scenario_name, "scenario title");
+    let slot = plan.register(&spec);
+    plan.render(slot, &spec, cells, row_number)
+        .map_err(SubstitutionFailure::into_tokens)
 }
 
 /// State shared by every `Examples:` block of one outline.
@@ -141,23 +132,28 @@ fn build_block(
             let mut source_rows = table.rows.iter();
             let headers = source_rows.next().cloned().unwrap_or_default();
             let mut rows = Vec::new();
-            for (row_index, cells) in source_rows.enumerate() {
-                validate_row_width(
-                    cells,
-                    headers.len(),
-                    RowLocation::new(row_index + 2, ordinal, examples.position.line),
-                )?;
-                let display_name = render_display_name(scenario_name, &headers, cells);
-                let case_name = cells
-                    .iter()
-                    .any(|cell| !cell.is_empty())
-                    .then(|| namer.name(examples.name.as_deref(), cells));
-                rows.push(BlockRow::new(
-                    cells.clone(),
-                    case_name,
-                    display_name,
-                    row_index,
-                ));
+            {
+                let mut plan =
+                    SubstitutionPlan::for_headers(&headers, ordinal, examples.position.line);
+                for (row_index, cells) in source_rows.enumerate() {
+                    validate_row_width(
+                        cells,
+                        headers.len(),
+                        RowLocation::new(row_index + 2, ordinal, examples.position.line),
+                    )?;
+                    let display_name =
+                        render_display_name(&mut plan, scenario_name, row_index + 2, cells)?;
+                    let case_name = cells
+                        .iter()
+                        .any(|cell| !cell.is_empty())
+                        .then(|| namer.name(examples.name.as_deref(), cells));
+                    rows.push(BlockRow::new(
+                        cells.clone(),
+                        case_name,
+                        display_name,
+                        row_index,
+                    ));
+                }
             }
             (headers, rows)
         }

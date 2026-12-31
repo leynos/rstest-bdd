@@ -44,7 +44,7 @@ pub(crate) struct RowLocation {
 
 impl RowLocation {
     /// Create the location of one data row in its Examples block.
-    pub(crate) fn new(local_row: usize, block_ordinal: usize, examples_line: usize) -> Self {
+    pub(crate) const fn new(local_row: usize, block_ordinal: usize, examples_line: usize) -> Self {
         Self {
             local_row,
             block_ordinal,

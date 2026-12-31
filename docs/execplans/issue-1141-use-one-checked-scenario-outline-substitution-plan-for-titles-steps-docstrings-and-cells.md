@@ -193,9 +193,15 @@ The ExecPlan for the prerequisite block-local work is
 
 - [x] (2026-12-31) Rebased the block-local Examples commits onto `origin/main`
       (`17e4bbd2d`), resolving the `trybuild_macros.rs` catalogue move.
-- [ ] Clear outstanding prerequisite review findings in the integrated tree.
-- [ ] Introduce the checked substitution plan and route all callers.
-- [ ] Delete the superseded substitution loops.
+- [x] (2026-12-31) Cleared outstanding prerequisite review findings in the
+      integrated tree (`67124cd41`).
+- [x] (2026-12-31) Introduced the checked substitution plan
+      (`parsing/outline_substitution.rs`) and routed titles, step text,
+      DocStrings, and table cells through it; deleted `render_display_name`'s
+      own loop, `substitute_text`/`substitute_table_placeholders`/
+      `substitute_step_content` and the `StepText`/`Docstring`/
+      `ExampleHeaders`/`ExampleRow` wrappers.
+- [ ] Run full macro gates on the integrated renderer; commit as a checkpoint.
 - [ ] `proptest` oracle coverage across fields and block permutations.
 - [ ] Verus proof of the ordered-splice fold with negative controls.
 - [ ] `cargo-mutants` evidence and compile-time/allocation measurements.

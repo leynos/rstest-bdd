@@ -17,9 +17,9 @@ pub(crate) use case_attrs::{case_binding_columns, generate_indexed_case_attrs};
 pub(crate) use steps::generate_table_tokens;
 pub(crate) use steps::{
     ProcessedStepTokens,
+    process_outline_steps,
     process_step_lines,
     process_steps,
-    process_steps_substituted,
 };
 
 /// Create a `LitStr` from an examples table cell.

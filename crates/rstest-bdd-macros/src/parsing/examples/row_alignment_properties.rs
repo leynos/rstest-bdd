@@ -11,15 +11,11 @@ use quote::quote;
 use super::tests::{Block, block, extract, scenario_with};
 use crate::{
     StepKeyword,
-    codegen::scenario::{
-        ExampleHeaders,
-        ExampleRow,
-        generate_indexed_case_attrs,
-        process_steps_substituted,
-    },
+    codegen::scenario::{generate_indexed_case_attrs, process_outline_steps},
     parsing::{
         examples::{ExampleTable, format_example_pairs},
         feature::{ParsedStep, StepSource},
+        outline_substitution::SubstitutionPlan,
     },
 };
 
@@ -209,15 +205,21 @@ fn assert_row_payload(
         #[cfg(feature = "compile-time-validation")]
         span: Span::call_site(),
     };
-    let Some((block, _)) = table.cases_with_headers().nth(index) else {
+    let Some((block, block_row)) = table.cases_with_headers().nth(index) else {
         return Err(TestCaseError::fail(format!(
             "case {index} should resolve to an Examples block"
         )));
     };
-    let headers = ExampleHeaders::new(block.headers.clone());
+    let local_row = block
+        .rows
+        .iter()
+        .position(|candidate| std::ptr::eq(candidate, block_row))
+        .map_or(2, |position| position + 2);
     let cells = vec![row.label.clone(), row.value.clone()];
-    let examples = ExampleRow::new(cells.clone());
-    let processed = process_steps_substituted(std::slice::from_ref(&step), &headers, &examples);
+    let mut plan = SubstitutionPlan::for_block(block);
+    let processed =
+        process_outline_steps(std::slice::from_ref(&step), &mut plan, &cells, local_row)
+            .map_err(|error| TestCaseError::fail(format!("case {index} should render: {error}")))?;
     let expected_text = format!("row {} and {}", row.label, row.value);
     let expected_value = syn::LitStr::new(&expected_text, Span::call_site());
     prop_assert_eq!(
