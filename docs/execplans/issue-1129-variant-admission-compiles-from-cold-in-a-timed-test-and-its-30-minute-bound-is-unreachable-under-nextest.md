@@ -249,6 +249,25 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
   remedy. The 13 Python judgement tests pass, the `nextest_config` contract
   test passes (16 passed), and a prepared `variant_admission` assertion-only
   run passed 11 tests in 0.20 s. Remaining: repository-wide gates.
+- [x] (2026-12-31 11:30Z) Address three CodeRabbit review passes. The first
+  review pass added zero-command checks after the corrupt and missing record
+  refusals, the deadline guard's own message assertion, the format-version
+  check under the matching key, and complete docstrings. The second pass raised
+  the preparation build threshold to six (including the stamp refresh),
+  required a passing line for every case in `ASSERTION_CASES` (one tuple that
+  feeds `ASSERTION_EXPR`, the plain Cargo selection and the judgement), read
+  the effective `RUSTFLAGS` from the Makefile for the non-Make routes, and
+  converted the issue links to a footnote. The third pass fixed the plain Cargo
+  selection to one `--exact` flag followed by both case names (libtest rejects
+  a repeated `--exact` before running any test) and taught the judgement to
+  accept both nextest `PASS` lines and libtest `... ok` lines. Evidence:
+  `make lint-python`, `make check-fmt`, the 17 judgement tests and
+  `cargo clippy -p rstest-bdd-harness --test variant_admission --all-features
+  -- -D warnings` pass. With the Makefile's `RUSTFLAGS`, the focused
+  preparation compiled both experiments in 277 s, and `make nextest-run` with
+  the expression and plain `cargo test -- --exact <case> <case>` each
+  reported both assertion cases passing. The end-to-end workflow was re-run
+  after these changes.
 
 ## Surprises & discoveries
 
@@ -344,6 +363,24 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
   pre-spawn guard from a spawned child's timeout; and the format check was
   masked by the key check. Date/Author: 2026-12-31, agent implementing issue
   1129.
+- D6. Decision: after the second CodeRabbit review, require six fixture
+  builds in the preparation judgement, require each case in `ASSERTION_CASES`
+  to report a passing line on every assertion route, and read the effective
+  `RUSTFLAGS` from the Makefile through a `--eval` query for the routes that do
+  not go through Make. Rationale: a five-build threshold accepted a preparation
+  that dropped the stamp refresh; a zero exit only showed that some test ran,
+  so a removed assertion case could pass unnoticed; and the hard-coded Linux
+  `RUSTFLAGS` made the non-Make routes refuse the preparation on other
+  platforms or under `RUST_FLAGS` overrides. Date/Author: 2026-12-31, agent
+  implementing issue 1129.
+- D7. Decision: select the plain Cargo assertion route with one `--exact`
+  flag followed by both cases, and accept both nextest `PASS` lines and libtest
+  `test name ... ok` lines in the judgement. Rationale: the third CodeRabbit
+  pass observed that libtest rejects a repeated `--exact` flag
+  (`Option 'exact' given more than once`, confirmed with a scratch libtest
+  binary) and that plain `cargo test` prints no `PASS` line, so the previous
+  plain-Cargo route could never pass. Date/Author: 2026-12-31, agent
+  implementing issue 1129.
 
 ## Outcomes & retrospective
 
@@ -803,5 +840,12 @@ not recorded in `tools/public-api/rstest-bdd-harness.api`, or a stand-in
   its original constraints and tolerances unchanged. Remaining work is the full
   `make test` gate, the pull request, and CodeRabbit review; the plan status
   will move to `COMPLETE` once those pass.
+- 2026-12-31: Recorded three CodeRabbit review passes (decisions D5 to D7) and
+  their evidence: the build threshold is six, the assertion routes require a
+  passing line per case in `ASSERTION_CASES` in either runner's output format,
+  the Makefile supplies the effective `RUSTFLAGS`, and the plain Cargo
+  selection uses a single `--exact`. No change to the constraints or
+  tolerances; remaining work is the end-to-end workflow re-run, the full gate
+  run, and merging the pull request.
 
 [^issue]: <https://github.com/leynos/rstest-bdd/issues/1129>
