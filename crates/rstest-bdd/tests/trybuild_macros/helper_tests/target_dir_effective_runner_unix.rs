@@ -61,7 +61,7 @@ CARGO_TARGET_DIR="$RSTEST_BDD_WARM_NESTED_TARGET" exec "$RSTEST_BDD_REAL_CARGO" 
             .and_then(Utf8Path::parent)
             .ok_or_else(|| io::Error::other("workspace root must exist"))?;
         let warm_target = staging::trybuild_target_directory(workspace_root);
-        // A prepared tree is only a warm-start optimisation for this
+        // A prepared tree is only a warm-start optimization for this
         // regression; the test's assertion is the redirected-root diagnostic.
         // Building the nested tree on demand keeps the test runnable as a
         // single filtered ordinary `cargo test` invocation.
