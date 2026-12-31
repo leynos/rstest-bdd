@@ -133,39 +133,24 @@ impl CandidateRank {
     }
 }
 
-/// Select the unique maximal candidate or retain every tied maximal identity.
+/// Find the first maximal candidate row.
 ///
-/// The comparison treats a raw exact candidate as strictly above every
-/// regex-only candidate. Within the regex class, [`SpecificityScore`] ordering
-/// applies. A single candidate has a unique maximum; equal maximal rows are
-/// returned as tied in input order. Row indices are the caller's identity
-/// positions.
-///
-/// # Examples
-///
-/// ```
-/// use rstest_bdd_patterns::{CandidateRank, CandidateResolution, resolve_candidates};
-///
-/// assert_eq!(resolve_candidates(&[]), CandidateResolution::Missing);
-/// let rows = [
-///     CandidateRank::exact(Default::default()),
-///     CandidateRank::exact(Default::default()),
-/// ];
-/// assert_eq!(
-///     resolve_candidates(&rows),
-///     CandidateResolution::Tied(vec![0, 1])
-/// );
-/// ```
+/// The returned index names a maximal row and its rank reports whether it is
+/// raw exact or regex-only. An empty slice has no candidate.
 #[cfg_attr(
     verus_keep_ghost,
-    verus_spec(result => ensures crate::spec::is_resolution_of(rows@, result))
+    verus_spec(result => ensures match result {
+        Some((idx, value)) => {
+            let i = idx as int;
+            0 <= i < rows@.len()
+                && value == rows@[i]
+                && crate::spec::all_below(rows@, value, rows@.len() as int)
+                && crate::spec::is_maximal(rows@, i)
+        },
+        None => rows@.len() == 0,
+    })
 )]
-#[expect(
-    clippy::too_many_lines,
-    reason = "the proved fold keeps its invariant and proof steps in one function"
-)]
-#[must_use]
-pub fn resolve_candidates(rows: &[CandidateRank]) -> CandidateResolution {
+fn best_candidate(rows: &[CandidateRank]) -> Option<(usize, CandidateRank)> {
     let mut position: usize = 0;
     let mut has_best = false;
     let mut best_index: usize = 0;
@@ -232,7 +217,7 @@ pub fn resolve_candidates(rows: &[CandidateRank]) -> CandidateResolution {
     }
 
     if !has_best {
-        return CandidateResolution::Missing;
+        return None;
     }
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -242,7 +227,17 @@ pub fn resolve_candidates(rows: &[CandidateRank]) -> CandidateResolution {
         assert(crate::spec::all_below(rows@, best, rows.len() as int));
         crate::fold_lemmas::lemma_best_is_maximal(rows@, best, best_index as int);
     }
+    Some((best_index, best))
+}
 
+/// Collect every row index equal to the maximal `best` rank, in input order.
+#[cfg_attr(
+    verus_keep_ghost,
+    verus_spec(result => ensures crate::spec::loop_inv(
+        rows@, best, result@, rows@.len() as int,
+    ))
+)]
+fn maximal_indices(rows: &[CandidateRank], best: CandidateRank) -> Vec<usize> {
     let mut indices = Vec::new();
     let mut scan: usize = 0;
     #[cfg_attr(
@@ -250,9 +245,6 @@ pub fn resolve_candidates(rows: &[CandidateRank]) -> CandidateResolution {
         verus_spec(
             invariant
                 crate::spec::loop_inv(rows@, best, indices@, scan as int),
-                best_index < rows.len(),
-                rows@[best_index as int] == best,
-                crate::spec::is_maximal(rows@, best_index as int),
             decreases rows.len() - scan,
         )
     )]
@@ -289,6 +281,42 @@ pub fn resolve_candidates(rows: &[CandidateRank]) -> CandidateResolution {
         }
         scan += 1;
     }
+    indices
+}
+
+/// Select the unique maximal candidate or retain every tied maximal identity.
+///
+/// The comparison treats a raw exact candidate as strictly above every
+/// regex-only candidate. Within the regex class, [`SpecificityScore`] ordering
+/// applies. A single candidate has a unique maximum; equal maximal rows are
+/// returned as tied in input order. Row indices are the caller's identity
+/// positions.
+///
+/// # Examples
+///
+/// ```
+/// use rstest_bdd_patterns::{CandidateRank, CandidateResolution, resolve_candidates};
+///
+/// assert_eq!(resolve_candidates(&[]), CandidateResolution::Missing);
+/// let rows = [
+///     CandidateRank::exact(Default::default()),
+///     CandidateRank::exact(Default::default()),
+/// ];
+/// assert_eq!(
+///     resolve_candidates(&rows),
+///     CandidateResolution::Tied(vec![0, 1])
+/// );
+/// ```
+#[cfg_attr(
+    verus_keep_ghost,
+    verus_spec(result => ensures crate::spec::is_resolution_of(rows@, result))
+)]
+#[must_use]
+pub fn resolve_candidates(rows: &[CandidateRank]) -> CandidateResolution {
+    let Some((best_index, best)) = best_candidate(rows) else {
+        return CandidateResolution::Missing;
+    };
+    let indices = maximal_indices(rows, best);
     if indices.len() == 1 {
         #[cfg(verus_keep_ghost)]
         proof! {
@@ -302,7 +330,6 @@ pub fn resolve_candidates(rows: &[CandidateRank]) -> CandidateResolution {
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(indices.len() != 1);
-        crate::spec::loop_inv(rows@, best, indices@, scan as int);
         crate::fold_lemmas::lemma_max_indices_len(rows@, best, rows.len() as int);
         assert(indices@.len() <= rows.len() as int);
         assert(rows.len() <= usize::MAX);
