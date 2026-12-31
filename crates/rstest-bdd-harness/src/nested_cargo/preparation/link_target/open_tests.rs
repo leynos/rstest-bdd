@@ -153,3 +153,50 @@ fn a_replacement_link_past_the_budget_is_refused() -> io::Result<()> {
     );
     Ok(())
 }
+
+/// An absolute final replacement link is re-anchored at its own target.
+///
+/// The refused open discovers the final directory was replaced by a link.
+/// Reading the link's text and resolving it from the current directory would
+/// drop the root marker and look for a relative `tmp/...` below the listing.
+/// The walk must re-anchor at the absolute target's volume root, charge the
+/// link, and return the target directory.
+#[test]
+fn an_absolute_final_replacement_link_is_re_anchored() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = fs::canonicalize(temp.path())?;
+    let original = root.join("component");
+    fs::create_dir(&original)?;
+    let target = root.join("target");
+    fs::create_dir(&target)?;
+    fs::write(target.join("data"), b"replacement")?;
+    let moved = root.join("moved");
+
+    let (resolved, traversals) = resolve_with_replacement(
+        &root,
+        "component",
+        replace_hook(
+            &original,
+            &moved,
+            target.to_str().expect("target path is UTF-8"),
+        ),
+    )?;
+
+    assert_eq!(
+        traversals, 1,
+        "the absolute replacement link must be charged to the walk's budget"
+    );
+    match resolved {
+        super::Target::Directory(directory) => {
+            assert_eq!(
+                directory.read_to_string("data")?,
+                "replacement",
+                "the walk must re-anchor at the absolute link's target"
+            );
+        }
+        super::Target::Entry { .. } => {
+            panic!("an opened directory target must resolve to a directory capability")
+        }
+    }
+    Ok(())
+}

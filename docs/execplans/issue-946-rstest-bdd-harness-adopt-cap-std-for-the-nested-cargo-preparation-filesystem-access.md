@@ -948,6 +948,33 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
   Locally `cargo test -p rstest-bdd-harness --lib --all-features` passed 449
   tests.
 
+- [x] 2026-12-31: round 46 (assessment of head `31088fe61`, replies
+  `8266738376` and `8266781454`). The round-45 follow-ups were accepted, with
+  three further link-count paths and one hosted CodeScene finding. First,
+  `link_target/walk.rs::follow_final_link` always resolved the replacement
+  target from the current handle, dropping the root marker of an absolute link;
+  it now starts a walk with no pending components and uses `follow`, so a
+  rooted target re-anchors at its own volume root and is charged the same way.
+  `link_target/open_tests.rs` adds an absolute final-replacement case. Second,
+  the input walk's `Target::Entry` branch read the resolved file with
+  `parent.metadata` and `parent.read`, which follow a replacement link without
+  charging it; `hash_resolved_entry` now classifies with `symlink_metadata`,
+  reads through `authority::open_nofollow` (directories through
+  `open_dir_nofollow`), and re-resolves a discovered link through the counted
+  walk, using a `Resolved` group to stay within the argument and complexity
+  limits. `walk_open_tests.rs` adds a final link-target replacement past the
+  budget. Third, `authority/create.rs` opened and reopened missing components
+  with `Dir::open_dir`; both opens now use `open_dir_nofollow` and follow a
+  discovered link through `Creation::follow`. New
+  `authority/create/open_tests.rs` installs a link in the open window and the
+  creation window through test-only hooks and checks the count, the target and
+  the past-budget loop for an intermediate component. The hosted CodeScene
+  check flagged the five-argument `resolve_relative_testing`; it was renamed to
+  `resolve_testing`, which derives the opened-directory policy internally, and
+  the five-argument `finish` became a `RelativeWalk` method. The macOS bounds
+  remain unverified on a macOS host. Locally
+  `cargo test -p rstest-bdd-harness --lib --all-features` passed 454 tests.
+
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries

@@ -53,6 +53,10 @@ pub(in crate::nested_cargo::preparation) fn create_dir_all(path: &Path) -> io::R
         directory: open_dir(&volume)?,
         traversals: 0,
         has_remainder: false,
+        #[cfg(test)]
+        before_open: None,
+        #[cfg(test)]
+        before_create: None,
     };
     let mut components = components.into_iter().peekable();
     while let Some(component) = components.next() {
@@ -89,6 +93,14 @@ struct Creation {
     /// `NotADirectory` while more components follow, so the walk records
     /// which position it is in.
     has_remainder: bool,
+    /// A test-only hook run immediately before a missing component's first
+    /// no-follow open, so a case can install a link after the absence check.
+    #[cfg(test)]
+    before_open: Option<Box<dyn FnMut() -> io::Result<()>>>,
+    /// A test-only hook run immediately before creating a missing component,
+    /// so a case can let a link win the creation race.
+    #[cfg(test)]
+    before_create: Option<Box<dyn FnMut() -> io::Result<()>>>,
 }
 
 impl Creation {
@@ -129,17 +141,87 @@ impl Creation {
         if self.is_symlink(component)? {
             return self.follow(component, position);
         }
-        self.directory = match self.entry(component)? {
+        match self.entry(component)? {
             Some(metadata) if metadata.is_dir() => {
                 match open_dir_nofollow(&self.directory, component)? {
-                    Some(child) => child,
-                    None => return self.follow(component, position),
+                    Some(child) => {
+                        self.directory = child;
+                        Ok(())
+                    }
+                    None => self.follow(component, position),
                 }
             }
-            Some(_) if position == Position::Intermediate => return Err(not_a_directory()),
-            Some(_) => return Err(exists_error()),
-            None => open_or_create(&self.directory, component)?,
-        };
+            Some(_) if position == Position::Intermediate => Err(not_a_directory()),
+            Some(_) => Err(exists_error()),
+            None => self.open_or_create(component, position),
+        }
+    }
+
+    /// Open or create the component that was absent when classified.
+    ///
+    /// Both opens refuse to follow a link, so a link installed after the
+    /// absence check or winning the creation race is discovered and followed
+    /// through [`Creation::follow`], charging it to the shared traversal
+    /// count instead of being entered by the kernel for free.
+    ///
+    /// # Errors
+    ///
+    /// As [`create_dir_all`].
+    fn open_or_create(&mut self, component: &OsStr, position: Position) -> io::Result<()> {
+        #[cfg(test)]
+        self.run_before_open()?;
+        match open_dir_nofollow(&self.directory, component) {
+            Ok(Some(child)) => {
+                self.directory = child;
+                Ok(())
+            }
+            Ok(None) => self.follow(component, position),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                self.create_and_reopen(component, position)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Create the missing component and reopen it without following a link.
+    ///
+    /// # Errors
+    ///
+    /// As [`create_dir_all`].
+    fn create_and_reopen(&mut self, component: &OsStr, position: Position) -> io::Result<()> {
+        #[cfg(test)]
+        self.run_before_create()?;
+        match self.directory.create_dir(component) {
+            Ok(()) => (),
+            // Another creator won the race; the directory is what was wanted,
+            // and a link it left is discovered by the no-follow reopen.
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
+            Err(error) => return Err(error),
+        }
+        match open_dir_nofollow(&self.directory, component)? {
+            Some(child) => {
+                self.directory = child;
+                Ok(())
+            }
+            None => self.follow(component, position),
+        }
+    }
+
+    /// Run the test-only hook installed before a missing component's open.
+    #[cfg(test)]
+    fn run_before_open(&mut self) -> io::Result<()> {
+        if let Some(mut hook) = self.before_open.take() {
+            hook()?;
+        }
+        Ok(())
+    }
+
+    /// Run the test-only hook installed before a missing component's creation.
+    #[cfg(test)]
+    fn run_before_create(&mut self) -> io::Result<()> {
+        if let Some(mut hook) = self.before_create.take() {
+            hook()?;
+        }
         Ok(())
     }
 
@@ -261,29 +343,6 @@ impl Creation {
     }
 }
 
-/// Open `name` below `directory`, creating it first when it is absent.
-///
-/// # Errors
-///
-/// Returns the operating system's error when the entry exists but is not a
-/// directory, or when creation and the reopen both fail.
-fn open_or_create(directory: &Dir, name: &OsStr) -> io::Result<Dir> {
-    match directory.open_dir(name) {
-        Ok(child) => Ok(child),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            match directory.create_dir(name) {
-                Ok(()) => (),
-                // Another creator won the race; the directory is what was
-                // wanted.
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
-                Err(error) => return Err(error),
-            }
-            directory.open_dir(name)
-        }
-        Err(error) => Err(error),
-    }
-}
-
 /// Open `name` without following a link, reporting a discovered link as
 /// `None` so the caller can follow it through the shared resolver.
 fn open_dir_nofollow(directory: &Dir, name: &OsStr) -> io::Result<Option<Dir>> {
@@ -298,6 +357,22 @@ fn open_dir_nofollow(directory: &Dir, name: &OsStr) -> io::Result<Option<Dir>> {
     }
 }
 
+#[cfg(test)]
+impl Creation {
+    /// Start a creation walk at `directory` with no open hooks installed.
+    pub(super) fn starting(directory: Dir) -> Self {
+        Self {
+            directory,
+            traversals: 0,
+            has_remainder: false,
+            before_open: None,
+            before_create: None,
+        }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod open_tests;
 #[cfg(test)]
 mod refusal_tests;
 #[cfg(test)]

@@ -194,28 +194,127 @@ fn hash_symlink<H: Hasher>(entry: &Entry<'_>, walk: &mut Walk<'_, H>) -> std::io
     // provenance would change the digest for the same tree — a regression the
     // plan forbids — so the relocation safeguard stays limited to ordinary
     // named files, whose base behaviour included it.
-    // Read the link through the capability that listed it, so the target is
-    // the one that directory contained rather than whatever the logical path
-    // names after a replacement. The shared resolver binds relative and
-    // root-relative targets to that handle's tree; only an absolute target has
-    // a position of its own and goes through the authority boundary.
-    let link = entry.parent.read_link_contents(&entry.name)?;
-    let mut traversals = entry.traversals.saturating_add(1);
+    let resolved = Resolved {
+        parent: entry.parent,
+        name: &entry.name,
+        path: entry.path,
+        traversals: entry.traversals,
+    };
+    hash_link_from(&resolved, walk)
+}
+
+/// An entry below an open parent, with the link budget that reached it.
+///
+/// Grouping the name, its logical path and the traversal count keeps the
+/// link-following helpers within the repository's argument limit while making
+/// clear that the count belongs to the entry being read.
+struct Resolved<'a> {
+    /// The capability on the directory holding the entry.
+    parent: &'a Dir,
+    /// The entry's own name below `parent`.
+    name: &'a std::ffi::OsStr,
+    /// The logical path the entry was reached by.
+    path: &'a std::path::Path,
+    /// Links already followed when the entry was resolved.
+    traversals: usize,
+}
+
+/// Follow the link `resolved.name` below its parent, charging it and its
+/// target's links to the shared traversal count.
+///
+/// The link is read through the capability that listed it, so the target is
+/// the one that directory contained rather than whatever the logical path
+/// names after a replacement. The shared resolver binds relative and
+/// root-relative targets to that handle's tree; only an absolute target has a
+/// position of its own and goes through the authority boundary.
+fn hash_link_from<H: Hasher>(
+    resolved: &Resolved<'_>,
+    walk: &mut Walk<'_, H>,
+) -> std::io::Result<()> {
+    let link = resolved.parent.read_link_contents(resolved.name)?;
+    let mut traversals = resolved.traversals.saturating_add(1);
     if traversals > authority::MAX_SYMLINK_TRAVERSALS {
         return Err(authority::loop_error());
     }
-    match link_target::resolve_counting(entry.parent, &link, &mut traversals)? {
-        Target::Directory(directory) => hash_directory(&directory, entry.path, walk, traversals),
+    match link_target::resolve_counting(resolved.parent, &link, &mut traversals)? {
+        Target::Directory(directory) => hash_directory(&directory, resolved.path, walk, traversals),
         Target::Entry { parent, name, .. } => {
-            // Not a directory, so the target is a file, a socket or a pipe;
-            // only the file contributes its contents. `metadata` matches the
-            // baseline's `stat`: an entry swapped for a link that leaves this
-            // capability is a refused read rather than a silent skip.
-            if parent.metadata(&name)?.is_file() {
-                let contents = parent.read(&name)?;
-                contents.hash(walk.hasher);
-            }
-            Ok(())
+            let next = Resolved {
+                parent: &parent,
+                name: &name,
+                path: resolved.path,
+                traversals,
+            };
+            hash_resolved_entry(&next, walk)
         }
     }
+}
+
+/// Hash a resolved non-directory entry, keeping the link budget bound to the
+/// read.
+///
+/// The resolver has already followed any link at this name, but a link that
+/// replaces the entry before the read would otherwise be followed by the
+/// metadata and read calls without being charged to the shared traversal
+/// count. The entry is reclassified without following, and a link found here
+/// is resolved through the same counted walk. A directory replacement is
+/// hashed as the baseline's `stat` would have hashed it; sockets and pipes
+/// contribute nothing, as before.
+fn hash_resolved_entry<H: Hasher>(
+    resolved: &Resolved<'_>,
+    walk: &mut Walk<'_, H>,
+) -> std::io::Result<()> {
+    #[cfg(test)]
+    if let Some(mut before_open) = walk.take_before_entry_open() {
+        before_open()?;
+    }
+    let metadata = resolved.parent.symlink_metadata(resolved.name)?;
+    if metadata.file_type().is_symlink() {
+        return hash_link_from(resolved, walk);
+    }
+    if metadata.is_dir() {
+        return hash_resolved_directory(resolved, walk);
+    }
+    if metadata.is_file() {
+        return hash_resolved_file(resolved, walk);
+    }
+    Ok(())
+}
+
+/// Hash a resolved entry that is currently a directory, or follow it when a
+/// link replaced it before the no-follow open.
+fn hash_resolved_directory<H: Hasher>(
+    resolved: &Resolved<'_>,
+    walk: &mut Walk<'_, H>,
+) -> std::io::Result<()> {
+    match authority::open_dir_nofollow(resolved.parent, resolved.name) {
+        Ok(directory) => hash_directory(&directory, resolved.path, walk, resolved.traversals),
+        Err(_) if is_symlink_now(resolved.parent, resolved.name) => hash_link_from(resolved, walk),
+        Err(error) => Err(error),
+    }
+}
+
+/// Hash a resolved entry that is currently a regular file, or follow it when
+/// a link replaced it before the no-follow open.
+fn hash_resolved_file<H: Hasher>(
+    resolved: &Resolved<'_>,
+    walk: &mut Walk<'_, H>,
+) -> std::io::Result<()> {
+    match authority::open_nofollow(resolved.parent, resolved.name) {
+        Ok(mut file) => {
+            let mut contents = Vec::new();
+            io::Read::read_to_end(&mut file, &mut contents)?;
+            contents.hash(walk.hasher);
+            Ok(())
+        }
+        Err(_) if is_symlink_now(resolved.parent, resolved.name) => hash_link_from(resolved, walk),
+        Err(error) => Err(error),
+    }
+}
+
+/// Whether `name` below `parent` is now a symbolic link.
+fn is_symlink_now(parent: &Dir, name: &std::ffi::OsStr) -> bool {
+    parent
+        .symlink_metadata(name)
+        .is_ok_and(|metadata| metadata.file_type().is_symlink())
 }

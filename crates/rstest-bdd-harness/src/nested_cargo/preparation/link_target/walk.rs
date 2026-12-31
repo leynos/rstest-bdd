@@ -297,17 +297,16 @@ fn finish_directory(
 fn follow_final_link(
     current: &Dir,
     component: &OsStr,
-    mut policy: FinalPolicy,
+    policy: FinalPolicy,
     traversals: &mut usize,
 ) -> io::Result<Target> {
-    *traversals = (*traversals).saturating_add(1);
-    if *traversals > authority::MAX_SYMLINK_TRAVERSALS {
-        return Err(authority::loop_error());
-    }
-    let link = current.read_link_contents(component)?;
-    policy.wants_directory |= authority::requires_directory(&link);
-    policy.ends_with_dot |= ends_with_dot(&link);
-    resolve_relative(current.try_clone()?, &link, traversals, policy)
+    // Start a walk with nothing pending so `follow` reads the link, charges
+    // it, and re-anchors a rooted target at its own volume root exactly as a
+    // link at the final component is handled. A rooted link resolved as a
+    // relative target would lose its root and read from the current handle.
+    let mut walk = RelativeWalk::from_pending(current.try_clone()?, Vec::new(), traversals, policy);
+    walk.follow(component)?;
+    walk.resolve()
 }
 
 /// Enforce a spelling's final `.` by searching the opened directory.

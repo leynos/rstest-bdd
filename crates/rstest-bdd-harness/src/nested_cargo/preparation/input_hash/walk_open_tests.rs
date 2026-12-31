@@ -203,3 +203,66 @@ fn a_file_replaced_by_a_link_before_its_read_is_hashed_as_a_link() -> io::Result
     );
     Ok(())
 }
+
+/// A link target replaced by an in-capability link after resolution is counted.
+///
+/// The link `entry` resolves to the file `target/real`. A hook runs immediately
+/// before the resolved entry is read and replaces `real` with a link into a
+/// chain that spends the remaining lookup budget plus one. The metadata and
+/// read must not follow that replacement for free: the walk reclassifies it
+/// as a link and charges the link, so the combined chain exceeds the kernel's
+/// bound exactly as a complete baseline lookup would.
+#[test]
+fn a_final_link_target_replaced_by_a_link_after_resolution_is_counted() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = fs::canonicalize(temp.path())?;
+    let target = root.join("target");
+    fs::create_dir(&target)?;
+    let chain = root.join("chain");
+    let end = chain.join("end");
+    fs::create_dir_all(&end)?;
+    fs::write(end.join("real"), b"x")?;
+    symlink("real", end.join("data"))?;
+    // The `entry` link and the `chain/link0` link are already charged; keep
+    // the remaining chain one past the bound from the walk's current count.
+    let last = MAX_SYMLINK_TRAVERSALS - 3;
+    for index in (0..last).rev() {
+        let next = if index + 1 == last {
+            "end".to_string()
+        } else {
+            format!("link{}", index + 1)
+        };
+        symlink(&next, chain.join(format!("link{index}")))?;
+    }
+    let real = target.join("real");
+    fs::write(&real, b"x")?;
+    symlink("target/real", root.join("entry"))?;
+    let moved = root.join("moved");
+    let capability = Dir::open_ambient_dir(&root, ambient_authority())?;
+
+    digest_names_with_hook(&capability, &root, &["entry"], None)?;
+
+    let real_hook = real.clone();
+    let moved_hook = moved.clone();
+    let hook = Box::new(move || {
+        fs::rename(&real_hook, &moved_hook)?;
+        symlink("chain/link0", &real_hook)?;
+        Ok(())
+    });
+    let replaced = digest_names_with_hook(&capability, &root, &["entry"], Some(hook));
+    let baseline = fs::metadata(root.join("entry"));
+    let error = replaced.expect_err("the walk must refuse the replaced final link chain as a loop");
+    let baseline = baseline.expect_err("the operating system refuses the replaced chain as a loop");
+
+    assert_eq!(
+        error.raw_os_error(),
+        baseline.raw_os_error(),
+        "a replaced final link past the bound must keep the baseline's loop code: {error}"
+    );
+    assert_eq!(
+        error.kind(),
+        baseline.kind(),
+        "a replaced final link past the bound must be classified as a loop: {error}"
+    );
+    Ok(())
+}

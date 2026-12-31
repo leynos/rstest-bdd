@@ -171,11 +171,7 @@ fn creation_follows_a_relative_link_from_the_opened_directory() -> io::Result<()
     fs::create_dir_all(&original)?;
     std::os::unix::fs::symlink(&replacement, original.join("link"))?;
 
-    let mut creation = Creation {
-        directory,
-        traversals: 0,
-        has_remainder: false,
-    };
+    let mut creation = Creation::starting(directory);
     creation.step(OsStr::new("link"))?;
 
     assert_eq!(
@@ -206,11 +202,7 @@ fn creation_ascends_from_the_opened_directory() -> io::Result<()> {
     fs::create_dir_all(replacement_parent.join("child"))?;
     fs::write(replacement_parent.join("marker"), b"replacement")?;
 
-    let mut creation = Creation {
-        directory,
-        traversals: 0,
-        has_remainder: false,
-    };
+    let mut creation = Creation::starting(directory);
     creation.step(OsStr::new(".."))?;
 
     assert_eq!(
