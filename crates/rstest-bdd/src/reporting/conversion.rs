@@ -11,9 +11,13 @@
 //! A converted record is a total projection of a supported runner outcome:
 //! a pass, a permitted skip, an ordinary skip that policy forces to fail, a
 //! step that failed, a precondition skip, and an empty plan all yield a
-//! record. The runner is authoritative for status, policy, terminal source,
-//! and failure kind; the plan is authoritative for the scenario's name, path,
-//! optional line, tags, and step-library scope.
+//! record. The runner is authoritative for status, the forced-failure
+//! consequence, terminal source, and failure kind; the plan is authoritative
+//! for the scenario's name, path, optional line, tags, step-library scope, and
+//! its own `allow_skipped` permission. The runner's effective skip permission
+//! folds in the ambient `fail_on_skipped` setting, so copying it into a report
+//! would make a record's `allow_skipped` change with process configuration
+//! rather than with the scenario.
 //!
 //! # The empty plan is never a pass
 //!
@@ -36,7 +40,13 @@
 //! silently relabelling a run.
 
 use crate::{
-    reporting::{FailedScenario, ScenarioMetadata, ScenarioRecord, ScenarioStatus, SkippedScenario},
+    reporting::{
+        FailedScenario,
+        ScenarioMetadata,
+        ScenarioRecord,
+        ScenarioStatus,
+        SkippedScenario,
+    },
     runner::{FailureKind, ScenarioOutcome, ScenarioPlan, ScenarioStatus as RunnerStatus},
 };
 
@@ -138,10 +148,8 @@ impl std::error::Error for ConversionError {}
 /// - the plan and outcome disagree on the scenario's path, line, or step count
 ///   ([`ConversionError::IdentityMismatch`], [`ConversionError::StepMismatch`]);
 /// - a skip, failure, or pass carries a payload its status contradicts
-///   ([`ConversionError::InconsistentSkip`],
-///   [`ConversionError::InconsistentFailure`],
-///   [`ConversionError::InconsistentStatus`],
-///   [`ConversionError::PolicyMismatch`]).
+///   ([`ConversionError::InconsistentSkip`], [`ConversionError::InconsistentFailure`],
+///   [`ConversionError::InconsistentStatus`], [`ConversionError::PolicyMismatch`]).
 ///
 /// # Examples
 ///
@@ -191,9 +199,14 @@ pub fn record_from(
 }
 
 /// Check the scenario identity fields both the plan and the outcome carry.
-fn validate_identity(plan: &ScenarioPlan, outcome: &ScenarioOutcome) -> Result<(), ConversionError> {
+fn validate_identity(
+    plan: &ScenarioPlan,
+    outcome: &ScenarioOutcome,
+) -> Result<(), ConversionError> {
     if plan.source() != outcome.scenario_path() {
-        return Err(ConversionError::IdentityMismatch { field: "source path" });
+        return Err(ConversionError::IdentityMismatch {
+            field: "source path",
+        });
     }
     if plan.source_line() != outcome.scenario_line() {
         return Err(ConversionError::IdentityMismatch {
@@ -221,7 +234,18 @@ fn convert_passed(outcome: &ScenarioOutcome) -> Result<ScenarioStatus, Conversio
     Ok(ScenarioStatus::Passed)
 }
 
-/// Convert a skipped run, carrying its skip reason and resolved policy.
+/// Convert a skipped run, carrying its skip reason and policy.
+///
+/// The record's `allow_skipped` is the plan's own permission, not the
+/// outcome's *effective* permission. The runner resolves the effective value
+/// as `plan_allows_skipping || !fail_on_skipped`, so it is `true` for an
+/// untagged scenario whenever the suite is not failing on skips; copying that
+/// into the record would make a report depend on ambient configuration rather
+/// than on the scenario's `@allow_skipped` decision. The outcome's effective
+/// value is still validated against the plan: a plan that permits skipping
+/// must produce an outcome that permits it, and a forced failure cannot
+/// coexist with either permission. `forced_failure` is copied from the
+/// outcome because it is the policy consequence the suite observed.
 fn convert_skipped(
     plan: &ScenarioPlan,
     outcome: &ScenarioOutcome,
@@ -239,9 +263,14 @@ fn convert_skipped(
             detail: "a plan that permits skipping cannot produce a forced-failure skip",
         });
     }
+    if plan.allow_skipped() && !skip.allow_skipped() {
+        return Err(ConversionError::PolicyMismatch {
+            detail: "the outcome's effective policy does not include the plan's permission",
+        });
+    }
     let mut details = SkippedScenario::new(
         skip.message().map(str::to_owned),
-        skip.allow_skipped(),
+        plan.allow_skipped(),
         skip.forced_failure(),
     );
     if let Some(source) = skip.source() {
@@ -262,9 +291,11 @@ fn convert_failed(
         })?;
     let kind = match failure.site() {
         crate::runner::FailureSite::Step(index) => {
-            let error = failure.error().ok_or(ConversionError::InconsistentFailure {
-                detail: "a step failure carries no step error",
-            })?;
+            let error = failure
+                .error()
+                .ok_or(ConversionError::InconsistentFailure {
+                    detail: "a step failure carries no step error",
+                })?;
             validate_failing_step(plan, outcome, index)?;
             FailureKind::of(error)
         }
@@ -276,6 +307,11 @@ fn convert_failed(
             if !skip.forced_failure() || skip.allow_skipped() {
                 return Err(ConversionError::PolicyMismatch {
                     detail: "a forced-skip failure must carry a forced, disallowed skip",
+                });
+            }
+            if plan.allow_skipped() {
+                return Err(ConversionError::PolicyMismatch {
+                    detail: "a plan that permits skipping cannot produce a forced-skip failure",
                 });
             }
             FailureKind::Other

@@ -5,6 +5,10 @@
 //! engine's own assembly cannot produce is built by hand, so
 //! the test observes the branch firing rather than assuming it does.
 
+mod failure;
+mod policy;
+mod support;
+
 use super::{ConversionError, record_from};
 use crate::{
     StepKeyword,
@@ -270,8 +274,8 @@ fn a_failed_run_converts_to_a_failed_record() {
         scenario: ScenarioIdentity::of(&plan),
     });
 
-    let record = record_from(&plan, &outcome)
-        .expect("a failed run now has a reporting representation");
+    let record =
+        record_from(&plan, &outcome).expect("a failed run now has a reporting representation");
     let ScenarioStatus::Failed(details) = record.status() else {
         panic!(
             "a failed run must record as failed; got {:?}",

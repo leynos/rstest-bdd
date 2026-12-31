@@ -59,13 +59,9 @@ impl<'a, T: ?Sized> HarnessView for crate::context::HarnessMut<'a, T> {
 
 pub use super::outcome_publisher::{
     MacroStepBridge,
-    RecordIdentity,
     finish_precondition,
     macro_plan,
-    publish_harness_outcome,
     publish_outcome,
-    publish_outcome_and_fold,
-    scenario_plan,
 };
 
 /// Convert one line of the step-failure context from generated code.

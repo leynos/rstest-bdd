@@ -4,6 +4,18 @@
 
 ### Added (Unreleased)
 
+- Added one production runner-to-report conversion,
+  `reporting::conversion::record_from`, and a non-exhaustive
+  `reporting::ScenarioStatus::Failed(FailedScenario)` status. A record now
+  carries the failure kind and the terminal invocation's optional path, line,
+  and column; `ScenarioRecord::line()` is `Option<u32>`, and JSON, JUnit, and
+  the diagnostics registry dump emit the failure fields and skip terminal
+  coordinates. `reporting::junit::counts` is the single suite-count mapping
+  (pass `(1, 0, 0)`, ordinary skip `(1, 1, 0)`, forced skip `(1, 1, 1)`,
+  failure `(1, 0, 1)`). Generated scenario tests now publish through the
+  conversion and route `skip_unless` rejections through the runner's
+  precondition bridge. See
+  [ADR-0043](../../docs/adrs/adr-0043-runner-to-report-conversion.md).
 - Added the `Harness<'a, T>` and `HarnessMut<'a, T>` harness-context views.
   `Harness` is a `Copy` shared view over `&'a T`; `HarnessMut` is an exclusive
   view over `&'a mut T`. Both are re-exported from the crate root, and

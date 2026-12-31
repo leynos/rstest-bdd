@@ -39,7 +39,6 @@ mod tests;
 
 pub(crate) mod scope;
 pub(crate) use engine::{SkipPolicy, Terminal, absorb, assemble, step_outcome};
-
 pub(crate) use outcome::ScenarioOutcomeParts;
 #[cfg(test)]
 pub(crate) use outcome::test_invocation;
@@ -184,8 +183,7 @@ pub async fn run_scenario_async<H>(
 /// use rstest_bdd::{
 ///     StepContext,
 ///     StepKeyword,
-///     runner::
-///         {ScenarioPlanBuilder, ScenarioScope, ScenarioStatus, precondition_skip},
+///     runner::{ScenarioPlanBuilder, ScenarioScope, ScenarioStatus, precondition_skip},
 /// };
 ///
 /// let mut ctx = StepContext::default();
@@ -197,7 +195,6 @@ pub async fn run_scenario_async<H>(
 /// assert_eq!(outcome.status(), ScenarioStatus::Skipped);
 /// assert!(outcome.skip().is_some_and(|skip| skip.is_precondition()));
 /// ```
-#[must_use]
 pub fn precondition_skip<H>(
     plan: &ScenarioPlan,
     mut scope: ScenarioScope<'_, '_, H>,

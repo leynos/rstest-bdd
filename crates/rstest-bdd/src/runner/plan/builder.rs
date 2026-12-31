@@ -150,10 +150,7 @@ impl ScenarioPlanBuilder {
     /// # Examples
     ///
     /// ```
-    /// use rstest_bdd::{
-    ///     StepScope,
-    ///     runner::ScenarioPlanBuilder,
-    /// };
+    /// use rstest_bdd::{StepScope, runner::ScenarioPlanBuilder};
     ///
     /// let plan = ScenarioPlanBuilder::new("demo", "notes/demo.md").build();
     /// assert_eq!(plan.scope(), StepScope::global());

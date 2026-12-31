@@ -75,8 +75,7 @@ impl ScenarioMetadata {
     /// ```
     /// use rstest_bdd::reporting::ScenarioMetadata;
     ///
-    /// let metadata = ScenarioMetadata::new("spec/cases.toml", "adds", 1, Vec::new())
-    ///     .without_line();
+    /// let metadata = ScenarioMetadata::new("spec/cases.toml", "adds", 1, Vec::new()).without_line();
     /// assert_eq!(metadata.line, None);
     /// ```
     #[must_use]
@@ -205,4 +204,3 @@ impl ScenarioRecord {
     #[must_use]
     pub fn status(&self) -> &ScenarioStatus { &self.status }
 }
-

@@ -172,7 +172,6 @@ impl<T: fmt::Debug + ?Sized> fmt::Debug for HarnessMut<'_, T> {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     //! Behaviour of the two views and the sealed construction seam.

@@ -12,7 +12,7 @@ use super::{FailedScenario, ScenarioRecord, ScenarioStatus, SkippedScenario, sna
 /// Failure text emitted when skip policy turns a skip into a failure.
 const FAIL_ON_SKIPPED_MESSAGE: &str = "Scenario skipped with fail_on_skipped enabled";
 
-/// The three JUnit suite totals one record contributes to.
+/// The three `JUnit` suite totals one record contributes to.
 ///
 /// One pure mapping is used by the suite header and by tests, so the count
 /// table cannot drift between the writer and its specification. A passed
@@ -21,7 +21,7 @@ const FAIL_ON_SKIPPED_MESSAGE: &str = "Scenario skipped with fail_on_skipped ena
 ///
 /// # Examples
 /// ```
-/// use rstest_bdd::reporting::{junit, ScenarioRecord, ScenarioMetadata, ScenarioStatus};
+/// use rstest_bdd::reporting::{ScenarioMetadata, ScenarioRecord, ScenarioStatus, junit};
 ///
 /// let record = ScenarioRecord::from_metadata(
 ///     ScenarioMetadata::new("feature", "scenario", 1, Vec::new()),
@@ -116,10 +116,10 @@ fn write_failed_testcase<W: Write>(writer: &mut W, details: &FailedScenario) -> 
 fn format_terminal(details: &FailedScenario) -> Option<String> {
     let path = details.terminal_path()?;
     let line = details.terminal_line()?;
-    Some(match details.terminal_column() {
-        Some(column) => format!("{path}:{line}:{column}"),
-        None => format!("{path}:{line}"),
-    })
+    Some(details.terminal_column().map_or_else(
+        || format!("{path}:{line}"),
+        |column| format!("{path}:{line}:{column}"),
+    ))
 }
 
 /// Write the body of a `<testcase>` whose scenario was skipped.

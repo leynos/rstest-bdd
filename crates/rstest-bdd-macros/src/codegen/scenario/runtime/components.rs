@@ -167,14 +167,17 @@ pub(super) fn generate_code_components(
         },
         config.failure,
     );
-    let step_executor_loop = generate_step_executor_loop(
-        &config.driver.step_call(),
-        guard_with_skip,
-    );
+    let step_executor_loop =
+        generate_step_executor_loop(&config.driver.step_call(), guard_with_skip);
     let failure_handler = generate_failure_handler(config.failure, false);
     let precondition_steps = generate_precondition_steps(processed_steps, config.skip_unless);
 
-    common.with_loop(declarations, step_executor_loop, precondition_steps, failure_handler)
+    common.with_loop(
+        declarations,
+        step_executor_loop,
+        precondition_steps,
+        failure_handler,
+    )
 }
 
 /// Generates code components for scenario outlines with per-row step substitution.
@@ -194,10 +197,8 @@ pub(super) fn generate_code_components_outline(
         step_lines,
         config.failure,
     );
-    let step_executor_loop = generate_step_executor_loop_outline(
-        &config.driver.step_call(),
-        guard_with_skip,
-    );
+    let step_executor_loop =
+        generate_step_executor_loop_outline(&config.driver.step_call(), guard_with_skip);
     let failure_handler = generate_failure_handler(config.failure, true);
     let precondition_steps = if config.skip_unless.is_some() {
         super::generators::generate_outline_steps_declaration(all_rows_steps, step_lines)
@@ -205,7 +206,12 @@ pub(super) fn generate_code_components_outline(
         TokenStream2::new()
     };
 
-    common.with_loop(declarations, step_executor_loop, precondition_steps, failure_handler)
+    common.with_loop(
+        declarations,
+        step_executor_loop,
+        precondition_steps,
+        failure_handler,
+    )
 }
 
 /// Emits the precondition binding and plan/publish branch.
