@@ -243,7 +243,12 @@ External assumptions: `regex` crate matching and compilation semantics;
   N0 vacuity probe, N1 lost duplicate, N2 misclassified escape, N3 off-by-one
   close), bridge checker `scripts/check_verus_step_pattern_bridge.py` wired
   into `make lint`, `make verus-step-pattern`, and a bounded Kani harness
-  `crates/rstest-bdd-patterns/tests/kani/step_pattern.rs`.
+  `crates/rstest-bdd-patterns/tests/kani/step_pattern.rs`. Evidence on this
+  revision: `make verus-step-pattern` reports 68 verified, 0 errors;
+  `make verus-negative` matches all twelve controls (N0-N3 at
+  `n0_probe.rs:17`, `n1_projection.rs:35`, `n2_scan.rs:188`, `n3_scan.rs:126`);
+  `make verus-trust-audit` reports 0 trusted items; the Kani harness binds
+  unwind 9 (scan) and 7 (four-flag projection) and all four harnesses pass.
 - [ ] EP-M6: MUTATION AND EVIDENCE. Run focused `cargo-mutants`, record
   survivors, link results under #1134.
 - [ ] EP-M7: DOCS AND DELIVERY. Update design/developer/user/testing docs,
@@ -267,6 +272,11 @@ External assumptions: `regex` crate matching and compilation semantics;
   stray-brace region (`{` text `}`) as always valid, but the compiler tracks
   stray depth across the whole pattern, so a `}` at depth zero is an error.
   The oracle now tracks `stray_depth` across `StrayRegion` too.
+- (2026-12-31) The pinned Verus and Z3 are not installed in every checkout.
+  `--z3 pinned` resolves `.cache/z3/4.16.0/z3`; copying that Z3 binary from the
+  matching Verus distribution into the gitignored cache made
+  `make verus-step-pattern`, `make verus-negative`, and `make verus-trust-audit`
+  run locally without a network install.
 - (2026-12-31) Kani needs an explicit `#[kani::unwind]`; without one the
   bounded harness times out. With unwind bounds 9 (scan) and 7 (4-flag
   projection) all four harnesses verify.

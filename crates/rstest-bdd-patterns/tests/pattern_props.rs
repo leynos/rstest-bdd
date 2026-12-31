@@ -88,12 +88,10 @@ enum Segment {
 
 fn segment() -> impl Strategy<Value = Segment> {
     prop_oneof![
-        proptest::collection::vec(plain_char(), 0..6).prop_map(|chars| {
-            Segment::Literal(chars.into_iter().collect())
-        }),
-        (placeholder_name(), proptest::option::of(type_hint())).prop_map(|(name, hint)| {
-            Segment::Placeholder { name, hint }
-        }),
+        proptest::collection::vec(plain_char(), 0..6)
+            .prop_map(|chars| { Segment::Literal(chars.into_iter().collect()) }),
+        (placeholder_name(), proptest::option::of(type_hint()))
+            .prop_map(|(name, hint)| { Segment::Placeholder { name, hint } }),
         escape_char().prop_map(|ch| Segment::Escape(Some(ch))),
         (prop_oneof![Just('{'), Just('}')]).prop_map(Segment::DoubledBrace),
         (any::<bool>(), "[0-9 .-]{0,4}").prop_map(|(open, text)| Segment::StrayRegion {
@@ -108,9 +106,7 @@ fn segment() -> impl Strategy<Value = Segment> {
 fn ends_raw_brace(segment: &Segment) -> bool {
     matches!(
         segment,
-        Segment::DoubledBrace(_)
-            | Segment::StrayRegion { .. }
-            | Segment::UnmatchedBrace(_)
+        Segment::DoubledBrace(_) | Segment::StrayRegion { .. } | Segment::UnmatchedBrace(_)
     )
 }
 

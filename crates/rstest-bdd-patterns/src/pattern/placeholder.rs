@@ -89,7 +89,9 @@ fn build_spec(
         return Err(invalid(Some(name)));
     }
     let hint = match hint {
-        Some((hint_start, hint_end)) => Some(parse_hint(pattern, hint_start, hint_end, name, invalid)?),
+        Some((hint_start, hint_end)) => {
+            Some(parse_hint(pattern, hint_start, hint_end, name, invalid)?)
+        }
         None => None,
     };
     let end = close.saturating_add(1);

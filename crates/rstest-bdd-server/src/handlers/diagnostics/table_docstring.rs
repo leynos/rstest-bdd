@@ -5,7 +5,6 @@
 
 use std::sync::Arc;
 
-
 use super::{
     CODE_AMBIGUOUS_STEP,
     CODE_DOCSTRING_EXPECTED,

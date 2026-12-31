@@ -137,6 +137,7 @@ def _drop_function_contracts(text: str) -> str:
 _PROOF_LINE = re.compile(
     r"^(assert|assert forall|lemma_|crate::spec::|crate::kernel_lemmas::)"
 )
+_TOKEN = re.compile(r"\w+|[^\w\s]")
 
 
 def _is_proof_line(line: str) -> bool:
@@ -167,6 +168,33 @@ def _statements(body: str) -> tuple[str, ...]:
     return tuple(kept)
 
 
+def _tokens(statements: tuple[str, ...]) -> tuple[str, ...]:
+    """Split normalized statement lines into whitespace-free tokens.
+
+    `rustfmt` lays out long struct patterns and match arms differently in the
+    shipped and Verus-twin files, so comparing raw lines rejects formatting-only
+    changes. Comparing tokens ignores layout while still detecting any changed
+    identifier, literal, operator or punctuation mark. A trailing comma before
+    a closing delimiter is optional in Rust and is dropped, because `rustfmt`
+    adds or removes it depending on whether the item fits on one line.
+
+    Returns
+    -------
+    tuple[str, ...]
+        The normalized lexical tokens with trailing commas removed.
+    """
+    lexemes = _TOKEN.findall(" ".join(statements))
+    return tuple(
+        lexeme
+        for index, lexeme in enumerate(lexemes)
+        if not (
+            lexeme == ","
+            and index + 1 < len(lexemes)
+            and lexemes[index + 1] in {"}", "]", ")"}
+        )
+    )
+
+
 def _executable_text(text: str) -> str:
     """Return the text with comments, proof attributes, and proof blocks removed."""
     return _drop_proof_blocks(_strip_proof_attributes(strip_comments(text)))
@@ -191,15 +219,15 @@ def parse_functions(text: str) -> dict[str, FunctionBody]:
     return bodies
 
 
-def parse_enum(text: str, name: str) -> str:
-    """Return the normalized body of the named enum declaration."""
+def parse_enum(text: str, name: str) -> tuple[str, ...]:
+    """Return the token sequence of the named enum declaration's body."""
     active = strip_comments(text)
     for match in _ENUM.finditer(active):
         if match.group("name") != name:
             continue
         open_index = match.end() - 1
         close_index = _matching_brace(active, open_index)
-        return _normalize(active[open_index + 1 : close_index])
+        return _tokens((active[open_index + 1 : close_index],))
     msg = f"missing {name} declaration"
     raise BridgeError(msg)
 
@@ -229,7 +257,7 @@ def check_statement_match(
                 f"{left.params!r} vs {right.params!r}"
             )
             raise BridgeError(msg)
-        if left.statements != right.statements:
+        if _tokens(left.statements) != _tokens(right.statements):
             msg = (
                 f"{labels.shipped}::{name} executable statements differ from "
                 f"{labels.twin}::{name}: {left.statements!r} vs {right.statements!r}"

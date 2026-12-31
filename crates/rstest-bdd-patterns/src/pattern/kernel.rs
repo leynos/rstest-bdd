@@ -191,7 +191,10 @@ pub fn scan_placeholder(bytes: &[u8], start: usize) -> PlaceholderScan {
     }
     let result = scan_hint(bytes, after_whitespace);
     match result {
-        HintScan::Closed { start: hint_start, close } => PlaceholderScan::Closed {
+        HintScan::Closed {
+            start: hint_start,
+            close,
+        } => PlaceholderScan::Closed {
             close,
             hint: Some((hint_start, close)),
         },
@@ -226,5 +229,10 @@ mod verified;
 mod verified_projection;
 #[cfg(verus_keep_ghost)]
 pub use verified::{
-    HintScan, PlaceholderScan, placeholder_indices, scan_name, scan_placeholder, skip_whitespace,
+    HintScan,
+    PlaceholderScan,
+    placeholder_indices,
+    scan_name,
+    scan_placeholder,
+    skip_whitespace,
 };

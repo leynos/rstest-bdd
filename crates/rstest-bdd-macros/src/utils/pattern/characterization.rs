@@ -13,13 +13,13 @@
 use std::collections::HashSet;
 
 use rstest::rstest;
-use syn::Result;
-
-use super::placeholder_names;
 use rstest_bdd_patterns::{
     compile_regex_from_pattern,
     pattern::lexer::{Token, lex_pattern},
 };
+use syn::Result;
+
+use super::placeholder_names;
 
 /// Information about a single placeholder extracted from a pattern.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,7 +89,6 @@ fn legacy_placeholder_names(pattern: &str) -> Result<LegacyPlaceholderSummary> {
 
 /// Parse a placeholder starting at `start`, returning the info and the index of
 /// the next character after the closing brace.
-///
 fn legacy_parse_placeholder(bytes: &[u8], start: usize) -> Result<(LegacyPlaceholderInfo, usize)> {
     let mut j = start + 1;
     j = legacy_parse_placeholder_name(bytes, j)?;
@@ -107,7 +106,6 @@ fn legacy_parse_placeholder(bytes: &[u8], start: usize) -> Result<(LegacyPlaceho
 
 /// Parse the identifier portion of a placeholder, returning the index after the
 /// name.
-///
 fn legacy_parse_placeholder_name(bytes: &[u8], mut j: usize) -> Result<usize> {
     let first = *bytes.get(j).ok_or_else(|| {
         syn::Error::new(
@@ -133,7 +131,6 @@ fn legacy_parse_placeholder_name(bytes: &[u8], mut j: usize) -> Result<usize> {
 }
 
 /// Extract the placeholder name slice and ensure it is valid UTF-8.
-///
 fn legacy_extract_placeholder_name(bytes: &[u8], start: usize, end: usize) -> Result<&str> {
     let slice = bytes.get(start..end).ok_or_else(|| {
         syn::Error::new(proc_macro2::Span::call_site(), "invalid placeholder range")
@@ -149,7 +146,6 @@ fn legacy_extract_placeholder_name(bytes: &[u8], start: usize, end: usize) -> Re
 
 /// Extract an optional `:type` hint, returning the hint value and the index of
 /// the closing brace or the character that should be the closing brace.
-///
 fn legacy_extract_type_hint_if_present(
     bytes: &[u8],
     mut j: usize,
@@ -192,7 +188,6 @@ fn legacy_extract_type_hint_if_present(
 }
 
 /// Ensure the placeholder ends with a closing brace.
-///
 fn legacy_validate_closing_brace(bytes: &[u8], j: usize) -> Result<()> {
     if bytes.get(j) != Some(&b'}') {
         return Err(syn::Error::new(
@@ -204,19 +199,16 @@ fn legacy_validate_closing_brace(bytes: &[u8], j: usize) -> Result<()> {
 }
 
 /// Determine whether `b` may start an identifier.
-///
 fn legacy_is_valid_name_start(b: u8) -> bool {
     // ASCII-only: start must be a letter or underscore.
     b.is_ascii_alphabetic() || b == b'_'
 }
 
 /// Determine whether `b` may appear after the first character of an identifier.
-///
 fn legacy_is_valid_name_char(b: u8) -> bool {
     // Subsequent identifier characters may also include digits.
     b.is_ascii_alphanumeric() || b == b'_'
 }
-
 
 /// Outcome of the legacy macro parser.
 #[derive(Debug)]
