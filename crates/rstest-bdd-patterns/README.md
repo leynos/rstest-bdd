@@ -15,9 +15,8 @@ name-comparison rule used by both the macro crate and the language server. The
 `binding` module owns the shared placeholder-to-parameter binding facts
 (`ParameterRole`, `ParameterFacts`, `PatternBinding`, `derive_bindings`,
 `arity_check`) that the macro classifier and the language server's signature
-diagnostic both consume.
-Downstream crates wrap these primitives in user-facing APIs tailored to their
-compile-time or runtime responsibilities.
+diagnostic both consume. Downstream crates wrap these primitives in user-facing
+APIs tailored to their compile-time or runtime responsibilities.
 
 ## Usage
 

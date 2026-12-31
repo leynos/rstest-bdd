@@ -17,11 +17,11 @@
   `requested_placeholder`) that both the step macros and the language server
   use to decide how function parameters bind to step-pattern placeholders. The
   `placeholder-count-mismatch` editor warning now derives those facts instead
-  of counting occurrences, so repeated placeholder names, explicit
-  `#[from]` bindings, and `#[step_args]` bundles no longer produce spurious
-  warnings, and signatures whose parameter roles cannot be proven stay quiet.
-  The server also shares the macro's raw-identifier-aware inferred pattern
-  spelling. See issue #1136.
+  of counting occurrences, so repeated placeholder names, explicit `#[from]`
+  bindings, and `#[step_args]` bundles no longer produce spurious warnings, and
+  signatures whose parameter roles cannot be proven stay quiet. The server also
+  shares the macro's raw-identifier-aware inferred pattern spelling. See issue
+  #1136.
 
 - The `rstest-bdd-macros` step attributes now validate step patterns with the
   shared `rstest-bdd-patterns` compiler, so the macro, runtime and language

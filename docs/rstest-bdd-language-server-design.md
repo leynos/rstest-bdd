@@ -176,8 +176,8 @@ warnings) in the editor. The following diagnostic checks will be performed:
   explicit `#[from(name)]` is matched verbatim. The warning is published only
   when the index proves an unclaimed placeholder and every parameter role was
   classified; signatures with receivers, wildcards, malformed attributes,
-  rejected extractor shapes, or unrecognized reserved-argument types stay
-  quiet rather than guessing. The derivation is the shared
+  rejected extractor shapes, or unrecognized reserved-argument types stay quiet
+  rather than guessing. The derivation is the shared
   `rstest_bdd_patterns::binding` module used by the macros.
 
 - **Type convertibility:** While the LSP cannot fully type-check Rust, it can

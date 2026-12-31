@@ -29,12 +29,13 @@ it with separate code:
   spaces, so it records the pattern `r type logs in` for `fn r#type_logs_in()`
   while the macro registers `type logs in`.
 - The macro and the server both decide when an explicit literal is ignored in
-  favour of the inferred name (missing argument, empty `()`, or a string literal
-  of whitespace only) and that an explicit empty literal `""` is preserved.
+  favour of the inferred name (missing argument, empty `()`, or a string
+  literal of whitespace only) and that an explicit empty literal `""` is
+  preserved.
 - The macro's signature classifier and the server's
-  `placeholder-count-mismatch` diagnostic both compare pattern placeholder names
-  with Rust parameter names by stripping at most one leading underscore, but
-  each owns its own copy of that rule.
+  `placeholder-count-mismatch` diagnostic both compare pattern placeholder
+  names with Rust parameter names by stripping at most one leading underscore,
+  but each owns its own copy of that rule.
 
 After this change, `rstest-bdd-patterns` owns one pure spelling policy and one
 binding-facts derivation, and both frontends call it. The macro keeps building
@@ -86,16 +87,17 @@ The language-server frontend is `crates/rstest-bdd-server`:
   public Rust index and its parameter records.
 - `src/indexing/registry.rs` compiles indexed definitions into
   `CompiledStepDefinition` entries.
-- `src/handlers/text_document.rs`, `src/handlers/text_document/rust_index_result.rs`,
-  and `src/handlers/deferred_replay.rs` carry index results through immediate
-  and deferred saves into `ServerState` (`src/server.rs`).
+- `src/handlers/text_document.rs`,
+  `src/handlers/text_document/rust_index_result.rs`, and
+  `src/handlers/deferred_replay.rs` carry index results through immediate and
+  deferred saves into `ServerState` (`src/server.rs`).
 - `src/handlers/diagnostics/placeholder.rs` computes the
   `placeholder-count-mismatch` warning today by re-lexing the pattern and
   counting occurrences against apparent step arguments.
 
 The users' guide section "Inferred step patterns" documents inference, and the
-language-server section on diagnostics documents `placeholder-count-mismatch`
-in `docs/users-guide.md`. `docs/rstest-bdd-design.md` and
+language-server section on diagnostics documents `placeholder-count-mismatch` in
+`docs/users-guide.md`. `docs/rstest-bdd-design.md` and
 `docs/rstest-bdd-language-server-design.md` describe the frontends, and
 `docs/developers-guide.md` has a "Macro implementation: fixture classification
 and normalization" section.
@@ -124,8 +126,8 @@ and normalization" section.
   `//!` comment; assertions carry diagnostic messages; prose and comments use
   en-GB-oxendict spelling.
 - Commit after each coherent step, gate each commit, and push after each
-  commit. Checkpoint commits end their body with `[skip ci]`; milestone
-  commits omit it so the full pull-request CI runs.
+  commit. Checkpoint commits end their body with `[skip ci]`; milestone commits
+  omit it so the full pull-request CI runs.
 - Exclude this ExecPlan from any change-size budget.
 
 ## Tolerances (exception triggers)
@@ -137,8 +139,8 @@ and normalization" section.
   `rstest-bdd`, or the server's public `indexing` module must change its
   signature or shape rather than gain a new additive item.
 - Prerequisite: stop and escalate if #1135 cannot land the
-  `analyze_pattern`/`PatternAnalysis` projection, or if its projection conflicts
-  with the binding rules here.
+  `analyze_pattern`/`PatternAnalysis` projection, or if its projection
+  conflicts with the binding rules here.
 - Proof tooling: stop and escalate if the pinned Kani or Verus tools cannot be
   installed or run by the repository's tooling.
 - Iterations: stop and escalate if a gate still fails after three fix attempts
@@ -149,13 +151,13 @@ and normalization" section.
 - Concurrency with #1135: the prerequisite is being implemented in the session
   `c551fdad-799a-4dc6-8381-5b8e462537b6` on
   `issue-1135-replace-the-macro-placeholder-parser-with-the-shared-step-pattern-lexer-and-compiler`.
-  Task 1 of this plan does not depend on it; Task 2 consumes its projection and
-  must be rebased onto #1135 once it lands. If #1135 merges to `main` first, this
-  branch rebases onto `main`.
+  Task 1 of this plan does not depend on it; Task 2 consumes its projection
+  and must be rebased onto #1135 once it lands. If #1135 merges to `main`
+  first, this branch rebases onto `main`.
 - Server signature diagnostics become more conservative: a parameter whose
   binding the index cannot prove (a type-shaped extractor, an unrecognized
-  attribute, or a missing type) suppresses a warning instead of risking a
-  false positive. This is the deliberate compatibility choice recorded in the
+  attribute, or a missing type) suppresses a warning instead of risking a false
+  positive. This is the deliberate compatibility choice recorded in the
   Decision log; the existing repeated-placeholder test expectation changes.
 - Raw-identifier inference changes the server's recorded pattern for functions
   such as `fn r#type_logs_in()`. That is the targeted user-visible fix.
@@ -193,7 +195,8 @@ and normalization" section.
       removed. Server placeholder tests updated (`repeated_placeholder_name`
       now quiet; new bundle, `#[from]`, reserved-name and incomplete-evidence
       cases).
-- [x] 2026-12-31: Kani harness `crates/rstest-bdd-patterns/tests/kani/binding.rs`
+- [x] 2026-12-31: Kani harness
+      `crates/rstest-bdd-patterns/tests/kani/binding.rs`
       with four harnesses, all `VERIFICATION:- SUCCESSFUL` (standalone
       `kani` 0.68.0, run one harness at a time):
       `explicit_empty_stays_explicit`,
@@ -246,15 +249,15 @@ and normalization" section.
 ### Milestone M1 detail
 
 End state: `rstest-bdd-patterns` exposes one pure spelling policy for pattern
-inference and one single-leading-underscore comparison rule. Both frontends call
-them; `rstest-bdd-macros/src/utils/pattern/mod.rs` no longer owns `infer_pattern`
-or `normalize_param_name`, and `rstest-bdd-server`'s indexer no longer owns
-`infer_pattern` or `interpret_pattern_literal`. The macro passes the original
-`LitStr` through when the result is explicit and builds a `LitStr` at the
-identifier span when it is inferred. The server stores the inferred pattern and
-derives `pattern_inferred` from the result. The test-only duplicate of
-`normalize_param_name` in `args/mod.rs` is removed and the `#[path]`-included test
-crates point at the shared crate.
+inference and one single-leading-underscore comparison rule. Both frontends
+call them; `rstest-bdd-macros/src/utils/pattern/mod.rs` no longer owns
+`infer_pattern` or `normalize_param_name`, and `rstest-bdd-server`'s indexer no
+longer owns `infer_pattern` or `interpret_pattern_literal`. The macro passes
+the original `LitStr` through when the result is explicit and builds a `LitStr`
+at the identifier span when it is inferred. The server stores the inferred
+pattern and derives `pattern_inferred` from the result. The test-only duplicate
+of `normalize_param_name` in `args/mod.rs` is removed and the
+`#[path]`-included test crates point at the shared crate.
 
 The shared spelling API:
 
@@ -267,13 +270,14 @@ The shared spelling API:
   removes at most one leading underscore;
   `keys_match(left: &str, right: &str) -> bool` compares the keys.
 
-Acceptance for M1: `cargo test -p rstest-bdd-patterns -p rstest-bdd-macros -p
-rstest-bdd-server`, `make check-fmt`, `make lint`, and `make typecheck` pass;
-the `proptest` spelling table and comparison table pass; a raw identifier such
-as `r#type_logs_in` yields `type logs in` from both the macro (real
-`#[when]` expansion) and the server indexer (whose recorded `pattern_inferred`
-is true); the servers' repeated-placeholder warning remains as a recorded
-baseline until M3.
+Acceptance for M1:
+`cargo test -p rstest-bdd-patterns -p rstest-bdd-macros -p rstest-bdd-server`,
+`make check-fmt`, `make lint`, and `make typecheck` pass; the `proptest`
+spelling table and comparison table pass; a raw identifier such as
+`r#type_logs_in` yields `type logs in` from both the macro (real `#[when]`
+expansion) and the server indexer (whose recorded `pattern_inferred` is true);
+the servers' repeated-placeholder warning remains as a recorded baseline until
+M3.
 
 ## Surprises & discoveries
 
@@ -286,11 +290,11 @@ baseline until M3.
 - 2026-12-31: `keys_match("__param", "_param")` is false because
   `compare_key("__param")` is `_param` while `compare_key("_param")` is
   `param`; the keys are not symmetric in leading underscores. The first test
-  written expected true and failed, which pinned the exact rule: the
-  comparison key removes at most one underscore from **each** side, once.
-  The server's `placeholder-count-mismatch` diagnostic also keys placeholder
-  names through `compare_key`, so `{_param}` and `_param` match while
-  `{param}` and `__param` do not.
+  written expected true and failed, which pinned the exact rule: the comparison
+  key removes at most one underscore from **each** side, once. The server's
+  `placeholder-count-mismatch` diagnostic also keys placeholder names through
+  `compare_key`, so `{_param}` and `_param` match while `{param}` and `__param`
+  do not.
 
 - 2026-12-31: public-API recording refreshed. `make update-public-api` added 596
       items to `tools/public-api/rstest-bdd-patterns.api` (the `binding` module
@@ -379,9 +383,10 @@ baseline until M3.
 ## Execution log: M4 alignment
 
 1. The branch was rebased onto the rewritten #1135 tip `e897468c0` (dropping
-   the superseded `0efb4aa5c`) with `git rebase --onto origin/issue-1135
-   0efb4aa5c`. Only `docs/CHANGELOG.md` conflicted, both entries were kept, and
-   the force-with-lease push moved the remote branch to `7fc64c258`.
+   the superseded `0efb4aa5c`) with
+   `git rebase --onto origin/issue-1135 0efb4aa5c`. Only `docs/CHANGELOG.md`
+   conflicted, both entries were kept, and the force-with-lease push moved the
+   remote branch to `7fc64c258`.
 2. `make update-public-api` recorded the new `binding` module in
    `tools/public-api/rstest-bdd-patterns.api` (`dc21fe392`).
 3. Focused `cargo-mutants` over the shared `binding` module and the macro
