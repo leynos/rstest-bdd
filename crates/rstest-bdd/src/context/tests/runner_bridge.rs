@@ -5,6 +5,8 @@
 //! canonical fold failure into the pre-migration panic text. These tests pin
 //! each of those contracts without the macro expansion itself.
 
+use serial_test::serial;
+
 use crate::{
     __macro_support::{macro_plan, publish_outcome},
     StepContext,
@@ -60,9 +62,8 @@ fn macro_plan_carries_identity_scope_and_step_lines() {
         ["@smoke"],
         "the plan must keep the tags"
     );
-    let source = plan.steps()[0]
-        .source()
-        .expect("the step must carry its source");
+    let first = plan.steps().first().expect("the plan must carry its step");
+    let source = first.source().expect("the step must carry its source");
     assert_eq!(source.line(), 6, "the step must carry its own line");
 }
 
@@ -84,13 +85,15 @@ fn zero_scenario_line_is_absent_rather_than_fabricated() {
         None,
         "a zero line must lower to an absent line"
     );
+    let first = plan.steps().first().expect("the plan must carry its step");
     assert!(
-        plan.steps()[0].source().is_none(),
+        first.source().is_none(),
         "an absent step line must leave the invocation without a source",
     );
 }
 
 #[test]
+#[serial]
 fn precondition_skip_publishes_the_effective_skip_record() {
     clear_reports();
     let plan = ScenarioPlanBuilder::new("skip demo", "tests/features/skip.feature")
@@ -117,10 +120,13 @@ fn precondition_skip_publishes_the_effective_skip_record() {
     publish_outcome(&plan, &outcome);
     let records = snapshot();
     assert_eq!(records.len(), 1, "the precondition must publish one record");
-    let ScenarioStatus::Skipped(details) = records[0].status().clone() else {
+    let Some(record) = records.first() else {
+        panic!("the precondition must publish a record");
+    };
+    let ScenarioStatus::Skipped(details) = record.status().clone() else {
         panic!(
             "the published record must be skipped, got {:?}",
-            records[0].status()
+            record.status()
         );
     };
     assert!(
@@ -156,6 +162,7 @@ fn records_for(demo: &str) -> Vec<crate::reporting::ScenarioRecord> {
 }
 
 #[test]
+#[serial]
 fn pass_recorder_publishes_a_pass_on_drop() {
     clear_reports();
     {
@@ -167,14 +174,18 @@ fn pass_recorder_publishes_a_pass_on_drop() {
         1,
         "dropping the recorder publishes one record"
     );
+    let Some(record) = records.first() else {
+        panic!("dropping the recorder must publish a record");
+    };
     assert!(
-        matches!(records[0].status(), ScenarioStatus::Passed),
+        matches!(record.status(), ScenarioStatus::Passed),
         "an unrecorded drop publishes a pass, got {:?}",
-        records[0].status(),
+        record.status(),
     );
 }
 
 #[test]
+#[serial]
 fn pass_recorder_suppressed_by_mark_recorded() {
     clear_reports();
     {
@@ -189,6 +200,7 @@ fn pass_recorder_suppressed_by_mark_recorded() {
 }
 
 #[test]
+#[serial]
 fn pass_recorder_waits_for_completion_when_required() {
     clear_reports();
     {
@@ -200,7 +212,7 @@ fn pass_recorder_waits_for_completion_when_required() {
     );
     {
         let recorder = crate::__macro_support::PassRecorder::new(pass_plan("harness body"), true);
-        let _ = recorder.complete(());
+        let () = recorder.complete(());
     }
     assert_eq!(
         records_for("harness body").len(),
@@ -210,6 +222,7 @@ fn pass_recorder_waits_for_completion_when_required() {
 }
 
 #[test]
+#[serial]
 #[should_panic(expected = "scenario failed: the plan contained no steps")]
 fn pass_recorder_rejects_an_empty_plan() {
     clear_reports();
@@ -220,6 +233,7 @@ fn pass_recorder_rejects_an_empty_plan() {
 }
 
 #[test]
+#[serial]
 fn an_empty_plan_records_as_a_failure_not_a_pass() {
     clear_reports();
     let plan = ScenarioPlanBuilder::new("empty record", "tests/features/empty.feature")
@@ -234,9 +248,12 @@ fn an_empty_plan_records_as_a_failure_not_a_pass() {
     publish_outcome(&plan, &outcome);
     let records = records_for("empty record");
     assert_eq!(records.len(), 1, "an empty plan publishes one record");
+    let Some(record) = records.first() else {
+        panic!("an empty plan must publish a record");
+    };
     assert!(
-        matches!(records[0].status(), ScenarioStatus::Failed(_)),
+        matches!(record.status(), ScenarioStatus::Failed(_)),
         "an empty plan must never record as a pass, got {:?}",
-        records[0].status(),
+        record.status(),
     );
 }

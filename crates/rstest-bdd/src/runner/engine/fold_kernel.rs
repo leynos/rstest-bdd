@@ -218,11 +218,11 @@ mod tests {
             "a failed record ends the run as a failure"
         );
         assert!(
-            terminal_of(StepStatus::Passed) == None,
+            terminal_of(StepStatus::Passed).is_none(),
             "a passed record continues the run"
         );
         assert!(
-            terminal_of(StepStatus::Bypassed) == None,
+            terminal_of(StepStatus::Bypassed).is_none(),
             "a bypassed record is not a terminal"
         );
     }

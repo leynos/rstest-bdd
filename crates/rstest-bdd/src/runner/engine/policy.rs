@@ -234,7 +234,9 @@ impl SkipPolicy {
 
     /// Whether a skip under this policy must fail the suite.
     ///
-    /// Exactly `!allow_skipped && fail_on_skipped`, resolved once per run.
+    /// Exactly `!allow_skipped && fail_on_skipped`, resolved once per run. The
+    /// rule is the fold kernel's `resolve_skip_policy`, the definition the
+    /// Verus proof in `verus/scenario_fold` verifies.
     #[must_use]
     pub(crate) const fn forced_failure(self) -> bool {
         let (_allow_skipped, forced_failure) =
