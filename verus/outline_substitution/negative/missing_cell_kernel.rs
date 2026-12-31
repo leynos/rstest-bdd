@@ -201,6 +201,10 @@ fn accept_row(cells: &[String], expected_cells: usize) -> Result<(), RenderError
 }
 
 /// Compute the accepted emitted length with checked arithmetic.
+// @codescene(disable:"Large Method") Seeded control. The bad copy mirrors the
+// production verified loop so removing only its fault restores a proof; the
+// loop invariant cannot move into a helper without restating it as that
+// helper's contract (2026-12-31).
 #[cfg_attr(verus_keep_ghost, verus_spec(
     result => requires
         crate::spec::well_formed(

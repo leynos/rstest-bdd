@@ -50,7 +50,7 @@ fn inert_template_ignores_row_width_and_retains_no_references() {
     let spec = TemplateSpec::new("no placeholders", "step text");
     let slot = plan.register(&spec);
     let narrow = cells(&["5"]);
-    let Ok(rendered) = plan.render(slot, &spec, &narrow, 2) else {
+    let Ok(rendered) = plan.render(slot, &spec, RowView::new(&narrow, 2)) else {
         panic!("inert text must render");
     };
     assert_eq!(rendered, "no placeholders", "inert text is cloned verbatim");
@@ -114,7 +114,7 @@ fn shared_slot_renders_many_rows_with_one_match_list() {
     let rows = [cells(&["ada"]), cells(&["grace"])];
     let rendered: Vec<String> = rows
         .iter()
-        .filter_map(|row| plan.render(slot, &spec, row, 2).ok())
+        .filter_map(|row| plan.render(slot, &spec, RowView::new(row, 2)).ok())
         .collect();
     assert_eq!(
         rendered,
@@ -130,7 +130,7 @@ fn rendered_buffer_reserves_exactly_the_accepted_length_once() {
     let spec = TemplateSpec::new("x <a> y <bb> z", "step text");
     let slot = plan.register(&spec);
     let row = cells(&["1", "22", ""]);
-    let rendered = match plan.render(slot, &spec, &row, 2) {
+    let rendered = match plan.render(slot, &spec, RowView::new(&row, 2)) {
         Ok(rendered) => rendered,
         Err(failure) => panic!("rendering must succeed: {}", failure.message()),
     };
@@ -198,7 +198,7 @@ fn kernel_refusals_are_embedded_in_one_contextual_message() {
     let slot = plan.push_active_for_test(vec![reversed]);
     let spec = TemplateSpec::new("value <label>", "step 3 text");
     let row = cells(&["a"]);
-    let Err(failure) = plan.render(slot, &spec, &row, 4) else {
+    let Err(failure) = plan.render(slot, &spec, RowView::new(&row, 4)) else {
         panic!("a reversed reference range must be refused by the kernel");
     };
     assert_eq!(
@@ -231,7 +231,7 @@ fn rendering_through_an_unregistered_slot_is_refused() {
     let plan = SubstitutionPlan::for_headers(&header_storage, 0, 1);
     let spec = TemplateSpec::new("hello <name>", "step text");
     let row = cells(&["world"]);
-    let Err(failure) = plan.render(unregistered_slot(), &spec, &row, 2) else {
+    let Err(failure) = plan.render(unregistered_slot(), &spec, RowView::new(&row, 2)) else {
         panic!("a slot minted by another plan must not render");
     };
     assert_eq!(
@@ -292,6 +292,30 @@ fn kernel_describes_each_refusal() {
     );
 }
 
+/// The plan, its registered templates, and the row to repeat.
+struct LargeOutline<'a> {
+    plan: &'a SubstitutionPlan<'a>,
+    specs: &'a [TemplateSpec<'a>],
+    slots: &'a [PlanSlot],
+    row: &'a [String],
+}
+
+impl LargeOutline<'_> {
+    /// Render every shared template for `rows` rows and return emitted bytes.
+    fn rendered_bytes_for(&self, rows: usize) -> Result<usize, String> {
+        let view = RowView::new(self.row, 2);
+        (0..rows)
+            .flat_map(|_| self.specs.iter().zip(self.slots))
+            .map(|(spec, slot)| {
+                self.plan
+                    .render(*slot, spec, view)
+                    .map(|rendered| rendered.len())
+                    .map_err(|failure| failure.message().to_owned())
+            })
+            .try_fold(0usize, |total, rendered| rendered.map(|len| total + len))
+    }
+}
+
 #[test]
 fn shared_plan_builds_each_match_list_once_across_a_large_outline() {
     let header_storage = headers(&["plan", "item", "count"]);
@@ -319,16 +343,15 @@ fn shared_plan_builds_each_match_list_once_across_a_large_outline() {
         }
     }
     let row = cells(&["pro", "apple", "5"]);
-    let mut rendered_total = 0usize;
-    for _ in 0..rows {
-        for (spec, slot) in specs.iter().zip(&slots) {
-            let rendered = match plan.render(*slot, spec, &row, 2) {
-                Ok(rendered) => rendered,
-                Err(failure) => panic!("large outline row must render: {}", failure.message()),
-            };
-            rendered_total += rendered.len();
-        }
-    }
+    let outline = LargeOutline {
+        plan: &plan,
+        specs: &specs,
+        slots: &slots,
+        row: &row,
+    };
+    let rendered_total = outline
+        .rendered_bytes_for(rows)
+        .unwrap_or_else(|message| panic!("large outline row must render: {message}"));
     assert_eq!(
         plan.match_list_builds(),
         4,

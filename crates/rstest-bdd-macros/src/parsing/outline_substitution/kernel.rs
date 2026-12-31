@@ -199,6 +199,11 @@ fn accept_row(cells: &[String], expected_cells: usize) -> Result<(), RenderError
 }
 
 /// Compute the accepted emitted length with checked arithmetic.
+// @codescene(disable:"Large Method") The verified loop keeps its invariant
+// and the lemma calls that discharge it beside the checked arithmetic they
+// constrain. Extracting the body would state the invariant as an explicit
+// contract on a helper and split one Verus loop into two, so the remaining
+// length is the verified computation itself (2026-12-31).
 #[cfg_attr(verus_keep_ghost, verus_spec(
     result => requires
         crate::spec::well_formed(
@@ -224,7 +229,11 @@ fn emitted_length(
     expected_cells: usize,
 ) -> Result<usize, RenderError> {
     let _ = expected_cells;
-    let mut total: usize = template.len();
+    #[expect(
+        clippy::needless_as_bytes,
+        reason = "the verified contract is stated over the template's byte slice"
+    )]
+    let mut total: usize = template.as_bytes().len();
     let mut index: usize = 0;
     #[cfg_attr(verus_keep_ghost, verifier::loop_isolation(false))]
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -291,7 +300,11 @@ fn emitted_length(
         let Some(remaining) = total.checked_sub(replaced) else {
             return Err(RenderError::LengthOverflow);
         };
-        let Some(grown) = remaining.checked_add(cell.len()) else {
+        #[expect(
+            clippy::needless_as_bytes,
+            reason = "the verified contract is stated over the cell's byte slice"
+        )]
+        let Some(grown) = remaining.checked_add(cell.as_bytes().len()) else {
             return Err(RenderError::LengthOverflow);
         };
         total = grown;

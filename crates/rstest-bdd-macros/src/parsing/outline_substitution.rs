@@ -53,6 +53,26 @@ impl<'t> TemplateSpec<'t> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct PlanSlot(usize);
 
+/// The row cells and row number handed to one render call.
+///
+/// Bundling the row's data keeps the renderer's signature about the template
+/// being rendered; the width check, the splice, and the diagnostics all read
+/// the same row pair.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RowView<'a> {
+    /// Cell values supplied by the row, one per declared column.
+    cells: &'a [String],
+    /// One-based, header-inclusive row position used in diagnostics.
+    local_row: usize,
+}
+
+impl<'a> RowView<'a> {
+    /// Pair one row's cells with its one-based, header-inclusive row number.
+    pub(crate) const fn new(cells: &'a [String], local_row: usize) -> Self {
+        Self { cells, local_row }
+    }
+}
+
 /// What a slot retains for its template.
 #[derive(Debug)]
 enum SlotPlan {
@@ -164,7 +184,7 @@ impl<'h> SubstitutionPlan<'h> {
 
     /// Render one registered template for a row.
     ///
-    /// `local_row` is the one-based, header-inclusive row position used in
+    /// `row` carries the one-based, header-inclusive row position used in
     /// the width diagnostic. Width is checked before rendering whenever the
     /// template references a declared header; the exact emitted byte length
     /// is then checked before the output buffer is reserved.
@@ -172,8 +192,7 @@ impl<'h> SubstitutionPlan<'h> {
         &self,
         slot: PlanSlot,
         spec: &TemplateSpec<'_>,
-        cells: &[String],
-        local_row: usize,
+        row: RowView<'_>,
     ) -> Result<String, SubstitutionFailure> {
         let Some(plan) = self.slots.get(slot.0) else {
             return Err(SubstitutionFailure {
@@ -184,20 +203,20 @@ impl<'h> SubstitutionPlan<'h> {
         let SlotPlan::Active { references } = plan else {
             return Ok(spec.template.to_owned());
         };
-        let location = RowLocation::new(local_row, self.block_ordinal, self.block_line);
-        if let Err(width_error) = validate_row_width(cells, self.headers.len(), location) {
+        let location = RowLocation::new(row.local_row, self.block_ordinal, self.block_line);
+        if let Err(width_error) = validate_row_width(row.cells, self.headers.len(), location) {
             return Err(SubstitutionFailure {
                 width_error: Some(width_error),
-                message: self.context(*spec, local_row),
+                message: self.context(*spec, row.local_row),
             });
         }
-        kernel::render_active(spec.template, references, cells, self.headers.len()).map_err(
+        kernel::render_active(spec.template, references, row.cells, self.headers.len()).map_err(
             |error| SubstitutionFailure {
                 width_error: None,
                 message: format!(
                     "{}: {}",
                     kernel::describe(&error),
-                    self.context(*spec, local_row)
+                    self.context(*spec, row.local_row)
                 ),
             },
         )

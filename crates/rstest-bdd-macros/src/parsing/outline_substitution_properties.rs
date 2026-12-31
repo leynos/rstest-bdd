@@ -13,7 +13,7 @@
 
 use proptest::prelude::*;
 
-use super::{SubstitutionPlan, TemplateSpec};
+use super::{RowView, SubstitutionPlan, TemplateSpec};
 
 /// Generate headers over a small alphabet so templates and headers overlap.
 fn header_strategy() -> impl Strategy<Value = String> {
@@ -59,6 +59,21 @@ fn cell_strategy() -> impl Strategy<Value = String> {
     .prop_map(|parts| parts.concat())
 }
 
+/// The longest `<header>` token that starts `tail`, with its header index.
+///
+/// Ties stay with the first equal header, matching the declared-header rule.
+fn longest_match(tail: &str, headers: &[String]) -> Option<(usize, usize)> {
+    let mut matched: Option<(usize, usize)> = None;
+    for (index, header) in headers.iter().enumerate() {
+        let token = format!("<{header}>");
+        let is_longer = matched.is_none_or(|(length, _)| token.len() > length);
+        if tail.starts_with(&token) && is_longer {
+            matched = Some((token.len(), index));
+        }
+    }
+    matched
+}
+
 /// The literal token the independent interpreter should substitute at each
 /// angle-bracket run of `template`.
 ///
@@ -73,32 +88,22 @@ fn naive_render(template: &str, headers: &[String], cells: &[String]) -> String 
             panic!("`find` returned an in-bounds offset");
         };
         output.push_str(literal);
-        let mut matched: Option<(usize, usize)> = None;
-        for (index, header) in headers.iter().enumerate() {
-            let token = format!("<{header}>");
-            if tail.starts_with(&token) {
-                let lower = matched.is_none_or(|(length, _)| token.len() > length);
-                if lower {
-                    matched = Some((token.len(), index));
-                }
-            }
-        }
-        if let Some((length, index)) = matched {
-            let Some(cell) = cells.get(index) else {
-                panic!("matched header index must be in bounds");
-            };
-            output.push_str(cell);
-            let Some(after_token) = tail.get(length..) else {
-                panic!("matched token length must be in bounds");
-            };
-            rest = after_token;
-        } else {
+        let Some((length, index)) = longest_match(tail, headers) else {
             output.push('<');
             let Some(after_angle) = tail.get(1..) else {
                 panic!("a `<` is one ASCII byte");
             };
             rest = after_angle;
-        }
+            continue;
+        };
+        let Some(cell) = cells.get(index) else {
+            panic!("matched header index must be in bounds");
+        };
+        output.push_str(cell);
+        let Some(after_token) = tail.get(length..) else {
+            panic!("matched token length must be in bounds");
+        };
+        rest = after_token;
     }
     output.push_str(rest);
     output
@@ -143,7 +148,7 @@ proptest! {
             let cells = aligned_row(raw_cells, unique_headers.len());
             for (spec, slot) in specs.iter().zip(&slots) {
                 let rendered = plan
-                    .render(*slot, spec, &cells, row_index + 2)
+                    .render(*slot, spec, RowView::new(&cells, row_index + 2))
                     .map_err(|failure| TestCaseError::fail(failure.message().to_owned()))?;
                 let expected = naive_render(spec.template, &unique_headers, &cells);
                 prop_assert_eq!(
@@ -210,7 +215,7 @@ proptest! {
                 let cells = aligned_row(raw_cells, block_headers.len());
                 for (spec, slot) in specs.iter().zip(&slots) {
                     let rendered = plan
-                        .render(*slot, spec, &cells, row_index + 2)
+                        .render(*slot, spec, RowView::new(&cells, row_index + 2))
                         .map_err(|failure| TestCaseError::fail(failure.message().to_owned()))?;
                     let expected = naive_render(spec.template, &block_headers, &cells);
                     prop_assert_eq!(

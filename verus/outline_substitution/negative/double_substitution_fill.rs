@@ -18,6 +18,10 @@ use vstd::utf8::encode_utf8;
 use vstd::view::View;
 
 /// Fill `out` with the ordered splice of `template` and `cells`.
+// @codescene(disable:"Large Method") Seeded control. The bad copy mirrors the
+// production verified splice loop so removing only its fault restores a proof;
+// the loop invariant cannot move into a helper without restating it as that
+// helper's contract (2026-12-31).
 #[cfg_attr(verus_keep_ghost, verus_spec(
     out => requires
         crate::spec::well_formed(

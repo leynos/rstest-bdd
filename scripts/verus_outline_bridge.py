@@ -29,6 +29,12 @@ OUTLINE_KERNEL_PATH = Path(
     "crates/rstest-bdd-macros/src/parsing/outline_substitution/kernel.rs"
 )
 PATTERNS_OUTLINE_PATH = Path("crates/rstest-bdd-patterns/src/outline.rs")
+_RENDER_ACTIVE = re.compile(
+    r"\b(?:pub\s*\(\s*crate\s*\)|pub)\s+fn\s+render_active\b"
+)
+_CFG_ATTRIBUTE = re.compile(r"#\[\s*cfg\s*\(")
+_CFG_ANY_ATTRIBUTE = re.compile(r"#\[\s*cfg(?:_attr)?\s*\(")
+_PATH_ATTRIBUTE = re.compile(r'#\[\s*path\s*=\s*"([^"]+)"\s*\]')
 
 # The exact verified contract attached to `render_active` behind
 # `cfg(verus_keep_ghost)`. Whitespace is normalised before comparison so
@@ -64,6 +70,33 @@ def _is_outline_contract_attribute(attribute: str) -> bool:
     ) == _normalise_contract(_OUTLINE_CONTRACT_BODY)
 
 
+def _declared_path(attributes: list[str]) -> str:
+    """
+    Return the `#[path]` value among `attributes`.
+
+    Parameters
+    ----------
+    attributes : list[str]
+        Attribute blocks attached directly to the module declaration.
+
+    Returns
+    -------
+    str
+        The declared relative path.
+
+    Raises
+    ------
+    BridgeError
+        Raised when no attribute declares a `#[path]`.
+    """
+    for attribute in attributes:
+        candidate = _PATH_ATTRIBUTE.fullmatch(attribute)
+        if candidate is not None:
+            return candidate.group(1)
+    msg = f"{OUTLINE_PROOF_ROOT} imports kernel without #[path]"
+    raise BridgeError(msg)
+
+
 def _outline_kernel_import(active: str) -> str:
     """
     Return the `#[path]` of the outline proof root's one kernel import.
@@ -93,17 +126,10 @@ def _outline_kernel_import(active: str) -> str:
         msg = f"{OUTLINE_PROOF_ROOT} imports kernel inside a nested scope"
         raise BridgeError(msg)
     attributes = attached_attributes(active[: match.start()])
-    if any(
-        re.match(r"#\[\s*cfg(?:_attr)?\s*\(", attribute) for attribute in attributes
-    ):
+    if any(_CFG_ANY_ATTRIBUTE.match(attribute) for attribute in attributes):
         msg = f"{OUTLINE_PROOF_ROOT} imports kernel conditionally"
         raise BridgeError(msg)
-    for attribute in attributes:
-        candidate = re.fullmatch(r'#\[\s*path\s*=\s*"([^"]+)"\s*\]', attribute)
-        if candidate is not None:
-            return candidate.group(1)
-    msg = f"{OUTLINE_PROOF_ROOT} imports kernel without #[path]"
-    raise BridgeError(msg)
+    return _declared_path(attributes)
 
 
 def _require_outline_proof_import(root: Path) -> Path:
@@ -145,6 +171,60 @@ def _require_outline_proof_import(root: Path) -> Path:
     return imported
 
 
+def _render_active_attributes(active: str) -> list[str]:
+    """
+    Return the attributes attached to the one `render_active` definition.
+
+    Parameters
+    ----------
+    active : str
+        Comment-free outline kernel text.
+
+    Returns
+    -------
+    list[str]
+        Attribute blocks attached directly to the definition.
+
+    Raises
+    ------
+    BridgeError
+        Raised when the function is absent or defined more than once.
+    """
+    matches = list(_RENDER_ACTIVE.finditer(active))
+    if len(matches) != 1:
+        msg = f"{OUTLINE_KERNEL_PATH} must define render_active exactly once"
+        raise BridgeError(msg)
+    return attached_attributes(active[: matches[0].start()])
+
+
+def _require_unconditional_contract(attributes: list[str]) -> None:
+    """
+    Check the definition carries the verified contract behind no cfg gate.
+
+    Parameters
+    ----------
+    attributes : list[str]
+        Attribute blocks attached directly to the definition.
+
+    Raises
+    ------
+    BridgeError
+        Raised when the contract is absent or the definition is conditional.
+    """
+    if not any(_is_outline_contract_attribute(attribute) for attribute in attributes):
+        msg = (
+            f"{OUTLINE_KERNEL_PATH} does not attach the verified render contract "
+            "(verus_spec) to render_active"
+        )
+        raise BridgeError(msg)
+    if any(_CFG_ATTRIBUTE.match(attribute) for attribute in attributes):
+        msg = (
+            f"{OUTLINE_KERNEL_PATH} conditionally compiles render_active; "
+            "the proof contract must attach to the unconditional definition"
+        )
+        raise BridgeError(msg)
+
+
 def _require_outline_contract(text: str) -> None:
     """
     Check `render_active` carries the verified contract unconditionally.
@@ -159,32 +239,38 @@ def _require_outline_contract(text: str) -> None:
     BridgeError
         Raised when the contract is absent, altered, or behind a cfg gate.
     """
-    active = strip_comments(text)
-    matches = list(
-        re.finditer(r"\bpub\s*\(\s*crate\s*\)\s+fn\s+render_active\b", active)
-    )
-    if not matches:
-        matches = list(re.finditer(r"\bpub\s+fn\s+render_active\b", active))
-    if len(matches) != 1:
-        msg = f"{OUTLINE_KERNEL_PATH} must define render_active exactly once"
-        raise BridgeError(msg)
-    attributes = attached_attributes(active[: matches[0].start()])
-    has_contract = any(
-        _is_outline_contract_attribute(attribute) for attribute in attributes
-    )
-    if not has_contract:
-        msg = (
-            f"{OUTLINE_KERNEL_PATH} does not attach the verified render contract "
-            "(verus_spec) to render_active"
-        )
-        raise BridgeError(msg)
-    for attribute in attributes:
-        if re.match(r"#\[\s*cfg\s*\(", attribute):
-            msg = (
-                f"{OUTLINE_KERNEL_PATH} conditionally compiles render_active; "
-                "the proof contract must attach to the unconditional definition"
-            )
-            raise BridgeError(msg)
+    attributes = _render_active_attributes(strip_comments(text))
+    _require_unconditional_contract(attributes)
+
+
+def _declaration_body(active: str, open_index: int) -> str:
+    """
+    Return the whitespace-collapsed body of the brace group at `open_index`.
+
+    Parameters
+    ----------
+    active : str
+        Comment-free source text.
+    open_index : int
+        Index of the opening `{`.
+
+    Returns
+    -------
+    str
+        The body text between the braces, with runs of whitespace collapsed.
+
+    Raises
+    ------
+    BridgeError
+        Raised when the brace group is not closed.
+    """
+    depths = brace_depths(active)
+    body_depth = depths[open_index] + 1
+    for index in range(open_index + 1, len(active)):
+        if active[index] == "}" and depths[index] == body_depth:
+            return " ".join(active[open_index + 1 : index].split())
+    msg = "shipped OutlinePlaceholder body is not closed"
+    raise BridgeError(msg)
 
 
 def _shipped_outline_placeholder(text: str) -> Declaration:
@@ -198,27 +284,15 @@ def _shipped_outline_placeholder(text: str) -> Declaration:
     if match is None:
         msg = f"{PATTERNS_OUTLINE_PATH} does not declare OutlinePlaceholder"
         raise BridgeError(msg)
-    depth = 0
-    for index in range(match.end() - 1, len(active)):
-        match active[index]:
-            case "{":
-                depth += 1
-            case "}":
-                depth -= 1
-                if depth == 0:
-                    derives = tuple(
-                        sorted(
-                            part.strip()
-                            for group in re.findall(
-                                r"#\[derive\(([^)]*)\)\]", match.group("derives")
-                            )
-                            for part in group.split(",")
-                        )
-                    )
-                    body = " ".join(active[match.end() : index].split())
-                    return Declaration("struct", "OutlinePlaceholder", derives, body)
-    msg = "shipped OutlinePlaceholder body is not closed"
-    raise BridgeError(msg)
+    derives = tuple(
+        sorted(
+            part.strip()
+            for group in re.findall(r"#\[derive\(([^)]*)\)\]", match.group("derives"))
+            for part in group.split(",")
+        )
+    )
+    body = _declaration_body(active, match.end() - 1)
+    return Declaration("struct", "OutlinePlaceholder", derives, body)
 
 
 def _require_one_ghost_twin(text: str) -> Declaration:

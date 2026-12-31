@@ -244,6 +244,30 @@ The ExecPlan for the prerequisite block-local work is
       under the 400-line pylint budget after the outline proof landed.
 - [x] (2026-12-31) `make typecheck` passed (cargo check with warnings denied
       and the Python type checks).
+- [x] (2026-12-31) Hosted CodeScene check failed on the first pushed head
+      (`c52e22af3`): two critical findings (`process_outline_steps` nested
+      complexity depth 4, `shared_plan_builds_...` two nested conditional
+      bumps) and nine advisory findings. Local `cs delta origin/main`
+      reproduced them. Repairs: `render_field` and `process_outline_steps` now
+      take a `RowView` (cells + one-based row) and render tables through
+      `render_outline_table`; `SubstitutionPlan::render` takes `RowView`;
+      `shared_plan_builds_...` delegates row rendering to a `LargeOutline`
+      helper; `naive_render` splits out `longest_match`; the bridge script's
+      contract check splits into `_render_active_attributes`,
+      `_require_unconditional_contract`, `_declared_path`, and
+      `_declaration_body` (module mean complexity 3.92 below the 4.0
+      threshold). The verified loops (`emitted_length`, `fill_output`, and the
+      three negative-control copies) carry dated `@codescene` directives
+      following the `harness_borrow` precedent: their invariants live on the
+      loop and cannot move into a helper without restating the whole invariant
+      as that helper's contract. `cs delta origin/main --error-on-warnings`
+      now exits 0 with no findings.
+- [x] (2026-12-31) `make verus` (43 + 31 verified, 0 errors),
+      `make verus-negative` (8 controls), and `make verus-trust-audit` pass.
+      The clippy fix in `332ecb7d7` that replaced `as_bytes().len()` with
+      `.len()` broke the Verus proof (Verus reads `str::len()` as character
+      count, not UTF-8 bytes); restored `as_bytes().len()` with item-scoped
+      `clippy::needless_as_bytes` expectations and the proof holds again.
 - [ ] Documentation updates and full gates (`make test`, `make markdownlint`).
 - [ ] Push, assessments, review, merge.
 
@@ -404,3 +428,9 @@ its obstacle, compensating evidence, and follow-up.
 exposed, the commit that closed them, and the dispositions of the equivalent
 ghost mutant and the three non-compiling `Default::default()` mutants. This was
 the last item before documentation/gates and PR delivery.
+
+2026-12-31: recorded the hosted CodeScene failure on the first pushed head,
+the local refactors that clear the two critical and seven advisory findings,
+the dated `@codescene` directives on the three verified loops (following the
+`harness_borrow` precedent), and the restored byte-length calls that keep the
+Verus proof passing.

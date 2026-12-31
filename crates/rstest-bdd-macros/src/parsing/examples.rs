@@ -56,7 +56,7 @@ pub(crate) use model::{single_block_table, tagged_block_table};
 use crate::{
     parsing::{
         case_names::CaseNamer,
-        outline_substitution::{SubstitutionFailure, SubstitutionPlan, TemplateSpec},
+        outline_substitution::{RowView, SubstitutionFailure, SubstitutionPlan, TemplateSpec},
     },
     utils::errors::error_to_tokens,
     validation::examples::{RowLocation, validate_row_width},
@@ -93,7 +93,8 @@ fn render_display_name(
 ) -> Result<String, TokenStream> {
     let spec = TemplateSpec::new(scenario_name, "scenario title");
     let slot = plan.register(&spec);
-    plan.render(slot, &spec, cells, row_number)
+    let row = RowView::new(cells, row_number);
+    plan.render(slot, &spec, row)
         .map_err(SubstitutionFailure::into_tokens)
 }
 

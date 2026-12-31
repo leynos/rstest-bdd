@@ -11,7 +11,7 @@ use proc_macro2::TokenStream as TokenStream2;
 use quote::{ToTokens, quote};
 
 use super::cell_to_lit;
-use crate::parsing::outline_substitution::{SubstitutionPlan, TemplateSpec};
+use crate::parsing::outline_substitution::{RowView, SubstitutionPlan, TemplateSpec};
 
 /// Tokens for one step's value, docstring, and data table, in that order.
 type StepContentTokens = (TokenStream2, TokenStream2, TokenStream2);
@@ -247,29 +247,21 @@ pub(crate) fn process_outline_steps(
     let keyword_tokens = resolve_keyword_tokens(steps);
     debug_assert_eq!(keyword_tokens.len(), steps.len());
 
+    let row = RowView::new(cells, local_row);
     let mut rendered = Vec::with_capacity(steps.len());
     for (index, step) in steps.iter().enumerate() {
         let place = format!("step {}", index + 1);
-        let text = render_field(plan, &step.text, &place, cells, local_row)?;
+        let text = render_field(plan, &place, &step.text, row)?;
         let docstring = step
             .docstring
             .as_deref()
-            .map(|content| render_field(plan, content, &place, cells, local_row))
+            .map(|content| render_field(plan, &place, content, row))
             .transpose()?;
-        let table = match step.table.as_deref() {
-            None => None,
-            Some(rows) => {
-                let mut rendered_rows = Vec::with_capacity(rows.len());
-                for row in rows {
-                    let mut rendered_row = Vec::with_capacity(row.len());
-                    for cell in row {
-                        rendered_row.push(render_field(plan, cell, &place, cells, local_row)?);
-                    }
-                    rendered_rows.push(rendered_row);
-                }
-                Some(rendered_rows)
-            }
-        };
+        let table = step
+            .table
+            .as_deref()
+            .map(|rows| render_outline_table(plan, &place, rows, row))
+            .transpose()?;
         rendered.push((step, text, docstring, table));
     }
 
@@ -295,16 +287,32 @@ pub(crate) fn process_outline_steps(
     })
 }
 
+/// Render one step's data table, cell by cell, for one outline row.
+fn render_outline_table(
+    plan: &mut SubstitutionPlan<'_>,
+    place: &str,
+    rows: &[Vec<String>],
+    row: RowView<'_>,
+) -> Result<Vec<Vec<String>>, TokenStream2> {
+    rows.iter()
+        .map(|cells| {
+            cells
+                .iter()
+                .map(|cell| render_field(plan, place, cell, row))
+                .collect()
+        })
+        .collect()
+}
+
 /// Render one text-bearing field through the plan.
 fn render_field(
     plan: &mut SubstitutionPlan<'_>,
-    template: &str,
     place: &str,
-    cells: &[String],
-    local_row: usize,
+    template: &str,
+    row: RowView<'_>,
 ) -> Result<String, TokenStream2> {
     let spec = TemplateSpec::new(template, place);
     let slot = plan.register(&spec);
-    plan.render(slot, &spec, cells, local_row)
+    plan.render(slot, &spec, row)
         .map_err(crate::parsing::outline_substitution::SubstitutionFailure::into_tokens)
 }

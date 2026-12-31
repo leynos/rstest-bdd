@@ -44,5 +44,5 @@ pub(super) fn render_text(
     let mut plan = SubstitutionPlan::for_headers(&header_storage, 0, 1);
     let spec = TemplateSpec::new(template, "step text");
     let slot = plan.register(&spec);
-    plan.render(slot, &spec, &cell_storage, 2)
+    plan.render(slot, &spec, RowView::new(&cell_storage, 2))
 }

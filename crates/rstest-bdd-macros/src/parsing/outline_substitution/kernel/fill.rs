@@ -32,6 +32,11 @@ use vstd::view::View;
 use super::OutlinePlaceholder;
 
 /// Fill `out` with the ordered splice of `template` and `cells`.
+// @codescene(disable:"Large Method") The verified splice loop keeps its
+// invariant, ghost bindings, and lemma calls beside the pushes that advance
+// the emitted prefix. Verus checks the invariant at the loop head, so the
+// loop body cannot move into a helper without restating the whole invariant
+// as that helper's contract (2026-12-31).
 #[cfg_attr(verus_keep_ghost, verus_spec(
     out => requires
         crate::spec::well_formed(
