@@ -48,7 +48,9 @@ use super::bounds::{trim_padding, Bounds};
 #[cfg(not(verus_keep_ghost))]
 #[derive(Debug)]
 pub struct RowScan<'a> {
+    /// The row text that was scanned.
     row: &'a str,
+    /// Byte offsets of the unescaped separators, ascending.
     separators: Vec<usize>,
 }
 
@@ -63,7 +65,9 @@ verus! {
 /// block so the bridge checker picks it rather than a doc-comment mention.
 #[derive(Debug)]
 pub struct RowScan<'a> {
+    /// The row text that was scanned.
     row: &'a str,
+    /// Byte offsets of the unescaped separators, ascending.
     separators: Vec<usize>,
 }
 
@@ -194,6 +198,10 @@ pub fn scan_row(row: &str) -> RowScan<'_> {
             crate::spec::separators_match(bytes@, index as int, separators@),
         decreases bytes.len() - index,
     ))]
+    #[expect(
+        clippy::needless_range_loop,
+        reason = "the Verus loop invariant and step lemmas are stated over the index"
+    )]
     for index in 0..bytes.len() {
         #[expect(clippy::indexing_slicing, reason = "loop index is below len")]
         let byte = bytes[index];

@@ -72,7 +72,7 @@ fn comment() -> impl Strategy<Value = Option<String>> {
     prop::option::of(prop_oneof![
         Just(" note".to_owned()),
         Just(" note | with pipe".to_owned()),
-        Just("".to_owned()),
+        Just(String::new()),
         Just(" # nested".to_owned()),
     ])
 }
@@ -174,7 +174,7 @@ fn is_real_separator(bytes: &[u8], index: usize) -> bool {
         cursor = cursor.saturating_sub(1);
         backslashes = backslashes.saturating_add(1);
     }
-    backslashes % 2 == 0
+    backslashes.is_multiple_of(2)
 }
 
 /// Reference separator offsets for `row`.
@@ -496,7 +496,7 @@ fn padding_only_cell_collapses_onto_its_closing_separator() {
         Some(&Bounds::new(10, 11)),
         "the second cell trims its padding, got {spans:?}",
     );
-    assert_eq!(scan.row(), row, "the scan retains the row it scanned",);
+    assert_eq!(scan.row(), row, "the scan retains the row it scanned");
     assert_eq!(
         scan.separators(),
         &[0, 7, 13],

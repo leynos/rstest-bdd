@@ -85,8 +85,8 @@ mod tests {
         let bytes = b" \t a \t b \t ";
         let bounds = trim_padding(bytes, 0, bytes.len());
         assert_eq!(
-            &bytes[bounds.start..bounds.end],
-            b"a \t b",
+            bytes.get(bounds.start..bounds.end),
+            Some(&b"a \t b"[..]),
             "only edge padding is trimmed"
         );
     }
