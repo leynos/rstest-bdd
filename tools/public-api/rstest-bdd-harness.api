@@ -176,6 +176,82 @@ impl<T> tracing::instrument::Instrument for rstest_bdd_harness::nested_cargo::Ad
 impl<T> tracing::instrument::WithSubscriber for rstest_bdd_harness::nested_cargo::Admission
 impl<T> typenum::type_operators::Same for rstest_bdd_harness::nested_cargo::Admission
 pub type rstest_bdd_harness::nested_cargo::Admission::Output = T
+pub enum rstest_bdd_harness::nested_cargo::ChildOutcome
+pub rstest_bdd_harness::nested_cargo::ChildOutcome::Exited(std::process::ExitStatus)
+pub rstest_bdd_harness::nested_cargo::ChildOutcome::TimedOut
+pub rstest_bdd_harness::nested_cargo::ChildOutcome::WaitFailed(core::io::error::Error)
+impl rstest_bdd_harness::nested_cargo::ChildOutcome
+pub fn rstest_bdd_harness::nested_cargo::ChildOutcome::exit_status(&self) -> core::option::Option<std::process::ExitStatus>
+pub fn rstest_bdd_harness::nested_cargo::ChildOutcome::succeeded(&self) -> bool
+impl core::error::Error for rstest_bdd_harness::nested_cargo::ChildOutcome
+impl core::fmt::Debug for rstest_bdd_harness::nested_cargo::ChildOutcome
+pub fn rstest_bdd_harness::nested_cargo::ChildOutcome::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for rstest_bdd_harness::nested_cargo::ChildOutcome
+pub fn rstest_bdd_harness::nested_cargo::ChildOutcome::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for rstest_bdd_harness::nested_cargo::ChildOutcome
+impl core::marker::Send for rstest_bdd_harness::nested_cargo::ChildOutcome
+impl core::marker::Sync for rstest_bdd_harness::nested_cargo::ChildOutcome
+impl core::marker::Unpin for rstest_bdd_harness::nested_cargo::ChildOutcome
+impl core::marker::UnsafeUnpin for rstest_bdd_harness::nested_cargo::ChildOutcome
+impl !core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_harness::nested_cargo::ChildOutcome
+impl !core::panic::unwind_safe::UnwindSafe for rstest_bdd_harness::nested_cargo::ChildOutcome
+impl<T, U> core::convert::Into<U> for rstest_bdd_harness::nested_cargo::ChildOutcome where U: core::convert::From<T>
+pub fn rstest_bdd_harness::nested_cargo::ChildOutcome::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_harness::nested_cargo::ChildOutcome where U: core::convert::Into<T>
+pub type rstest_bdd_harness::nested_cargo::ChildOutcome::Error = core::convert::Infallible
+pub fn rstest_bdd_harness::nested_cargo::ChildOutcome::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_harness::nested_cargo::ChildOutcome where U: core::convert::TryFrom<T>
+pub type rstest_bdd_harness::nested_cargo::ChildOutcome::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_harness::nested_cargo::ChildOutcome::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::string::ToString for rstest_bdd_harness::nested_cargo::ChildOutcome where T: core::fmt::Display + ?core::marker::Sized
+pub fn rstest_bdd_harness::nested_cargo::ChildOutcome::to_string(&self) -> alloc::string::String
+impl<T> core::any::Any for rstest_bdd_harness::nested_cargo::ChildOutcome where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_harness::nested_cargo::ChildOutcome::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_harness::nested_cargo::ChildOutcome where T: ?core::marker::Sized
+pub fn rstest_bdd_harness::nested_cargo::ChildOutcome::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_harness::nested_cargo::ChildOutcome where T: ?core::marker::Sized
+pub fn rstest_bdd_harness::nested_cargo::ChildOutcome::borrow_mut(&mut self) -> &mut T
+impl<T> core::convert::From<T> for rstest_bdd_harness::nested_cargo::ChildOutcome
+pub fn rstest_bdd_harness::nested_cargo::ChildOutcome::from(T) -> T
+impl<T> tracing::instrument::Instrument for rstest_bdd_harness::nested_cargo::ChildOutcome
+impl<T> tracing::instrument::WithSubscriber for rstest_bdd_harness::nested_cargo::ChildOutcome
+impl<T> typenum::type_operators::Same for rstest_bdd_harness::nested_cargo::ChildOutcome
+pub type rstest_bdd_harness::nested_cargo::ChildOutcome::Output = T
+pub enum rstest_bdd_harness::nested_cargo::CollectionTerminal
+pub rstest_bdd_harness::nested_cargo::CollectionTerminal::CollectionDeadline
+pub rstest_bdd_harness::nested_cargo::CollectionTerminal::Eof
+pub rstest_bdd_harness::nested_cargo::CollectionTerminal::ReadError(core::io::error::Error)
+impl rstest_bdd_harness::nested_cargo::CollectionTerminal
+pub fn rstest_bdd_harness::nested_cargo::CollectionTerminal::label(&self) -> &'static str
+impl core::fmt::Debug for rstest_bdd_harness::nested_cargo::CollectionTerminal
+pub fn rstest_bdd_harness::nested_cargo::CollectionTerminal::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for rstest_bdd_harness::nested_cargo::CollectionTerminal
+impl core::marker::Send for rstest_bdd_harness::nested_cargo::CollectionTerminal
+impl core::marker::Sync for rstest_bdd_harness::nested_cargo::CollectionTerminal
+impl core::marker::Unpin for rstest_bdd_harness::nested_cargo::CollectionTerminal
+impl core::marker::UnsafeUnpin for rstest_bdd_harness::nested_cargo::CollectionTerminal
+impl !core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_harness::nested_cargo::CollectionTerminal
+impl !core::panic::unwind_safe::UnwindSafe for rstest_bdd_harness::nested_cargo::CollectionTerminal
+impl<T, U> core::convert::Into<U> for rstest_bdd_harness::nested_cargo::CollectionTerminal where U: core::convert::From<T>
+pub fn rstest_bdd_harness::nested_cargo::CollectionTerminal::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_harness::nested_cargo::CollectionTerminal where U: core::convert::Into<T>
+pub type rstest_bdd_harness::nested_cargo::CollectionTerminal::Error = core::convert::Infallible
+pub fn rstest_bdd_harness::nested_cargo::CollectionTerminal::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_harness::nested_cargo::CollectionTerminal where U: core::convert::TryFrom<T>
+pub type rstest_bdd_harness::nested_cargo::CollectionTerminal::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_harness::nested_cargo::CollectionTerminal::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> core::any::Any for rstest_bdd_harness::nested_cargo::CollectionTerminal where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_harness::nested_cargo::CollectionTerminal::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_harness::nested_cargo::CollectionTerminal where T: ?core::marker::Sized
+pub fn rstest_bdd_harness::nested_cargo::CollectionTerminal::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_harness::nested_cargo::CollectionTerminal where T: ?core::marker::Sized
+pub fn rstest_bdd_harness::nested_cargo::CollectionTerminal::borrow_mut(&mut self) -> &mut T
+impl<T> core::convert::From<T> for rstest_bdd_harness::nested_cargo::CollectionTerminal
+pub fn rstest_bdd_harness::nested_cargo::CollectionTerminal::from(T) -> T
+impl<T> tracing::instrument::Instrument for rstest_bdd_harness::nested_cargo::CollectionTerminal
+impl<T> tracing::instrument::WithSubscriber for rstest_bdd_harness::nested_cargo::CollectionTerminal
+impl<T> typenum::type_operators::Same for rstest_bdd_harness::nested_cargo::CollectionTerminal
+pub type rstest_bdd_harness::nested_cargo::CollectionTerminal::Output = T
 pub enum rstest_bdd_harness::nested_cargo::PreparationOutcome
 pub rstest_bdd_harness::nested_cargo::PreparationOutcome::Prepared
 pub rstest_bdd_harness::nested_cargo::PreparationOutcome::Reused
@@ -597,6 +673,43 @@ impl<T> tracing::instrument::Instrument for rstest_bdd_harness::nested_cargo::Pr
 impl<T> tracing::instrument::WithSubscriber for rstest_bdd_harness::nested_cargo::PreparationSummary
 impl<T> typenum::type_operators::Same for rstest_bdd_harness::nested_cargo::PreparationSummary
 pub type rstest_bdd_harness::nested_cargo::PreparationSummary::Output = T
+pub struct rstest_bdd_harness::nested_cargo::ProcessCapture
+impl rstest_bdd_harness::nested_cargo::ProcessCapture
+pub fn rstest_bdd_harness::nested_cargo::ProcessCapture::child(&self) -> &rstest_bdd_harness::nested_cargo::ChildOutcome
+pub fn rstest_bdd_harness::nested_cargo::ProcessCapture::into_legacy_output(self) -> core::option::Option<std::process::Output>
+pub fn rstest_bdd_harness::nested_cargo::ProcessCapture::status_success(&self) -> bool
+pub fn rstest_bdd_harness::nested_cargo::ProcessCapture::stderr(&self) -> &rstest_bdd_harness::nested_cargo::StreamCapture
+pub fn rstest_bdd_harness::nested_cargo::ProcessCapture::stdout(&self) -> &rstest_bdd_harness::nested_cargo::StreamCapture
+pub fn rstest_bdd_harness::nested_cargo::ProcessCapture::timeout_error(&self, core::time::Duration) -> core::io::error::Error
+impl core::fmt::Debug for rstest_bdd_harness::nested_cargo::ProcessCapture
+pub fn rstest_bdd_harness::nested_cargo::ProcessCapture::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for rstest_bdd_harness::nested_cargo::ProcessCapture
+impl core::marker::Send for rstest_bdd_harness::nested_cargo::ProcessCapture
+impl core::marker::Sync for rstest_bdd_harness::nested_cargo::ProcessCapture
+impl core::marker::Unpin for rstest_bdd_harness::nested_cargo::ProcessCapture
+impl core::marker::UnsafeUnpin for rstest_bdd_harness::nested_cargo::ProcessCapture
+impl !core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_harness::nested_cargo::ProcessCapture
+impl !core::panic::unwind_safe::UnwindSafe for rstest_bdd_harness::nested_cargo::ProcessCapture
+impl<T, U> core::convert::Into<U> for rstest_bdd_harness::nested_cargo::ProcessCapture where U: core::convert::From<T>
+pub fn rstest_bdd_harness::nested_cargo::ProcessCapture::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_harness::nested_cargo::ProcessCapture where U: core::convert::Into<T>
+pub type rstest_bdd_harness::nested_cargo::ProcessCapture::Error = core::convert::Infallible
+pub fn rstest_bdd_harness::nested_cargo::ProcessCapture::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_harness::nested_cargo::ProcessCapture where U: core::convert::TryFrom<T>
+pub type rstest_bdd_harness::nested_cargo::ProcessCapture::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_harness::nested_cargo::ProcessCapture::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> core::any::Any for rstest_bdd_harness::nested_cargo::ProcessCapture where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_harness::nested_cargo::ProcessCapture::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_harness::nested_cargo::ProcessCapture where T: ?core::marker::Sized
+pub fn rstest_bdd_harness::nested_cargo::ProcessCapture::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_harness::nested_cargo::ProcessCapture where T: ?core::marker::Sized
+pub fn rstest_bdd_harness::nested_cargo::ProcessCapture::borrow_mut(&mut self) -> &mut T
+impl<T> core::convert::From<T> for rstest_bdd_harness::nested_cargo::ProcessCapture
+pub fn rstest_bdd_harness::nested_cargo::ProcessCapture::from(T) -> T
+impl<T> tracing::instrument::Instrument for rstest_bdd_harness::nested_cargo::ProcessCapture
+impl<T> tracing::instrument::WithSubscriber for rstest_bdd_harness::nested_cargo::ProcessCapture
+impl<T> typenum::type_operators::Same for rstest_bdd_harness::nested_cargo::ProcessCapture
+pub type rstest_bdd_harness::nested_cargo::ProcessCapture::Output = T
 pub struct rstest_bdd_harness::nested_cargo::Sources
 pub rstest_bdd_harness::nested_cargo::Sources::family: alloc::string::String
 pub rstest_bdd_harness::nested_cargo::Sources::inputs: alloc::string::String
@@ -640,6 +753,45 @@ impl<T> tracing::instrument::Instrument for rstest_bdd_harness::nested_cargo::So
 impl<T> tracing::instrument::WithSubscriber for rstest_bdd_harness::nested_cargo::Sources
 impl<T> typenum::type_operators::Same for rstest_bdd_harness::nested_cargo::Sources
 pub type rstest_bdd_harness::nested_cargo::Sources::Output = T
+pub struct rstest_bdd_harness::nested_cargo::StreamCapture
+impl rstest_bdd_harness::nested_cargo::StreamCapture
+pub fn rstest_bdd_harness::nested_cargo::StreamCapture::bytes(&self) -> &[u8]
+pub fn rstest_bdd_harness::nested_cargo::StreamCapture::complete_bytes(&self) -> core::option::Option<&[u8]>
+pub fn rstest_bdd_harness::nested_cargo::StreamCapture::discarded_excess(&self) -> bool
+pub fn rstest_bdd_harness::nested_cargo::StreamCapture::into_bytes(self) -> alloc::vec::Vec<u8>
+pub fn rstest_bdd_harness::nested_cargo::StreamCapture::into_complete_bytes(self) -> core::option::Option<alloc::vec::Vec<u8>>
+pub fn rstest_bdd_harness::nested_cargo::StreamCapture::is_complete(&self) -> bool
+pub fn rstest_bdd_harness::nested_cargo::StreamCapture::terminal(&self) -> &rstest_bdd_harness::nested_cargo::CollectionTerminal
+pub fn rstest_bdd_harness::nested_cargo::StreamCapture::terminal_description(&self) -> alloc::string::String
+impl core::fmt::Debug for rstest_bdd_harness::nested_cargo::StreamCapture
+pub fn rstest_bdd_harness::nested_cargo::StreamCapture::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for rstest_bdd_harness::nested_cargo::StreamCapture
+impl core::marker::Send for rstest_bdd_harness::nested_cargo::StreamCapture
+impl core::marker::Sync for rstest_bdd_harness::nested_cargo::StreamCapture
+impl core::marker::Unpin for rstest_bdd_harness::nested_cargo::StreamCapture
+impl core::marker::UnsafeUnpin for rstest_bdd_harness::nested_cargo::StreamCapture
+impl !core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_harness::nested_cargo::StreamCapture
+impl !core::panic::unwind_safe::UnwindSafe for rstest_bdd_harness::nested_cargo::StreamCapture
+impl<T, U> core::convert::Into<U> for rstest_bdd_harness::nested_cargo::StreamCapture where U: core::convert::From<T>
+pub fn rstest_bdd_harness::nested_cargo::StreamCapture::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_harness::nested_cargo::StreamCapture where U: core::convert::Into<T>
+pub type rstest_bdd_harness::nested_cargo::StreamCapture::Error = core::convert::Infallible
+pub fn rstest_bdd_harness::nested_cargo::StreamCapture::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_harness::nested_cargo::StreamCapture where U: core::convert::TryFrom<T>
+pub type rstest_bdd_harness::nested_cargo::StreamCapture::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_harness::nested_cargo::StreamCapture::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> core::any::Any for rstest_bdd_harness::nested_cargo::StreamCapture where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_harness::nested_cargo::StreamCapture::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_harness::nested_cargo::StreamCapture where T: ?core::marker::Sized
+pub fn rstest_bdd_harness::nested_cargo::StreamCapture::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_harness::nested_cargo::StreamCapture where T: ?core::marker::Sized
+pub fn rstest_bdd_harness::nested_cargo::StreamCapture::borrow_mut(&mut self) -> &mut T
+impl<T> core::convert::From<T> for rstest_bdd_harness::nested_cargo::StreamCapture
+pub fn rstest_bdd_harness::nested_cargo::StreamCapture::from(T) -> T
+impl<T> tracing::instrument::Instrument for rstest_bdd_harness::nested_cargo::StreamCapture
+impl<T> tracing::instrument::WithSubscriber for rstest_bdd_harness::nested_cargo::StreamCapture
+impl<T> typenum::type_operators::Same for rstest_bdd_harness::nested_cargo::StreamCapture
+pub type rstest_bdd_harness::nested_cargo::StreamCapture::Output = T
 pub struct rstest_bdd_harness::nested_cargo::UnreadableStamp
 pub rstest_bdd_harness::nested_cargo::UnreadableStamp::error: alloc::string::String
 impl core::clone::Clone for rstest_bdd_harness::nested_cargo::UnreadableStamp
@@ -713,6 +865,7 @@ pub fn rstest_bdd_harness::nested_cargo::invalidate(&rstest_bdd_harness::nested_
 pub fn rstest_bdd_harness::nested_cargo::prepare_now<F>(&rstest_bdd_harness::nested_cargo::Preparation, F) -> core::io::error::Result<()> where F: core::ops::function::FnOnce() -> core::io::error::Result<rstest_bdd_harness::nested_cargo::PreparationSummary>
 pub fn rstest_bdd_harness::nested_cargo::prepare_now_staged<S, F>(&rstest_bdd_harness::nested_cargo::Preparation, S, F) -> core::io::error::Result<()> where S: core::ops::function::FnOnce() -> core::io::error::Result<()>, F: core::ops::function::FnOnce() -> core::io::error::Result<rstest_bdd_harness::nested_cargo::PreparationSummary>
 pub fn rstest_bdd_harness::nested_cargo::run_bounded(&mut std::process::Command) -> core::io::error::Result<std::process::Output>
+pub fn rstest_bdd_harness::nested_cargo::run_bounded_capture(&mut std::process::Command, core::time::Duration, usize) -> core::io::error::Result<rstest_bdd_harness::nested_cargo::ProcessCapture>
 pub fn rstest_bdd_harness::nested_cargo::run_bounded_with_timeout(&mut std::process::Command, core::time::Duration) -> core::io::error::Result<std::process::Output>
 pub fn rstest_bdd_harness::nested_cargo::run_bounded_with_timeout_and_output_limit(&mut std::process::Command, core::time::Duration, usize) -> core::io::error::Result<std::process::Output>
 pub fn rstest_bdd_harness::nested_cargo::running_under_nextest() -> bool
