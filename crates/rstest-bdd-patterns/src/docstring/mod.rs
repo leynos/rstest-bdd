@@ -22,10 +22,12 @@
 
 use std::ops::Range;
 
+mod ast;
 mod fence;
 mod locate;
 mod scan;
 
+pub use ast::{StepSearch, step_search, step_search_in_sequence, step_searches};
 pub use fence::Fence;
 pub use locate::locate;
 

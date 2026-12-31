@@ -16,19 +16,20 @@
 //!
 //! The rewrite is driven by a first parse: only a step's own docstring opener
 //! is rewritten, so description lines, comments containing the delimiter, and
-//! body content are never mistaken for annotations.
+//! body content are never mistaken for annotations. Delimiter recognition,
+//! annotation grammar, and the byte ranges rewritten are owned by
+//! [`rstest_bdd_patterns::docstring`], shared with the language server; this
+//! module only derives each step's bounded search range from the AST.
 //!
 //! Scope: this module is private to `parsing::feature` and is called only by
-//! `parse_and_load_feature`, once per feature source. Remove it once the
-//! pinned `gherkin` release parses media-type annotations itself.
-//!
-//! The tests below pin the token grammar from both sides: the parameterized
-//! cases name the accepted and rejected forms, and the `proptest` properties
-//! sweep generated media-type tokens and out-of-grammar suffix text.
+//! `parse_and_load_feature` (or alongside it from tests) once per feature
+//! source. Remove it once the pinned `gherkin` release parses media-type
+//! annotations itself.
 
-use std::collections::BTreeSet;
+use std::ops::Range;
 
-use gherkin::{Feature, GherkinEnv, Step};
+use gherkin::{Feature, GherkinEnv};
+use rstest_bdd_patterns::docstring::{self, locate};
 
 /// Remove media-type annotations from docstring delimiter lines in `source`.
 ///
@@ -38,6 +39,10 @@ use gherkin::{Feature, GherkinEnv, Step};
 /// followed by `;` parameters. A same-line docstring is content and is left
 /// unchanged. Bare delimiters, closing delimiters, description lines, and
 /// body content are left untouched.
+///
+/// This convenience wrapper parses `source` itself. The feature loader calls
+/// [`rewrite_source_if_needed`] with the feature it already parsed so the
+/// source is parsed at most once before deciding whether to rewrite.
 ///
 /// # Errors
 ///
@@ -71,197 +76,85 @@ use gherkin::{Feature, GherkinEnv, Step};
 /// ```
 pub(crate) fn strip_media_type_from_source(source: &str) -> Result<String, gherkin::ParseError> {
     let feature = Feature::parse(source, GherkinEnv::default())?;
-    let lines = source.split_inclusive('\n').collect::<Vec<_>>();
-    let annotated = annotated_opener_lines(&feature, &lines);
-    let mut output = String::with_capacity(source.len());
-    for (index, raw) in lines.iter().enumerate() {
-        if annotated.contains(&(index + 1))
-            && let Some(rewritten) = Line::new(raw).rewrite_marked()
-        {
-            output.push_str(&rewritten);
-        } else {
-            output.push_str(raw);
-        }
-    }
-    Ok(output)
+    Ok(rewrite_source(source, &feature).unwrap_or_else(|| source.to_owned()))
 }
 
-/// Line numbers of docstring openers that carry a media-type annotation.
-fn annotated_opener_lines(feature: &Feature, lines: &[&str]) -> BTreeSet<usize> {
-    let mut openers = BTreeSet::new();
-    let backgrounds = feature.background.iter().chain(
-        feature
-            .rules
-            .iter()
-            .filter_map(|rule| rule.background.as_ref()),
-    );
-    for background in backgrounds {
-        collect_annotated_steps(&background.steps, lines, &mut openers);
-    }
-    for entry in super::scenario_view::iter_scenarios(feature) {
-        collect_annotated_steps(&entry.scenario().steps, lines, &mut openers);
-    }
-    openers
-}
-
-/// Record the opener line after each step whose docstring is annotated.
-fn collect_annotated_steps(steps: &[Step], lines: &[&str], openers: &mut BTreeSet<usize>) {
-    for step in steps {
-        if step
-            .docstring
-            .as_deref()
-            .is_some_and(|docstring| Line::new(docstring).is_annotation_value())
-            && let Some(opener) = find_opener(lines, step.position.line)
-        {
-            openers.insert(opener);
-        }
-    }
-}
-
-/// Return the 1-based line number of the docstring opener after `step_line`.
+/// Rewrite media-type annotations using an already parsed feature.
 ///
-/// Blank, whitespace-only and comment lines between the step and its
-/// docstring are skipped: `gherkin` accepts them before the delimiter.
-fn find_opener(lines: &[&str], step_line: usize) -> Option<usize> {
-    for (index, raw) in lines.iter().enumerate().skip(step_line) {
-        let body = trim_line_ending(raw);
-        let content = body.trim_start_matches([' ', '\t']);
-        if content.is_empty() || content.starts_with('#') {
-            continue;
-        }
-        return Delimiter::opening(Line::new(content))
-            .is_some()
-            .then_some(index + 1);
-    }
-    None
+/// Returns `None` when no opener carries an annotation, so the caller can
+/// reuse the parsed feature without allocating a second source buffer or
+/// parsing again. Otherwise the derived source is temporary and only its
+/// spans are interpreted against it.
+pub(super) fn rewrite_source_if_needed(source: &str, feature: &Feature) -> Option<String> {
+    rewrite_source(source, feature)
 }
 
-/// Strip a trailing line ending from `line`.
-fn trim_line_ending(line: &str) -> &str { line.trim_end_matches(['\n', '\r']) }
-
-/// A line of feature source.
-#[derive(Clone, Copy)]
-struct Line<'a>(&'a str);
-
-impl<'a> Line<'a> {
-    /// Wrap a line of source text.
-    fn new(text: &'a str) -> Self { Self(text) }
-
-    /// Split the line into its content and its line ending.
-    fn split_ending(self) -> (Self, &'a str) {
-        if let Some(body) = self.0.strip_suffix("\r\n") {
-            return (Self(body), "\r\n");
-        }
-        self.0
-            .strip_suffix('\n')
-            .map_or((self, ""), |body| (Self(body), "\n"))
+/// Build the rewritten source when at least one opener is annotated.
+///
+/// Each step's DocString is located only within the step-bounded search range
+/// derived from the AST, so an unclosed opener is never repaired by a later
+/// step's closing fence. Recognised annotation ranges are checked for order
+/// and disjointness and spliced into one buffer in source order.
+fn rewrite_source(source: &str, feature: &Feature) -> Option<String> {
+    let mut deletions: Vec<Range<usize>> = annotated_docstrings(source, feature)
+        .filter_map(|located| located.annotation)
+        .collect();
+    if deletions.is_empty() {
+        return None;
     }
+    deletions.sort_by_key(|range| range.start);
+    if !deletions_disjoint(&deletions) {
+        return None;
+    }
+    Some(splice_deletions(source, &deletions))
+}
 
-    /// Split the line into indentation, delimiter, trailing text, and ending.
-    ///
-    /// Returns `None` when the line does not open a docstring.
-    fn parts(self) -> Option<Parts<'a>> {
-        let (body, ending) = self.split_ending();
-        let indent_length = body.0.len() - body.0.trim_start_matches([' ', '\t']).len();
-        let indent = body.0.get(..indent_length)?;
-        let delimiter = Delimiter::opening(Self(body.0.get(indent_length..)?))?;
-        let after = body.0.get(indent_length + delimiter.text().len()..)?;
-        Some(Parts {
-            indent: Self(indent),
-            delimiter,
-            after: Self(after),
-            ending,
+/// Locate the DocString of every step that the parsed AST reports as
+/// carrying one, inside its step-bounded search range.
+///
+/// A synthetic fixture whose spans do not describe `source` cannot supply a
+/// search range; such steps are skipped rather than scanned unboundedly.
+fn annotated_docstrings<'a>(
+    source: &'a str,
+    feature: &'a Feature,
+) -> impl Iterator<Item = docstring::LocatedDocString> + 'a {
+    let source_len = source.len();
+    docstring::step_searches(feature, source_len)
+        .into_iter()
+        .filter(|entry| entry.step.docstring.is_some())
+        .filter_map(move |entry| {
+            let bounded = entry.search.end <= source_len;
+            bounded
+                .then(|| locate(source, entry.search))
+                .and_then(Result::ok)
+                .flatten()
         })
-    }
-
-    /// Rewrite a marked opener line, or return `None` to leave it unchanged.
-    fn rewrite_marked(self) -> Option<String> { Some(self.parts()?.without_annotation()) }
-
-    /// Return whether the line is a single media-type token at its start.
-    fn is_media_type(self) -> bool {
-        let token = self
-            .0
-            .split_once(';')
-            .map_or(self.0, |(media_type, _)| media_type)
-            .trim_matches(|ch: char| ch.is_ascii_whitespace());
-        token
-            .chars()
-            .next()
-            .is_some_and(|first| first.is_ascii_alphanumeric())
-            && token
-                .chars()
-                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '+' | '-' | '_' | '/'))
-    }
-
-    /// Return whether a parsed docstring begins with a media-type annotation.
-    ///
-    /// A bare docstring starts with the newline ending its delimiter line, so
-    /// its first line is empty. A same-line docstring has no newline at all
-    /// and is content, not an annotation.
-    fn is_annotation_value(self) -> bool {
-        self.0
-            .split_once('\n')
-            .is_some_and(|(first, _)| Self(first).is_media_type())
-    }
 }
 
-/// A delimiter line split into its parts.
-struct Parts<'a> {
-    /// Indentation before the delimiter.
-    indent: Line<'a>,
-    /// The delimiter that opens the docstring.
-    delimiter: Delimiter,
-    /// Text after the delimiter, up to the line ending.
-    after: Line<'a>,
-    /// The line ending.
-    ending: &'a str,
+/// Whether `deletions`, sorted by start, never overlap.
+fn deletions_disjoint(deletions: &[Range<usize>]) -> bool {
+    deletions.windows(2).all(|pair| {
+        pair.first()
+            .zip(pair.get(1))
+            .is_some_and(|(a, b)| a.end <= b.start)
+    })
 }
 
-impl Parts<'_> {
-    /// The line with any annotation after the delimiter removed.
-    fn without_annotation(&self) -> String {
-        if self.after.is_media_type() {
-            format!("{}{}{}", self.indent.0, self.delimiter.text(), self.ending)
-        } else {
-            format!(
-                "{}{}{}{}",
-                self.indent.0,
-                self.delimiter.text(),
-                self.after.0,
-                self.ending
-            )
+/// Copy `source`, skipping each deletion range in source order.
+fn splice_deletions(source: &str, deletions: &[Range<usize>]) -> String {
+    let removed: usize = deletions.iter().map(Range::len).sum();
+    let mut output = String::with_capacity(source.len().saturating_sub(removed));
+    let mut cursor = 0;
+    for deletion in deletions {
+        if let Some(before) = source.get(cursor..deletion.start) {
+            output.push_str(before);
         }
+        cursor = deletion.end;
     }
-}
-
-/// One of the delimiter runs Gherkin accepts for a docstring.
-#[derive(Clone, Copy)]
-enum Delimiter {
-    /// A triple-quote delimiter (`"""`).
-    Quotes,
-    /// A triple-backtick delimiter (```` ``` ````).
-    Backticks,
-}
-
-impl Delimiter {
-    /// Return the delimiter that opens `line`, when it starts with one.
-    fn opening(line: Line<'_>) -> Option<Self> {
-        if line.0.starts_with(Self::Quotes.text()) {
-            Some(Self::Quotes)
-        } else if line.0.starts_with(Self::Backticks.text()) {
-            Some(Self::Backticks)
-        } else {
-            None
-        }
+    if let Some(tail) = source.get(cursor..) {
+        output.push_str(tail);
     }
-
-    /// The literal delimiter run.
-    fn text(self) -> &'static str {
-        match self {
-            Self::Quotes => "\"\"\"",
-            Self::Backticks => "```",
-        }
-    }
+    output
 }
 
 #[cfg(test)]

@@ -278,3 +278,121 @@ fn unparsable_source_reports_the_parser_error() {
         "the parser error must carry a diagnostic: {error:?}"
     );
 }
+
+#[test]
+fn an_unchanged_source_is_parsed_once() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("ordinary.feature");
+    std::fs::write(
+        &path,
+        concat!(
+            "Feature: f\n",
+            "  Scenario: s\n",
+            "    Given a step\n",
+            "      \"\"\"\n",
+            "      body\n",
+            "      \"\"\"\n",
+        ),
+    )
+    .expect("write feature");
+    crate::parsing::feature::clear_feature_cache();
+    let (feature, calls) = crate::parsing::feature::count_parser_calls(|| {
+        crate::parsing::feature::parse_and_load_feature(&path).expect("the ordinary feature loads")
+    });
+    assert_eq!(
+        calls, 1,
+        "an unchanged feature must be parsed exactly once, not reparsed after a no-op rewrite"
+    );
+    assert!(
+        feature.source().contains("\"\"\"\n"),
+        "an unchanged feature's snapshot keeps the authored bare fence: {:?}",
+        feature.source()
+    );
+    let Some(scenario) = feature.feature.scenarios.first() else {
+        panic!("the scenario must be present");
+    };
+    let Some(step) = scenario.steps.first() else {
+        panic!("the step must be present");
+    };
+    assert_eq!(
+        step.docstring.as_deref(),
+        Some("\nbody\n"),
+        "the bare body keeps its leading newline"
+    );
+}
+
+#[test]
+fn an_annotated_source_is_parsed_twice_and_cached() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("annotated.feature");
+    std::fs::write(
+        &path,
+        concat!(
+            "Feature: f\n",
+            "  Scenario: s\n",
+            "    Given a step\n",
+            "      \"\"\"json\n",
+            "      {\n",
+            "        \"a\": 1\n",
+            "      }\n",
+            "      \"\"\"\n",
+        ),
+    )
+    .expect("write feature");
+    crate::parsing::feature::clear_feature_cache();
+    let (first_entry, first_calls) = crate::parsing::feature::count_parser_calls(|| {
+        crate::parsing::feature::parse_and_load_feature(&path).expect("the annotated feature loads")
+    });
+    assert_eq!(
+        first_calls, 2,
+        "an annotated source parses once, rewrites, and parses again"
+    );
+    assert!(
+        first_entry.source().contains("\"\"\"\n") && !first_entry.source().contains("\"\"\"json"),
+        "the cached snapshot is the rewritten text the AST's spans refer to: {:?}",
+        first_entry.source()
+    );
+    let (second_entry, second_calls) = crate::parsing::feature::count_parser_calls(|| {
+        crate::parsing::feature::parse_and_load_feature(&path).expect("the cached feature loads")
+    });
+    assert_eq!(second_calls, 0, "a cache hit must not parse again");
+    assert!(
+        std::sync::Arc::ptr_eq(&first_entry.feature, &second_entry.feature),
+        "a cache hit must reuse the first parse's AST"
+    );
+    let Some(scenario) = first_entry.feature.scenarios.first() else {
+        panic!("the scenario must be present");
+    };
+    let Some(step) = scenario.steps.first() else {
+        panic!("the step must be present");
+    };
+    assert_eq!(
+        step.docstring.as_deref(),
+        Some("\n{\n  \"a\": 1\n}\n"),
+        "the annotation is removed before gherkin dedents the body"
+    );
+}
+
+#[test]
+fn a_missing_closer_is_not_recovered_from_a_later_step() {
+    // The first step's DocString is unclosed before the second step begins;
+    // the parser itself refuses it, and no rewrite or repair may bridge the
+    // step boundary to the second step's closing fence.
+    let source = concat!(
+        "Feature: f\n",
+        "  Scenario: s\n",
+        "    Given a step\n",
+        "      \"\"\"json\n",
+        "      unclosed body\n",
+        "    And another step\n",
+        "      \"\"\"\n",
+        "      other body\n",
+        "      \"\"\"\n",
+    );
+    let error = strip_media_type_from_source(source)
+        .expect_err("the unclosed annotated DocString must not parse");
+    assert!(
+        !error.to_string().is_empty(),
+        "the parser error must carry a diagnostic: {error:?}"
+    );
+}

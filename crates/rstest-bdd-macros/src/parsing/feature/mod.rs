@@ -1,19 +1,22 @@
 //! Feature file loading and scenario extraction.
 
 use std::{
-    collections::HashMap,
     path::{Path, PathBuf},
-    sync::{LazyLock, RwLock},
+    sync::Arc,
 };
 
-use gherkin::{Feature, GherkinEnv, Step};
+use gherkin::{Feature, Step};
 use rstest_bdd_patterns::RwLockExt;
 
+mod cache;
 mod docstring;
 mod io;
 
 pub(crate) mod scenario_view;
 
+#[cfg(test)]
+pub(crate) use cache::count_parser_calls;
+use cache::{FEATURE_CACHE, FeatureEntry, parse_feature_source};
 use io::{parse_diagnostic, read_diagnostic, read_feature_source};
 use scenario_view::{ScenarioEntry, scenario_at, scenario_count};
 
@@ -93,10 +96,6 @@ pub(crate) struct ScenarioData {
     pub(crate) line: u32,
 }
 
-/// Cache parsed features to avoid repeated filesystem IO.
-static FEATURE_CACHE: LazyLock<RwLock<HashMap<PathBuf, Feature>>> =
-    LazyLock::new(|| RwLock::new(HashMap::new()));
-
 /// Convert a Gherkin step to a `ParsedStep`.
 ///
 /// Uses the textual keyword when present to honour conjunctions
@@ -162,13 +161,15 @@ fn validate_feature_file_exists(feature_path: &Path) -> Result<(), syn::Error> {
 ///
 /// On parse errors, attempts to surface validation diagnostics for Examples
 /// tables where possible.
-pub(crate) fn parse_and_load_feature(path: &Path) -> Result<Feature, proc_macro2::TokenStream> {
+pub(crate) fn parse_and_load_feature(
+    path: &Path,
+) -> Result<Arc<FeatureEntry>, proc_macro2::TokenStream> {
     let feature_path = std::env::var("CARGO_MANIFEST_DIR")
         .map_or_else(|_| PathBuf::from(path), |dir| PathBuf::from(dir).join(path));
 
     // Canonicalize for stable cache keys; missing files fall back to the joined path.
     let canonical = std::fs::canonicalize(&feature_path).ok();
-    if let Some(feature) = {
+    if let Some(entry) = {
         // Recover from a poisoned lock: the cache only holds parsed features,
         // so a writer panicking mid-insert cannot leave it logically invalid.
         let cache = FEATURE_CACHE.read_ignoring_poison();
@@ -178,7 +179,7 @@ pub(crate) fn parse_and_load_feature(path: &Path) -> Result<Feature, proc_macro2
             .chain(std::iter::once(&feature_path))
             .find_map(|p| cache.get(p).cloned())
     } {
-        return Ok(feature);
+        return Ok(entry);
     }
 
     if let Err(err) = validate_feature_file_exists(&feature_path) {
@@ -188,23 +189,39 @@ pub(crate) fn parse_and_load_feature(path: &Path) -> Result<Feature, proc_macro2
     let resolved = canonical.as_deref().unwrap_or(&feature_path);
     let source =
         read_feature_source(resolved).map_err(|err| read_diagnostic(&feature_path, &err))?;
-    let rewritten = docstring::strip_media_type_from_source(&source)
-        .map_err(|err| parse_diagnostic(&feature_path, &source, &err))?;
-    let feature = Feature::parse(&rewritten, GherkinEnv::default())
-        .map_err(|err| parse_diagnostic(&feature_path, &source, &err))?;
+    // Parse the original bytes once. A source that does not parse reports its
+    // error against the original text (other diagnostics validated on it win).
+    let first = Arc::new(
+        parse_feature_source(&source)
+            .map_err(|err| parse_diagnostic(&feature_path, &source, &err))?,
+    );
+    // Only a genuine annotation rewrite allocates a new buffer and parses
+    // again; an unchanged source keeps the first parse and the original text.
+    let entry = match docstring::rewrite_source_if_needed(&source, &first) {
+        None => Arc::new(FeatureEntry::new(source, first)),
+        Some(rewritten) => {
+            let feature = Arc::new(
+                parse_feature_source(&rewritten)
+                    .map_err(|err| parse_diagnostic(&feature_path, &source, &err))?,
+            );
+            Arc::new(FeatureEntry::new(rewritten, feature))
+        }
+    };
 
     let key = canonical.unwrap_or_else(|| feature_path.clone());
     // Recover from a poisoned lock: the cache only holds parsed features,
     // so a writer panicking mid-insert cannot leave it logically invalid.
     let mut cache = FEATURE_CACHE.write_ignoring_poison();
-    cache.insert(key.clone(), feature.clone());
+    cache.insert(key.clone(), Arc::clone(&entry));
     if key != feature_path {
-        cache.insert(feature_path.clone(), feature.clone());
+        // Both aliases share one snapshot and one AST.
+        cache.insert(feature_path, entry.clone());
     }
 
-    Ok(feature)
+    Ok(entry)
 }
 
+/// Clear every cached feature entry.
 #[cfg(test)]
 pub(crate) fn clear_feature_cache() {
     // Recover from a poisoned lock: clearing discards the contents anyway.

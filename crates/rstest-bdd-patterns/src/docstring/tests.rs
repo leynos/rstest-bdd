@@ -18,9 +18,7 @@ fn step_line_end(source: &str) -> Option<usize> {
 }
 
 /// Borrow `range` out of `source`.
-fn slice<'a>(source: &'a str, range: &Range<usize>) -> Option<&'a str> {
-    source.get(range.clone())
-}
+fn slice<'a>(source: &'a str, range: &Range<usize>) -> Option<&'a str> { source.get(range.clone()) }
 
 /// Locate the DocString in a one-step feature whose search range is the whole
 /// source from the step line onward.
@@ -104,9 +102,7 @@ fn recognises_the_documented_annotation_forms(#[case] suffix: &str) {
         suffix.trim().len(),
         "the deletion range starts after the leading padding"
     );
-    let rewritten = location
-        .rewrite(&source)
-        .expect("an annotation is removed");
+    let rewritten = location.rewrite(&source).expect("an annotation is removed");
     let expected = source.replacen(suffix.trim(), "", 1);
     assert_eq!(
         rewritten, expected,
@@ -338,5 +334,21 @@ fn non_ascii_before_the_opener_keeps_byte_ranges() {
         slice(source, &location.opener),
         Some("\"\"\""),
         "the opener range covers exactly the fence run"
+    );
+}
+
+#[test]
+fn a_range_starting_inside_the_directive_line_resumes_at_the_next_line() {
+    let directive_end = FEATURE
+        .find("Given a step")
+        .map(|start| start + "Given a step".len())
+        .expect("the directive is present");
+    let location = locate(FEATURE, directive_end..FEATURE.len())
+        .expect("scan succeeds")
+        .expect("a DocString is present");
+    assert_eq!(
+        location.annotation_text(FEATURE),
+        Some("json"),
+        "the directive line is skipped, not rejected as a statement"
     );
 }

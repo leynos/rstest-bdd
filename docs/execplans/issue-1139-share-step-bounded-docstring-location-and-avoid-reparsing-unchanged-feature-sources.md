@@ -199,8 +199,19 @@ with exact commands, and the draft PR is pushed.
       `mod.rs`, `fence.rs`, `scan.rs` and `locate.rs`; 22 unit tests pass
       (`cargo test -p rstest-bdd-patterns --lib docstring`, 2026-12-31).
       Public-API recording update pending.
-- [ ] M2 macro loader.
-- [ ] M3 server indexing.
+- [x] M2 macro loader: shared AST-derived `step_searches`/`step_search_in_sequence`
+      in `rstest_bdd_patterns::docstring::ast`; macro `docstring.rs` now only
+      splices deletion ranges from `locate`; `parse_and_load_feature` parses
+      the original source once, rewrites/reparses only when an annotation is
+      removed, and caches `Arc<FeatureEntry>` (source snapshot + `Arc<Feature>`)
+      with a thread-local parser-call seam. 72 macro feature tests pass
+      including parse-count (1 ordinary, 2 annotated, 0 cache hit) and
+      cross-step refusal.
+- [x] M3 server indexing: `find_docstring_span` removed; `index_steps_for_container`
+      uses `step_search_in_sequence` + `locate`; `LineContent` inlined into
+      `table.rs`; block span keeps the existing closing-line-body coverage.
+      25 feature-indexing + 8 docstring diagnostic tests pass including
+      UTF-16 range `(3,0,5,9)`.
 - [ ] M4 properties, proofs, mutation, docs, PR.
 
 ## Surprises & discoveries
@@ -222,7 +233,17 @@ with exact commands, and the draft PR is pushed.
   the feature or the source length. `Background::span` does include its
   last step's DocString (verified in the gherkin parser rule), so the next
   scenario/rule/background start bounds backgrounds.
-- `rstest_bdd_patterns::docstring::locate` starts scanning at the first
+- The pinned `gherkin` parser's `nl_eof() _` tail can consume the next
+  line's indentation, so a container span may end a few whitespace bytes past
+  the next element's line start. It never reaches the next element's keyword,
+  and whitespace alone cannot open a DocString.
+- The server's indexed `IndexedDocstring.value` for `"""json` is
+  `"json\n      body\n"`: `gherkin` dedents with the annotation at column
+  zero, so the body keeps its indentation. The contract keeps that value.
+- `rstest_bdd_patterns::docstring::locate` now resumes at the first line start
+  after an interior `search.start` (guided by the preceding byte), so callers
+  may pass `step.span.end` directly.
+- Previously `locate` started scanning at the first
   non-blank, non-comment line inside the supplied range. The range handed to
   it may therefore start at `step.span.end` (inside the directive line); the
   window's first line is then a non-trivia statement and `locate` rejects it

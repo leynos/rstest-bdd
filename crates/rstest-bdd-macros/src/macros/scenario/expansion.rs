@@ -127,7 +127,8 @@ pub(super) fn select_scenario_data(args: &ScenarioArgs) -> Result<SelectedScenar
     let path = Utf8PathBuf::from(path_lit.value());
 
     // Retrieve cached feature to avoid repeated parsing.
-    let feature = parse_and_load_feature(path.as_std_path())?;
+    let entry = parse_and_load_feature(path.as_std_path())?;
+    let feature = entry.feature.clone();
     let tag_filter = parse_tag_filter(args.tag_filter.clone())?;
     ensure_feature_not_empty(path_lit, &feature).map_err(syn::Error::into_compile_error)?;
     let candidate_indices = resolve_candidate_indices(args.selector.as_ref(), &feature, path_lit)

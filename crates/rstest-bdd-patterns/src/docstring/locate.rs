@@ -2,22 +2,34 @@
 
 use std::ops::Range;
 
-use super::scan::{
-    ClosingLine, OpeningLine, find_closing, first_statement_line, parse_opening, range_within,
-    without_line_ending,
+use super::{
+    DocStringScanError,
+    LocatedDocString,
+    scan::{
+        ClosingLine,
+        OpeningLine,
+        find_closing,
+        first_statement_line,
+        parse_opening,
+        range_within,
+        without_line_ending,
+    },
 };
-use super::{DocStringScanError, LocatedDocString};
 
 /// Locate the DocString in `source` that starts inside `search`.
 ///
-/// `search` is the owning step's search range: it begins at the start of the
-/// line after the step directive line and ends at the next AST element (the
-/// next step, the enclosing container boundary, or the attached table's
-/// start). Blank and comment lines are skipped; the first other line must
-/// open a DocString, whose matching closing fence must also lie inside
-/// `search`.
+/// `search` is the owning step's search range: it begins inside the step
+/// directive line (typically at its `span.end`) and ends at the next AST
+/// element (the next step, the enclosing container boundary, or the attached
+/// table's start). If `search.start` is not at a line start, the scanner
+/// resumes at the first line that begins after it, so the directive line
+/// itself can never be mistaken for a statement or an opener. Blank and
+/// comment lines are then skipped; the first other line must open a
+/// DocString, whose matching closing fence must also lie inside `search`.
 ///
-/// The function never reads outside `search`.
+/// The function never reads outside `search`. The only byte it inspects
+/// before `search.start` is the byte immediately preceding it, to tell
+/// whether `search.start` already begins a line.
 ///
 /// # Errors
 ///
@@ -56,7 +68,10 @@ use super::{DocStringScanError, LocatedDocString};
 /// let Err(error) = locate(source, start..end - 1) else {
 ///     panic!("the truncated range has no closing fence");
 /// };
-/// assert!(matches!(error, DocStringScanError::MissingClosingFence { .. }));
+/// assert!(matches!(
+///     error,
+///     DocStringScanError::MissingClosingFence { .. }
+/// ));
 /// ```
 pub fn locate(
     source: &str,
@@ -69,10 +84,11 @@ pub fn locate(
     if search.start > search.end || search.start > source.len() || search.end > source.len() {
         return Err(invalid);
     }
-    let Some(window) = source.get(search.clone()) else {
+    let line_start = resume_line_start(source, search.start, search.end);
+    let Some(window) = source.get(line_start..search.end) else {
         return Err(invalid);
     };
-    let Some(statement_start) = first_statement_line(window, search.start) else {
+    let Some(statement_start) = first_statement_line(window, line_start) else {
         return Ok(None);
     };
     let unexpected = DocStringScanError::UnexpectedStatement {
@@ -82,6 +98,27 @@ pub fn locate(
         return Err(unexpected);
     };
     scan_after_opener(source, &opener, &search).map(Some)
+}
+
+/// The first line start at or after `start`, never past `end`.
+///
+/// A `start` that already begins a line is returned unchanged. Otherwise the
+/// offset just past the next newline inside `start..end` is returned. When no
+/// newline lies in the range, `end` is returned, which yields an empty
+/// window: the directive occupied the whole range, so there is no DocString.
+fn resume_line_start(source: &str, start: usize, end: usize) -> usize {
+    let preceded_by_newline = start == 0
+        || source
+            .as_bytes()
+            .get(start.wrapping_sub(1))
+            .is_some_and(|byte| *byte == b'\n');
+    if preceded_by_newline {
+        return start;
+    }
+    source
+        .get(start..end)
+        .and_then(|tail| tail.find('\n').map(|index| start + index + 1))
+        .unwrap_or(end)
 }
 
 /// Scan from the opening line to its matching closer, inside `search`.
@@ -95,11 +132,14 @@ fn scan_after_opener(
     };
     let opener_end = opening.fence_start + opening.fence.as_str().len();
     let opener = range_within(source, search, opening.fence_start, opener_end).ok_or(unexpected)?;
-    let suffix = range_within(source, search, opener_end, opening.line_body_end).ok_or(unexpected)?;
-    let indent = range_within(source, search, opening.line_start, opening.fence_start).ok_or(unexpected)?;
+    let suffix =
+        range_within(source, search, opener_end, opening.line_body_end).ok_or(unexpected)?;
+    let indent =
+        range_within(source, search, opening.line_start, opening.fence_start).ok_or(unexpected)?;
     let suffix_text = source.get(suffix.clone()).ok_or(unexpected)?;
 
-    if let Some((content, closer)) = same_line_closing(source, search, &opener, suffix_text, opening)
+    if let Some((content, closer)) =
+        same_line_closing(source, search, &opener, suffix_text, opening)
     {
         let block = range_within(source, search, opening.line_start, opening.line_body_end)
             .ok_or(unexpected)?;
@@ -117,8 +157,8 @@ fn scan_after_opener(
     }
 
     let closing = find_closing(source, opening, search)?;
-    let content = range_within(source, search, opening.line_end, closing.line_start)
-        .ok_or(unexpected)?;
+    let content =
+        range_within(source, search, opening.line_end, closing.line_start).ok_or(unexpected)?;
     let block_end = closing_block_end(source, &closing).ok_or(unexpected)?;
     let block = range_within(source, search, opening.line_start, block_end).ok_or(unexpected)?;
     let annotation = annotation_in_suffix(source, search, suffix_text, suffix.start);

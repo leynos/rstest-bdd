@@ -67,8 +67,7 @@ pub(super) fn first_statement_line(window: &str, base: usize) -> Option<usize> {
     lines(window).find_map(|(start, end)| {
         let body = without_line_ending(window.get(start..end).unwrap_or(""));
         let trimmed = body.trim_start_matches([' ', '\t']);
-        (!trimmed.is_empty() && !trimmed.starts_with('#'))
-            .then_some(base + start)
+        (!trimmed.is_empty() && !trimmed.starts_with('#')).then_some(base + start)
     })
 }
 
@@ -100,11 +99,8 @@ pub(super) fn range_within(
     start: usize,
     end: usize,
 ) -> Option<Range<usize>> {
-    (start <= end
-        && start >= outer.start
-        && end <= outer.end
-        && source.get(start..end).is_some())
-    .then_some(start..end)
+    (start <= end && start >= outer.start && end <= outer.end && source.get(start..end).is_some())
+        .then_some(start..end)
 }
 
 /// Find the matching closing fence line after the opening line, inside

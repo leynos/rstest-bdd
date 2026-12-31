@@ -102,17 +102,18 @@ pub(super) fn reserve_feature_level_names(
     let mut reserved = HashMap::new();
     for abs_path in feature_paths {
         let rel_path = manifest_relative_path(abs_path, manifest_dir);
-        let Ok(feature) = parse_and_load_feature(rel_path.as_path()) else {
+        let Ok(entry) = parse_and_load_feature(rel_path.as_path()) else {
             continue;
         };
+        let feature = &entry.feature;
         let stem = feature_stem(&rel_path);
-        let names = iter_scenarios(&feature)
+        let names = iter_scenarios(feature)
             .enumerate()
             .map(|(index, entry)| {
                 if entry.rule_name().is_some() {
                     return None;
                 }
-                let mut data = extract_scenario_steps(&feature, Some(index)).ok()?;
+                let mut data = extract_scenario_steps(feature, Some(index)).ok()?;
                 let matches = tag_filter.is_none_or(|filter| data.filter_by_tags(filter));
                 matches.then(|| {
                     let base = scenario_test_base_name(&stem, None, &entry.scenario().name);
