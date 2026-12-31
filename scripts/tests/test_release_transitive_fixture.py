@@ -182,8 +182,11 @@ def test_offline_fixture_seeded_lockfile_build_passes(tmp_path: Path) -> None:
     lock.require("cargo generate-lockfile")
     seeded = _seed_lock(workspace / "Cargo.lock", "platform", "1.0.0")
     assert seeded, "a fresh lockfile names the high release"
-    build = cargo(("build", "--offline", "--locked"), workspace)
-    build.require("seeded locked build")
+    # ``cargo check`` proves the seeded graph compiles; linking is skipped
+    # because a Windows CI runner without Visual Studio resolves ``link.exe``
+    # to GNU coreutils' ``link``. The gate itself only runs ``cargo check``.
+    build = cargo(("check", "--offline", "--locked"), workspace)
+    build.require("seeded locked check")
     meta = cargo(
         ("metadata", "--format-version", "1", "--offline", "--locked"), workspace
     )
