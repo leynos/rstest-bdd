@@ -164,13 +164,16 @@ fn surplus_policy_is_distinct_from_the_value_emitted(scenario_builder: ScenarioB
         1,
         "only the surplus `title` column should be reported: {diagnostics:?}"
     );
-    assert!(
-        diagnostics[0].message.contains("title"),
-        "the surplus column must be named: {:?}",
-        diagnostics[0].message
+    let message = diagnostics.first().map_or_else(
+        || panic!("the surplus diagnostic must exist: {diagnostics:?}"),
+        |diagnostic| diagnostic.message.as_str(),
     );
     assert!(
-        !diagnostics[0].message.contains("note"),
+        message.contains("title"),
+        "the surplus column must be named: {message:?}"
+    );
+    assert!(
+        !message.contains("note"),
         "a reference-looking value must not be reported as surplus or undeclared"
     );
 }
