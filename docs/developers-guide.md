@@ -1938,8 +1938,10 @@ record to be published, zero fixture commands, and both direct readers to
 refuse once the configuration is restored. A failed probe and an interruption
 are different failures, so neither control stands in for the other. The
 driver's step timeout is the preparation's own 75-minute deadline plus the
-assertion steps' 30-minute bound, so a preparation that legitimately spends its
-deadline is not killed earlier by the checker than by the policy it validates;
+assertion steps' two-hour bound, which also covers the outer test binary build
+each first step pays for in the empty isolated root on a contended host, so a
+preparation that legitimately spends its deadline is not killed earlier by the
+checker than by the policy it validates;
 the interruption control's wait for the stand-in's `-vV` acknowledgement uses
 that same whole-step allowance, because the started preparation builds the
 outer test binary against the isolated root before reaching the key probe, and

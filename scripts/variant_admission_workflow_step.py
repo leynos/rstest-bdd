@@ -61,7 +61,13 @@ ASSERTION_EXPR = (
 )
 
 #: Bound each assertion step so a hung read fails the gate instead of the job.
-STEP_TIMEOUT_SECONDS = 1800
+#:
+#: The checker starts in an empty isolated target root, so even the first
+#: reader step pays for compiling the outer ``variant_admission`` test binary
+#: under the host's shared compile-admission queue. A two-hour bound keeps the
+#: step a hang detector on a contended host without assuming a warm outer
+#: binary; the reads themselves take seconds.
+STEP_TIMEOUT_SECONDS = 7200
 
 #: Bound the preparation step: one shared 75-minute experiment deadline, plus
 #: the outer Cargo build that starts the preparation binary and the reporting
