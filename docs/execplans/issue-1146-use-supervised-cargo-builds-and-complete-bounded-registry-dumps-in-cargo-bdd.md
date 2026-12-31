@@ -195,7 +195,19 @@ inventory below and include contingency.
       `#1156`, based on the #1145 branch head.
 - [x] (2026-12-31) M4 partial: `make typecheck` exit 0 (workspace
       `cargo check` with warnings denied and ty over the Python targets).
-- [ ] M4 remaining: `make test`, the collector-module mutation survey, the
+- [ ] (2026-12-31) `make test` attempt 1 (`/tmp/1146-gate-test.out`) compiled
+      the workspace and reached `prepare-nested-fixtures`, where
+      `cargo-bdd::cli preparation::nested_fixture_preparation` failed at the
+      nested `cargo bdd steps` 300 s wall-clock bound while its `cargo test
+      --no-run` waited behind 130–220 shared compile-admission requests (queue
+      still 67 ahead at the timeout). The same bound is the harness's
+      `CHILD_TIMEOUT`; the failure is host admission starvation (the recorded
+      baseline in the project notes), not a code regression. The fixture build
+      was warmed directly with the identical cargo invocation (4 m 38 s), after
+      which the preparation target passes (`nested_fixture_preparation` 87 s).
+      The next full `make test` run resumes on the warmed tree.
+- [ ] M4 remaining: `make test` (remaining nextest, doctest, no-default,
+      fixture and pytest legs), the collector-module mutation survey, the
       workspace 1.88 floor check, the #1115 resolver-2 feature qualification
       evidence, and review to merge.
 
@@ -270,6 +282,19 @@ before owned allocation (dump preflight measures each raw entry with
 - `process-wrap` 9.1.1 (already in the lockfile for `rstest-bdd-harness`'s
   `nested-cargo-process-tree` feature) declares `rust-version = 1.87.0`, so
   enabling the feature on `cargo-bdd`'s dependency does not raise any floor.
+- The CLI fixture preparation (`prepare-nested-fixtures`) runs
+  `cargo bdd steps`, which now bounds each nested `cargo test --no-run` at the
+  harness's 300 s deadline. On a host where the shared compile-admission queue
+  is 130–220 requests deep, the fixture's first cold build spends the whole
+  bound queued (log `/tmp/1146-gate-test.out`, retries
+  `/tmp/1146-prepare-fixtures-retry{2,3}.out`), so preparation fails before the
+  suite starts. Warming the fixture with the identical cargo invocation directly
+  (`cargo test --no-run --message-format=json --all-features
+  --package rstest-bdd-cli-fixture --test diagnostics_fixture`
+  from the fixture directory with the same target root) finished in 4 m 38 s
+  and the preparation test then passed in 87 s. This is the recorded
+  host-contention baseline for nested-Cargo tests, not a regression of the 300
+  s bound; hosted CI has no admission pool.
 
 ## Decision log
 
