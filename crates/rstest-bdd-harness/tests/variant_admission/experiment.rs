@@ -9,7 +9,11 @@
 //! every spawn capped by the shared 25-minute preparation command bound and by
 //! what is left of that budget.
 
-use std::{collections::BTreeSet, io, path::PathBuf};
+use std::{
+    collections::BTreeSet,
+    io,
+    path::{Path, PathBuf},
+};
 
 use rstest_bdd_harness::nested_cargo::{Admission, Deadline, Preparation, invalidate};
 use serde::{Deserialize, Serialize};
@@ -168,36 +172,17 @@ fn run_variants(deadline: Deadline) -> io::Result<ExperimentA> {
     let stamp_unchanged = stamp_bytes(&first)? == first_stamp;
     let first_admitted_after_sibling = admission(&first)? == Admission::Reusable;
     let second_recorded = recorded_paths(&second)?;
-    let second_hashes = metadata_hashes(&second_recorded);
-    let new_hashes: Vec<String> = second_hashes.difference(&first_hashes).cloned().collect();
-    let [second_hash] = new_hashes.as_slice() else {
-        return Err(io::Error::other(format!(
-            "the second build must add exactly one different metadata hash, got {new_hashes:?}"
-        )));
-    };
-    let leaked = first_recorded
+    let second_hash = new_second_hash(&metadata_hashes(&second_recorded), &first_hashes)?;
+    let second_added_one_hash = !first_recorded
         .iter()
         .any(|name| name.contains(second_hash.as_str()));
-    let second_added_one_hash = !leaked;
 
     let profile = profile_of(&first)?;
     evict_recorded(&profile, &first_recorded)?;
     let evicted_admission_refused = admission(&first)? == Admission::NotPrepared;
-    let evicted_missing: Vec<String> = first_recorded
-        .iter()
-        .filter(|name| !profile.join(name).exists())
-        .cloned()
-        .collect();
-    let expected_missing: Vec<String> = first_recorded
-        .iter()
-        .filter(|name| !metadata_hashes(std::slice::from_ref(name)).is_empty())
-        .cloned()
-        .collect();
-    let survivor_files = second_recorded
-        .iter()
-        .filter(|name| name.contains(second_hash.as_str()))
-        .filter(|name| profile.join(name).is_file())
-        .count();
+    let evicted_missing = missing_paths(&profile, &first_recorded);
+    let expected_missing = hashed_paths(&first_recorded);
+    let survivor_files = surviving_siblings(&profile, &second_recorded, &second_hash);
     let (refusal, nextest_refusal_callback_invoked) = nextest_refusal(&first)?;
     let nextest_refusal_kind = format!("{:?}", refusal.kind());
     let nextest_refusal_names_missing = evicted_missing
@@ -207,14 +192,12 @@ fn run_variants(deadline: Deadline) -> io::Result<ExperimentA> {
     let rebuilt = cargo_within(&first, "first-rebuild", &["build", "--offline"], deadline)?;
     let rebuild_units =
         rstest_bdd_harness::nested_cargo::count_compiling(rebuilt.stderr.as_bytes());
-    let restored_paths = first_recorded
-        .iter()
-        .all(|name| profile.join(name).is_file());
+    let restored_paths = all_paths_present(&profile, &first_recorded);
     let restored_admission = admission(&first)? == Admission::Reusable;
 
     Ok(ExperimentA {
         first_hash,
-        second_hash: second_hash.clone(),
+        second_hash,
         first_build_units,
         second_build_units,
         first_admitted,
@@ -232,6 +215,52 @@ fn run_variants(deadline: Deadline) -> io::Result<ExperimentA> {
         restored_paths,
         restored_admission,
     })
+}
+
+/// The single metadata hash the second build added beyond the first's.
+fn new_second_hash(
+    second_hashes: &BTreeSet<String>,
+    first_hashes: &BTreeSet<String>,
+) -> io::Result<String> {
+    let new_hashes: Vec<String> = second_hashes.difference(first_hashes).cloned().collect();
+    let [second_hash] = new_hashes.as_slice() else {
+        return Err(io::Error::other(format!(
+            "the second build must add exactly one different metadata hash, got {new_hashes:?}"
+        )));
+    };
+    Ok(second_hash.clone())
+}
+
+/// The recorded names that no longer exist under `profile`.
+fn missing_paths(profile: &Path, recorded: &[String]) -> Vec<String> {
+    recorded
+        .iter()
+        .filter(|name| !profile.join(name).exists())
+        .cloned()
+        .collect()
+}
+
+/// The recorded names that carry a metadata hash.
+fn hashed_paths(recorded: &[String]) -> Vec<String> {
+    recorded
+        .iter()
+        .filter(|name| !metadata_hashes(std::slice::from_ref(name)).is_empty())
+        .cloned()
+        .collect()
+}
+
+/// How many of the second variant's hashed files survived the eviction.
+fn surviving_siblings(profile: &Path, recorded: &[String], second_hash: &str) -> usize {
+    recorded
+        .iter()
+        .filter(|name| name.contains(second_hash))
+        .filter(|name| profile.join(name).is_file())
+        .count()
+}
+
+/// Whether every recorded name exists under `profile`.
+fn all_paths_present(profile: &Path, recorded: &[String]) -> bool {
+    recorded.iter().all(|name| profile.join(name).is_file())
 }
 
 /// Run the clean-and-rebuild control and observe what Cargo did.

@@ -158,8 +158,54 @@ def expect_preparation_commands(
         msg = f"the preparation step failed:\n{combined}"
         raise StepFailureError(msg)
     added, _ = _reports_since(target_dir, reports_before)
+    _require_preparation_shape(added)
+    return reports_before + len(added)
+
+
+def _require_preparation_shape(added: list[CommandReport]) -> None:
+    """Require *added* reports to hold the preparation's fixture commands.
+
+    The shared-profile experiment contributes preparation builds and a direct
+    ``first-rebuild``; the clean control contributes a preparation build, one
+    ``cargo clean -p`` and a direct ``control-rebuild``; the stamp refresh adds
+    one more preparation build. Both deliberate rebuilds must report compiling
+    units.
+
+    Raises
+    ------
+    StepFailureError
+        If any required command is missing or carries the wrong count.
+    """
     builds = fixture_builds(added)
     cleans = fixture_cleans(added)
+    _require_minimum_builds(builds, added)
+    _require_single_clean(cleans, added)
+    compiling_steps = [report.step for report in builds if report.compiling > 0]
+    rebuild_descriptions = {
+        "first-rebuild": (
+            "the shared-profile experiment must rebuild the evicted variant "
+            "and compile units"
+        ),
+        "control-rebuild": (
+            "the clean control must rebuild after `cargo clean -p` and compile units"
+        ),
+    }
+    for step, description in rebuild_descriptions.items():
+        if step not in compiling_steps:
+            msg = f"{description}; compiling steps were {compiling_steps}"
+            raise StepFailureError(msg)
+    if not any(report.step.startswith("prepare-") for report in builds):
+        msg = (
+            "the preparation must record its preparation builds through the "
+            f"fixture helper; steps were {[r.step for r in builds]}"
+        )
+        raise StepFailureError(msg)
+
+
+def _require_minimum_builds(
+    builds: list[CommandReport], added: list[CommandReport]
+) -> None:
+    """Require at least five fixture builds among *added* reports."""
     minimum_builds = 5
     if len(builds) < minimum_builds:
         msg = (
@@ -167,32 +213,18 @@ def expect_preparation_commands(
             f"expected at least five: {added}"
         )
         raise StepFailureError(msg)
+
+
+def _require_single_clean(
+    cleans: list[CommandReport], added: list[CommandReport]
+) -> None:
+    """Require exactly one ``cargo clean -p`` among *added* reports."""
     if len(cleans) != 1:
         msg = (
             f"the preparation must run exactly one `cargo clean -p`, got "
             f"{len(cleans)}: {added}"
         )
         raise StepFailureError(msg)
-    compiling_steps = [report.step for report in builds if report.compiling > 0]
-    if "first-rebuild" not in compiling_steps:
-        msg = (
-            "the shared-profile experiment must rebuild the evicted variant "
-            f"and compile units; compiling steps were {compiling_steps}"
-        )
-        raise StepFailureError(msg)
-    if "control-rebuild" not in compiling_steps:
-        msg = (
-            "the clean control must rebuild after `cargo clean -p` and "
-            f"compile units; compiling steps were {compiling_steps}"
-        )
-        raise StepFailureError(msg)
-    if not any(report.step.startswith("prepare-") for report in builds):
-        msg = (
-            "the preparation must record its preparation builds through the "
-            f"fixture helper; steps were {[r.step for r in builds]}"
-        )
-        raise StepFailureError(msg)
-    return reports_before + len(added)
 
 
 def expect_assertion_pass_without_commands(
