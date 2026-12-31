@@ -328,6 +328,44 @@ reports EOF when all write ends close; `serde_json` and `cargo_metadata` decode
 their documented formats; #1145's completeness predicate is the only authority
 on stream completion.
 
+### Evidence recorded so far
+
+- **Kani (bounded) on `Admission::admit`** — `kani
+  crates/cargo-bdd/src/registry/admission_kani.rs --harness
+  admission_sequence_matches_model --output-format terse` and `--harness
+  overflowing_counter_is_refused`: both SUCCESSFUL (0 failed; 2 of 2 `cover!`
+  goals satisfied in the sequence harness), run on the rebased tree at
+  `a029e7feb` and again after the limits change. This establishes, within the
+  stated bounds (≤3 dumps, ≤2 entries per array, ≤4 bytes per dump, limits
+  ≤12), that a refusal leaves the accepted totals unchanged, an acceptance
+  matches the model, and overflow is refused. Order of decoded entries is not
+  claimed by Kani; it is covered by the proptest below.
+- **proptest** — `admission_agrees_with_the_oracle` and
+  `overflowing_addition_is_refused` (`registry/admission_tests.rs`);
+  `aggregate_admission_matches_the_full_decode_oracle`
+  (`registry/collector/aggregate_tests.rs`, drives the shipped
+  `Collector::admit`, compares acceptance, aggregate totals, ordered
+  concatenation and refusal atomicity with an independent
+  `serde_json::Value` full-decode oracle); `preflight_agrees_with_the_full_decode_oracle`,
+  `the_record_limit_is_inclusive`, and
+  `trailing_byte_after_a_complete_document_is_refused`
+  (`registry/decode_tests.rs`).
+- **Unit/boundary tests** — 41 `registry` tests pass on the rebased tree,
+  including the fake-Cargo suite (`collector/boundary_tests.rs`) covering
+  metadata failure modes, full pipes, malformed and oversized build messages,
+  cap-refused complete-looking dumps, unsupported-flag skip only on a complete
+  invocation, descendant-held build and dump pipes, aggregate budget refusal,
+  and timeout; plus `registry/limits/tests.rs` pinning the limit constants.
+- **Real fixture evidence (native, not bounded proof)** — the minimal fixture
+  was built with the pinned nightly and its two test binaries exercised
+  directly to record the measured sizes in the table above.
+- **Floors** — `cargo +1.89.0 check --locked -p cargo-bdd --bins` passed with
+  stable `RUSTFLAGS`; the workspace 1.88 check is re-run after the mutation
+  survey (see Progress).
+- **Outstanding** — mutation survey of `registry/` (in progress at this
+  writing); full `make check-fmt`, `make lint`, `make typecheck`, `make test`
+  gates; pull request and review.
+
 ## Outcomes & retrospective
 
-Pending.
+Pending completion of the mutation survey, full gate run, and pull request.
