@@ -23,8 +23,6 @@ struct Definition {
     library: usize,
     /// Whether the keyword matches the scenario step.
     keyword_matches: bool,
-    /// Whether the library is selected by the scenario scope.
-    in_scope: bool,
     /// Rank facts supplied by the adapter.
     rank: CandidateRank,
     /// Whether the definition matches the step text.
@@ -69,11 +67,10 @@ fn definition_strategy() -> impl Strategy<Value = Definition> {
         any::<bool>(),
     )
         .prop_map(
-            |(id, library, keyword_matches, in_scope, facts, matches)| Definition {
+            |(id, library, keyword_matches, _in_scope, facts, matches)| Definition {
                 id,
                 library,
                 keyword_matches,
-                in_scope,
                 rank: if facts.is_exact {
                     CandidateRank::exact(SpecificityScore {
                         literal_chars: facts.literals,
@@ -227,7 +224,6 @@ proptest! {
             id: new_id,
             library: selected_library,
             keyword_matches: false,
-            in_scope: true,
             rank: CandidateRank::exact(SpecificityScore {
                 literal_chars: 99,
                 placeholder_count: 0,
@@ -241,7 +237,6 @@ proptest! {
             id: new_id + 1,
             library: selected_library,
             keyword_matches: true,
-            in_scope: true,
             rank: CandidateRank::regex(SpecificityScore {
                 literal_chars: 0,
                 placeholder_count: 100,

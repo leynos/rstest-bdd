@@ -15,7 +15,7 @@ use crate_id::current_crate_id;
 use messages::{format_ambiguous_step_error, format_missing_step_error};
 #[cfg(test)]
 pub(crate) use registration::register_step_for_crate;
-use registration::{CrateDefs, REGISTERED, candidate_rank, get_step_span, resolve_pattern_matches};
+use registration::{CrateDefs, REGISTERED, get_step_span, resolve_pattern_matches};
 pub(crate) use registration::{register_step, register_step_in_library};
 use rstest_bdd_patterns::{CandidateResolution, MutexExt};
 pub(crate) use scoped::validate_steps_exist_in_scope;
@@ -48,7 +48,9 @@ fn validate_single_step(
     let eligible: Vec<&'static MacroPattern> = patterns
         .iter()
         .copied()
-        .filter(|pattern| pattern.matches(span, step.text.as_str()))
+        .filter(|pattern| {
+            pattern.as_str() == step.text.as_str() || pattern.matches(span, step.text.as_str())
+        })
         .collect();
     match resolve_pattern_matches_for_step(step, &eligible) {
         CandidateResolution::Missing => {

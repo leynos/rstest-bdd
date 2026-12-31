@@ -102,10 +102,11 @@ impl CrateDefs {
             })
             .flat_map(|(_, definitions)| definitions)
             .filter(|definition| {
-                definition
-                    .pattern
-                    .regex(get_step_span(step))
-                    .is_match(&step.text)
+                definition.pattern.as_str() == step.text.as_str()
+                    || definition
+                        .pattern
+                        .regex(get_step_span(step))
+                        .is_match(&step.text)
             })
             .collect()
     }
