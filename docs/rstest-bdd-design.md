@@ -867,17 +867,18 @@ The ranking decision itself is one pure operation in `rstest-bdd-patterns`:
 `resolve_candidates(&[CandidateRank]) -> CandidateResolution` in
 `crates/rstest-bdd-patterns/src/resolution.rs`, backed by
 `SpecificityScore::cmp_score` in `score.rs`. `CandidateRank` keeps identity
-(caller row) separate from rank (`is_exact` plus `SpecificityScore`).
-Adapters own eligibility (keyword, closed scope, pattern matching) and build
-the rank rows; the operation returns `Missing`, `Unique(index)` or
-`Tied(indices)` and never inspects names, libraries or regexes. The runtime
-selector (`registry/selection.rs`), scoped and unscoped compile-time
-validation (`rstest-bdd-macros/src/validation/steps/`), and language-server
-attachment diagnostics (`handlers/diagnostics/table_docstring.rs`) all consume
-that operation. Compile-time and editor selection also treat raw exact pattern
-text as eligible when its compiled regex does not match the same text, matching
-the runtime. The complete-versus-partial registry contract and compatibility
-notes live in [the step candidate resolution decision table](step-resolution-decision-table.md).
+(caller row) separate from rank (`is_exact` plus `SpecificityScore`). Adapters
+own eligibility (keyword, closed scope, pattern matching) and build the rank
+rows; the operation returns `Missing`, `Unique(index)` or `Tied(indices)` and
+never inspects names, libraries or regexes. The runtime selector
+(`registry/selection.rs`), scoped and unscoped compile-time validation
+(`rstest-bdd-macros/src/validation/steps/`), and language-server attachment
+diagnostics (`handlers/diagnostics/table_docstring.rs`) all consume that
+operation. Compile-time and editor selection also treat raw exact pattern text
+as eligible when its compiled regex does not match the same text, matching the
+runtime. The complete-versus-partial registry contract and compatibility notes
+live in
+[the step candidate resolution decision table](step-resolution-decision-table.md).
 The fold is verified with Verus under `verus/step_resolution/` and by
 `proptest` cases against an independent oracle.
 
@@ -4137,12 +4138,12 @@ construct a `ResolvedStep`, so execution can inspect the match before deciding
 to record it. Execution marks the step itself at its command boundary.
 
 `resolve_matches` in `selection.rs` builds one `CandidateRank` per matched
-definition identity and delegates winner, tie and absence outcomes to the
-shared `resolve_candidates` operation. Tied candidates retain every identity
-and are sorted `(library, pattern, file, line)` before `StepLookupError` is
-built, so the ambiguity message is stable regardless of registration or scope
-order. The lookup remains pure; usage marking stays at `ResolvedStep::new` and
-the execution boundary.
+definition identity and delegates winner, tie and absence outcomes to the shared
+`resolve_candidates` operation. Tied candidates retain every identity and are
+sorted `(library, pattern, file, line)` before `StepLookupError` is built, so
+the ambiguity message is stable regardless of registration or scope order. The
+lookup remains pure; usage marking stays at `ResolvedStep::new` and the
+execution boundary.
 
 The ownership boundary and permitted call sites are recorded in the developer's
 guide under "Registry lookup and usage-marking invariants", and the decision is
