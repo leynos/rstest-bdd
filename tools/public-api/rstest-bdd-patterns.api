@@ -570,6 +570,47 @@ pub fn rstest_bdd_patterns::source::normalized_len(usize, bool) -> core::option:
 pub fn rstest_bdd_patterns::source::read_feature_source<R: alloc::io::read::Read>(&mut R, rstest_bdd_patterns::source::SourceLimits) -> core::result::Result<alloc::string::String, rstest_bdd_patterns::source::AdmissionError>
 pub fn rstest_bdd_patterns::source::read_source_with<R: alloc::io::read::Read>(&mut R, rstest_bdd_patterns::source::SourceLimits, rstest_bdd_patterns::source::LineFeedPolicy) -> core::result::Result<alloc::string::String, rstest_bdd_patterns::source::AdmissionError>
 pub fn rstest_bdd_patterns::source::read_transition(usize, rstest_bdd_patterns::source::ReadEvent, usize) -> rstest_bdd_patterns::source::ReaderState
+pub enum rstest_bdd_patterns::CandidateResolution
+pub rstest_bdd_patterns::CandidateResolution::Missing
+pub rstest_bdd_patterns::CandidateResolution::Tied(alloc::vec::Vec<usize>)
+pub rstest_bdd_patterns::CandidateResolution::Unique(usize)
+impl core::clone::Clone for rstest_bdd_patterns::CandidateResolution
+pub fn rstest_bdd_patterns::CandidateResolution::clone(&self) -> rstest_bdd_patterns::CandidateResolution
+impl core::cmp::Eq for rstest_bdd_patterns::CandidateResolution
+impl core::cmp::PartialEq for rstest_bdd_patterns::CandidateResolution
+pub fn rstest_bdd_patterns::CandidateResolution::eq(&self, &rstest_bdd_patterns::CandidateResolution) -> bool
+impl core::fmt::Debug for rstest_bdd_patterns::CandidateResolution
+pub fn rstest_bdd_patterns::CandidateResolution::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for rstest_bdd_patterns::CandidateResolution
+impl core::marker::Freeze for rstest_bdd_patterns::CandidateResolution
+impl core::marker::Send for rstest_bdd_patterns::CandidateResolution
+impl core::marker::Sync for rstest_bdd_patterns::CandidateResolution
+impl core::marker::Unpin for rstest_bdd_patterns::CandidateResolution
+impl core::marker::UnsafeUnpin for rstest_bdd_patterns::CandidateResolution
+impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_patterns::CandidateResolution
+impl core::panic::unwind_safe::UnwindSafe for rstest_bdd_patterns::CandidateResolution
+impl<T, U> core::convert::Into<U> for rstest_bdd_patterns::CandidateResolution where U: core::convert::From<T>
+pub fn rstest_bdd_patterns::CandidateResolution::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_patterns::CandidateResolution where U: core::convert::Into<T>
+pub type rstest_bdd_patterns::CandidateResolution::Error = core::convert::Infallible
+pub fn rstest_bdd_patterns::CandidateResolution::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_patterns::CandidateResolution where U: core::convert::TryFrom<T>
+pub type rstest_bdd_patterns::CandidateResolution::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_patterns::CandidateResolution::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd_patterns::CandidateResolution where T: core::clone::Clone
+pub type rstest_bdd_patterns::CandidateResolution::Owned = T
+pub fn rstest_bdd_patterns::CandidateResolution::clone_into(&self, &mut T)
+pub fn rstest_bdd_patterns::CandidateResolution::to_owned(&self) -> T
+impl<T> core::any::Any for rstest_bdd_patterns::CandidateResolution where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_patterns::CandidateResolution::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_patterns::CandidateResolution where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::CandidateResolution::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_patterns::CandidateResolution where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::CandidateResolution::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd_patterns::CandidateResolution where T: core::clone::Clone
+pub unsafe fn rstest_bdd_patterns::CandidateResolution::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd_patterns::CandidateResolution
+pub fn rstest_bdd_patterns::CandidateResolution::from(T) -> T
 pub enum rstest_bdd_patterns::PatternError
 pub rstest_bdd_patterns::PatternError::Placeholder(rstest_bdd_patterns::PlaceholderErrorInfo)
 pub rstest_bdd_patterns::PatternError::Regex(regex::error::Error)
@@ -665,6 +706,51 @@ impl<T> core::clone::CloneToUninit for rstest_bdd_patterns::StepKeyword where T:
 pub unsafe fn rstest_bdd_patterns::StepKeyword::clone_to_uninit(&self, *mut u8)
 impl<T> core::convert::From<T> for rstest_bdd_patterns::StepKeyword
 pub fn rstest_bdd_patterns::StepKeyword::from(T) -> T
+pub struct rstest_bdd_patterns::CandidateRank
+pub rstest_bdd_patterns::CandidateRank::is_exact: bool
+pub rstest_bdd_patterns::CandidateRank::score: rstest_bdd_patterns::SpecificityScore
+impl rstest_bdd_patterns::CandidateRank
+pub fn rstest_bdd_patterns::CandidateRank::cmp_rank(&self, &Self) -> core::cmp::Ordering
+pub const fn rstest_bdd_patterns::CandidateRank::exact(rstest_bdd_patterns::SpecificityScore) -> Self
+pub const fn rstest_bdd_patterns::CandidateRank::regex(rstest_bdd_patterns::SpecificityScore) -> Self
+impl core::clone::Clone for rstest_bdd_patterns::CandidateRank
+pub fn rstest_bdd_patterns::CandidateRank::clone(&self) -> rstest_bdd_patterns::CandidateRank
+impl core::cmp::Eq for rstest_bdd_patterns::CandidateRank
+impl core::cmp::PartialEq for rstest_bdd_patterns::CandidateRank
+pub fn rstest_bdd_patterns::CandidateRank::eq(&self, &rstest_bdd_patterns::CandidateRank) -> bool
+impl core::fmt::Debug for rstest_bdd_patterns::CandidateRank
+pub fn rstest_bdd_patterns::CandidateRank::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for rstest_bdd_patterns::CandidateRank
+impl core::marker::StructuralPartialEq for rstest_bdd_patterns::CandidateRank
+impl core::marker::Freeze for rstest_bdd_patterns::CandidateRank
+impl core::marker::Send for rstest_bdd_patterns::CandidateRank
+impl core::marker::Sync for rstest_bdd_patterns::CandidateRank
+impl core::marker::Unpin for rstest_bdd_patterns::CandidateRank
+impl core::marker::UnsafeUnpin for rstest_bdd_patterns::CandidateRank
+impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_patterns::CandidateRank
+impl core::panic::unwind_safe::UnwindSafe for rstest_bdd_patterns::CandidateRank
+impl<T, U> core::convert::Into<U> for rstest_bdd_patterns::CandidateRank where U: core::convert::From<T>
+pub fn rstest_bdd_patterns::CandidateRank::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_patterns::CandidateRank where U: core::convert::Into<T>
+pub type rstest_bdd_patterns::CandidateRank::Error = core::convert::Infallible
+pub fn rstest_bdd_patterns::CandidateRank::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_patterns::CandidateRank where U: core::convert::TryFrom<T>
+pub type rstest_bdd_patterns::CandidateRank::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_patterns::CandidateRank::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd_patterns::CandidateRank where T: core::clone::Clone
+pub type rstest_bdd_patterns::CandidateRank::Owned = T
+pub fn rstest_bdd_patterns::CandidateRank::clone_into(&self, &mut T)
+pub fn rstest_bdd_patterns::CandidateRank::to_owned(&self) -> T
+impl<T> core::any::Any for rstest_bdd_patterns::CandidateRank where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_patterns::CandidateRank::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_patterns::CandidateRank where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::CandidateRank::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_patterns::CandidateRank where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::CandidateRank::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd_patterns::CandidateRank where T: core::clone::Clone
+pub unsafe fn rstest_bdd_patterns::CandidateRank::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd_patterns::CandidateRank
+pub fn rstest_bdd_patterns::CandidateRank::from(T) -> T
 pub struct rstest_bdd_patterns::OutlinePlaceholder
 pub rstest_bdd_patterns::OutlinePlaceholder::header_index: usize
 pub rstest_bdd_patterns::OutlinePlaceholder::range: core::ops::range::Range<usize>
@@ -752,67 +838,13 @@ impl<T> core::clone::CloneToUninit for rstest_bdd_patterns::PlaceholderErrorInfo
 pub unsafe fn rstest_bdd_patterns::PlaceholderErrorInfo::clone_to_uninit(&self, *mut u8)
 impl<T> core::convert::From<T> for rstest_bdd_patterns::PlaceholderErrorInfo
 pub fn rstest_bdd_patterns::PlaceholderErrorInfo::from(T) -> T
-pub struct rstest_bdd_patterns::CandidateRank
-pub rstest_bdd_patterns::CandidateRank::is_exact: bool
-pub rstest_bdd_patterns::CandidateRank::score: rstest_bdd_patterns::SpecificityScore
-impl rstest_bdd_patterns::CandidateRank
-pub fn rstest_bdd_patterns::CandidateRank::cmp_rank(&self, &Self) -> core::cmp::Ordering
-pub fn rstest_bdd_patterns::CandidateRank::exact(rstest_bdd_patterns::SpecificityScore) -> Self
-pub fn rstest_bdd_patterns::CandidateRank::regex(rstest_bdd_patterns::SpecificityScore) -> Self
-impl core::clone::Clone for rstest_bdd_patterns::CandidateRank
-pub fn rstest_bdd_patterns::CandidateRank::clone(&self) -> rstest_bdd_patterns::CandidateRank
-impl core::cmp::Eq for rstest_bdd_patterns::CandidateRank
-impl core::cmp::PartialEq for rstest_bdd_patterns::CandidateRank
-pub fn rstest_bdd_patterns::CandidateRank::eq(&self, &rstest_bdd_patterns::CandidateRank) -> bool
-impl core::fmt::Debug for rstest_bdd_patterns::CandidateRank
-pub fn rstest_bdd_patterns::CandidateRank::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::marker::Freeze for rstest_bdd_patterns::CandidateRank
-impl core::marker::Send for rstest_bdd_patterns::CandidateRank
-impl core::marker::Sync for rstest_bdd_patterns::CandidateRank
-impl core::marker::Unpin for rstest_bdd_patterns::CandidateRank
-impl core::marker::UnsafeUnpin for rstest_bdd_patterns::CandidateRank
-impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_patterns::CandidateRank
-impl core::panic::unwind_safe::UnwindSafe for rstest_bdd_patterns::CandidateRank
-impl<T, U> core::convert::Into<U> for rstest_bdd_patterns::CandidateRank where U: core::convert::From<T>
-pub fn rstest_bdd_patterns::CandidateRank::into(self) -> U
-impl<T, U> core::convert::TryFrom<U> for rstest_bdd_patterns::CandidateRank where U: core::convert::Into<T>
-pub type rstest_bdd_patterns::CandidateRank::Error = core::convert::Infallible
-pub fn rstest_bdd_patterns::CandidateRank::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
-impl<T, U> core::convert::TryInto<U> for rstest_bdd_patterns::CandidateRank where U: core::convert::TryInto<T>
-pub type rstest_bdd_patterns::CandidateRank::Error = <U as core::convert::TryInto<T>>::Error
-pub fn rstest_bdd_patterns::CandidateRank::try_into(self) -> core::result::Result<U, <U as core::convert::TryInto<T>>::Error>
-pub enum rstest_bdd_patterns::CandidateResolution
-pub rstest_bdd_patterns::CandidateResolution::Missing
-pub rstest_bdd_patterns::CandidateResolution::Tied(alloc::vec::Vec<usize>)
-pub rstest_bdd_patterns::CandidateResolution::Unique(usize)
-impl core::clone::Clone for rstest_bdd_patterns::CandidateResolution
-pub fn rstest_bdd_patterns::CandidateResolution::clone(&self) -> rstest_bdd_patterns::CandidateResolution
-impl core::cmp::Eq for rstest_bdd_patterns::CandidateResolution
-impl core::cmp::PartialEq for rstest_bdd_patterns::CandidateResolution
-pub fn rstest_bdd_patterns::CandidateResolution::eq(&self, &rstest_bdd_patterns::CandidateResolution) -> bool
-impl core::fmt::Debug for rstest_bdd_patterns::CandidateResolution
-pub fn rstest_bdd_patterns::CandidateResolution::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::marker::Freeze for rstest_bdd_patterns::CandidateResolution
-impl core::marker::Send for rstest_bdd_patterns::CandidateResolution
-impl core::marker::Sync for rstest_bdd_patterns::CandidateResolution
-impl core::marker::Unpin for rstest_bdd_patterns::CandidateResolution
-impl core::marker::UnsafeUnpin for rstest_bdd_patterns::CandidateResolution
-impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_patterns::CandidateResolution
-impl core::panic::unwind_safe::UnwindSafe for rstest_bdd_patterns::CandidateResolution
-impl<T, U> core::convert::Into<U> for rstest_bdd_patterns::CandidateResolution where U: core::convert::From<T>
-pub fn rstest_bdd_patterns::CandidateResolution::into(self) -> U
-impl<T, U> core::convert::TryFrom<U> for rstest_bdd_patterns::CandidateResolution where U: core::convert::Into<T>
-pub type rstest_bdd_patterns::CandidateResolution::Error = core::convert::Infallible
-pub fn rstest_bdd_patterns::CandidateResolution::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
-impl<T, U> core::convert::TryInto<U> for rstest_bdd_patterns::CandidateResolution where U: core::convert::TryInto<T>
-pub type rstest_bdd_patterns::CandidateResolution::Error = <U as core::convert::TryInto<T>>::Error
-pub fn rstest_bdd_patterns::CandidateResolution::try_into(self) -> core::result::Result<U, <U as core::convert::TryInto<T>>::Error>
 pub struct rstest_bdd_patterns::SpecificityScore
 pub rstest_bdd_patterns::SpecificityScore::literal_chars: usize
 pub rstest_bdd_patterns::SpecificityScore::placeholder_count: usize
 pub rstest_bdd_patterns::SpecificityScore::typed_placeholder_count: usize
 impl rstest_bdd_patterns::SpecificityScore
 pub fn rstest_bdd_patterns::SpecificityScore::calculate(&str) -> core::result::Result<Self, rstest_bdd_patterns::PatternError>
+impl rstest_bdd_patterns::SpecificityScore
 pub fn rstest_bdd_patterns::SpecificityScore::cmp_score(&self, &Self) -> core::cmp::Ordering
 impl core::clone::Clone for rstest_bdd_patterns::SpecificityScore
 pub fn rstest_bdd_patterns::SpecificityScore::clone(&self) -> rstest_bdd_patterns::SpecificityScore
@@ -858,7 +890,6 @@ impl<T> core::clone::CloneToUninit for rstest_bdd_patterns::SpecificityScore whe
 pub unsafe fn rstest_bdd_patterns::SpecificityScore::clone_to_uninit(&self, *mut u8)
 impl<T> core::convert::From<T> for rstest_bdd_patterns::SpecificityScore
 pub fn rstest_bdd_patterns::SpecificityScore::from(T) -> T
-pub fn rstest_bdd_patterns::resolve_candidates(rows: &[rstest_bdd_patterns::CandidateRank]) -> rstest_bdd_patterns::CandidateResolution
 pub struct rstest_bdd_patterns::StepKeywordParseError(pub alloc::string::String)
 impl core::clone::Clone for rstest_bdd_patterns::StepKeywordParseError
 pub fn rstest_bdd_patterns::StepKeywordParseError::clone(&self) -> rstest_bdd_patterns::StepKeywordParseError
@@ -963,4 +994,5 @@ pub fn rstest_bdd_patterns::find_outline_placeholders<H: core::convert::AsRef<st
 pub fn rstest_bdd_patterns::get_type_pattern(core::option::Option<&str>) -> &'static str
 pub fn rstest_bdd_patterns::recover_poison<T>(std::sync::poison::LockResult<T>) -> T
 pub fn rstest_bdd_patterns::requires_quote_stripping(core::option::Option<&str>) -> bool
+pub fn rstest_bdd_patterns::resolve_candidates(&[rstest_bdd_patterns::CandidateRank]) -> rstest_bdd_patterns::CandidateResolution
 pub fn rstest_bdd_patterns::resolve_step_type(&str, gherkin::StepType, &mut core::option::Option<gherkin::StepType>) -> gherkin::StepType
