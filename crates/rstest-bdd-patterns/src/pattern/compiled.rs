@@ -157,9 +157,13 @@ mod tests {
             vec!["x", "y"]
         );
         let occurrences = compiled.occurrences();
-        assert_eq!(occurrences[0].name, "x");
-        assert_eq!(occurrences[1].hint.as_deref(), Some("string"));
-        assert_eq!(occurrences[2].hint.as_deref(), Some("u32"));
+        assert_eq!(
+            occurrences
+                .iter()
+                .map(|occurrence| (occurrence.name.as_str(), occurrence.hint.as_deref()))
+                .collect::<Vec<_>>(),
+            vec![("x", None), ("y", Some("string")), ("x", Some("u32"))]
+        );
     }
 
     #[test]

@@ -86,6 +86,13 @@ enum HintScan {
 
 /// Return whether `byte` may continue a placeholder name.
 #[cfg(not(verus_keep_ghost))]
+// vstd gives no specification to the `is_ascii_*` helpers Clippy suggests, so
+// the explicit ranges are kept and mirrored statement for statement in the
+// Verus twin.
+#[expect(
+    clippy::manual_is_ascii_check,
+    reason = "explicit ranges mirror the Verus twin, which vstd cannot check"
+)]
 fn is_name_byte(byte: u8) -> bool {
     (b'A'..=b'Z').contains(&byte)
         || (b'a'..=b'z').contains(&byte)
@@ -107,7 +114,7 @@ fn is_ascii_whitespace(byte: u8) -> bool {
 #[cfg(not(verus_keep_ghost))]
 pub(crate) fn scan_name(bytes: &[u8], start: usize) -> usize {
     let mut index = start.saturating_add(1);
-    while index < bytes.len() && is_name_byte(bytes[index]) {
+    while index < bytes.len() && is_name_byte(bytes.get(index).copied().unwrap_or_default()) {
         index += 1;
     }
     index
@@ -117,7 +124,9 @@ pub(crate) fn scan_name(bytes: &[u8], start: usize) -> usize {
 #[cfg(not(verus_keep_ghost))]
 pub(crate) fn skip_whitespace(bytes: &[u8], index: usize) -> usize {
     let mut cursor = index;
-    while cursor < bytes.len() && is_ascii_whitespace(bytes[cursor]) {
+    while cursor < bytes.len()
+        && is_ascii_whitespace(bytes.get(cursor).copied().unwrap_or_default())
+    {
         cursor += 1;
     }
     cursor
@@ -129,7 +138,7 @@ fn scan_hint(bytes: &[u8], colon: usize) -> HintScan {
     let hint_start = colon.saturating_add(1);
     let mut cursor = hint_start;
     while cursor < bytes.len() {
-        let byte = bytes[cursor];
+        let byte = bytes.get(cursor).copied().unwrap_or_default();
         if byte == CLOSE_BRACE {
             return HintScan::Closed {
                 start: hint_start,
@@ -142,7 +151,7 @@ fn scan_hint(bytes: &[u8], colon: usize) -> HintScan {
         if byte == BACKSLASH
             && matches!(
                 bytes.get(cursor.saturating_add(1)),
-                Some(&OPEN_BRACE) | Some(&CLOSE_BRACE)
+                Some(&OPEN_BRACE | &CLOSE_BRACE)
             )
         {
             return HintScan::Invalid { at: cursor };
@@ -158,7 +167,7 @@ fn scan_balanced_body(bytes: &[u8], start: usize) -> PlaceholderScan {
     let mut cursor = start;
     let mut depth: usize = 0;
     while cursor < bytes.len() {
-        let byte = bytes[cursor];
+        let byte = bytes.get(cursor).copied().unwrap_or_default();
         if byte == OPEN_BRACE {
             depth = depth.saturating_add(1);
         } else if byte == CLOSE_BRACE {
@@ -213,7 +222,7 @@ pub(crate) fn placeholder_indices(flags: &[bool]) -> Vec<usize> {
     let mut indices: Vec<usize> = Vec::new();
     let mut index: usize = 0;
     while index < flags.len() {
-        if flags[index] {
+        if flags.get(index).copied().unwrap_or_default() {
             indices.push(index);
         }
         index += 1;

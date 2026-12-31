@@ -27,7 +27,7 @@ pub fn placeholder_indices(flags: &[bool]) -> (result: Vec<usize>)
         decreases flags.len() - index,
     )]
     while index < flags.len() {
-        if flags[index] {
+        if flags.get(index).copied().unwrap_or_default() {
             proof! {
                 assert(flags@[index as int]);
                 crate::kernel_lemmas::lemma_indices_ref_step(flags@, index as int);

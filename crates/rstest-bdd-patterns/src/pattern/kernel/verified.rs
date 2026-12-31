@@ -126,7 +126,7 @@ pub fn scan_name(bytes: &[u8], start: usize) -> (result: usize)
             crate::spec::braces_absent(bytes@, start as int, index as int),
         decreases bytes.len() - index,
     )]
-    while index < bytes.len() && is_name_byte(bytes[index]) {
+    while index < bytes.len() && is_name_byte(bytes.get(index).copied().unwrap_or_default()) {
         proof! {
             assert((index as int) < (bytes@.len() as int));
             assert(index < usize::MAX);
@@ -157,7 +157,8 @@ pub fn skip_whitespace(bytes: &[u8], index: usize) -> (result: usize)
             crate::spec::skip_ws_prefix(bytes@, index as int, cursor as int),
         decreases bytes.len() - cursor,
     )]
-    while cursor < bytes.len() && is_ascii_whitespace(bytes[cursor]) {
+    while cursor < bytes.len() && is_ascii_whitespace(bytes.get(cursor).copied().unwrap_or_default())
+    {
         proof! {
             assert((cursor as int) < (bytes@.len() as int));
             assert(cursor < usize::MAX);
@@ -198,7 +199,7 @@ pub fn scan_hint(bytes: &[u8], colon: usize) -> (result: HintScan)
         decreases bytes.len() - cursor,
     )]
     while cursor < bytes.len() {
-        let byte = bytes[cursor];
+        let byte = bytes.get(cursor).copied().unwrap_or_default();
         proof! {
             assert(bytes@[cursor as int] == byte);
         }
@@ -217,7 +218,7 @@ pub fn scan_hint(bytes: &[u8], colon: usize) -> (result: HintScan)
         if byte == BACKSLASH
             && matches!(
                 bytes.get(cursor.saturating_add(1)),
-                Some(&OPEN_BRACE) | Some(&CLOSE_BRACE)
+                Some(&OPEN_BRACE | &CLOSE_BRACE)
             )
         {
             proof! {
@@ -263,7 +264,7 @@ pub fn scan_balanced_body(bytes: &[u8], start: usize) -> (result: PlaceholderSca
         decreases bytes.len() - cursor,
     )]
     while cursor < bytes.len() {
-        let byte = bytes[cursor];
+        let byte = bytes.get(cursor).copied().unwrap_or_default();
         proof! {
             assert((cursor as int) < (bytes@.len() as int));
             assert(cursor < usize::MAX);

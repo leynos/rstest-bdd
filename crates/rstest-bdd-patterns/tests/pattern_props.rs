@@ -8,6 +8,8 @@
 //! `lex_pattern` must agree with that model. Captures are checked through the
 //! real `regex` engine against the ordered occurrence model.
 
+use std::fmt::Write as _;
+
 use proptest::prelude::*;
 use rstest_bdd_patterns::{CompiledPattern, PatternError, get_type_pattern};
 
@@ -96,7 +98,7 @@ fn segment() -> impl Strategy<Value = Segment> {
         (prop_oneof![Just('{'), Just('}')]).prop_map(Segment::DoubledBrace),
         (any::<bool>(), "[0-9 .-]{0,4}").prop_map(|(open, text)| Segment::StrayRegion {
             open,
-            text: text.to_owned(),
+            text: text.clone(),
         }),
         (prop_oneof![Just('{'), Just('}')]).prop_map(Segment::UnmatchedBrace),
     ]
@@ -355,7 +357,7 @@ proptest! {
             if index < names.len() {
                 text.push_str(literal);
                 text.push(' ');
-                text.push_str(&format!("v{value_index}"));
+                let _ = write!(text, "v{value_index}");
                 value_index += 1;
             }
         }
