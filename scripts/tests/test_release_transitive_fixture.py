@@ -49,11 +49,11 @@ def _crate_dir(vendor: Path, name: str, version: str, rust_version: str) -> None
     (crate / "src" / "lib.rs").write_text(
         f'pub const VERSION: &str = "{version}";\n', encoding="utf-8"
     )
+    # Hash the bytes Cargo reads; Windows text-mode newline translation
+    # would otherwise make the recorded checksum differ from the file on disk.
     files = {
-        "Cargo.toml": hashlib.sha256(manifest.encode()).hexdigest(),
-        "src/lib.rs": hashlib.sha256(
-            (crate / "src" / "lib.rs").read_bytes()
-        ).hexdigest(),
+        name: hashlib.sha256((crate / name).read_bytes()).hexdigest()
+        for name in ("Cargo.toml", "src/lib.rs")
     }
     (crate / ".cargo-checksum.json").write_text(
         json.dumps({"files": files, "package": None}), encoding="utf-8"
@@ -246,7 +246,10 @@ def test_resolve_helper_returns_error_on_unresolvable_requirement(
 
 def test_run_command_reports_nonzero_exit(tmp_path: Path) -> None:
     """The Cuprum wrapper reports a failing command's exit status, not a raise."""
-    outcome = run_command(["/bin/sh", "-c", "exit 3"], cwd=tmp_path, timeout=30)
+    # ``cmd /c`` on Windows and ``sh -c`` elsewhere both exit with the status
+    # their argument names, so the test runs without a POSIX shell on Windows.
+    argv = ["cmd", "/c", "exit 3"] if os.name == "nt" else ["/bin/sh", "-c", "exit 3"]
+    outcome = run_command(argv, cwd=tmp_path, timeout=30)
     assert outcome.exit_code == 3, outcome
     with pytest.raises(ReleaseGateError, match="failed"):
         outcome.require("fixture command")
