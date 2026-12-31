@@ -46,18 +46,11 @@ from verus_kernel_bridge_declarations import (
     parse_declarations,
     strip_comments,
 )
+from verus_step_resolution_contracts import require_contracts
 
 PROOF_ROOT = Path("verus/step_resolution/main.rs")
 SCORE_PATH = Path("crates/rstest-bdd-patterns/src/score.rs")
 RESOLUTION_PATH = Path("crates/rstest-bdd-patterns/src/resolution.rs")
-
-# A `cfg_attr(verus_keep_ghost, verus_spec(..))` attribute. The greedy body
-# accepts nested parentheses such as `is_resolution_of(..)`.
-_CONTRACT_ATTRIBUTE = re.compile(
-    r"#\[\s*cfg_attr\s*\(\s*verus_keep_ghost\s*,\s*"
-    r"verus_spec\s*\((?P<body>.*)\)\s*\)\s*\]",
-    flags=re.DOTALL,
-)
 
 
 def _import_path(active: str, module: str, proof_root: Path) -> str:
@@ -162,225 +155,6 @@ def _require_imported(root: Path, module: str, expected_path: Path) -> Path:
     return imported
 
 
-def _is_contract(attribute: str, body_pattern: re.Pattern[str]) -> bool:
-    """Return whether `attribute` applies the exact verified postcondition."""
-    match = _CONTRACT_ATTRIBUTE.fullmatch(attribute)
-    return match is not None and body_pattern.fullmatch(match.group("body")) is not None
-
-
-def _find_unique_definition(active: str, path: Path, signature: str) -> re.Match[str]:
-    """
-    Return the unique definition matching `signature` in comment-free text.
-
-    Parameters
-    ----------
-    active : str
-        Comment-free file contents.
-    path : Path
-        File declaring the function, for error messages.
-    signature : str
-        Regular expression matching the definition's opening.
-
-    Returns
-    -------
-    re.Match[str]
-        The matched definition.
-
-    Raises
-    ------
-    BridgeError
-        Raised when the definition is missing or repeated.
-    """
-    matches = list(re.finditer(signature, active))
-    if not matches:
-        msg = f"{path} does not declare the verified function: {signature}"
-        raise BridgeError(msg)
-    if len(matches) > 1:
-        msg = f"{path} defines the verified function more than once: {signature}"
-        raise BridgeError(msg)
-    return matches[0]
-
-
-def _check_contract_attributes(
-    attributes: list[str],
-    path: Path,
-    signature: str,
-    body_pattern: re.Pattern[str],
-) -> None:
-    """
-    Check that the definition's attributes carry the unconditional contract.
-
-    Parameters
-    ----------
-    attributes : list[str]
-        Attributes attached to the definition.
-    path : Path
-        File declaring the function, for error messages.
-    signature : str
-        Regular expression matching the definition's opening.
-    body_pattern : re.Pattern[str]
-        Regular expression matching the required postcondition body.
-
-    Raises
-    ------
-    BridgeError
-        Raised when the contract is absent or altered, or the definition is
-        conditionally compiled.
-    """
-    if not any(_is_contract(attribute, body_pattern) for attribute in attributes):
-        msg = f"{path} does not attach the verified contract to {signature}"
-        raise BridgeError(msg)
-    for attribute in attributes:
-        if re.match(r"#\[\s*cfg(?:_attr)?\s*\(", attribute) is None:
-            continue
-        if _is_contract(attribute, body_pattern):
-            continue
-        msg = (
-            f"{path} conditionally compiles {signature}; the proof "
-            "contract must attach to the unconditional definition"
-        )
-        raise BridgeError(msg)
-
-
-def _enclosing_item_attributes(active: str, offset: int) -> list[list[str]]:
-    """
-    Return the attached attributes of every block enclosing `offset`.
-
-    Parameters
-    ----------
-    active : str
-        Comment-free source text.
-    offset : int
-        Offset of the verified definition inside `active`.
-
-    Returns
-    -------
-    list[list[str]]
-        Attribute blocks attached to each enclosing item header, outermost
-        last. Each entry is the attribute list of one enclosing block.
-    """
-    depths = brace_depths(active)
-    depth = depths[offset] if offset < len(depths) else 0
-    enclosing: list[list[str]] = []
-    limit = offset
-    while depth > 0:
-        depth -= 1
-        open_index = -1
-        for index in range(limit - 1, -1, -1):
-            if active[index] == "{" and depths[index] == depth:
-                open_index = index
-                break
-        if open_index < 0:
-            break
-        line_start = active.rfind("\n", 0, open_index) + 1
-        enclosing.append(attached_attributes(active[:line_start]))
-        limit = open_index
-    return enclosing
-
-
-def _check_enclosing_guards(
-    active: str, offset: int, path: Path, signature: str
-) -> None:
-    """
-    Reject a verified definition inside a conditionally compiled item.
-
-    Parameters
-    ----------
-    active : str
-        Comment-free source text.
-    offset : int
-        Offset of the verified definition inside `active`.
-    path : Path
-        File declaring the function, for error messages.
-    signature : str
-        Regular expression matching the definition's opening.
-
-    Raises
-    ------
-    BridgeError
-        Raised when an enclosing item carries a `cfg` or `cfg_attr` guard.
-    """
-    for attributes in _enclosing_item_attributes(active, offset):
-        if any(
-            re.match(r"#\[\s*cfg(?:_attr)?\s*\(", attribute) for attribute in attributes
-        ):
-            msg = (
-                f"{path} conditionally compiles enclosing item around {signature}; "
-                "the proof contract must attach to an unconditional definition"
-            )
-            raise BridgeError(msg)
-
-
-def _require_contract(
-    text: str, path: Path, signature: str, body_pattern: re.Pattern[str]
-) -> None:
-    """
-    Check that one definition carries its verified contract unconditionally.
-
-    Parameters
-    ----------
-    text : str
-        File contents.
-    path : Path
-        File declaring the function, for error messages.
-    signature : str
-        Regular expression matching the definition's opening.
-    body_pattern : re.Pattern[str]
-        Regular expression matching the required postcondition body.
-
-    Raises
-    ------
-    BridgeError
-        Raised when the definition is missing or repeated, the contract is
-        absent or altered, or the definition is conditionally compiled.
-    """
-    active = strip_comments(text)
-    match = _find_unique_definition(active, path, signature)
-    attributes = attached_attributes(active[: match.start()])
-    _check_contract_attributes(attributes, path, signature, body_pattern)
-    _check_enclosing_guards(active, match.start(), path, signature)
-
-
-def _require_contracts(score_text: str, resolution_text: str) -> None:
-    """
-    Check the pattern files declare the verified functions and their contracts.
-
-    Parameters
-    ----------
-    score_text : str
-        Contents of the production `score.rs`.
-    resolution_text : str
-        Contents of the production `resolution.rs`.
-    """
-    _require_contract(
-        score_text,
-        SCORE_PATH,
-        r"\bpub\s+fn\s+cmp_score\b",
-        re.compile(
-            r"\s*result\s*=>\s*ensures\s+result\s*==\s*"
-            r"crate::spec::score_cmp\s*\(\s*\*self\s*,\s*\*other\s*\)\s*,?\s*"
-        ),
-    )
-    _require_contract(
-        resolution_text,
-        RESOLUTION_PATH,
-        r"\bpub\s+fn\s+cmp_rank\b",
-        re.compile(
-            r"\s*result\s*=>\s*ensures\s+"
-            r"crate::spec::cmp_contract\s*\(\s*\*self\s*,\s*\*other\s*,\s*result\s*\)\s*,?\s*"
-        ),
-    )
-    _require_contract(
-        resolution_text,
-        RESOLUTION_PATH,
-        r"\bpub\s+fn\s+resolve_candidates\b",
-        re.compile(
-            r"\s*result\s*=>\s*ensures\s+"
-            r"crate::spec::is_resolution_of\s*\(\s*rows@\s*,\s*result\s*\)\s*,?\s*"
-        ),
-    )
-
-
 def check_step_resolution_bridge(root: Path) -> None:
     """
     Run every step-resolution bridge and declaration check.
@@ -394,7 +168,7 @@ def check_step_resolution_bridge(root: Path) -> None:
     resolution_file = _require_imported(root, "resolution", RESOLUTION_PATH)
     score_text = score_file.read_text(encoding="utf-8")
     resolution_text = resolution_file.read_text(encoding="utf-8")
-    _require_contracts(score_text, resolution_text)
+    require_contracts(score_text, SCORE_PATH, resolution_text, RESOLUTION_PATH)
     score_declarations: DeclarationSet = parse_declarations(score_text)
     check_declaration_pair(score_declarations, "SpecificityScore")
     resolution_declarations: DeclarationSet = parse_declarations(resolution_text)

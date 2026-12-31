@@ -187,7 +187,10 @@ controls.
   step-resolution proof root imports the shipped `score.rs` and
   `resolution.rs`, that the contract attributes and Verus-native twins match
   the shipped declarations, and that no enclosing item conditionally compiles
-  the verified definitions. It does not run Verus or inspect the seeded
+  the verified definitions. Its contract-attribute checks live in
+  [scripts/verus_step_resolution_contracts.py](../scripts/verus_step_resolution_contracts.py)
+  to keep each script under the 400-line Python budget. It does not run Verus
+  or inspect the seeded
   controls; use `make verus` and `make verus-negative` for those.
 
 ## Vendored support code
