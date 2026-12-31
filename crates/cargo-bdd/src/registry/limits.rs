@@ -68,3 +68,6 @@ impl RegistryLimits {
         registry_entries: REGISTRY_ENTRIES,
     };
 }
+
+#[cfg(test)]
+mod tests;
