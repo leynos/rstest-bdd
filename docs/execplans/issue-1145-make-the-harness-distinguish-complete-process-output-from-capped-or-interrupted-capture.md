@@ -1376,13 +1376,19 @@ command:
 ```plaintext
 EP-M1 red:      <command> -> <failure text>
 EP-M1 green:    <command> -> <passed count>
-EP-M1 proof:    make verus-pipe-capture -> <verified-function count>, <errors>
-EP-M1 negative: <root> -> <rejected region>
+EP-M1 proof:    make verus-pipe-capture -> 15 verified, 0 errors (direct Verus
+                binary; pinned prover-tools caveat recorded above)
+EP-M1 negative: N0-N4 -> rejected at n0_probe.rs:7, n1_kernel.rs:5,
+                n2_kernel.rs:6, n3_kernel.rs:6, n4_kernel.rs:5
 EP-M2 matrix:   cargo check --locked -p rstest-bdd-harness --lib
                 --no-default-features (and three feature combinations) ->
                 all STATUS:0 (/tmp/matrix-1145.out); cargo tree shows no
                 process-wrap in the default graph and one edge with the tree feature
-EP-M3 public:   make update-public-api -> <diff summary>
+EP-M3 public:   make update-public-api -> rstest-bdd-harness.api 153 added,
+                0 removed; rstest-bdd.api and patterns unchanged (log
+                /tmp/update-public-api-1145b.out). The separate `make public-api`
+                gate was still building the published 0.6.0 comparison when the
+                30-minute background limit stopped it; it must be re-run.
 EP-M4 mutation: <command> -> <mutants>, <survivors>
 EP-M4 gates:    <log paths> -> <results>
 ```
