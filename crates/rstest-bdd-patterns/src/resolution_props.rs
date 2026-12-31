@@ -251,8 +251,9 @@ proptest! {
 
 /// Independent lexicographic order over specificity facts.
 fn oracle_score_order(left: SpecificityScore, right: SpecificityScore) -> std::cmp::Ordering {
-    (right.literal_chars.cmp(&left.literal_chars))
-        .then_with(|| left.placeholder_count.cmp(&right.placeholder_count))
+    left.literal_chars
+        .cmp(&right.literal_chars)
+        .then_with(|| right.placeholder_count.cmp(&left.placeholder_count))
         .then_with(|| {
             left.typed_placeholder_count
                 .cmp(&right.typed_placeholder_count)
