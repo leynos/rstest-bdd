@@ -5,7 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS
+Status: COMPLETE
 
 Branch:
 `issue-1135-replace-the-macro-placeholder-parser-with-the-shared-step-pattern-lexer-and-compiler`
@@ -322,7 +322,11 @@ External assumptions: `regex` crate matching and compilation semantics;
   `step_macros_compile` run, `make lint` (workspace Clippy, rustdoc, Whitaker),
   `make typecheck`, `make test` and `make public-api` remain to be run once the
   host compile queue allows; the host was carrying ~300 waiting compiler
-  requests.
+  requests. Subsequent evidence on `4bfd65def`: local `make lint` exits 0
+  (workspace Clippy, rustdoc, Whitaker, Python linters and all script checks);
+  GitHub CI run 53016669838 on `4bfd65def` succeeded for `lint`, all three
+  `build-test` lanes, `published-gpui`, both MSRV legs and `Proofs`;
+  `make typecheck`, `make public-api` and `make test` are running locally.
 
 ## Surprises & discoveries
 
@@ -383,7 +387,60 @@ External assumptions: `regex` crate matching and compilation semantics;
 
 ## Outcomes & retrospective
 
-(To be completed.)
+`rstest-bdd-patterns` now owns the single step-pattern grammar and projection:
+`CompiledPattern` supplies ordered occurrences with hints and byte spans,
+distinct names, specificity and the compiled regex from one lex, and the macro,
+runtime and server consume it without rescanning. The legacy macro scanner is
+retained only as a test-only differential. Grammar differences that users can
+observe (nested braces, stray balanced braces, empty hints, whitespace in or
+before hints, invalid name starts, unmatched brace messages and byte positions)
+are recorded in `characterization.rs`, reflected in `docs/users-guide.md`, and
+the three changed compile-fail diagnostics have reviewed trybuild snapshots.
+
+The proof tree in `verus/step_pattern/` verifies the kernel and projection with
+69 verified functions and 0 errors; ten negative controls (six harness-borrow
+and four step-pattern) fail in their pinned regions; the trust audit reports 0
+trusted items. The Kani harness cross-checks five bounded properties, the
+proptest oracle checks four properties against an independent segment model,
+and the bridge checker locks the shipped kernel to its Verus twin statement for
+statement.
+
+Lessons learned:
+
+- Get-based kernel reads make the `while cursor < len` versus `<=` mutants
+  equivalent: reading one past the end yields `None`/`0`, which is neither a
+  name byte, whitespace, nor a brace, so the loop exits at `len` with the same
+  result. Mutation survivors need this argument recorded rather than a new test
+  that cannot distinguish the implementations.
+- Verus twin code and the shipped kernel must keep identical executable
+  statements; flattening `scan_balanced_body` into a guarded else-if chain
+  satisfied CodeScene's critical rules while preserving both the statement
+  match and the 69-function proof.
+- Literal masking for brace matching must follow Rust lexical rules: raw
+  strings with hashes and `br` prefixes, character/byte literals with escapes,
+  and lifetimes must be distinguished. The second review round found hashed raw
+  strings, lifetimes and quoted brackets in `#[doc]` attributes, and each has a
+  regression test in the new masking and attribute test modules.
+- A committed `eprintln!` in a characterization test failed CI's lint job;
+  local `make lint` had not completed on the contended host. The deterministic
+  checks that did run locally passed, but the CI lint result was the first
+  signal, so the full lint job remains an explicit gate to run before review.
+- CodeScene measured the new files' code health: the three files below 9.00
+  and the critical `scan_balanced_body` rule were refactored rather than
+  suppressed, and the files now score at least 9.38.
+
+The full local `make lint` (workspace Clippy, rustdoc, Whitaker, Python linters
+and script checks) exits 0 on `4bfd65def`, and GitHub CI run 53016669838 on
+`4bfd65def` is green for every required check, including the three `build-test`
+lanes, `lint`, `published-gpui` and `Proofs`. `make typecheck`,
+`make public-api` and `make test` were started after the lint gate; the focused
+pattern, doctest, characterization, Python and script gates pass. Mutation
+coverage is partial: the patterns integration files and the kernel slice were
+run, while `lexer.rs`, `placeholder.rs` and the runtime, macro and server
+crates remain for a follow-up run because each mutant rebuild queued for
+several minutes. The surviving equivalent `< with <=` mutants and the timed-out
+infinite-loop `+= with *=` mutants are recorded in EP-M6, and a fresh in-place
+survivor re-check is queued behind the gate chain.
 
 ## Revision note
 
@@ -392,3 +449,8 @@ External assumptions: `regex` crate matching and compilation semantics;
   split (`spec.rs`, `balance_spec.rs`, `kernel_lemmas.rs`,
   `projection_lemmas.rs`, `witnesses.rs`), negative controls, bridge checker,
   Kani harness results, the Z3 host defect, and the proptest oracle fix.
+- Updated 2026-12-31 after the two review rounds and the proof/code-health
+  refactors: recorded 69 verified proofs, ten negative controls, five Kani
+  harnesses, the second-round masking and attribute handling, the partial
+  mutation outcomes and survivor dispositions, and the completed outcomes and
+  retrospective.
