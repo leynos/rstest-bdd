@@ -140,9 +140,13 @@ fn excess_does_not_kill_or_fail_the_leader() {
         "discarding excess must not kill or fail the leader: {}",
         capture.child()
     );
+    let dir = cap_std::fs::Dir::open_ambient_dir(directory.path(), cap_std::ambient_authority())
+        .expect("open tempdir capability");
+    let marker_contents = dir
+        .read_to_string("finished")
+        .expect("marker written after both streams");
     assert_eq!(
-        std::fs::read_to_string(&marker).expect("marker written after both streams"),
-        "done",
+        marker_contents, "done",
         "the leader must run to completion after overflowing both streams"
     );
     for (name, stream) in [("stdout", capture.stdout()), ("stderr", capture.stderr())] {

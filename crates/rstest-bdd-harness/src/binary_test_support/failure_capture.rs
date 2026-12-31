@@ -76,6 +76,8 @@ impl std::error::Error for BuildFailureCapture {}
 
 #[cfg(test)]
 mod tests {
+    //! Builder failure-capture label tests.
+
     use std::io;
 
     use super::stream_label;

@@ -283,6 +283,8 @@ impl Error for ChildOutcome {}
 
 #[cfg(test)]
 mod tests {
+    //! Capture completeness and legacy-projection tests.
+
     use std::io;
 
     use super::{ChildOutcome, CollectionTerminal, ProcessCapture, StreamCapture};
