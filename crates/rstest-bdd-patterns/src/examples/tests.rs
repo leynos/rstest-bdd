@@ -16,7 +16,7 @@
 use gherkin::{Feature, GherkinEnv};
 use proptest::prelude::*;
 
-use super::{Bounds, RowScan, is_cell_padding, is_escape, logical_width, scan_row};
+use super::{Bounds, is_cell_padding, is_escape, logical_width, scan_row};
 
 /// One logical cell the generator can render.
 #[derive(Debug, Clone)]
@@ -497,8 +497,11 @@ fn padding_only_cell_collapses_onto_its_closing_separator() {
         "the second cell trims its padding, got {spans:?}",
     );
     assert_eq!(scan.row(), row, "the scan retains the row it scanned",);
-    let cloned: RowScan<'_> = scan.clone();
-    assert_eq!(cloned, scan, "a scan clones to an equal value");
+    assert_eq!(
+        scan.separators(),
+        &[0, 7, 13],
+        "the scan records the three separator offsets",
+    );
     assert!(
         !format!("{scan:?}").is_empty(),
         "the debug rendering is non-empty",
@@ -511,26 +514,6 @@ fn helper_predicates_name_their_bytes() {
     assert!(!is_escape(b'|'), "a separator is not an escape");
     assert!(is_cell_padding(b'\t'), "tab is cell padding");
     assert_eq!(logical_width("| a | b |"), Some(2));
-}
-
-/// Retained shrunk regression: a row whose trailing comment contains an
-/// unescaped pipe was originally misread as a second cell. The proptest that
-/// found it on generated rows keeps this case as an explicit named regression
-/// so the failure survives generator changes.
-#[test]
-fn regression_comment_pipe_does_not_add_a_cell() {
-    let row = "| a | # note | pipe |";
-    let scan = scan_row(row);
-    assert_eq!(
-        scan.cell_count(),
-        Some(1),
-        "a pipe inside a trailing comment must not open a cell",
-    );
-    assert_eq!(
-        scan.cell_spans(),
-        Some(vec![Bounds::new(2, 3)]),
-        "the only cell is `a`",
-    );
 }
 
 /// Retained shrunk regression: an even backslash run before a pipe leaves the
@@ -548,5 +531,59 @@ fn regression_even_backslash_run_keeps_the_separator() {
         odd.cell_count(),
         Some(1),
         "one backslash escapes the pipe, so the row has one cell",
+    );
+}
+
+/// Retained shrunk regression: a trailing comment with no closing pipe must
+/// not open another cell even when it contains unescaped pipes.
+#[test]
+fn shrunk_regression_comment_pipe_without_closing_pipe_stays_outside() {
+    let row = "| a | # x | y";
+    let scan = scan_row(row);
+    assert_eq!(
+        scan.cell_count(),
+        Some(1),
+        "the comment pipe must not become the closing separator: {row}",
+    );
+    assert_eq!(
+        scan.cell_spans(),
+        Some(vec![Bounds::new(2, 3)]),
+        "the only cell is `a`",
+    );
+}
+
+/// Retained shrunk regression: a row that ends in a closing pipe counts the
+/// pipes inside what looks like a comment as cells, matching Gherkin, which
+/// only starts a comment after the row's final separator.
+#[test]
+fn shrunk_regression_hash_text_inside_a_closed_row_is_a_cell() {
+    let row = "| a | # x | y |";
+    let scan = scan_row(row);
+    assert_eq!(
+        scan.cell_count(),
+        Some(3),
+        "the trailing closing pipe makes `# x` and `y` cells: {row}",
+    );
+}
+
+/// Proptest shrunk regression: an empty cell between adjacent separators
+/// collapses to the position after the left separator, and padding-only
+/// cells collapse to the start of the right separator.
+#[test]
+fn shrunk_regression_empty_and_padding_only_cells_collapse() {
+    let scan = scan_row("|  |  a  | \t |");
+    assert_eq!(
+        scan.cell_count(),
+        Some(3),
+        "three cells including the empty and padding-only ones",
+    );
+    assert_eq!(
+        scan.cell_spans(),
+        Some(vec![
+            Bounds::new(3, 3),
+            Bounds::new(6, 7),
+            Bounds::new(13, 13),
+        ]),
+        "empty cells pin to a zero-width span and padding-only cells to the closing separator",
     );
 }
