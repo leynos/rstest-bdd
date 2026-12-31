@@ -199,7 +199,7 @@ fn did_save_replacement_invalidates_spans_and_utf16_offsets_use_retained_revisio
     assert_eq!(
         state_for_workspace
             .feature_index(&path)
-            .map(|index| index.source()),
+            .map(rstest_bdd_server::indexing::FeatureFileIndex::source),
         Some(first.source()),
         "the cache must retain the first revision until replaced"
     );

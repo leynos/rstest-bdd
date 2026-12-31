@@ -62,9 +62,12 @@ fn small_and_large_sources_use_one_chunk_per_scratch_and_an_eof_probe() {
     let admitted_large = read_feature_source(&mut large_reader, SERVER_FEATURE_SOURCE_LIMITS)
         .expect("source at the inclusive raw cap is admitted");
     assert_eq!(admitted_large.len(), MAX_FEATURE_RAW_BYTES);
+    let expected_calls = MAX_FEATURE_RAW_BYTES
+        .checked_div(SCRATCH_BYTES)
+        .and_then(|chunks| chunks.checked_add(1))
+        .expect("scratch chunk count is representable");
     assert_eq!(
-        large_reader.calls,
-        MAX_FEATURE_RAW_BYTES / SCRATCH_BYTES + 1,
+        large_reader.calls, expected_calls,
         "large source uses fixed scratch reads plus the EOF probe"
     );
     assert_eq!(

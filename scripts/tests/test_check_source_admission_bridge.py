@@ -131,6 +131,33 @@ pub fn admit_normalized_len(
 
 #[cfg_attr(verus_keep_ghost, verus_spec(
     result => ensures
+        crate::spec::zero_transition_contract(raw_len as nat, raw_limit as nat, result)
+))]
+pub fn zero_transition(raw_len: usize, raw_limit: usize) -> ReaderState {
+    let _ = (raw_len, raw_limit);
+    ReaderState::IoFailed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    result => ensures
+        crate::spec::positive_transition_contract(
+            raw_len as nat,
+            count as nat,
+            raw_limit as nat,
+            result
+        )
+))]
+pub fn positive_transition(
+    raw_len: usize,
+    count: usize,
+    raw_limit: usize,
+) -> ReaderState {
+    let _ = (raw_len, count, raw_limit);
+    ReaderState::IoFailed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    result => ensures
         crate::spec::read_transition_contract(
             raw_len as nat,
             event,
@@ -138,7 +165,11 @@ pub fn admit_normalized_len(
             result,
         ),
 ))]
-pub fn read_transition(raw_len: usize, event: ReadEvent, raw_limit: usize) -> ReaderState {
+pub fn read_transition(
+    raw_len: usize,
+    event: ReadEvent,
+    raw_limit: usize,
+) -> ReaderState {
     let _ = (raw_len, event, raw_limit);
     ReaderState::IoFailed
 }
@@ -181,11 +212,16 @@ def test_missing_contract_attribute_is_refused(tmp_path: Path, function: str) ->
         check_bridge(tmp_path)
 
 
+ADMIT_NORMALIZED_HEADER = (
+    "#[cfg_attr(verus_keep_ghost, verus_spec(\n"
+    "    result => ensures\n"
+    "        crate::spec::admit_normalized_contract"
+)
+
+
 def test_missing_function_is_refused(tmp_path: Path) -> None:
     """A kernel without one of the proved functions is refused."""
-    start = FUNCTIONS.index(
-        "#[cfg_attr(verus_keep_ghost, verus_spec(\n    result => ensures\n        crate::spec::admit_normalized_contract"
-    )
+    start = FUNCTIONS.index(ADMIT_NORMALIZED_HEADER)
     end = FUNCTIONS.index("#[cfg_attr", start + 1)
     body = FUNCTIONS[:start] + FUNCTIONS[end:]
     write_tree(tmp_path, functions=body)
@@ -194,11 +230,19 @@ def test_missing_function_is_refused(tmp_path: Path) -> None:
         check_bridge(tmp_path)
 
 
+CHECKED_ADD_ATTRIBUTE = (
+    "#[cfg_attr(verus_keep_ghost, verus_spec(\n"
+    "    result => ensures\n"
+    "        crate::spec::checked_add_contract(a as nat, b as nat, result),\n"
+    "))]"
+)
+
+
 def test_conditional_contract_attribute_is_refused(tmp_path: Path) -> None:
     """A contract conditionally compiled away is refused."""
     body = FUNCTIONS.replace(
-        "#[cfg_attr(verus_keep_ghost, verus_spec(\n    result => ensures\n        crate::spec::checked_add_contract(a as nat, b as nat, result),\n))]",
-        "#[cfg(any())]\n#[cfg_attr(verus_keep_ghost, verus_spec(\n    result => ensures\n        crate::spec::checked_add_contract(a as nat, b as nat, result),\n))]",
+        CHECKED_ADD_ATTRIBUTE,
+        "#[cfg(any())]\n" + CHECKED_ADD_ATTRIBUTE,
     )
     write_tree(tmp_path, functions=body)
 

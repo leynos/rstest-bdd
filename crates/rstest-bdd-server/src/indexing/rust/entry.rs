@@ -35,6 +35,7 @@ enum RustSourceAdmissionError {
 }
 
 /// Rust step and scenario-binding indexes produced by one source traversal.
+#[derive(Debug)]
 pub(crate) struct RustSourceIndexResult {
     /// Existing public step-index result.
     pub(crate) steps: RustStepIndexResult,
@@ -166,13 +167,16 @@ fn index_rust_source_with_limits(
     super::parse_rust_source_with_bindings(path, source)
 }
 
-/// Parse owned Rust source supplied by a save notification without cloning it.
-pub(crate) fn index_rust_source_owned_with_bindings(
+/// Parse Rust source supplied by a save notification.
+///
+/// The parser borrows the source only, so the handler passes the same
+/// borrowed slice rather than an owned `String` that would force a clone of
+/// the save payload.
+pub(crate) fn index_rust_source_for_save(
     path: PathBuf,
-    source: String,
+    source: &str,
 ) -> Result<RustSourceIndexResult, RustStepIndexError> {
-    check_rust_memory(&source, RUST_SOURCE_LIMITS).map_err(rust_admission_error)?;
-    super::parse_rust_source_with_bindings(path, &source)
+    index_rust_source_with_bindings(path, source)
 }
 
 #[cfg(test)]
@@ -226,8 +230,7 @@ mod tests {
         )
         .expect("write oversized fixture");
         let error = index_rust_file_with_limits(&oversized, SourceLimits::new(4, None))
-            .err()
-            .expect("oversized disk source must fail");
+            .expect_err("oversized disk source must fail");
         let RustStepIndexError::Read(io_error) = error else {
             panic!("disk admission failures are I/O errors");
         };
@@ -245,8 +248,7 @@ mod tests {
         let malformed = dir.path().join("malformed.rs");
         std::fs::write(&malformed, b"fn step() {}\n\xff").expect("write malformed fixture");
         let error = index_rust_file_with_limits(&malformed, RUST_SOURCE_LIMITS)
-            .err()
-            .expect("malformed UTF-8 must fail");
+            .expect_err("malformed UTF-8 must fail");
         let RustStepIndexError::Read(io_error) = error else {
             panic!("malformed UTF-8 maps to an I/O error");
         };
@@ -263,8 +265,7 @@ mod tests {
 
         let missing = dir.path().join("missing.rs");
         let error = index_rust_file_with_limits(&missing, RUST_SOURCE_LIMITS)
-            .err()
-            .expect("missing file must fail");
+            .expect_err("missing file must fail");
         let RustStepIndexError::Read(io_error) = error else {
             panic!("missing file maps to Read");
         };

@@ -39,7 +39,7 @@ mod type_render;
 pub(crate) use entry::{
     RustSourceIndexResult,
     index_rust_file_with_bindings,
-    index_rust_source_owned_with_bindings,
+    index_rust_source_for_save,
 };
 pub use entry::{index_rust_file, index_rust_source};
 use params::parse_function_parameters;

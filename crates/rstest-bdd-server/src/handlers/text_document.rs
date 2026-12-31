@@ -28,7 +28,7 @@ use crate::{
         RustStepIndexError,
         index_feature_source_owned,
         index_rust_file_with_bindings,
-        index_rust_source_owned_with_bindings,
+        index_rust_source_for_save,
     },
     server::ServerState,
 };
@@ -147,7 +147,7 @@ pub(super) fn apply_feature_index_result(
 fn handle_rust_file_save(state: &mut ServerState, path: &std::path::Path, text: Option<String>) {
     let index_result = text.map_or_else(
         || index_rust_file_with_bindings(path),
-        |source| index_rust_source_owned_with_bindings(path.to_path_buf(), source),
+        |source| index_rust_source_for_save(path.to_path_buf(), &source),
     );
 
     apply_rust_source_index_result(

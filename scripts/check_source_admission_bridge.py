@@ -54,16 +54,51 @@ PROOF_ROOT = Path("verus/source_admission/main.rs")
 KERNEL_PATH = Path("crates/rstest-bdd-patterns/src/source/kernel.rs")
 DECLARATIONS = ("ByteDomain", "AdmissionExcess", "ReadEvent", "ReaderState")
 
+
+def _contract_pattern(name: str, params: str) -> str:
+    """Build the exact verified postcondition regex for one kernel function."""
+    return rf"crate::spec::{name}\s*\(\s*{params}\s*,?\s*\)"
+
+
 # The exact verified postcondition for each kernel function. Matching the
 # complete body rejects tautologies and additional clauses that would weaken a
 # contract.
 EXPECTED_CONTRACTS = {
-    "checked_add": r"crate::spec::checked_add_contract\s*\(\s*a\s+as\s+nat\s*,\s*b\s+as\s+nat\s*,\s*result\s*,?\s*\)",
-    "normalized_len": r"crate::spec::normalized_len_contract\s*\(\s*raw_len\s+as\s+nat\s*,\s*ends_with_lf\s*,\s*result\s*,?\s*\)",
-    "first_rejected_len": r"crate::spec::first_rejected_contract\s*\(\s*limit\s+as\s+nat\s*,\s*result\s*,?\s*\)",
-    "admit_feature_len": r"crate::spec::admit_feature_contract\s*\(\s*raw_len\s+as\s+nat\s*,\s*ends_with_lf\s*,\s*raw_limit\s+as\s+nat\s*,\s*max_normalized_len\s*,\s*result\s*,?\s*\)",
-    "admit_normalized_len": r"crate::spec::admit_normalized_contract\s*\(\s*raw_len\s+as\s+nat\s*,\s*ends_with_lf\s*,\s*max_normalized_len\s*,\s*result\s*,?\s*\)",
-    "read_transition": r"crate::spec::read_transition_contract\s*\(\s*raw_len\s+as\s+nat\s*,\s*event\s*,\s*raw_limit\s+as\s+nat\s*,\s*result\s*,?\s*\)",
+    "checked_add": _contract_pattern(
+        "checked_add_contract", r"a\s+as\s+nat\s*,\s*b\s+as\s+nat\s*,\s*result"
+    ),
+    "normalized_len": _contract_pattern(
+        "normalized_len_contract",
+        r"raw_len\s+as\s+nat\s*,\s*ends_with_lf\s*,\s*result",
+    ),
+    "first_rejected_len": _contract_pattern(
+        "first_rejected_contract",
+        r"limit\s+as\s+nat\s*,\s*result",
+    ),
+    "admit_feature_len": _contract_pattern(
+        "admit_feature_contract",
+        r"raw_len\s+as\s+nat\s*,\s*ends_with_lf\s*,\s*raw_limit\s+as\s+nat"
+        r"\s*,\s*max_normalized_len\s*,\s*result",
+    ),
+    "admit_normalized_len": _contract_pattern(
+        "admit_normalized_contract",
+        r"raw_len\s+as\s+nat\s*,\s*ends_with_lf\s*,\s*max_normalized_len\s*,"
+        r"\s*result",
+    ),
+    "zero_transition": _contract_pattern(
+        "zero_transition_contract",
+        r"raw_len\s+as\s+nat\s*,\s*raw_limit\s+as\s+nat\s*,\s*result",
+    ),
+    "positive_transition": _contract_pattern(
+        "positive_transition_contract",
+        r"raw_len\s+as\s+nat\s*,\s*count\s+as\s+nat\s*,\s*raw_limit\s+as\s+nat"
+        r"\s*,\s*result",
+    ),
+    "read_transition": _contract_pattern(
+        "read_transition_contract",
+        r"raw_len\s+as\s+nat\s*,\s*event\s*,\s*raw_limit\s+as\s+nat\s*,"
+        r"\s*result",
+    ),
 }
 
 # A `cfg_attr(verus_keep_ghost, verus_spec(..))` attribute. The greedy body

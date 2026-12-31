@@ -94,11 +94,11 @@ fn oracle_feature(
             .checked_add(1)
             .ok_or_else(|| "normalized:overflow".to_owned())?
     };
-    if let Some(ceiling) = ceiling {
-        if normalized >= ceiling {
-            let observed = normalized.max(ceiling);
-            return Err(format!("normalized:{observed}:{ceiling}"));
-        }
+    if let Some(ceiling) = ceiling
+        && normalized >= ceiling
+    {
+        let observed = normalized.max(ceiling);
+        return Err(format!("normalized:{observed}:{ceiling}"));
     }
     Ok(decoded)
 }
@@ -119,15 +119,16 @@ fn outcome_string(result: &Result<String, AdmissionError>) -> Result<String, Str
     }
 }
 
-fn generate_chunks(bytes: Vec<u8>, chunk_sizes: Vec<usize>) -> Vec<Step> {
+fn generate_chunks(bytes: &[u8], chunk_sizes: &[usize]) -> Vec<Step> {
     let mut steps = Vec::new();
     let mut offset = 0;
     let mut chunk_index = 0;
     while offset < bytes.len() {
+        let remaining = bytes.len().saturating_sub(offset);
         let requested = chunk_sizes
             .get(chunk_index)
             .copied()
-            .unwrap_or(bytes.len().saturating_sub(offset))
+            .unwrap_or(remaining)
             .max(1);
         let end = offset.saturating_add(requested).min(bytes.len());
         let chunk = bytes.get(offset..end).unwrap_or_default().to_vec();
@@ -147,7 +148,7 @@ proptest! {
         ceiling in proptest::option::of(0usize..64),
         with_interrupts in any::<bool>(),
     ) {
-        let mut steps = generate_chunks(bytes.clone(), chunk_sizes.clone());
+        let mut steps = generate_chunks(&bytes, &chunk_sizes);
         if with_interrupts {
             let mut inserted = Vec::new();
             for step in steps {
@@ -224,7 +225,7 @@ fn io_failure_after_a_valid_prefix_is_preserved() {
     let mut reader = ScriptedReader::new(steps);
     match read_feature_source(&mut reader, SourceLimits::new(3, None)) {
         Err(AdmissionError::Io(error)) => {
-            assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof)
+            assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
         }
         other => panic!("expected the reader error, got {other:?}"),
     }

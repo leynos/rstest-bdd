@@ -152,10 +152,7 @@ pub fn normalized_len(raw_len: usize, ends_with_lf: bool) -> Option<usize> {
     }
 }
 
-/// First rejected length for an inclusive raw limit.
-///
-/// Returns `limit.saturating_add(1)`, the smallest raw length that exceeds an
-/// inclusive limit; a saturated limit therefore reports `limit`.
+/// First rejected length for an inclusive raw limit, saturating at `usize::MAX`.
 ///
 /// # Examples
 /// ```
@@ -225,26 +222,20 @@ pub fn admit_feature_len(
 
 /// Decide the bounded-reader state after one observed read event.
 ///
-/// A positive read extends the prefix only when its checked sum fits the
-/// inclusive raw limit; a zero-byte read (end of stream) completes only when
-/// the raw limit admits the observed length. Interrupted leaves the prefix
-/// unchanged and any other failure reports `IoFailed`. Normalized ceilings
-/// are checked by [`admit_normalized_len`] after decoding.
+/// Zero completes only within the raw limit; positive extends only when its
+/// checked sum fits; interrupted retains the prefix; other failures report
+/// `IoFailed`.
 ///
 /// # Examples
 /// ```
 /// use rstest_bdd_patterns::source::{read_transition, ReadEvent, ReaderState};
-/// assert!(matches!(
-///     read_transition(0, ReadEvent::Zero, 4),
-///     ReaderState::Complete { raw_len: 0 },
-/// ));
 /// assert!(matches!(
 ///     read_transition(4, ReadEvent::Positive { count: 1 }, 4),
 ///     ReaderState::Rejected {
 ///         len: 5,
 ///         limit: 4,
 ///         ..
-///     },
+///     }
 /// ));
 /// ```
 /// Normalized-ceiling admission after a raw-admitted stream decodes as UTF-8.
@@ -278,26 +269,20 @@ pub fn admit_normalized_len(
 
 /// Decide the bounded-reader state after one observed read event.
 ///
-/// A positive read extends the prefix only when its checked sum fits the
-/// inclusive raw limit; a zero-byte read (end of stream) completes only when
-/// the raw limit admits the observed length. Interrupted leaves the prefix
-/// unchanged and any other failure reports `IoFailed`. Normalized ceilings
-/// are checked by [`admit_normalized_len`] after decoding.
+/// Zero completes only within the raw limit; positive extends only when its
+/// checked sum fits; interrupted retains the prefix; other failures report
+/// `IoFailed`.
 ///
 /// # Examples
 /// ```
 /// use rstest_bdd_patterns::source::{read_transition, ReadEvent, ReaderState};
-/// assert!(matches!(
-///     read_transition(0, ReadEvent::Zero, 4),
-///     ReaderState::Complete { raw_len: 0 },
-/// ));
 /// assert!(matches!(
 ///     read_transition(4, ReadEvent::Positive { count: 1 }, 4),
 ///     ReaderState::Rejected {
 ///         len: 5,
 ///         limit: 4,
 ///         ..
-///     },
+///     }
 /// ));
 /// ```
 #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -314,25 +299,40 @@ pub fn read_transition(raw_len: usize, event: ReadEvent, raw_limit: usize) -> Re
     match event {
         ReadEvent::Interrupted => ReaderState::Reading { raw_len },
         ReadEvent::Failed => ReaderState::IoFailed,
-        ReadEvent::Zero => match admit_feature_len(raw_len, false, raw_limit, None) {
-            None => ReaderState::Complete { raw_len },
-            Some(excess) => ReaderState::Rejected {
-                len: excess.len,
-                limit: excess.limit,
-                domain: excess.domain,
-            },
-        },
-        ReadEvent::Positive { count } => {
-            let new_len = raw_len.saturating_add(count);
-            if new_len <= raw_limit {
-                ReaderState::Reading { raw_len: new_len }
-            } else {
-                ReaderState::Rejected {
-                    len: raw_limit.saturating_add(1),
-                    limit: raw_limit,
-                    domain: ByteDomain::Raw,
-                }
-            }
+        ReadEvent::Zero => zero_transition(raw_len, raw_limit),
+        ReadEvent::Positive { count } => positive_transition(raw_len, count, raw_limit),
+    }
+}
+
+/// Reader transition for an observed end of stream; past the raw limit it
+/// rejects as raw excess, otherwise completes. Combined by [`read_transition`].
+#[cfg_attr(verus_keep_ghost, verus_spec(result => ensures crate::spec::zero_transition_contract(raw_len as nat, raw_limit as nat, result)))]
+#[must_use]
+pub fn zero_transition(raw_len: usize, raw_limit: usize) -> ReaderState {
+    if raw_len > raw_limit {
+        ReaderState::Rejected {
+            len: raw_len,
+            limit: raw_limit,
+            domain: ByteDomain::Raw,
+        }
+    } else {
+        ReaderState::Complete { raw_len }
+    }
+}
+
+/// Reader transition for a positive read; checked addition runs before the
+/// inclusive raw-limit test. Combined by [`read_transition`].
+#[cfg_attr(verus_keep_ghost, verus_spec(result => ensures crate::spec::positive_transition_contract(raw_len as nat, count as nat, raw_limit as nat, result)))]
+#[must_use]
+pub fn positive_transition(raw_len: usize, count: usize, raw_limit: usize) -> ReaderState {
+    let new_len = raw_len.saturating_add(count);
+    if new_len <= raw_limit {
+        ReaderState::Reading { raw_len: new_len }
+    } else {
+        ReaderState::Rejected {
+            len: first_rejected_len(raw_limit),
+            limit: raw_limit,
+            domain: ByteDomain::Raw,
         }
     }
 }

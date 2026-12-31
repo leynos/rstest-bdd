@@ -28,7 +28,7 @@ use crate::{
         WorkspaceRoot,
         index_feature_source_owned,
         index_rust_file_with_bindings,
-        index_rust_source_owned_with_bindings,
+        index_rust_source_for_save,
     },
     lsp::DidSaveTextDocumentParams,
     server::ServerState,
@@ -180,7 +180,7 @@ fn index_deferred_document_save(
     } else if has_extension(&path, "rs") {
         let result = text.map_or_else(
             || index_rust_file_with_bindings(&path),
-            |source| index_rust_source_owned_with_bindings(path.clone(), source),
+            |source| index_rust_source_for_save(path.clone(), &source),
         );
         Some(DeferredDocumentSaveIndex::Rust { path, result })
     } else {

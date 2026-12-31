@@ -126,7 +126,55 @@ pub open spec fn admit_normalized_contract(
     admit_feature_contract(raw_len, ends_with_lf, raw_len, max_normalized_len, result)
 }
 
-/// Result contract for one read transition.
+/// Result contract for the end-of-stream transition.
+pub open spec fn zero_transition_contract(
+    raw_len: nat,
+    raw_limit: nat,
+    result: ReaderState,
+) -> bool {
+    if within_raw(raw_len, raw_limit) {
+        result == (ReaderState::Complete {
+            raw_len: raw_len as usize,
+        })
+    } else {
+        match result {
+            ReaderState::Rejected { len, limit, domain } => {
+                domain == ByteDomain::Raw
+                    && len as int == raw_len as int
+                    && limit as int == raw_limit as int
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Result contract for the positive-read transition.
+pub open spec fn positive_transition_contract(
+    raw_len: nat,
+    count: nat,
+    raw_limit: nat,
+    result: ReaderState,
+) -> bool {
+    if raw_len as int + count as int > usize::MAX as int
+        || raw_len as int + count as int > raw_limit as int
+    {
+        match result {
+            ReaderState::Rejected { len, limit, domain } => {
+                domain == ByteDomain::Raw
+                    && limit as int == raw_limit as int
+                    && len as int == saturated_successor(raw_limit)
+            }
+            _ => false,
+        }
+    } else {
+        result == (ReaderState::Reading {
+            raw_len: (raw_len as int + count as int) as usize,
+        })
+    }
+}
+
+/// Result contract for one read transition, composed from the two proved
+/// per-event transitions.
 pub open spec fn read_transition_contract(
     raw_len: nat,
     event: ReadEvent,
@@ -136,35 +184,9 @@ pub open spec fn read_transition_contract(
     match event {
         ReadEvent::Interrupted => result == (ReaderState::Reading { raw_len: raw_len as usize }),
         ReadEvent::Failed => result == ReaderState::IoFailed,
-        ReadEvent::Zero => if within_raw(raw_len, raw_limit) {
-            result == (ReaderState::Complete { raw_len: raw_len as usize })
-        } else {
-            match result {
-                ReaderState::Rejected { len, limit, domain } => {
-                    domain == ByteDomain::Raw
-                        && len as int == raw_len as int
-                        && limit as int == raw_limit as int
-                }
-                _ => false,
-            }
-        },
+        ReadEvent::Zero => zero_transition_contract(raw_len, raw_limit, result),
         ReadEvent::Positive { count } => {
-            if raw_len as int + count as int > usize::MAX as int
-                || raw_len as int + count as int > raw_limit as int
-            {
-                match result {
-                    ReaderState::Rejected { len, limit, domain } => {
-                        domain == ByteDomain::Raw
-                            && limit as int == raw_limit as int
-                            && len as int == saturated_successor(raw_limit)
-                    }
-                    _ => false,
-                }
-            } else {
-                result == (ReaderState::Reading {
-                    raw_len: (raw_len as int + count as int) as usize,
-                })
-            }
+            positive_transition_contract(raw_len, count as nat, raw_limit, result)
         },
     }
 }

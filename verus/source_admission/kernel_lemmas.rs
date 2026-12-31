@@ -8,9 +8,11 @@ use crate::{
         admit_feature_contract,
         admit_normalized_contract,
         below_ceiling,
+        positive_transition_contract,
         read_transition_contract,
         saturated_successor,
         within_raw,
+        zero_transition_contract,
     },
 };
 
@@ -71,6 +73,79 @@ pub proof fn lemma_admit_normalized_sound(
         },
 {
     lemma_admit_feature_sound(raw_len, ends_with_lf, raw_len, max_normalized_len, result);
+}
+
+/// The proved end-of-stream transition matches its contract.
+pub proof fn lemma_zero_transition_contract(
+    raw_len: nat,
+    raw_limit: nat,
+    result: ReaderState,
+)
+    requires
+        zero_transition_contract(raw_len, raw_limit, result),
+    ensures
+        (raw_len <= raw_limit) ==> result == (ReaderState::Complete {
+            raw_len: raw_len as usize,
+        }),
+        (raw_len > raw_limit) ==> match result {
+            ReaderState::Rejected { len, limit, domain } => {
+                domain == ByteDomain::Raw
+                    && len as int == raw_len as int
+                    && limit as int == raw_limit as int
+            }
+            _ => false,
+        },
+{
+}
+
+/// The proved positive-read transition matches its contract.
+pub proof fn lemma_positive_transition_contract(
+    raw_len: nat,
+    count: nat,
+    raw_limit: nat,
+    result: ReaderState,
+)
+    requires
+        positive_transition_contract(raw_len, count, raw_limit, result),
+    ensures
+        (raw_len as int + count as int > usize::MAX as int
+            || raw_len as int + count as int > raw_limit as int) ==> match result {
+            ReaderState::Rejected { len, limit, domain } => {
+                domain == ByteDomain::Raw
+                    && limit as int == raw_limit as int
+                    && len as int == saturated_successor(raw_limit)
+            }
+            _ => false,
+        },
+        !(raw_len as int + count as int > usize::MAX as int
+            || raw_len as int + count as int > raw_limit as int) ==> result == (ReaderState::Reading {
+            raw_len: (raw_len as int + count as int) as usize,
+        }),
+{
+}
+
+/// The composite transition contract is the disjunction of the two proved
+/// per-event transitions; callers case-split on the event.
+pub proof fn lemma_read_transition_cases(
+    raw_len: nat,
+    event: ReadEvent,
+    raw_limit: nat,
+    result: ReaderState,
+)
+    requires
+        read_transition_contract(raw_len, event, raw_limit, result),
+    ensures
+        match event {
+            ReadEvent::Zero => zero_transition_contract(raw_len, raw_limit, result),
+            ReadEvent::Positive { count } => positive_transition_contract(
+                raw_len,
+                count as nat,
+                raw_limit,
+                result,
+            ),
+            ReadEvent::Interrupted | ReadEvent::Failed => true,
+        },
+{
 }
 
 /// Only a zero-byte read completes; a positive read either extends within the

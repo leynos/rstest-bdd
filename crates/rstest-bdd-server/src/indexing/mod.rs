@@ -35,7 +35,7 @@ pub use registry::{CompiledStepDefinition, StepDefinitionRegistry, StepPatternCo
 pub(crate) use rust::{
     RustSourceIndexResult,
     index_rust_file_with_bindings,
-    index_rust_source_owned_with_bindings,
+    index_rust_source_for_save,
 };
 pub use rust::{index_rust_file, index_rust_source};
 pub use workspace::WorkspaceRoot;

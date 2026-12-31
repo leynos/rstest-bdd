@@ -253,21 +253,14 @@ pub fn read_feature_source<R: std::io::Read>(
 
 /// Read one complete source from `reader` under `limits`.
 ///
-/// Positive reads extend the accepted prefix only while the checked raw count
-/// stays within `limits.raw_limit()`. At exact fit one probe byte is read
-/// separately: a zero-byte probe proves end of stream and completes, while a
-/// positive probe rejects without appending. `Interrupted` is retried and
-/// never completes the source. Completion is reported only after an actual
-/// successful zero-byte read, so a reader failure after a valid-looking prefix
-/// is preserved as an error. Metadata is never used as proof of length or
-/// completeness.
-///
-/// With [`LineFeedPolicy::Feature`], the normalized ceiling (if configured) is
-/// checked once the complete stream is admitted with EOF, using the raw
-/// bytes' trailing-LF state. The buffer is then converted to a `String`
-/// reusing its allocation. On disk, raw excess therefore takes precedence
-/// over malformed UTF-8, and UTF-8 validity is checked before any parser sees
-/// the text.
+/// Positive reads extend only while the checked raw count fits
+/// `limits.raw_limit()`; at exact fit a one-byte probe must observe a
+/// zero-byte read to complete, and a positive probe rejects without appending.
+/// Completion always requires an observed zero-byte read, so a later reader
+/// failure is preserved. `Interrupted` is retried and never completes. Metadata
+/// is never used as proof of length. [`LineFeedPolicy::Feature`] checks the
+/// optional exclusive normalized ceiling after UTF-8 decoding; raw excess
+/// takes precedence over malformed UTF-8.
 ///
 /// # Errors
 /// Returns [`AdmissionError::TooLarge`], [`AdmissionError::InvalidUtf8`], or
@@ -302,25 +295,10 @@ pub fn read_source_with<R: std::io::Read>(
             break;
         };
         let event = next_event(reader, buffer)?;
-        let count = match event {
-            ReadEvent::Positive { count } => count,
-            ReadEvent::Zero | ReadEvent::Interrupted | ReadEvent::Failed => 0,
-        };
-        let next = read_transition(raw_len, event, raw_limit);
-        match next {
-            ReaderState::Reading { raw_len: next_len } => {
-                let Some(observed) = buffer.get(..count) else {
-                    return Err(AdmissionError::Io(std::io::Error::other(
-                        "reader reported more bytes than the buffer holds",
-                    )));
-                };
-                if count > 0 {
-                    bytes.extend_from_slice(observed);
-                    if let Some(last) = observed.last() {
-                        ends_with_lf = *last == b'\n';
-                    }
-                }
-                raw_len = next_len;
+        match read_transition(raw_len, event, raw_limit) {
+            ReaderState::Reading { raw_len: next } => {
+                observe_reading(buffer, event, &mut bytes, &mut ends_with_lf)?;
+                raw_len = next;
             }
             ReaderState::Complete { .. } => return finish(bytes, limits, policy, ends_with_lf),
             ReaderState::Rejected { len, limit, domain } => {
@@ -336,7 +314,29 @@ pub fn read_source_with<R: std::io::Read>(
     finish(bytes, limits, policy, ends_with_lf)
 }
 
-/// Read one event from `reader`, preserving the underlying I/O error.
+/// Append one positive read to the admitted prefix and return its length.
+fn observe_reading(
+    buffer: &[u8],
+    event: ReadEvent,
+    bytes: &mut Vec<u8>,
+    ends_with_lf: &mut bool,
+) -> Result<usize, AdmissionError> {
+    let ReadEvent::Positive { count } = event else {
+        return Ok(0);
+    };
+    let Some(observed) = buffer.get(..count) else {
+        return Err(AdmissionError::Io(std::io::Error::other(
+            "reader reported more bytes than the buffer holds",
+        )));
+    };
+    bytes.extend_from_slice(observed);
+    if let Some(last) = observed.last() {
+        *ends_with_lf = *last == b'\n';
+    }
+    Ok(count)
+}
+
+/// Read one event from `reader`, preserving non-interrupted I/O errors.
 fn next_event<R: std::io::Read>(
     reader: &mut R,
     buffer: &mut [u8],

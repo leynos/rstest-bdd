@@ -151,18 +151,14 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let malformed = dir.path().join("malformed.feature");
         std::fs::write(&malformed, b"Feature: x\n\xff").expect("write malformed feature");
-        let error = read_feature_source(&malformed)
-            .err()
-            .expect("invalid UTF-8 must fail");
+        let error = read_feature_source(&malformed).expect_err("invalid UTF-8 must fail");
         assert!(
             matches!(error, AdmissionError::InvalidUtf8 { valid_up_to: 11 }),
             "malformed UTF-8 must report its first invalid byte: {error:?}"
         );
 
         let missing = dir.path().join("missing.feature");
-        let error = read_feature_source(&missing)
-            .err()
-            .expect("missing file must fail");
+        let error = read_feature_source(&missing).expect_err("missing file must fail");
         match error {
             AdmissionError::Io(io_error) => {
                 assert_eq!(
