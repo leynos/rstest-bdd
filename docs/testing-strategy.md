@@ -447,9 +447,9 @@ mechanically re-run rather than described. They complement rather than replace
 `cargo-mutants`: the production Rust suite still owes its negative controls to
 a mutation run.
 
-The step-pattern scan kernel in `crates/rstest-bdd-patterns/src/pattern/kernel.rs`
-has its own Verus proof tree under `verus/step_pattern/`, run by
-`make verus-step-pattern` and bridged by
+The step-pattern scan kernel in
+`crates/rstest-bdd-patterns/src/pattern/kernel.rs` has its own Verus proof tree
+under `verus/step_pattern/`, run by `make verus-step-pattern` and bridged by
 `scripts/check_verus_step_pattern_bridge.py` (run by `make lint`). Its four
 negative controls under `verus/step_pattern/negative/` follow the same
 committed-root pattern: a vacuity probe, a projection that drops a duplicate

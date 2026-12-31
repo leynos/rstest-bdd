@@ -69,13 +69,14 @@ def _strip_proof_attributes(text: str) -> str:
             depth = 0
             cursor = index + len(matched) - 1
             while cursor < len(text):
-                if text[cursor] == "(":
-                    depth += 1
-                elif text[cursor] == ")":
-                    depth -= 1
-                    if depth == 0:
-                        cursor += 1
-                        break
+                match text[cursor]:
+                    case "(":
+                        depth += 1
+                    case ")":
+                        depth -= 1
+                        if depth == 0:
+                            cursor += 1
+                            break
                 cursor += 1
             if cursor < len(text) and text[cursor] == "]":
                 cursor += 1
