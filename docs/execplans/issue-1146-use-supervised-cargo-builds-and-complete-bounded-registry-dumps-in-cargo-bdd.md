@@ -186,14 +186,18 @@ inventory below and include contingency.
       was split into `collector/{build,stream}.rs` to stay under the 400-line
       budget. 41 `registry` unit tests pass.
 - [x] (2026-12-31) M4 partial: boundary tests with fake `cargo` and fake test
-      binaries, the multi-dump admission proptest, the 46-mutant survey of the
+      binaries, the multi-dump admission proptest, the 49-mutant survey (47
+      caught) of the
       pure modules, `make check-fmt`, `make markdownlint`, `make spelling`,
       `make nixie`, and `make lint` (Clippy, rustdoc, Whitaker, Python linters)
       pass on the pushed branch. Clippy, Whitaker and rustdoc fixes from that
       run are committed as checkpoints. The draft pull request is open at
       `#1156`, based on the #1145 branch head.
-- [ ] M4 remaining: `make typecheck`, `make test`, the collector-module
-      mutation survey, the workspace 1.88 floor check, and review to merge.
+- [x] (2026-12-31) M4 partial: `make typecheck` exit 0 (workspace
+      `cargo check` with warnings denied and ty over the Python targets).
+- [ ] M4 remaining: `make test`, the collector-module mutation survey, the
+      workspace 1.88 floor check, the #1115 resolver-2 feature qualification
+      evidence, and review to merge.
 
 ## Deliverable inventory
 
@@ -367,13 +371,15 @@ on stream completion.
   plus `registry/limits/tests.rs` pinning the limit constants.
 - **Mutation survey (`cargo-mutants`, in-place, scoped to the registry
   binary tests)** — pure modules `admission.rs`, `dump.rs`, `decode.rs`,
-  `limits.rs`: 49 mutants generated; 46 caught, 2 unviable (mutants that cannot
-  compile), 1 missed (`decode.rs:173 > with >=`) which was killed by adding
-  `a_build_message_exactly_at_the_record_limit_is_accepted` and re-running the
-  three earlier timeouts/misses (all 3 caught in 4 m). The two earlier timeouts
-  (`dump.rs:67 DumpError::fmt`, `dump.rs:121 count_checked -> Ok(0)`) were
-  re-run and caught. Collector modules (`collector.rs`, `collector/build.rs`,
-  `collector/stream.rs`, 57 mutants) are listed and queued after the full gates.
+  `limits.rs`: 49 mutants generated; 44 caught, 2 unviable (mutants that cannot
+  compile), 1 missed (`decode.rs:173 > with >=`) and 2 timeouts in the first
+  pass. The miss was killed by adding
+  `a_build_message_exactly_at_the_record_limit_is_accepted`, and the three
+  missed/timeout mutants were re-run, all 3 caught in 4 m, giving 47 caught and
+  2 unviable overall. The two earlier timeouts (`dump.rs:67 DumpError::fmt`,
+  `dump.rs:121 count_checked -> Ok(0)`) were re-run and caught. Collector
+  modules (`collector.rs`, `collector/build.rs`, `collector/stream.rs`, 57
+  mutants) are listed and queued after the full gates.
 - **Real fixture evidence (native, not bounded proof)** — the minimal fixture
   was built with the pinned nightly and its two test binaries exercised
   directly to record the measured sizes in the table above.
