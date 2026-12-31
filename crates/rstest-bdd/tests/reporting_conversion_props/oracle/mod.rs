@@ -28,7 +28,7 @@ mod json;
 mod junit;
 
 use rstest_bdd::{
-    reporting::{ScenarioRecord, ScenarioStatus},
+    reporting::{FailedScenario, ScenarioRecord, ScenarioStatus, SkippedScenario},
     runner::{
         FailureKind,
         FailureSite,
@@ -245,7 +245,7 @@ impl Oracle {
         }
     }
 
-    /// Assert the converted record's fields against the oracle.
+    /// Assert the converted record's identity fields against the oracle.
     pub(crate) fn assert_record(&self, record: &ScenarioRecord) {
         assert_eq!(record.scenario_name(), self.name.as_str());
         assert_eq!(record.feature_path(), self.source);
@@ -262,62 +262,66 @@ impl Oracle {
         match (&self.status, record.status()) {
             (RecordStatus::Passed, ScenarioStatus::Passed) => {}
             (RecordStatus::Skipped { forced }, ScenarioStatus::Skipped(details)) => {
-                assert_eq!(details.message(), self.skip_message.as_deref());
-                assert_eq!(
-                    details.allow_skipped(),
-                    self.allow_skipped,
-                    "the record must carry the plan's own permission, not the ambient policy",
-                );
-                assert_eq!(
-                    details.forced_failure(),
-                    *forced,
-                    "the forced-failure consequence must match the policy",
-                );
-                assert_eq!(
-                    details.terminal_path(),
-                    self.terminal.as_ref().map(|(path, ..)| path.as_str()),
-                );
-                assert_eq!(
-                    details.terminal_line(),
-                    self.terminal.as_ref().map(|(_, line, _)| *line),
-                );
-                assert_eq!(
-                    details.terminal_column(),
-                    self.terminal.as_ref().and_then(|(_, _, column)| *column),
-                );
+                self.assert_skipped_details(details, *forced);
             }
             (RecordStatus::Failed(cause), ScenarioStatus::Failed(details)) => {
-                let Some(kind) = self.failure_kind() else {
-                    panic!("missing kind for {cause:?}");
-                };
-                assert_eq!(
-                    details.kind(),
-                    kind,
-                    "failure kind must match the oracle for {cause:?}",
-                );
-                assert_eq!(
-                    details.scenario_path(),
-                    Some(self.source),
-                    "a failure must carry the scenario's document",
-                );
-                assert_eq!(details.scenario_line(), self.scenario_line);
-                assert_eq!(
-                    details.terminal_path(),
-                    self.terminal.as_ref().map(|(path, ..)| path.as_str()),
-                );
-                assert_eq!(
-                    details.terminal_line(),
-                    self.terminal.as_ref().map(|(_, line, _)| *line),
-                );
-                assert_eq!(
-                    details.terminal_column(),
-                    self.terminal.as_ref().and_then(|(_, _, column)| *column),
-                );
+                self.assert_failed_details(details, *cause);
             }
             (expected, actual) => {
                 panic!("record status must be {expected:?}, got {actual:?}");
             }
         }
+    }
+
+    /// Assert a skipped record's payload against the oracle.
+    fn assert_skipped_details(&self, details: &SkippedScenario, forced: bool) {
+        assert_eq!(details.message(), self.skip_message.as_deref());
+        assert_eq!(
+            details.allow_skipped(),
+            self.allow_skipped,
+            "the record must carry the plan's own permission, not the ambient policy",
+        );
+        assert_eq!(
+            details.forced_failure(),
+            forced,
+            "the forced-failure consequence must match the policy",
+        );
+        self.assert_terminal(
+            details.terminal_path(),
+            details.terminal_line(),
+            details.terminal_column(),
+        );
+    }
+
+    /// Assert a failed record's payload against the oracle.
+    fn assert_failed_details(&self, details: &FailedScenario, cause: FailedCause) {
+        let Some(kind) = self.failure_kind() else {
+            panic!("missing kind for {cause:?}");
+        };
+        assert_eq!(
+            details.kind(),
+            kind,
+            "failure kind must match the oracle for {cause:?}",
+        );
+        assert_eq!(
+            details.scenario_path(),
+            Some(self.source),
+            "a failure must carry the scenario's document",
+        );
+        assert_eq!(details.scenario_line(), self.scenario_line);
+        self.assert_terminal(
+            details.terminal_path(),
+            details.terminal_line(),
+            details.terminal_column(),
+        );
+    }
+
+    /// Assert the terminal coordinates against the oracle's terminal.
+    fn assert_terminal(&self, path: Option<&str>, line: Option<u32>, column: Option<u32>) {
+        let expected = self.terminal.as_ref();
+        assert_eq!(path, expected.map(|(path, ..)| path.as_str()));
+        assert_eq!(line, expected.map(|(_, line, _)| *line));
+        assert_eq!(column, expected.and_then(|(_, _, column)| *column));
     }
 
     /// The lowercase wire label for a failure kind, derived independently of
@@ -334,23 +338,23 @@ impl Oracle {
     }
 }
 
+/// The status the oracle expects for the step at `index`.
+fn expected_step_status(spec: &PlanSpec, index: usize) -> StepStatus {
+    if spec.precondition.is_some() {
+        return StepStatus::Bypassed;
+    }
+    match spec.terminal_event() {
+        Some((at, StepKind::Skip)) if index == at => StepStatus::Skipped,
+        Some((at, _)) if index == at => StepStatus::Failed,
+        Some((at, _)) if index > at => StepStatus::Bypassed,
+        _ => StepStatus::Passed,
+    }
+}
+
 /// Assert every per-step record's status.
 fn assert_step_statuses(spec: &PlanSpec, outcome: &ScenarioOutcome) {
-    let terminal_index = spec.terminal_event().map(|(index, _)| index);
     for (index, step) in outcome.steps().iter().enumerate() {
-        let expected = if spec.precondition.is_some() {
-            StepStatus::Bypassed
-        } else if terminal_index.is_some_and(|at| index == at) {
-            match spec.terminal_event() {
-                Some((_, StepKind::Skip)) => StepStatus::Skipped,
-                Some(_) => StepStatus::Failed,
-                None => unreachable!("terminal_index implies a terminal event"),
-            }
-        } else if terminal_index.is_some_and(|at| index > at) {
-            StepStatus::Bypassed
-        } else {
-            StepStatus::Passed
-        };
+        let expected = expected_step_status(spec, index);
         assert_eq!(
             step.status(),
             expected,
