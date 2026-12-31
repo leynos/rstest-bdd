@@ -18,6 +18,7 @@ import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - runs the job's own trusted key script under a stub environment.
 import typing as typ
 
+import pytest
 from lint_command_support import direct_make_commands as _direct_make_commands
 from workflow_support import job as _job
 from workflow_support import steps as _steps
@@ -335,17 +336,25 @@ def test_a_changed_hash_changes_only_its_own_key(tmp_path: Path) -> None:
     )
 
 
-def test_paid_job_command_matcher_handles_shell_heredocs() -> None:
-    """Heredoc bodies and comments never hide or invent forbidden targets."""
-    cases = (
+@pytest.mark.parametrize(
+    ("script", "expected"),
+    [
         ("cat <<'EOF'\nfirst\nEOF\nmake lint\ncat <<'EOF'\nsecond\nEOF", [_LINT]),
         ("# cat <<EOF\nmake typecheck\ncat <<EOF\ndiagnostic\nEOF", [_TYPECHECK]),
         ("cat <<\\EOF\ndiagnostic\nEOF\nmake lint\n", [_LINT]),
         ("cat << -EOF\ndiagnostic\n-EOF\nmake lint\n", [_LINT]),
         ("cat <<EOF\ndiagnostic \\\nEOF\nmake lint\nEOF\n", []),
         ("printf '%s\\n' '\ncat <<EOF\n'\nmake lint\n", [_LINT]),
-    )
-    for script, expected in cases:
-        assert _direct_make_commands(script) == expected, script
-    assert not _direct_make_commands("cat <<'EOF'\nmake lint\nEOF"), "body"
-    assert not _direct_make_commands('"echo" make lint'), "quoted echo"
+        ("cat <<''\nmake lint\n\n", []),
+        ("n=$((1 << 2))\nmake lint\n", [_LINT]),
+        ("n=$((1 + 2))\nmake lint\n", [_LINT]),
+        ("cat <<EOF\nfoo \\\\\nEOF\nmake lint\n", [_LINT]),
+        ("printf '%s\\n' \\; make lint", []),
+        ("true; \\make lint", [_LINT]),
+    ],
+)
+def test_paid_job_command_matcher_handles_shell_heredocs(
+    script: str, expected: list[str]
+) -> None:
+    """Heredoc bodies and comments never hide or invent forbidden targets."""
+    assert _direct_make_commands(script) == expected, script

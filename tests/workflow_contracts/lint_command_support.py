@@ -56,8 +56,6 @@ def _opener(script: str, index: int) -> tuple[tuple[str, bool, bool] | None, int
     if match is None:
         return None, index + 2
     delimiter, quoted = _unquote(match.group("word"))
-    if not delimiter:
-        return None, match.end()
     return (delimiter, bool(match.group("tabs")), quoted), match.end()
 
 
@@ -75,8 +73,10 @@ def _body_chunk(script: str, index: int, *, quoted: bool) -> tuple[str, int, int
         line = script[index:end].rstrip("\r\n")
         index, count = end, count + 1
         if line.endswith("\\") and index < len(script):
-            parts.append(line[:-1])
-            continue
+            trailing = len(line) - len(line.rstrip("\\"))
+            if trailing % 2:
+                parts.append(line[:-1])
+                continue
         parts.append(line)
         return "".join(parts), index, count
 
@@ -151,7 +151,8 @@ class _Scanner:
             return False
         next_char = self._script[self._index + 1]
         if next_char not in "\r\n":
-            self._out.extend(self._script[self._index : self._index + 2])
+            escaped = next_char if (next_char.isalnum() or next_char == "_") else "_"
+            self._out.append(escaped)
             self._index += 2
             self._at_start = self._word_start = False
             return True
@@ -161,6 +162,13 @@ class _Scanner:
     def _consume_unquoted(self) -> None:
         """Consume one character in unquoted executable shell text."""
         char = self._script[self._index]
+        if char == "$" and self._script[self._index : self._index + 3] == "$((":
+            end = self._script.find("))", self._index + 3)
+            end = len(self._script) if end == -1 else end + 2
+            self._out.append(self._script[self._index : end])
+            self._index = end
+            self._at_start = self._word_start = False
+            return
         if char == "\\" and self._consume_backslash():
             return
         if char == "#" and self._word_start:
