@@ -130,6 +130,17 @@ impl<'h> SubstitutionPlan<'h> {
     #[cfg(test)]
     pub(crate) fn slot_count(&self) -> usize { self.slots.len() }
 
+    /// Register `references` directly, bypassing the matcher.
+    ///
+    /// Only unit tests call this, to hand the kernel a reference list the
+    /// declared-header matcher would never produce.
+    #[cfg(test)]
+    pub(crate) fn push_active_for_test(&mut self, references: Vec<OutlinePlaceholder>) -> PlanSlot {
+        let slot = PlanSlot(self.slots.len());
+        self.slots.push(SlotPlan::Active { references });
+        slot
+    }
+
     /// Register `spec` once and return the slot shared by all its rows.
     pub(crate) fn register(&mut self, spec: &TemplateSpec<'_>) -> PlanSlot {
         let key = (spec.template.to_owned(), spec.field.to_owned());
