@@ -341,6 +341,15 @@ Obligations:
 - [x] (2026-12-31) Milestone 4: contract tests (offline transitive fixture,
       graph contract, admission negatives, publish, release handoff) and
       documentation updates.
+- [x] (2026-12-31) Review rounds: weak `key?/feature` items no longer
+      activate optional dependencies (the fresh GPUI resolver-2 graph now
+      passes at 1.88); scenario canaries run `cargo test --locked --offline`
+      without synthetic consumer features; duplicate-key and hyphenated
+      renamed dependency declarations are judged correctly; untracked
+      package inputs and dirty worktrees force repackaging; `license-file`
+      maps into the publish envelope; scratch-directory arguments are
+      quoted. Rehearsed resolver-only on the rebased revision `95927cd42`
+      with all ten cases passing at their floors.
 
 ## Surprises & discoveries
 
@@ -402,13 +411,13 @@ Obligations:
   400-line Python module limit; the module boundaries follow the adapter
   boundary (archive reading and dependency normalization; publication policy
   and registry transport).
-- D-10: ExecPlan tolerance exceeded: the change is 42 files (41 excluding
-  this ExecPlan) and 6,862 net lines (6,878 added, 16 deleted) against
-  `origin/main`, above the 40-file / 3,500-code-line tolerance. The user's
-  request requires the full case matrix, admission, publisher, verifier and
-  tests, and the issue explicitly asks for the complete release gate; no scope
-  reduction preserves the required contract. The exceedance is reported to the
-  user rather than treated as an approved increase.
+- D-10: ExecPlan tolerance exceeded: the change is 59 files (58 excluding
+  this ExecPlan) and 8,914 net lines (8,936 added, 22 deleted) against
+  `origin/main` at 2026-12-31, above the 40-file / 3,500-code-line tolerance.
+  The user's request requires the full case matrix, admission, publisher,
+  verifier and tests, and the issue explicitly asks for the complete release
+  gate; no scope reduction preserves the required contract. The exceedance is
+  reported to the user rather than treated as an approved increase.
 
 ## Conformance basis
 
