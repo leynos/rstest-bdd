@@ -174,16 +174,38 @@ inventory below and include contingency.
       `serde_json` `raw_value` enabled on the cargo-bdd dependency only. 31
       `registry` unit tests pass at checkpoint `520bada60` (proptest cases
       included; Kani harness split into `registry/admission_kani.rs`).
-- [ ] M3: Migrate process paths onto #1145's supervisor once its harness
-      commit is published. #1145 is being implemented concurrently in session
-      `ccf25537`; its worktree already carries `run_bounded_capture`,
-      `ProcessCapture`, `StreamCapture::complete_bytes`, `ChildOutcome`,
-      `CollectionTerminal` plus `capture.rs`, `collector.rs`, `pipe_capture.rs`
-      (uncommitted as of 00:09 UTC). `registry/collector.rs` is written
-      against that API but cannot be compiled until the harness commit lands;
-      it also needs the harness's public default timeout re-export.
-- [ ] M4: CLI boundary tests with fake Cargo and fake binaries; mutation
-      testing; docs; floor checks; PR.
+- [x] (2026-12-31) M3: Migrated all three process paths onto #1145's
+      supervisor, stacked on `ea6156ca0` (then `d43ff70c9`, `59f30cacf`; the
+      harness's 5-minute default bound is not yet re-exported, so
+      `registry::INVOCATION_TIMEOUT` names the same 300 s value). Metadata,
+      builds, and dumps now run through `run_bounded_capture`; only
+      `complete_bytes()` authorizes a decode; the two warning-and-skip cases
+      are preserved; every dump is preflighted, admitted atomically against
+      checked cumulative budgets, decoded, and merged. `registry/collector.rs`
+      was split into `collector/{build,stream}.rs` to stay under the 400-line
+      budget. 41 `registry` unit tests pass.
+- [ ] M4: finish CLI boundary/mutation/proof evidence, docs, floor checks,
+      and the pull request. Boundary tests with fake `cargo` and fake test
+      binaries (metadata failures, full pipes, malformed/oversized output,
+      unsupported flags, descendant-held handles, aggregate refusal, timeout)
+      and the multi-dump admission proptest are in place;
+      `cargo-mutants` scheduling is next.
+
+## Deliverable inventory
+
+- Production owner: `crates/cargo-bdd/src/registry/` (`collector.rs` plus
+  `collector/{build,stream}.rs`, `decode.rs`, `dump.rs`, `admission.rs`,
+  `limits.rs`); the shared supervisor stays in
+  `crates/rstest-bdd-harness/src/nested_cargo/`.
+- Removed: `mod.rs`'s unsupervised `collect_registry` spawn/read/kill/wait
+  loop, `parse_cargo_messages`, `build_test_target`,
+  `collect_registry_from_binary`, `handle_binary_execution_failure`,
+  `handle_binary_execution_stderr`, and the local `capture.rs` seam.
+- Retained: `parse_registry_dump` (lenient Serde decode, unknown fields
+  ignored), `is_unrecognized_dump_steps`, `extract_test_executable`,
+  `RegistryDump::merge` (ordered append), and package/target selection.
+- Migrated callers: the only caller of `collect_registry` is
+  `cli::write_listing`; its publication contract is unchanged.
 
 ## Baseline inventory and measurements
 
