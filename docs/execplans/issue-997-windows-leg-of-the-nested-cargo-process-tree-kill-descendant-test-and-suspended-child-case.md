@@ -212,7 +212,19 @@ lines are additions minus deletions.
   rejected before it can be terminated. Readiness directories are created
   exclusively, the bounded call and observer run on worker threads behind an
   independent 35 s outer bound, and the plan and guide state the revision,
-  EP-M3 text and qualified cleanup claims.
+  EP-M3 text and qualified cleanup claims. Hosted CI run `53040684992` passed
+  every job at `0abc565af`, with both Windows tests passing natively on both
+  Windows lanes. A disposable workflow dispatch (run `53040952472` on
+  windows-latest from a throwaway branch at the same code head; branch and
+  worktree deleted afterwards) re-ran the controls against the revised fixture:
+  the direct-child-only mutant failed
+  `run_bounded_kills_the_descendants_of_a_timed_out_child` with
+  `still running: [5256]` (exit 101), the wrapper-completion-rule mutant failed
+  the success test with
+  `a successful leader must not be reported as a
+  timeout: nested cargo exceeded its 20 s wall-clock bound`
+  (exit 101), and the unmodified positive control passed
+  `2 passed; 0 failed; 1 ignored`.
 - [ ] `EP-M4` `make test` on the rebased head. Attempts were blocked by the
   documented shared-cache contention (issue 1039): one preparation hit its 1500
   s per-command bound under `profile.local`, under `DEEP_QUEUE_PREPARE=1` the
