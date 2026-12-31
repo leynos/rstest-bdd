@@ -711,6 +711,22 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
       `matching_stamp_within_after_resolve` is now compiled for all test
       targets so the Windows case can use it, while `matching_stamp_within`
       stays Unix-only.
+- [x] 2026-12-31: rebase onto `4ba7d0610` (`#1060` added ADR 0042 for public
+      API documentation examples and changed `docs/contents.md` and
+      `docs/developers-guide.md`). The branch's capability ADR is renumbered to
+      ADR 0043, `docs/adrs/adr-0043-capability-scoped-preparation-filesystem-access.md`;
+      current references in `docs/contents.md`, the developers' guide, the
+      harness doc comments and this plan's current sections were updated, and
+      the historical renumber entries and rebase records in this plan keep the
+      base-relative numbering they describe. The pre-renumber adoption
+      commits now carry the ADR under its original temporary path
+      `adr-0039-…` and the renumber commit moves it directly to 0043, so the
+      file is created once after the merge and never collides with main's
+      ADR 0042. `docs/contents.md` keeps main's ADR 0042 entry next to the
+      capability entry; `docs/developers-guide.md` merged cleanly with main's
+      additions. `git diff --check` is clean, `make check-fmt` and
+      `make markdownlint` pass, and `scripts/check_doc_examples.py` passes on
+      the rebased tree.
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries
