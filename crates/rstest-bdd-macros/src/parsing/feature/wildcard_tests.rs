@@ -10,7 +10,7 @@ use super::support::{FeatureBuilder, StepBuilder};
 
 /// Extract the resolved keywords for one scenario.
 fn extracted_keywords(feature: &gherkin::Feature, index: usize) -> Vec<crate::StepKeyword> {
-    let data = match crate::parsing::feature::extract_scenario_steps(feature, Some(index)) {
+    let data = match crate::parsing::feature::extract_scenario_steps_from_feature(feature, Some(index)) {
         Ok(data) => data,
         Err(error) => panic!("scenario extraction should succeed: {error}"),
     };

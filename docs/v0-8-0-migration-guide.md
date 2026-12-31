@@ -13,6 +13,9 @@ Read this guide when you upgrade from `v0.7.0` to `v0.8.0`.
   API additions.
 - Steps that read doc strings carrying a media-type annotation on the
   opening delimiter line must drop any manual stripping of that annotation.
+- Implementers of `StepFn`, `AsyncStepFn`, `StepDoc`, or direct
+  `StepExecutionRequest` values must change the doc string argument to
+  `Option<DocStringRef<'_>>`.
 - Users of the `rstest-bdd-lsp` binary need no code changes.
 
 ## Impact at a glance
@@ -24,6 +27,7 @@ Read this guide when you upgrade from `v0.7.0` to `v0.8.0`.
 | Required if called                                                  | `ServerState` folder access              | Replace `workspace_folders` with `workspace_lifecycle().folders()`.                                                                                                         |
 | Required if called                                                  | `ServerState` folder setter              | Supply startup folders through `handle_initialise`, or drop the call.                                                                                                       |
 | Required if the step reads doc strings with a media-type annotation | Doc string media types                   | Remove manual annotation stripping; the step now receives only the doc string body.                                                                                         |
+| Required if implementing a low-level step handler                   | `StepFn` / `StepDoc` argument             | Change `Option<&str>` to `Option<DocStringRef<'_>>` and project `content()`.                                                                                                 |
 | Optional                                                            | New lifecycle surface                    | Use `workspace_lifecycle()` and `workspace_lifecycle_mut()` directly.                                                                                                       |
 | Optional                                                            | Tag filters                              | Name tags containing `:` or `.` (for example `@stage:draft`, `@v1.2`) in `tags = "..."`.                                                                                    |
 | Optional                                                            | Non-unwinding skips                      | Use `skip_unless` or `rstest_bdd::skipped` where `skip!` cannot unwind.                                                                                                     |
@@ -254,12 +258,11 @@ receive before removing indentation handling.
 value. A step now receives exactly the same text as for a bare delimiter,
 including whatever leading and trailing newlines the delimiter lines
 contribute; a closing delimiter placed directly after the body contributes
-none. The removed annotation is a single media-type token (an ASCII letter or
-digit followed by ASCII letters and digits, plus `.`, `+`, `-`, `_` and `/`)
-with optional `;` parameters, written on the opening delimiter line of a
-multiline doc string. Everything after the first `;` is removed whether or not
-it forms valid parameters, so do not place content after a semicolon on that
-line.
+none. The annotation is the trimmed text after the opening delimiter on the
+opening delimiter line of a multiline doc string, whatever it spells: a media
+type, media type plus parameters, or any custom label. The framework no longer
+requires it to look like a media-type token, so a line such as
+`"""  some note` is an annotation rather than the first body line.
 
 ### Before: manual stripping
 
@@ -284,9 +287,10 @@ fn payload(text: String) -> Result<Value, serde_json::Error> {
 
 Check whether the step reads `text` at all. The annotation is also absent for
 doc strings with no body, so a step that merely detects the annotation as data
-loses that signal; if the token is meaningful content, move it to its own body
-line, where it is preserved. Same-line doc strings such as `"""json"""` are
-unaffected because their text is one line of content, not an annotation.
+loses that signal. Use a `#[docstring]` binding (see section 8) when the step
+needs the annotation; a plain-text step can instead move the text to its own
+body line, where it is preserved. Same-line doc strings such as `"""json"""`
+are unaffected because their text is one line of content, not an annotation.
 
 ## 6. Expect tag filters to accept `:` and `.`
 
@@ -337,6 +341,78 @@ rejects each unsupported shape with a source-spanned diagnostic. Callable
 emission still runs through the normal step executor, reporting guard, and
 harness adapter; only the test wrapper is omitted. `scenarios!` continues to
 reject `attributes = []`.
+
+## 8. Adopt attributed DocStrings and migrate low-level handlers
+
+`v0.8.0` exposes the whole Gherkin DocString argument — body, opaque opening
+annotation, and opening-fence location — through `rstest_bdd::DocString` and
+the copyable view `rstest_bdd::DocStringRef<'_>`. Existing `docstring: String`
+bindings keep receiving only the body text, and `StepInvocation::with_docstring`
+and `StepInvocation::docstring()` keep their body-only behaviour. Code that
+calls the low-level handler types directly must migrate.
+
+### Required if you implement `StepFn`, `AsyncStepFn`, or `StepDoc`
+
+The optional doc string parameter changed from `Option<&str>` to
+`Option<DocStringRef<'_>>` in `StepFn`, `AsyncStepFn`, `StepDoc`,
+`StepExecutionRequest::docstring`, the `step!` macro's auto-async wrapper,
+`sync_to_async`, and the generated macro wrappers.
+
+### Before: a handler taking the borrowed text
+
+```rust,no_run
+use rstest_bdd::{StepContext, StepError, StepExecution};
+
+fn manual_step(
+    _ctx: &mut StepContext<'_>,
+    _text: &str,
+    docstring: Option<&str>,
+    _table: Option<&[&[&str]]>,
+) -> Result<StepExecution, StepError> {
+    let _body = docstring.unwrap_or("");
+    Ok(StepExecution::from_value(None))
+}
+```
+
+### After: project the body from the borrowed view
+
+```rust,no_run
+use rstest_bdd::{DocStringRef, StepContext, StepError, StepExecution};
+
+fn manual_step(
+    _ctx: &mut StepContext<'_>,
+    _text: &str,
+    docstring: Option<DocStringRef<'_>>,
+    _table: Option<&[&[&str]]>,
+) -> Result<StepExecution, StepError> {
+    let _body = docstring.map(DocStringRef::content).unwrap_or("");
+    Ok(StepExecution::from_value(None))
+}
+```
+
+Directly built plans that previously called `StepInvocation::with_docstring`
+keep that convenience; to attach an annotation or location, call
+`StepInvocation::with_attributed_docstring(DocString)`. The invocation and its
+doc string may carry different `SourceLocation`s; a conversion failure reports
+the doc string's location through `ScenarioFailure::diagnostic_source()` while
+`step_source()` keeps the invocation's.
+
+### Optional: bind attributed DocStrings
+
+| Binding                                      | Binds                                            |
+| -------------------------------------------- | ------------------------------------------------ |
+| `docstring: String`                          | Body text only (unchanged).                      |
+| `#[docstring] document: DocString`           | Owned body, `media_type()`, and `source()`.      |
+| `#[docstring(with = decode)] value: T`       | `decode(DocStringRef<'_>) -> Result<T, E>` output. |
+
+Only one DocString parameter is permitted per step. `#[docstring]` conflicts
+with `#[from]`, `#[datatable]`, `#[step_args]`, and `#[harness_context]`, and a
+parameter named by a placeholder is rejected. A decoder returning `Err(e)`
+becomes `StepError::DocStringDecode { pattern, function, decoder, message }`
+and `FailureKind::Argument`; missing doc strings keep the existing
+missing-argument error, and decoders never run for filtered or bypassed steps.
+The framework adds no Serde or format dependency; applications parse
+`document.content()` with their own crate.
 
 ## What does not need to change
 

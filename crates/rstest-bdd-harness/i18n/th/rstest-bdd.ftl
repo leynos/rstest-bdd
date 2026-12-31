@@ -1,6 +1,7 @@
 step-error-missing-fixture = ขาดฟิกซ์เจอร์ « { $name } » ชนิด « { $ty } » สำหรับฟังก์ชันขั้นตอน « { $step } »
 step-error-execution = เกิดข้อผิดพลาดขณะรันขั้นตอน « { $pattern } » ผ่านฟังก์ชัน « { $function } »: { $message }
 step-error-panic = เกิดแพนิคในขั้นตอน « { $pattern } » ฟังก์ชัน « { $function } »: { $message }
+step-error-docstring-decode = ถอดรหัส docstring ของขั้นตอน « { $pattern } » ผ่านฟังก์ชัน « { $function } » ด้วยตัวถอดรหัส « { $decoder } » ล้มเหลว: { $message }
 step-keyword-parse-error = คีย์เวิร์ดของขั้นตอนไม่ถูกต้อง: { $keyword }
 unsupported-step-type = ชนิดของขั้นตอนไม่รองรับ: { $step_type }
 placeholder-pattern-mismatch = แพตเทิร์นไม่ตรงกัน
@@ -37,3 +38,4 @@ failure-context-rule = กฎ: { $rule }
 failure-context-scenario = สถานการณ์: { $scenario }
 failure-context-example = ตัวอย่าง: { $example }
 failure-context-step = ขั้นตอน: { $keyword } { $step }
+failure-context-docstring-relative = หมายเหตุ: บรรทัดและคอลัมน์ที่ตัวถอดรหัสรายงานเป็นตำแหน่งสัมพัทธ์กับเนื้อหา docstring หลังการปรับรูปแบบและการแทนค่า

@@ -1,6 +1,7 @@
 step-error-missing-fixture = 缺少步骤函数「{ $step }」所需类型为「{ $ty }」的夹具「{ $name }」
 step-error-execution = 通过函数「{ $function }」执行步骤「{ $pattern }」时出错：{ $message }
 step-error-panic = 步骤「{ $pattern }」中的函数「{ $function }」发生 panic：{ $message }
+step-error-docstring-decode = 步骤「{ $pattern }」的 docstring 通过函数「{ $function }」和解码器「{ $decoder }」解码失败：{ $message }
 step-keyword-parse-error = 无效的步骤关键字：{ $keyword }
 unsupported-step-type = 不支持的步骤类型：{ $step_type }
 placeholder-pattern-mismatch = 模式不匹配
@@ -37,3 +38,4 @@ failure-context-rule = 规则: { $rule }
 failure-context-scenario = 场景: { $scenario }
 failure-context-example = 示例: { $example }
 failure-context-step = 步骤: { $keyword } { $step }
+failure-context-docstring-relative = 注：解码器报告的行号和列号相对于规范化并替换后的 docstring 正文

@@ -97,7 +97,7 @@ async fn sync_wrapper_refuses_to_create_nested_runtime() {
 fn manual_sync_step(
     _ctx: &mut StepContext<'_>,
     text: &str,
-    _docstring: Option<&str>,
+    _docstring: Option<rstest_bdd::DocStringRef<'_>>,
     _table: Option<&[&[&str]]>,
 ) -> Result<StepExecution, rstest_bdd::StepError> {
     let payload = format!("wrapped:{text}");

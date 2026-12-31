@@ -61,6 +61,7 @@ fn argument_at(kind: ArgKind, index: usize) -> Arg {
         },
         ArgKind::DocString => Arg::DocString {
             pat: ident("docstring"),
+            binding: crate::codegen::wrapper::args::DocStringBinding::Legacy,
         },
     }
 }

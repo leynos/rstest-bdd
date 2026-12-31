@@ -120,7 +120,7 @@ pub struct StepExecutionRequest<'a> {
     /// The step text to match against patterns.
     pub text: &'a str,
     /// Optional docstring argument.
-    pub docstring: Option<&'a str>,
+    pub docstring: Option<crate::docstring::DocStringRef<'a>>,
     /// Optional data table argument.
     pub table: Option<&'a [&'a [&'a str]]>,
     /// Path to the feature file for diagnostics.

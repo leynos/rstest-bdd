@@ -1,267 +1,249 @@
-//! Media-type annotations on docstrings.
+//! Recovering attributed DocStrings from feature source text.
 //!
-//! Gherkin lets a docstring name its media type after the opening delimiter,
-//! as in `"""json`. `gherkin` 0.16 does not recognize the annotation: it keeps
-//! the token as the first content line and then dedents, and because the
-//! token usually sits at column zero little or nothing is dedented, so the
-//! step receives `json` followed by the body with much of its source
-//! indentation.
+//! The pinned `gherkin` 0.16 parser keeps an opening annotation as the first
+//! line of the docstring value and then dedents, so an annotation such as
+//! `"""json` contaminates the body and usually defeats dedenting. Rather than
+//! rewriting the source before parsing, the loader parses the original
+//! snapshot once and lowers each AST-confirmed DocString from the same bytes:
+//! the shared `rstest_bdd_patterns::docstring` locator finds the bounded fence
+//! range, this module splits off the opaque annotation, reconstructs the
+//! equivalent bare-fence payload, and applies the parser's own dedent.
 //!
-//! [`strip_media_type_from_source`] removes the annotation from the delimiter
-//! line before the feature is parsed for code generation. The parser then
-//! sees the same input as a bare docstring and applies its own dedent to the
-//! original body whitespace, so the result is byte-identical. Stripping the
-//! parsed value instead could not reproduce this: the parser has already
-//! erased whitespace-only lines whose content influenced its dedent prefix.
-//!
-//! The rewrite is driven by a first parse: only a step's own docstring opener
-//! is rewritten, so description lines, comments containing the delimiter, and
-//! body content are never mistaken for annotations.
-//!
-//! Scope: this module is private to `parsing::feature` and is called only by
-//! `parse_and_load_feature`, once per feature source. Remove it once the
-//! pinned `gherkin` release parses media-type annotations itself.
-//!
-//! The tests below pin the token grammar from both sides: the parameterized
-//! cases name the accepted and rejected forms, and the `proptest` properties
-//! sweep generated media-type tokens and out-of-grammar suffix text.
+//! The search range for a step runs from the line after its directive to the
+//! next element in the enclosing container, so one step can never donate its
+//! argument to a neighbour. A range whose first non-trivia line is not a fence
+//! means the source and AST disagree; that is reported as a diagnostic rather
+//! than silently producing a bare string.
 
-use std::collections::BTreeSet;
+use std::collections::HashMap;
 
-use gherkin::{Feature, GherkinEnv, Step};
+use gherkin::{Feature, Rule, Scenario, Step};
+use rstest_bdd_patterns::docstring::find_doc_string;
+use textwrap::dedent;
 
-/// Remove media-type annotations from docstring delimiter lines in `source`.
+/// One recovered DocString: normalized content plus attribution metadata.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LoweredDocString {
+    /// Dedented body text, byte-identical to the bare-fence form.
+    pub(crate) content: String,
+    /// Trimmed opening annotation, when the opening line carried one.
+    pub(crate) annotation: Option<String>,
+    /// One-based opening-fence location, as a `(line, column)` pair.
+    pub(crate) source: Option<(u32, u32)>,
+}
+
+impl LoweredDocString {
+    /// Borrow the normalized body.
+    pub(crate) fn content(&self) -> &str { &self.content }
+
+    /// Borrow the opaque annotation, when present.
+    pub(crate) fn annotation(&self) -> Option<&str> { self.annotation.as_deref() }
+}
+
+/// The feature source snapshot a parsed AST was recovered from.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SourceSnapshot<'a> {
+    /// Original feature text, before any trailing-newline normalization.
+    original: &'a str,
+    /// Parser input: `original`, plus a newline when it lacked one.
+    parsed: &'a str,
+}
+
+impl<'a> SourceSnapshot<'a> {
+    /// Pair the original source with the exact text handed to the parser.
+    pub(crate) fn new(original: &'a str, parsed: &'a str) -> Self {
+        Self { original, parsed }
+    }
+
+    /// Borrow the parsed input text.
+    fn parsed(self) -> &'a str { self.parsed }
+
+    /// Length of the parser input.
+    fn original_len(self) -> usize { self.original.len() }
+}
+
+/// Locate and lower the DocString of every step in `feature`.
 ///
-/// The source is parsed first to locate each step's docstring opener. A line
-/// is rewritten when that opener's text after the delimiter is a single
-/// media-type token beginning with an ASCII letter or digit, optionally
-/// followed by `;` parameters. A same-line docstring is content and is left
-/// unchanged. Bare delimiters, closing delimiters, description lines, and
-/// body content are left untouched.
+/// Returns a map from each owning step's byte offset (`step.span.start`) to
+/// its lowered metadata. Real parsed steps have distinct start offsets, so the
+/// lookup identifies a step without relying on any synthetic zero spans.
 ///
 /// # Errors
 ///
-/// Returns the parser error when `source` is not valid Gherkin. The caller
-/// reports it with the feature path and runs the Examples validation over the
-/// original source.
-///
-/// # Examples
-///
-/// ```rust,ignore
-/// let source = concat!(
-///     "Feature: f\n",
-///     "  Scenario: s\n",
-///     "    Given a step\n",
-///     "      \"\"\"json\n",
-///     "      body\n",
-///     "      \"\"\"\n",
-/// );
-/// assert_eq!(
-///     strip_media_type_from_source(source)?,
-///     concat!(
-///         "Feature: f\n",
-///         "  Scenario: s\n",
-///         "    Given a step\n",
-///         "      \"\"\"\n",
-///         "      body\n",
-///         "      \"\"\"\n",
-///     ),
-///     "the annotation is removed and the body is left for gherkin to dedent"
-/// );
-/// ```
-pub(crate) fn strip_media_type_from_source(source: &str) -> Result<String, gherkin::ParseError> {
-    let feature = Feature::parse(source, GherkinEnv::default())?;
-    let lines = source.split_inclusive('\n').collect::<Vec<_>>();
-    let annotated = annotated_opener_lines(&feature, &lines);
-    let mut output = String::with_capacity(source.len());
-    for (index, raw) in lines.iter().enumerate() {
-        if annotated.contains(&(index + 1))
-            && let Some(rewritten) = Line::new(raw).rewrite_marked()
-        {
-            output.push_str(&rewritten);
-        } else {
-            output.push_str(raw);
-        }
-    }
-    Ok(output)
+/// Returns a diagnostic message when an AST-confirmed DocString cannot be found
+/// in its bounded source range, which means the snapshot and AST disagree.
+pub(crate) fn lower_feature_docstrings(
+    feature: &Feature,
+    snapshot: SourceSnapshot<'_>,
+) -> Result<HashMap<usize, LoweredDocString>, String> {
+    let mut lowerer = DocstringLowerer {
+        snapshot,
+        recovered: HashMap::new(),
+    };
+    lowerer.walk_feature(feature)?;
+    Ok(lowerer.recovered)
 }
 
-/// Line numbers of docstring openers that carry a media-type annotation.
-fn annotated_opener_lines(feature: &Feature, lines: &[&str]) -> BTreeSet<usize> {
-    let mut openers = BTreeSet::new();
-    let backgrounds = feature.background.iter().chain(
-        feature
-            .rules
-            .iter()
-            .filter_map(|rule| rule.background.as_ref()),
-    );
-    for background in backgrounds {
-        collect_annotated_steps(&background.steps, lines, &mut openers);
-    }
-    for entry in super::scenario_view::iter_scenarios(feature) {
-        collect_annotated_steps(&entry.scenario().steps, lines, &mut openers);
-    }
-    openers
+/// Traversal state recovering DocStrings from one source snapshot.
+struct DocstringLowerer<'a> {
+    /// The parsed source snapshot.
+    snapshot: SourceSnapshot<'a>,
+    /// Lowered DocStrings keyed by the owning step's start offset.
+    recovered: HashMap<usize, LoweredDocString>,
 }
 
-/// Record the opener line after each step whose docstring is annotated.
-fn collect_annotated_steps(steps: &[Step], lines: &[&str], openers: &mut BTreeSet<usize>) {
-    for step in steps {
-        if step
-            .docstring
-            .as_deref()
-            .is_some_and(|docstring| Line::new(docstring).is_annotation_value())
-            && let Some(opener) = find_opener(lines, step.position.line)
-        {
-            openers.insert(opener);
+impl DocstringLowerer<'_> {
+    /// Visit every container of `feature` in source order.
+    fn walk_feature(&mut self, feature: &Feature) -> Result<(), String> {
+        let feature_end = self.clamp(feature.span.end);
+        for background in feature.background.iter() {
+            self.walk_steps(&background.steps, feature_end)?;
         }
-    }
-}
-
-/// Return the 1-based line number of the docstring opener after `step_line`.
-///
-/// Blank, whitespace-only and comment lines between the step and its
-/// docstring are skipped: `gherkin` accepts them before the delimiter.
-fn find_opener(lines: &[&str], step_line: usize) -> Option<usize> {
-    for (index, raw) in lines.iter().enumerate().skip(step_line) {
-        let body = trim_line_ending(raw);
-        let content = body.trim_start_matches([' ', '\t']);
-        if content.is_empty() || content.starts_with('#') {
-            continue;
+        for scenario in &feature.scenarios {
+            self.walk_scenario(scenario, feature_end)?;
         }
-        return Delimiter::opening(Line::new(content))
-            .is_some()
-            .then_some(index + 1);
-    }
-    None
-}
-
-/// Strip a trailing line ending from `line`.
-fn trim_line_ending(line: &str) -> &str { line.trim_end_matches(['\n', '\r']) }
-
-/// A line of feature source.
-#[derive(Clone, Copy)]
-struct Line<'a>(&'a str);
-
-impl<'a> Line<'a> {
-    /// Wrap a line of source text.
-    fn new(text: &'a str) -> Self { Self(text) }
-
-    /// Split the line into its content and its line ending.
-    fn split_ending(self) -> (Self, &'a str) {
-        if let Some(body) = self.0.strip_suffix("\r\n") {
-            return (Self(body), "\r\n");
+        for rule in &feature.rules {
+            self.walk_rule(rule, feature_end)?;
         }
-        self.0
-            .strip_suffix('\n')
-            .map_or((self, ""), |body| (Self(body), "\n"))
+        Ok(())
     }
 
-    /// Split the line into indentation, delimiter, trailing text, and ending.
-    ///
-    /// Returns `None` when the line does not open a docstring.
-    fn parts(self) -> Option<Parts<'a>> {
-        let (body, ending) = self.split_ending();
-        let indent_length = body.0.len() - body.0.trim_start_matches([' ', '\t']).len();
-        let indent = body.0.get(..indent_length)?;
-        let delimiter = Delimiter::opening(Self(body.0.get(indent_length..)?))?;
-        let after = body.0.get(indent_length + delimiter.text().len()..)?;
-        Some(Parts {
-            indent: Self(indent),
-            delimiter,
-            after: Self(after),
-            ending,
+    /// Visit a scenario's steps, bounded by its own end and examples.
+    fn walk_scenario(&mut self, scenario: &Scenario, container_end: usize) -> Result<(), String> {
+        let end = self.element_end(scenario.span.end, container_end);
+        self.walk_steps(&scenario.steps, end)
+    }
+
+    /// Visit a rule's background and scenarios.
+    fn walk_rule(&mut self, rule: &Rule, feature_end: usize) -> Result<(), String> {
+        let end = self.element_end(rule.span.end, feature_end);
+        if let Some(background) = rule.background.as_ref() {
+            let background_end = self.element_end(background.span.end, end);
+            self.walk_steps(&background.steps, background_end)?;
+        }
+        for scenario in &rule.scenarios {
+            self.walk_scenario(scenario, end)?;
+        }
+        Ok(())
+    }
+
+    /// Visit a sequence of steps, each bounded before the next step's start.
+    fn walk_steps(&mut self, steps: &[Step], container_end: usize) -> Result<(), String> {
+        for (index, step) in steps.iter().enumerate() {
+            let next_start = steps.get(index + 1).map(|next| next.span.start);
+            let end = next_start.map_or(container_end, |start| start.min(container_end));
+            self.walk_step(step, end)?;
+        }
+        Ok(())
+    }
+
+    /// Recover one step's DocString, when the AST carries one.
+    fn walk_step(&mut self, step: &Step, end: usize) -> Result<(), String> {
+        if step.docstring.is_none() {
+            return Ok(());
+        }
+        let lowered = self.lower(step, end)?;
+        let key = step.span.start;
+        if let Some(existing) = self.recovered.insert(key, lowered) {
+            let _ = existing;
+        }
+        Ok(())
+    }
+
+    /// Lower the DocString of `step`, bounded by `end` in the source.
+    fn lower(&self, step: &Step, end: usize) -> Result<LoweredDocString, String> {
+        let parsed = self.snapshot.parsed();
+        let range = step_range(parsed, step, self.snapshot.original_len(), end);
+        let Some(located) = find_doc_string(parsed, range.clone()) else {
+            return Err(self.disagreement(step, &range));
+        };
+        let content = dedent(reconstruct_body(parsed, &located));
+        let source = location_of(parsed, located.opening().start);
+        Ok(LoweredDocString {
+            content,
+            annotation: located.annotation().map(str::to_owned),
+            source: Some(source),
         })
     }
 
-    /// Rewrite a marked opener line, or return `None` to leave it unchanged.
-    fn rewrite_marked(self) -> Option<String> { Some(self.parts()?.without_annotation()) }
-
-    /// Return whether the line is a single media-type token at its start.
-    fn is_media_type(self) -> bool {
-        let token = self
-            .0
-            .split_once(';')
-            .map_or(self.0, |(media_type, _)| media_type)
-            .trim_matches(|ch: char| ch.is_ascii_whitespace());
-        token
-            .chars()
-            .next()
-            .is_some_and(|first| first.is_ascii_alphanumeric())
-            && token
-                .chars()
-                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '+' | '-' | '_' | '/'))
+    /// Build the diagnostic for an AST-confirmed DocString that the source
+    /// does not carry at its bounded position.
+    fn disagreement(&self, step: &Step, range: &std::ops::Range<usize>) -> String {
+        format!(
+            "feature source and parsed AST disagree about the doc string of step \
+             '{} {}' near byte {}..{}",
+            step.keyword.trim(),
+            step.value,
+            range.start,
+            range.end
+        )
     }
 
-    /// Return whether a parsed docstring begins with a media-type annotation.
-    ///
-    /// A bare docstring starts with the newline ending its delimiter line, so
-    /// its first line is empty. A same-line docstring has no newline at all
-    /// and is content, not an annotation.
-    fn is_annotation_value(self) -> bool {
-        self.0
-            .split_once('\n')
-            .is_some_and(|(first, _)| Self(first).is_media_type())
-    }
-}
+    /// Clamp a parser offset to the original source length.
+    fn clamp(&self, offset: usize) -> usize { offset.min(self.snapshot.original_len()) }
 
-/// A delimiter line split into its parts.
-struct Parts<'a> {
-    /// Indentation before the delimiter.
-    indent: Line<'a>,
-    /// The delimiter that opens the docstring.
-    delimiter: Delimiter,
-    /// Text after the delimiter, up to the line ending.
-    after: Line<'a>,
-    /// The line ending.
-    ending: &'a str,
-}
-
-impl Parts<'_> {
-    /// The line with any annotation after the delimiter removed.
-    fn without_annotation(&self) -> String {
-        if self.after.is_media_type() {
-            format!("{}{}{}", self.indent.0, self.delimiter.text(), self.ending)
+    /// Resolve an element's end, falling back to its container when the parser
+    /// recorded no span (synthetic fixtures).
+    fn element_end(&self, end: usize, container_end: usize) -> usize {
+        if end == 0 {
+            container_end
         } else {
-            format!(
-                "{}{}{}{}",
-                self.indent.0,
-                self.delimiter.text(),
-                self.after.0,
-                self.ending
-            )
+            self.clamp(end)
         }
     }
 }
 
-/// One of the delimiter runs Gherkin accepts for a docstring.
-#[derive(Clone, Copy)]
-enum Delimiter {
-    /// A triple-quote delimiter (`"""`).
-    Quotes,
-    /// A triple-backtick delimiter (```` ``` ````).
-    Backticks,
+/// Bounded byte range in `source` where `step`'s DocString must appear.
+///
+/// The range starts at the first byte of the line after the step directive and
+/// ends at the next AST element or container boundary. The step's directive
+/// line is excluded so the opener cannot be matched on the directive itself.
+fn step_range(
+    source: &str,
+    step: &Step,
+    original_len: usize,
+    end: usize,
+) -> std::ops::Range<usize> {
+    let directive_end = step.span.end.min(original_len).min(source.len());
+    let start = source
+        .get(directive_end..)
+        .and_then(|tail| tail.find('\n'))
+        .map_or(directive_end, |offset| directive_end + offset + 1);
+    start..end.max(start).min(source.len())
 }
 
-impl Delimiter {
-    /// Return the delimiter that opens `line`, when it starts with one.
-    fn opening(line: Line<'_>) -> Option<Self> {
-        if line.0.starts_with(Self::Quotes.text()) {
-            Some(Self::Quotes)
-        } else if line.0.starts_with(Self::Backticks.text()) {
-            Some(Self::Backticks)
-        } else {
-            None
-        }
-    }
+/// Borrow the equivalent bare-fence payload from the located source.
+///
+/// The body range begins immediately after the opening fence line's content,
+/// or immediately after the opening fence for an inline DocString, so it is
+/// already the exact text the parser receives for a bare fence: the opening
+/// line's line ending (if any) followed by the raw body and closing
+/// indentation.
+fn reconstruct_body<'a>(
+    source: &'a str,
+    located: &'a rstest_bdd_patterns::docstring::SourceDocString,
+) -> &'a str {
+    located.body_source(source).unwrap_or("")
+}
 
-    /// The literal delimiter run.
-    fn text(self) -> &'static str {
-        match self {
-            Self::Quotes => "\"\"\"",
-            Self::Backticks => "```",
-        }
-    }
+/// Convert a byte offset into a one-based `(line, column)` Unicode-scalar
+/// location.
+fn location_of(source: &str, offset: usize) -> (u32, u32) {
+    let clamped = offset.min(source.len());
+    let prefix = source.get(..clamped).unwrap_or("");
+    let line = prefix
+        .bytes()
+        .filter(|byte| *byte == b'\n')
+        .count()
+        .saturating_add(1);
+    let line_start = prefix.rfind('\n').map_or(0, |index| index + 1);
+    let column = source
+        .get(line_start..clamped)
+        .map_or(1, |text| text.chars().count().saturating_add(1));
+    (
+        u32::try_from(line).unwrap_or(u32::MAX),
+        u32::try_from(column).unwrap_or(u32::MAX),
+    )
 }
 
 #[cfg(test)]

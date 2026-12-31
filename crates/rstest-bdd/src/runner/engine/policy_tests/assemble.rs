@@ -132,6 +132,7 @@ fn a_failure_stores_the_step_failure() {
             index: 0,
             error: error.clone(),
             source: Some(location()),
+            argument_source: None,
         }),
         PERMITTED,
         identity(),

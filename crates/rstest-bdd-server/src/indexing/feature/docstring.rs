@@ -1,18 +1,21 @@
 //! Docstring span detection helpers.
 //!
-//! This module contains functions for locating docstring delimiters
-//! (`"""` or `` ``` ``) and computing their spans within feature source text.
+//! Fence recognition lives in the shared `rstest-bdd-patterns::docstring`
+//! utility so the macros and the language server agree on what a DocString is.
+//! This module supplies the per-step source bounds the server derives from the
+//! parsed AST and turns the located range into a `gherkin::Span`.
 
-use gherkin::Span;
+use gherkin::{Background, Feature, Rule, Scenario, Span, Step, Table};
+use rstest_bdd_patterns::docstring::find_doc_string;
 
 use super::FeatureSource;
 
-/// Lightweight wrapper for trimmed line content during docstring scanning.
+/// Lightweight wrapper for trimmed line content during table scanning.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct LineContent<'a>(&'a str);
 
 impl<'a> LineContent<'a> {
-    /// Wrap a borrowed line for docstring scanning.
+    /// Wrap a borrowed line for scanning.
     pub(super) fn new(line: &'a str) -> Self { Self(line) }
 
     /// Return the unmodified line content.
@@ -26,151 +29,77 @@ impl AsRef<str> for LineContent<'_> {
     fn as_ref(&self) -> &str { self.0 }
 }
 
-/// Tracks the state whilst scanning for docstring delimiters.
-#[derive(Debug)]
-struct DocstringState {
-    /// Delimiter opened by the most recent docstring line, if any.
-    pending_delimiter: Option<&'static str>,
-    /// Byte offset of the opening delimiter line.
-    docstring_start: usize,
-}
-
-impl DocstringState {
-    /// Create an empty docstring scan state.
-    fn new() -> Self {
-        Self {
-            pending_delimiter: None,
-            docstring_start: 0,
-        }
-    }
-}
-
-/// Cursor position and line end boundary for docstring scanning.
-#[derive(Debug, Clone, Copy)]
-struct LineBounds {
-    /// Byte offset where the line begins.
-    cursor: usize,
-    /// Byte offset where the line ends.
-    end: usize,
-}
-
-/// Find the span of a docstring starting after `start_from`.
+/// Bounded source range in which a step's DocString must appear.
 ///
-/// Scans line-by-line for opening and closing docstring delimiters
-/// (`"""` or `` ``` ``), returning the span from the opening delimiter
-/// line to the closing delimiter line.
-pub(super) fn find_docstring_span(source: FeatureSource<'_>, start_from: usize) -> Option<Span> {
-    let cursor = advance_to_next_line_boundary(source, start_from)?;
-
-    let mut state = DocstringState::new();
-    let mut current_cursor = cursor;
-
-    while current_cursor <= source.len() {
-        let (line_trimmed, line_end) = extract_line_info(source, current_cursor)?;
-
-        if let Some(span) = process_line_for_docstring(
-            line_trimmed,
-            LineBounds {
-                cursor: current_cursor,
-                end: line_end,
-            },
-            &mut state,
-        ) {
-            return Some(span);
-        }
-
-        if line_end == source.len() {
-            break;
-        }
-        current_cursor = line_end.saturating_add(1);
-    }
-    None
+/// The range starts at the first byte of the line after the step directive and
+/// ends at the next AST element or container boundary, so one step can never
+/// donate its DocString to another.
+pub(super) fn docstring_search_range(
+    source: FeatureSource<'_>,
+    step: &Step,
+    container_end: usize,
+) -> Option<std::ops::Range<usize>> {
+    let text = source.as_str();
+    let directive_end = step.span.end.min(text.len());
+    let line_end = text.get(directive_end..)?.find('\n')?;
+    let start = directive_end.checked_add(line_end)?.checked_add(1)?;
+    let end = docstring_end_bound(step, container_end, text.len());
+    Some(start..end.max(start))
 }
 
-/// Advance from a step span to the next line boundary.
-fn advance_to_next_line_boundary(source: FeatureSource<'_>, start_from: usize) -> Option<usize> {
-    if start_from > source.len() {
-        return None;
-    }
-    let mut cursor = start_from.min(source.len());
-    if let Some(next_newline) = source
-        .get(cursor..source.len())
-        .and_then(|tail| tail.find('\n'))
-    {
-        cursor = cursor.saturating_add(next_newline).saturating_add(1);
-    }
-    Some(cursor)
-}
-
-/// Extract trimmed line content and its end offset at a cursor position.
-fn extract_line_info(source: FeatureSource<'_>, cursor: usize) -> Option<(LineContent<'_>, usize)> {
-    let tail = source.get(cursor..source.len())?;
-    let line_end = tail
-        .find('\n')
-        .map_or(source.len(), |idx| cursor.saturating_add(idx));
-    let line = source.get(cursor..line_end)?;
-    let line_trimmed = LineContent::new(line.trim_start());
-    Some((line_trimmed, line_end))
-}
-
-/// Update docstring scan state for one line and return a completed span.
-fn process_line_for_docstring(
-    line_trimmed: LineContent<'_>,
-    bounds: LineBounds,
-    state: &mut DocstringState,
-) -> Option<Span> {
-    match state.pending_delimiter {
-        None => record_docstring_opening(line_trimmed, bounds, state),
-        Some(delim) => close_docstring_span(line_trimmed, delim, bounds, state),
-    }
-}
-
-/// Record the opening delimiter of a docstring, if this line starts one.
+/// Pick the earliest boundary after `step` within its container.
 ///
-/// Always returns `None`: an opening line never completes a span.
-fn record_docstring_opening(
-    line_trimmed: LineContent<'_>,
-    bounds: LineBounds,
-    state: &mut DocstringState,
-) -> Option<Span> {
-    if let Some(delim) = parse_docstring_delimiter(line_trimmed) {
-        state.pending_delimiter = Some(delim);
-        state.docstring_start = bounds.cursor;
-    }
-    None
+/// A DocString precedes any data table in the grammar, so a table bounds the
+/// search.
+fn docstring_end_bound(step: &Step, container_end: usize, source_len: usize) -> usize {
+    let table_start = step.table.as_ref().map_or(usize::MAX, |table: &Table| table.span.start);
+    table_start.min(container_end).min(source_len)
 }
 
-/// Complete the docstring span when this line matches the closing delimiter.
-fn close_docstring_span(
-    line_trimmed: LineContent<'_>,
-    delim: &'static str,
-    bounds: LineBounds,
-    state: &DocstringState,
+/// Find the span of `step`'s DocString within `container_end`.
+///
+/// Returns the complete argument span, from the opening line's first byte
+/// through the closing fence.
+pub(super) fn find_docstring_span(
+    source: FeatureSource<'_>,
+    step: &Step,
+    container_end: usize,
 ) -> Option<Span> {
-    matches_docstring_closing(line_trimmed, delim).then_some(Span {
-        start: state.docstring_start,
-        end: bounds.end,
+    let range = docstring_search_range(source, step, container_end)?;
+    let located = find_doc_string(source.as_str(), range)?;
+    let complete = located.complete();
+    Some(Span {
+        start: complete.start,
+        end: complete.end,
     })
 }
 
-/// Identify a supported opening docstring delimiter on a line.
-fn parse_docstring_delimiter(line_trimmed: LineContent<'_>) -> Option<&'static str> {
-    if line_trimmed.as_str().starts_with("\"\"\"") {
-        return Some("\"\"\"");
-    }
-    if line_trimmed.as_str().starts_with("```") {
-        return Some("```");
-    }
-    None
+/// Resolve the container end for a background span within its owner.
+pub(super) fn background_end(background: &Background, owner_end: usize, source_len: usize) -> usize {
+    boundary(background.span.end, owner_end, source_len)
 }
 
-/// Check whether a line contains only a matching closing delimiter.
-fn matches_docstring_closing(line_trimmed: LineContent<'_>, delim: &'static str) -> bool {
-    if !line_trimmed.as_str().starts_with(delim) {
-        return false;
-    }
-    line_trimmed
-        .as_str()
-        .strip_prefix(delim)
-        .is_some_and(|rest| rest.trim().is_empty())
+/// Resolve the container end for a scenario, bounded before its Examples.
+pub(super) fn scenario_end(scenario: &Scenario, owner_end: usize, source_len: usize) -> usize {
+    let examples_start = scenario
+        .examples
+        .first()
+        .map_or(scenario.span.end, |examples| examples.span.start);
+    boundary(examples_start, owner_end, source_len)
+}
+
+/// Resolve the container end for a rule within the feature.
+pub(super) fn rule_end(rule: &Rule, owner_end: usize, source_len: usize) -> usize {
+    boundary(rule.span.end, owner_end, source_len)
+}
+
+/// Resolve a feature-level container end.
+pub(super) fn feature_end(feature: &Feature, source_len: usize) -> usize {
+    boundary(feature.span.end, source_len, source_len)
+}
+
+/// Choose the smaller positive boundary, clamped to the source length.
+fn boundary(span_end: usize, owner_end: usize, source_len: usize) -> usize {
+    let candidate = if span_end == 0 { owner_end } else { span_end };
+    candidate.min(owner_end).min(source_len)
 }

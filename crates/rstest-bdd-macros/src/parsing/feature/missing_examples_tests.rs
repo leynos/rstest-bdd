@@ -29,7 +29,7 @@ fn scenario_outline_missing_examples_surfaces_scenario_name() {
         path: None,
     };
 
-    let err = extract_scenario_steps(&feature, None)
+    let err = extract_scenario_steps_from_feature(&feature, None)
         .expect_err("scenario outline without examples should error");
 
     let message = err.to_string();

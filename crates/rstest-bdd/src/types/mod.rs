@@ -275,10 +275,10 @@ pub enum StepExecutionMode {
 }
 
 /// Type alias for the stored step function pointer.
-pub type StepFn = for<'a> fn(
+pub type StepFn = for<'a, 'doc> fn(
     &mut crate::context::StepContext<'a>,
     &str,
-    Option<&str>,
+    Option<crate::docstring::DocStringRef<'doc>>,
     Option<&[&[&str]]>,
 ) -> Result<StepExecution, crate::StepError>;
 
@@ -310,6 +310,7 @@ pub type StepFuture<'a> =
 ///
 /// ```rust
 /// use rstest_bdd::{
+///     DocStringRef,
 ///     StepContext,
 ///     StepError,
 ///     StepExecution,
@@ -320,7 +321,7 @@ pub type StepFuture<'a> =
 /// fn my_sync_step(
 ///     _ctx: &mut StepContext<'_>,
 ///     _text: &str,
-///     _docstring: Option<&str>,
+///     _docstring: Option<DocStringRef<'_>>,
 ///     _table: Option<&[&[&str]]>,
 /// ) -> Result<StepExecution, StepError> {
 ///     Ok(StepExecution::from_value(None))
@@ -329,7 +330,7 @@ pub type StepFuture<'a> =
 /// fn my_async_step<'ctx>(
 ///     ctx: &'ctx mut StepContext<'_>,
 ///     text: &'ctx str,
-///     docstring: Option<&'ctx str>,
+///     docstring: Option<DocStringRef<'ctx>>,
 ///     table: Option<&'ctx [&'ctx [&'ctx str]]>,
 /// ) -> StepFuture<'ctx> {
 ///     sync_to_async(my_sync_step)(ctx, text, docstring, table)
@@ -338,7 +339,7 @@ pub type StepFuture<'a> =
 pub type AsyncStepFn = for<'ctx, 'fixtures> fn(
     &'ctx mut crate::context::StepContext<'fixtures>,
     &'ctx str,
-    Option<&'ctx str>,
+    Option<crate::docstring::DocStringRef<'ctx>>,
     Option<&'ctx [&'ctx [&'ctx str]]>,
 ) -> StepFuture<'ctx>;
 
@@ -355,7 +356,24 @@ pub type StepCtx<'ctx, 'fixtures> = &'ctx mut crate::context::StepContext<'fixtu
 pub type StepTextRef<'ctx> = &'ctx str;
 
 /// Alias for the optional step docstring argument in async wrapper signatures.
-pub type StepDoc<'ctx> = Option<&'ctx str>;
+///
+/// # Examples
+///
+/// ```
+/// use rstest_bdd::{StepContext, StepDoc, StepError, StepExecution, StepFuture};
+///
+/// fn document<'ctx>(
+///     _ctx: &'ctx mut StepContext<'_>,
+///     _text: &'ctx str,
+///     docstring: StepDoc<'ctx>,
+///     _table: Option<&'ctx [&'ctx [&'ctx str]]>,
+/// ) -> StepFuture<'ctx> {
+///     let _media_type = docstring.and_then(|document| document.media_type().map(str::to_owned));
+///     Box::pin(std::future::ready(Ok(StepExecution::from_value(None))))
+/// }
+/// # let _ = document;
+/// ```
+pub type StepDoc<'ctx> = Option<crate::docstring::DocStringRef<'ctx>>;
 
 /// Alias for the optional step table argument in async wrapper signatures.
 pub type StepTable<'ctx> = Option<&'ctx [&'ctx [&'ctx str]]>;

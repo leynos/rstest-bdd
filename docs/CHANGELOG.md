@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- Step functions can receive the whole Gherkin DocString argument with
+  `#[docstring] document: DocString`: the normalized body, the opaque opening
+  annotation (`media_type()`), and the opening-fence `SourceLocation`
+  (`source()`). `#[docstring(with = decode)] value: T` calls a caller-provided
+  `decode(DocStringRef<'_>) -> Result<T, E>` once per executed step and binds
+  its output, so applications parse payloads with their own format crates; the
+  framework adds no Serde or deserializer dependency and never interprets the
+  annotation. The annotation is the trimmed opening-line suffix, opaque and
+  unvalidated. Decoder failures produce `StepError::DocStringDecode` and
+  `FailureKind::Argument`, and their diagnostics report the DocString opening
+  location while preserving the step's own location. Existing
+  `docstring: String` bindings and body-only plan conveniences are unchanged.
+  The low-level optional doc string argument on `StepFn`, `AsyncStepFn`,
+  `StepDoc`, `StepExecutionRequest`, and generated wrappers changed from
+  `Option<&str>` to `Option<DocStringRef<'_>>`; see the v0.8.0 migration
+  guide. See ADR-0032 and issue #1017.
+
 - Generated scenario tests now append a localized source block to deferred
   non-skip step-failure panics. After the existing `ExecutionError` prefix, the
   panic names the failing step's `at <feature path>:<line>`, the owning `rule:`

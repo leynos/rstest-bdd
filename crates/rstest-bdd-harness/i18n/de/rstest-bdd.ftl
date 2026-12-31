@@ -1,6 +1,7 @@
 step-error-missing-fixture = Fehlende Fixture „{ $name }“ vom Typ „{ $ty }“ für die Schritt-Funktion „{ $step }“
 step-error-execution = Fehler beim Ausführen des Schritts „{ $pattern }“ über die Funktion „{ $function }“: { $message }
 step-error-panic = Panic im Schritt „{ $pattern }“, Funktion „{ $function }“: { $message }
+step-error-docstring-decode = Dekodierung des Docstrings fehlgeschlagen für Schritt „{ $pattern }“ über Funktion „{ $function }“ mit Decoder „{ $decoder }“: { $message }
 step-keyword-parse-error = ungültiges Schritt-Stichwort: { $keyword }
 unsupported-step-type = nicht unterstützter Schritt-Typ: { $step_type }
 placeholder-pattern-mismatch = Muster stimmt nicht überein
@@ -37,3 +38,4 @@ failure-context-rule = Regel: { $rule }
 failure-context-scenario = Szenario: { $scenario }
 failure-context-example = Beispiel: { $example }
 failure-context-step = Schritt: { $keyword } { $step }
+failure-context-docstring-relative = Hinweis: Zeile und Spalte des Decoders beziehen sich, sofern angegeben, auf den normalisierten, ersetzten Docstring-Text

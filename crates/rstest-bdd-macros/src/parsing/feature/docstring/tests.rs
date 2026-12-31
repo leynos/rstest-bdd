@@ -1,280 +1,264 @@
-//! Unit tests for source-level docstring normalization.
+//! Unit tests for source-level DocString lowering.
+//!
+//! These cases pin the opaque-annotation contract: both fence kinds, trimmed
+//! opening suffixes incl. custom and parameterized labels, inline DocStrings
+//! that close on the opening line, blank and empty bodies, first body lines
+//! resembling labels, relative indentation, CRLF, missing final newlines, and
+//! bounded ranges that never lend an attachment to an adjacent step.
 
+use gherkin::{Feature, GherkinEnv};
 use proptest::prelude::*;
 use rstest::rstest;
 
-#[path = "tests/support.rs"]
-mod support;
+use super::{SourceSnapshot, lower_feature_docstrings};
 
-use support::{
-    BACKGROUND_SOURCE,
-    BODY,
-    COMMENT_SOURCE,
-    CRLF_SOURCE,
-    DESCRIPTION_SOURCE,
-    DocstringCase,
-    FirstLine,
-    INVALID_TOKEN_CHARS,
-    Parameters,
-    RULE_SOURCE,
-    SameLineCase,
-    Separator,
-    Source,
-    SourceCase,
-    TAB_ONLY_BODY,
-    Token,
-    all_step_docstrings,
-    assert_annotation_removed,
-    parse_docstring,
-    rewrite_and_compare,
-};
+/// Collect every lowered DocString content, in AST traversal order.
+fn lowered_contents(source: &str) -> Result<Vec<String>, String> {
+    let parsed = if source.ends_with('\n') {
+        source.to_owned()
+    } else {
+        format!("{source}\n")
+    };
+    let feature = Feature::parse(&parsed, GherkinEnv::default())
+        .map_err(|error| format!("feature should parse: {error}"))?;
+    let lowered = lower_feature_docstrings(&feature, SourceSnapshot::new(source, &parsed))?;
+    Ok(lowered.into_values().map(|doc| doc.content).collect())
+}
 
-use super::strip_media_type_from_source;
+/// Single-step feature source with the given opening line and body.
+fn step_source(open: &str, body: &str, close: &str) -> String {
+    format!("Feature: f\n  Scenario: s\n    Given a step\n      {open}\n{body}      {close}\n")
+}
 
 #[rstest]
-#[case::json(DocstringCase { delimiter_line: "\"\"\"json", body: Some(BODY) })]
-#[case::mime(DocstringCase { delimiter_line: "\"\"\"application/vnd.api+json", body: Some(BODY) })]
-#[case::json_without_body(DocstringCase { delimiter_line: "\"\"\"json", body: Some("") })]
-#[case::parameterized(DocstringCase {
-    delimiter_line: "\"\"\"application/json; charset=utf-8",
-    body: Some(BODY),
-})]
-#[case::tab_only_whitespace_line(DocstringCase {
-    delimiter_line: "\"\"\"json",
-    body: Some(TAB_ONLY_BODY),
-})]
-#[case::padded_before(DocstringCase {
-    delimiter_line: "\"\"\" json",
-    body: Some(BODY),
-})]
-#[case::padded_after(DocstringCase {
-    delimiter_line: "\"\"\"json ",
-    body: Some(BODY),
-})]
-#[case::padded_parameterized(DocstringCase {
-    delimiter_line: "\"\"\" application/json ; charset=utf-8",
-    body: Some(BODY),
-})]
-fn annotated_docstrings_match_bare_ones(
-    #[case] case: DocstringCase<'static>,
-) -> Result<(), String> {
-    let bare = parse_docstring(DocstringCase {
-        delimiter_line: "\"\"\"",
-        body: case.body,
-    })?;
-    let annotated = parse_docstring(case)?;
-    assert!(
-        bare.starts_with('\n') && bare.ends_with('\n'),
-        "the bare form must start and end with a newline: {bare:?}"
-    );
+#[case("\"\"\"", "\"\"\"")]
+#[case("```", "```")]
+fn annotated_docstrings_match_their_bare_form(
+    #[case] open: &str,
+    #[case] close: &str,
+) {
+    let body = "        {\n          \"a\": 1\n        }\n";
+    let annotated = step_source(&format!("{open}application/json; charset=utf-8"), body, close);
+    let bare = step_source(open, body, close);
+    let annotated_contents = lowered_contents(&annotated).expect("annotated feature parses");
+    let bare_contents = lowered_contents(&bare).expect("bare feature parses");
     assert_eq!(
-        annotated, bare,
-        concat!(
-            "the {} form must parse to the bare form: ",
-            "annotated={:?}, bare={:?}"
-        ),
-        case.delimiter_line, annotated, bare
+        annotated_contents, bare_contents,
+        "removing the opening annotation must not change the body"
     );
-    Ok(())
 }
 
 #[test]
-fn bare_docstrings_are_unchanged() {
+fn annotation_is_recovered_as_trimmed_text() {
+    let parsed = Feature::parse(
+        "Feature: f\n  Scenario: s\n    Given a step\n      \"\"\"  application/json ; charset=utf-8  \n      body\n      \"\"\"\n",
+        GherkinEnv::default(),
+    )
+    .expect("feature parses");
+    let lowered = lower_feature_docstrings(
+        &parsed,
+        SourceSnapshot::new(
+            "Feature: f\n  Scenario: s\n    Given a step\n      \"\"\"  application/json ; charset=utf-8  \n      body\n      \"\"\"\n",
+            "Feature: f\n  Scenario: s\n    Given a step\n      \"\"\"  application/json ; charset=utf-8  \n      body\n      \"\"\"\n",
+        ),
+    )
+    .expect("annotation lowers");
+    let recovered: Vec<_> = lowered.values().collect();
+    assert_eq!(recovered.len(), 1, "one step should yield one DocString");
+    assert_eq!(
+        recovered[0].annotation.as_deref(),
+        Some("application/json ; charset=utf-8"),
+        "the opening suffix is trimmed but otherwise opaque"
+    );
+    assert_eq!(
+        recovered[0].content, "\nbody\n",
+        "the body starts at the newline after the opening line"
+    );
+}
+
+#[rstest]
+#[case("      \"\"\"\n      \"\"\"\n", false)]
+#[case("      ```\n      ```\n", false)]
+#[case("      \"\"\"json\n      json\n      {\"a\": 1}\n      \"\"\"\n", true)]
+fn labeled_first_lines_stay_in_the_body(#[case] body: &str, #[case] has_label_line: bool) {
+    let source = format!("Feature: f\n  Scenario: s\n    Given a step\n{body}");
+    let contents = lowered_contents(&source).expect("feature parses");
+    if has_label_line {
+        assert_eq!(
+            contents,
+            vec!["\njson\n{\"a\": 1}\n".to_owned()],
+            "a first body line resembling a label is preserved and dedented with the body"
+        );
+    } else {
+        assert_eq!(
+            contents,
+            vec!["\n".to_owned()],
+            "an empty body is still a present DocString"
+        );
+    }
+}
+
+#[rstest]
+#[case("\"\"\"hello\"\"\"", "hello")]
+#[case("\"\"\"json\"\"\"", "json")]
+#[case("```hello```", "hello")]
+#[case("\"\"\"\"\"\"", "")]
+fn inline_docstrings_keep_their_text_as_body(#[case] open: &str, #[case] expected: &str) {
+    let source = format!("Feature: f\n  Scenario: s\n    Given a step\n      {open}\n");
+    let contents = lowered_contents(&source).expect("feature parses");
+    assert_eq!(
+        contents,
+        vec![expected.to_owned()],
+        "an inline DocString closed on its opening line carries its text as body"
+    );
+}
+
+#[test]
+fn crlf_and_missing_final_newline_preserve_line_endings() {
+    let source = concat!(
+        "Feature: f\r\n",
+        "  Scenario: s\r\n",
+        "    Given a step\r\n",
+        "      \"\"\"json\r\n",
+        "      {\"a\": 1}\r\n",
+        "      \"\"\"",
+    );
+    let contents = lowered_contents(source).expect("CRLF feature parses without final newline");
+    assert_eq!(
+        contents,
+        vec!["\n{\"a\": 1}\r\n".replace("\r\n", "\n")],
+        "the body is dedented to the bare form regardless of CRLF endings"
+    );
+}
+
+#[test]
+fn multi_byte_text_stays_in_the_body() {
+    let source = "Feature: f\n  Scenario: s\n    Given a step\n      \"\"\"application/json\n      {\"name\": \"café 日本\"}\n      \"\"\"\n";
+    let contents = lowered_contents(source).expect("UTF-8 feature parses");
+    assert_eq!(
+        contents,
+        vec!["\n{\"name\": \"café 日本\"}\n".to_owned()],
+        "multi-byte characters survive dedenting"
+    );
+}
+
+#[test]
+fn adjacent_steps_do_not_donate_their_docstrings() {
+    let source = concat!(
+        "Feature: f\n",
+        "  Scenario: s\n",
+        "    When the first step runs\n",
+        "      \"\"\"json\n",
+        "      {\"id\": 7}\n",
+        "      \"\"\"\n",
+        "    Then the second step runs\n",
+    );
+    let contents = lowered_contents(source).expect("feature parses");
+    assert_eq!(
+        contents.len(),
+        1,
+        "only the step that owns the DocString should carry one"
+    );
+}
+
+#[test]
+fn trivia_before_the_fence_is_skipped() {
     let source = concat!(
         "Feature: f\n",
         "  Scenario: s\n",
         "    Given a step\n",
-        "      \"\"\"\n",
+        "\n",
+        "      # separator comment\n",
+        "      \"\"\"json\n",
         "      body\n",
         "      \"\"\"\n",
     );
-    let rewritten = strip_media_type_from_source(source).expect("a bare feature must parse");
+    let contents = lowered_contents(source).expect("feature parses");
     assert_eq!(
-        rewritten, source,
-        "a bare docstring source must be returned unchanged"
+        contents,
+        vec!["\nbody\n".to_owned()],
+        "blank and comment lines before the fence are permitted trivia"
     );
-}
-
-#[rstest]
-#[case::prose(FirstLine("not a token\n"))]
-#[case::punctuated(FirstLine("{\"inline\": true}\n"))]
-#[case::parameters_without_media_type(FirstLine("; charset=utf-8\n"))]
-#[case::leading_dash(FirstLine("-json\n"))]
-#[case::leading_dot(FirstLine(".hidden\n"))]
-#[case::leading_plus(FirstLine("+1\n"))]
-#[case::leading_underscore(FirstLine("_x\n"))]
-#[case::leading_slash(FirstLine("/a\n"))]
-fn other_first_lines_are_kept(#[case] first_line: FirstLine<'static>) {
-    let source = format!(
-        concat!(
-            "Feature: f\n",
-            "  Scenario: s\n",
-            "    Given a step\n",
-            "      \"\"\"{}",
-            "      body\n",
-            "      \"\"\"\n",
-        ),
-        first_line.0,
-    );
-    let rewritten =
-        strip_media_type_from_source(&source).expect("the generated feature must parse");
-    assert_eq!(
-        rewritten, source,
-        "a non-media-type first line must be preserved: {:?}",
-        first_line.0
-    );
-}
-
-#[rstest]
-#[case::word(SameLineCase { delimiter_line: "\"\"\"hello\"\"\"", expected: "hello" })]
-#[case::token(SameLineCase { delimiter_line: "\"\"\"json\"\"\"", expected: "json" })]
-#[case::number(SameLineCase { delimiter_line: "\"\"\"42\"\"\"", expected: "42" })]
-#[case::empty(SameLineCase { delimiter_line: "\"\"\"\"\"\"", expected: "" })]
-fn same_line_docstrings_keep_their_content(
-    #[case] case: SameLineCase<'static>,
-) -> Result<(), String> {
-    let parsed = parse_docstring(DocstringCase {
-        delimiter_line: case.delimiter_line,
-        body: None,
-    })?;
-    assert_eq!(
-        parsed, case.expected,
-        concat!(
-            "a same-line docstring is content, not an annotation: ",
-            "line={:?}, parsed={:?}, expected={:?}"
-        ),
-        case.delimiter_line, parsed, case.expected
-    );
-    Ok(())
-}
-
-#[rstest]
-#[case::blank_line(Separator("\n"))]
-#[case::comment_line(Separator("      # note\n"))]
-fn lines_between_a_step_and_its_opener_are_skipped(
-    #[case] separator: Separator<'static>,
-) -> Result<(), String> {
-    let annotated = format!(
-        concat!(
-            "Feature: f\n",
-            "  Scenario: s\n",
-            "    Given a step\n",
-            "{}",
-            "      \"\"\"json\n",
-            "      body\n",
-            "      \"\"\"\n",
-        ),
-        separator.0,
-    );
-    let bare = annotated.replace("\"\"\"json", "\"\"\"");
-    let annotated_docstrings = all_step_docstrings(Source(&annotated))?;
-    assert_eq!(
-        annotated_docstrings,
-        vec![Some("\nbody\n".to_owned())],
-        concat!(
-            "the step must carry the dedented body after a {:?} separator: ",
-            "docstrings={:?}"
-        ),
-        separator.0,
-        annotated_docstrings
-    );
-    assert_eq!(
-        annotated_docstrings,
-        all_step_docstrings(Source(&bare))?,
-        "the annotated opener must rewrite to the bare form"
-    );
-    Ok(())
-}
-
-proptest! {
-    #![proptest_config(ProptestConfig::with_cases(64))]
-
-    /// A generated media-type annotation parses to the bare form.
-    #[test]
-    fn generated_annotations_match_the_bare_form(
-        token in "[A-Za-z0-9][A-Za-z0-9.+/_-]{0,16}".prop_map(Token),
-        parameters in "[A-Za-z0-9=._-]{0,12}".prop_map(Parameters),
-    ) {
-        let delimiter_line = if parameters.0.is_empty() {
-            format!("\"\"\"{}", token.0)
-        } else {
-            format!("\"\"\"{}; {}", token.0, parameters.0)
-        };
-        let bare = parse_docstring(DocstringCase {
-            delimiter_line: "\"\"\"",
-            body: Some(BODY),
-        })
-        .expect("the bare form must parse");
-        let annotated = parse_docstring(DocstringCase {
-            delimiter_line: &delimiter_line,
-            body: Some(BODY),
-        })
-        .expect("the annotated form must parse");
-        prop_assert_eq!(
-            annotated,
-            bare,
-            "the {} form must parse to the bare form",
-            delimiter_line
-        );
-    }
-
-    /// A suffix outside the token grammar is left in the source.
-    #[test]
-    fn out_of_grammar_first_lines_are_unchanged(
-        first in "[A-Za-z0-9]".prop_map(Token),
-        middle in "[A-Za-z0-9.+/_-]{0,8}".prop_map(Token),
-        invalid in prop::sample::select(INVALID_TOKEN_CHARS.to_vec()),
-        leading in prop::sample::select(vec!['-', '.', '+', '_', '/']),
-        at_start in any::<bool>(),
-    ) {
-        let token = if at_start {
-            format!("{leading}{}", middle.0)
-        } else {
-            format!("{}{}{invalid}tail", first.0, middle.0)
-        };
-        let source = format!(
-            "Feature: f\n  Scenario: s\n    Given a step\n      \"\"\"{token}\n      body\n      \"\"\"\n"
-        );
-        let rewritten = strip_media_type_from_source(&source)
-            .expect("the generated feature must parse");
-        prop_assert_eq!(
-            rewritten,
-            source.clone(),
-            "a suffix outside the media-type grammar must be preserved"
-        );
-    }
-}
-
-#[rstest]
-#[case::comment(SourceCase { annotated: COMMENT_SOURCE, kept: None })]
-#[case::description(SourceCase {
-    annotated: DESCRIPTION_SOURCE,
-    kept: Some("  \"\"\"example\n"),
-})]
-#[case::crlf(SourceCase {
-    annotated: CRLF_SOURCE,
-    kept: Some("      \"\"\"\r\n"),
-})]
-#[case::background(SourceCase { annotated: BACKGROUND_SOURCE, kept: None })]
-#[case::rule(SourceCase { annotated: RULE_SOURCE, kept: None })]
-fn source_edges_rewrite_to_the_bare_form(#[case] case: SourceCase<'static>) -> Result<(), String> {
-    let rewritten = rewrite_and_compare(case.annotated)?;
-    if let Some(kept) = case.kept {
-        assert!(
-            rewritten.contains(kept),
-            "the rewritten source must keep {kept:?}: {rewritten:?}"
-        );
-    }
-    assert_annotation_removed(&rewritten);
-    Ok(())
 }
 
 #[test]
 fn unparsable_source_reports_the_parser_error() {
-    let error = strip_media_type_from_source("not a feature")
-        .expect_err("an unparsable source must return the parser error");
+    let feature = Feature::parse("not a feature", GherkinEnv::default());
     assert!(
-        !error.to_string().is_empty(),
-        "the parser error must carry a diagnostic: {error:?}"
+        feature.is_err(),
+        "a non-feature source must fail to parse before lowering"
+    );
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(32))]
+
+    /// Removing any trimmed annotation yields the same body as the bare form.
+    #[test]
+    fn annotation_removal_preserves_the_equivalent_body(
+        annotation in "[A-Za-z0-9 /.;,_-]{0,24}",
+        trim_indent in " {0,4}",
+        midline in " {0,4}",
+    ) {
+        let body = format!("{trim_indent}line one\n{midline}line two\n");
+        let open = format!("\"\"\"{annotation}");
+        let annotated = step_source(&open, &body, "\"\"\"");
+        let bare = step_source("\"\"\"", &body, "\"\"\"");
+        let annotated_contents = lowered_contents(&annotated).expect("annotated parses");
+        let bare_contents = lowered_contents(&bare).expect("bare parses");
+        prop_assert_eq!(annotated_contents, bare_contents);
+    }
+}
+
+#[test]
+fn feature_and_rule_backgrounds_lower_their_own_docstrings() {
+    let source = concat!(
+        "Feature: f\n",
+        "  Background:\n",
+        "    Given a feature setup\n",
+        "      ```application/json\n",
+        "      {\"scope\": \"feature\"}\n",
+        "      ```\n",
+        "  Scenario: feature case\n",
+        "    Then a feature outcome\n",
+        "  Rule: late fees\n",
+        "    Background:\n",
+        "      Given a rule setup\n",
+        "        \"\"\"application/problem+json\n",
+        "        {\"scope\": \"rule\"}\n",
+        "        \"\"\"\n",
+        "    Scenario: rule case\n",
+        "      Then a rule outcome\n",
+        "        \"\"\"\n",
+        "        scenario body\n",
+        "        \"\"\"\n",
+    );
+    let parsed = if source.ends_with('\n') {
+        source.to_owned()
+    } else {
+        format!("{source}\n")
+    };
+    let feature = Feature::parse(&parsed, GherkinEnv::default()).expect("feature parses");
+    let lowered =
+        lower_feature_docstrings(&feature, SourceSnapshot::new(source, &parsed)).expect("lowers");
+    let mut annotations: Vec<(Option<String>, String)> = lowered
+        .into_values()
+        .map(|doc| (doc.annotation, doc.content))
+        .collect();
+    annotations.sort();
+    assert_eq!(
+        annotations,
+        vec![
+            (None, "\nscenario body\n".to_owned()),
+            (
+                Some("application/json".to_owned()),
+                "\n{\"scope\": \"feature\"}\n".to_owned()
+            ),
+            (
+                Some("application/problem+json".to_owned()),
+                "\n{\"scope\": \"rule\"}\n".to_owned()
+            ),
+        ],
+        "each background and scenario DocString keeps its own annotation and body",
     );
 }

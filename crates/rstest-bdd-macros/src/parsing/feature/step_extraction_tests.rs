@@ -93,7 +93,11 @@ use super::{
         keyword: crate::StepKeyword::Given,
         source: crate::parsing::feature::StepSource::default(),
         text: "text".to_owned(),
-        docstring: Some("first line\nline2".to_owned()),
+        docstring: Some(super::ParsedDocString {
+            content: "first line\nline2".to_owned(),
+            annotation: None,
+            source: None,
+        }),
         table: None,
         #[cfg(feature = "compile-time-validation")]
         span: proc_macro2::Span::call_site(),
@@ -116,7 +120,11 @@ use super::{
             keyword: crate::StepKeyword::Given,
             source: crate::parsing::feature::StepSource::default(),
             text: "setup".to_owned(),
-            docstring: Some("bg line1\nbg line2".to_owned()),
+            docstring: Some(super::ParsedDocString {
+                content: "bg line1\nbg line2".to_owned(),
+                annotation: None,
+                source: None,
+            }),
             table: None,
             #[cfg(feature = "compile-time-validation")]
             span: proc_macro2::Span::call_site(),
@@ -364,7 +372,7 @@ fn preserves_each_steps_source_line_including_backgrounds() {
     );
     let feature =
         Feature::parse(source, GherkinEnv::default()).expect("source fixture should parse");
-    let data = extract_scenario_steps(&feature, Some(0)).expect("rule case should extract");
+    let data = extract_scenario_steps_from_feature(&feature, Some(0)).expect("rule case should extract");
     assert_eq!(
         data.step_lines,
         vec![Some(3), Some(7), Some(10), Some(11)],

@@ -1,6 +1,7 @@
 step-error-missing-fixture = Saknar fixturen "{ $name }" av typen "{ $ty }" för stegfunktionen "{ $step }"
 step-error-execution = Fel vid körning av steget "{ $pattern }" via funktionen "{ $function }": { $message }
 step-error-panic = Panik i steget "{ $pattern }", funktionen "{ $function }": { $message }
+step-error-docstring-decode = Avkodning av docstring misslyckades för steget "{ $pattern }" via funktionen "{ $function }" med avkodare "{ $decoder }": { $message }
 step-keyword-parse-error = ogiltigt stegnyckelord: { $keyword }
 unsupported-step-type = stegtypen stöds inte: { $step_type }
 placeholder-pattern-mismatch = mönstret matchade inte
@@ -37,3 +38,4 @@ failure-context-rule = regel: { $rule }
 failure-context-scenario = scenario: { $scenario }
 failure-context-example = exempel: { $example }
 failure-context-step = steg: { $keyword } { $step }
+failure-context-docstring-relative = not: avkodarens rad och kolumn avser, när de rapporteras, den normaliserade och substituerade docstring-texten

@@ -1,6 +1,7 @@
 step-error-missing-fixture = Chybí fixtura „{ $name }“ typu „{ $ty }“ pro funkci kroku „{ $step }“
 step-error-execution = Chyba při provádění kroku „{ $pattern }“ pomocí funkce „{ $function }“: { $message }
 step-error-panic = Panika v kroku „{ $pattern }“, funkce „{ $function }“: { $message }
+step-error-docstring-decode = Dekódování docstringu selhalo u kroku „{ $pattern }“ přes funkci „{ $function }“ dekodérem „{ $decoder }“: { $message }
 step-keyword-parse-error = neplatné klíčové slovo kroku: { $keyword }
 unsupported-step-type = typ kroku není podporován: { $step_type }
 placeholder-pattern-mismatch = vzor neodpovídá
@@ -37,3 +38,4 @@ failure-context-rule = pravidlo: { $rule }
 failure-context-scenario = scénář: { $scenario }
 failure-context-example = příklad: { $example }
 failure-context-step = krok: { $keyword } { $step }
+failure-context-docstring-relative = poznámka: řádek a sloupec dekodéru, je-li nahlášen, jsou relativní ke normalizovanému a substituovanému tělu docstringu

@@ -6,7 +6,7 @@
 
 use gherkin::{Feature, GherkinEnv};
 
-use crate::parsing::feature::extract_scenario_steps;
+use crate::parsing::feature::extract_scenario_steps_from_feature;
 
 #[test]
 fn captures_authored_keywords_and_lines_for_backgrounds_and_scenario_steps() {
@@ -26,7 +26,7 @@ fn captures_authored_keywords_and_lines_for_backgrounds_and_scenario_steps() {
     );
     let feature =
         Feature::parse(source, GherkinEnv::default()).expect("source fixture should parse");
-    let data = extract_scenario_steps(&feature, Some(0)).expect("rule case should extract");
+    let data = extract_scenario_steps_from_feature(&feature, Some(0)).expect("rule case should extract");
 
     let sources: Vec<(&str, Option<u32>)> = data
         .steps

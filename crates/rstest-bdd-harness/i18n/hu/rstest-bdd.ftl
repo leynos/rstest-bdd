@@ -1,6 +1,7 @@
 step-error-missing-fixture = Hiányzik a „{ $name }” nevű „{ $ty }” típusú fixtúra a „{ $step }” lépésfüggvényhez
 step-error-execution = Hiba történt a „{ $pattern }” lépés végrehajtása közben a „{ $function }” függvénnyel: { $message }
 step-error-panic = Pánik a „{ $pattern }” lépésben, „{ $function }” függvény: { $message }
+step-error-docstring-decode = A docstring dekódolása meghiúsult a(z) „{ $pattern }” lépésben a(z) „{ $function }” függvényen keresztül a(z) „{ $decoder }” dekóderrel: { $message }
 step-keyword-parse-error = érvénytelen lépéskulcsszó: { $keyword }
 unsupported-step-type = nem támogatott lépéstípus: { $step_type }
 placeholder-pattern-mismatch = a minta nem egyezik
@@ -37,3 +38,4 @@ failure-context-rule = szabály: { $rule }
 failure-context-scenario = forgatókönyv: { $scenario }
 failure-context-example = példa: { $example }
 failure-context-step = lépés: { $keyword } { $step }
+failure-context-docstring-relative = megjegyzés: a dekóder által jelentett sor és oszlop a normalizált, helyettesített docstring-törzsre vonatkozik

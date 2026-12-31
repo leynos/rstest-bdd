@@ -1,6 +1,7 @@
 step-error-missing-fixture = Thiếu fixture « { $name } » có kiểu « { $ty } » cho hàm bước « { $step } »
 step-error-execution = Lỗi khi thực thi bước « { $pattern } » thông qua hàm « { $function } »: { $message }
 step-error-panic = Hoảng loạn trong bước « { $pattern } », hàm « { $function } »: { $message }
+step-error-docstring-decode = Giải mã docstring cho bước « { $pattern } » qua hàm « { $function } » với bộ giải mã « { $decoder } » thất bại: { $message }
 step-keyword-parse-error = từ khóa bước không hợp lệ: { $keyword }
 unsupported-step-type = kiểu bước không được hỗ trợ: { $step_type }
 placeholder-pattern-mismatch = mẫu không khớp
@@ -37,3 +38,4 @@ failure-context-rule = quy tắc: { $rule }
 failure-context-scenario = kịch bản: { $scenario }
 failure-context-example = ví dụ: { $example }
 failure-context-step = bước: { $keyword } { $step }
+failure-context-docstring-relative = ghi chú: dòng và cột do bộ giải mã báo cáo là tương đối so với phần thân docstring đã chuẩn hóa và thay thế

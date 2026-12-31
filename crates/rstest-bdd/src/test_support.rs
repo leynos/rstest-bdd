@@ -19,12 +19,15 @@ use crate::{PlaceholderSyntaxError, StepExecution, StepFuture, StepPattern, Step
 /// # Examples
 ///
 /// ```rust
-/// use rstest_bdd::{StepContext, StepExecution, StepFuture, test_support::poll_step_future};
+/// use rstest_bdd::{
+///     DocStringRef, StepContext, StepExecution, StepFuture,
+///     test_support::poll_step_future,
+/// };
 ///
 /// fn example_async<'a>(
 ///     _ctx: &'a mut StepContext<'_>,
 ///     _text: &str,
-///     _docstring: Option<&str>,
+///     _docstring: Option<DocStringRef<'_>>,
 ///     _table: Option<&[&[&str]]>,
 /// ) -> StepFuture<'a> {
 ///     Box::pin(std::future::ready(Ok(StepExecution::from_value(None))))

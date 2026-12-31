@@ -104,8 +104,8 @@ fn resolve_manifest_directory() -> Result<PathBuf, TokenStream2> {
 
 /// Per-file state for processing the flattened scenarios of one feature.
 struct ScenarioProcessor<'feature, 'ctx> {
-    /// The parsed feature whose cases are processed.
-    feature: &'feature gherkin::Feature,
+    /// The parsed feature and source snapshot whose cases are processed.
+    feature: &'feature crate::parsing::feature::FeatureSnapshot,
     /// Generation settings shared by every case in the file.
     ctx: &'ctx ScenarioTestContext<'ctx>,
     /// Names already used by the whole expansion.
@@ -140,7 +140,7 @@ impl ScenarioProcessor<'_, '_> {
 
 /// Provides the internal `process_scenarios` operation.
 fn process_scenarios(
-    feature: &gherkin::Feature,
+    feature: &crate::parsing::feature::FeatureSnapshot,
     ctx: &ScenarioTestContext<'_>,
     used_names: &mut HashSet<String>,
     reserved_names: &[Option<String>],
@@ -154,7 +154,7 @@ fn process_scenarios(
         reserved_names,
     };
 
-    for index in 0..scenario_count(feature) {
+    for index in 0..scenario_count(feature.feature()) {
         match processor.process(index) {
             Ok(Some(test)) => tests.push(test),
             Ok(None) => {}

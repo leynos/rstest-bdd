@@ -46,7 +46,7 @@ step!(
 fn bypassed_step(
     _ctx: &mut StepContext<'_>,
     _text: &str,
-    _docstring: Option<&str>,
+    _docstring: Option<rstest_bdd::DocStringRef<'_>>,
     _table: Option<&[&[&str]]>,
 ) -> Result<StepExecution, bdd::StepError> {
     Ok(StepExecution::Continue { value: None })
@@ -58,7 +58,7 @@ macro_rules! generate_async_wrapper {
         fn $async_fn<'ctx>(
             ctx: &'ctx mut StepContext<'_>,
             text: &'ctx str,
-            docstring: Option<&'ctx str>,
+            docstring: Option<rstest_bdd::DocStringRef<'ctx>>,
             table: Option<&'ctx [&'ctx [&'ctx str]]>,
         ) -> StepFuture<'ctx> {
             let params = StepInvocationParams {
@@ -83,7 +83,7 @@ generate_async_wrapper!(bypassed_step_async, bypassed_step);
 fn forced_bypass(
     _ctx: &mut StepContext<'_>,
     _text: &str,
-    _docstring: Option<&str>,
+    _docstring: Option<rstest_bdd::DocStringRef<'_>>,
     _table: Option<&[&[&str]]>,
 ) -> Result<StepExecution, bdd::StepError> {
     Ok(StepExecution::Continue { value: None })

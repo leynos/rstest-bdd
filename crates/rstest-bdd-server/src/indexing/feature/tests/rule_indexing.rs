@@ -252,3 +252,98 @@ fn indexes_a_rule_only_outline_exactly_once() {
         "every rule-only Examples data row must have its own exact span",
     );
 }
+
+/// Feature text whose Rule background, Rule scenario, and feature-level step
+/// carry attributed DocStrings that must not cross their container boundary.
+const ATTRIBUTED_RULE_DOCSTRINGS: &str = concat!(
+    "Feature: attributed docstrings\n",
+    "  Scenario: feature case\n",
+    "    Given a feature step\n",
+    "      \"\"\"json\n",
+    "      {\"scope\":\"feature\"}\n",
+    "      \"\"\"\n",
+    "  Rule: late fees\n",
+    "    Background:\n",
+    "      Given a rule setup\n",
+    "        ```application/json; charset=utf-8\n",
+    "        {\"scope\":\"rule-background\"}\n",
+    "        ```\n",
+    "    Scenario: rule case\n",
+    "      When a rule action\n",
+    "        \"\"\"text\n",
+    "        rule-scenario-body\n",
+    "        \"\"\"\n",
+    "      Then a rule outcome without a docstring\n",
+    "  Rule: early fees\n",
+    "    Scenario: early case\n",
+    "      Given an early step\n",
+    "        \"\"\"other\n",
+    "        early-body\n",
+    "        \"\"\"\n",
+);
+
+#[test]
+fn rule_owned_docstrings_stay_within_their_own_containers() {
+    let Ok(dir) = TempDir::new() else {
+        panic!("the attributed fixture needs a temporary directory");
+    };
+    let path = dir.path().join("attributed_rule.feature");
+    let index = index_feature(&path, ATTRIBUTED_RULE_DOCSTRINGS);
+    let source = index.source();
+    let spans: Vec<(String, Option<Span>)> = index
+        .steps
+        .iter()
+        .map(|step| (step.text.clone(), step.docstring.as_ref().map(|doc| doc.span)))
+        .collect();
+    let expected = [
+        (
+            "a feature step",
+            Some(expected_docstring_span(source, "      \"\"\"json\n      {\"scope\":\"feature\"}\n      \"\"\"")),
+        ),
+        (
+            "a rule setup",
+            Some(expected_docstring_span(
+                source,
+                "        ```application/json; charset=utf-8\n        {\"scope\":\"rule-background\"}\n        ```",
+            )),
+        ),
+        (
+            "a rule action",
+            Some(expected_docstring_span(
+                source,
+                "        \"\"\"text\n        rule-scenario-body\n        \"\"\"",
+            )),
+        ),
+        ("a rule outcome without a docstring", None),
+        (
+            "an early step",
+            Some(expected_docstring_span(
+                source,
+                "        \"\"\"other\n        early-body\n        \"\"\"",
+            )),
+        ),
+    ];
+    assert_eq!(
+        spans.len(),
+        expected.len(),
+        "every attributed step must be indexed exactly once: {spans:?}",
+    );
+    for ((text, actual), (expected_text, expected_span)) in spans.iter().zip(expected.iter()) {
+        assert_eq!(text, expected_text, "steps must be indexed in source order");
+        assert_eq!(
+            actual, expected_span,
+            "step `{text}` must report only its own DocString span",
+        );
+    }
+}
+
+/// Return the byte span of `block` within `source`.
+fn expected_docstring_span(source: &str, block: &str) -> Span {
+    let Some(start) = source.find(block) else {
+        panic!("fixture source must contain the DocString block: {block:?}");
+    };
+    Span {
+        start,
+        end: start + block.len(),
+    }
+}

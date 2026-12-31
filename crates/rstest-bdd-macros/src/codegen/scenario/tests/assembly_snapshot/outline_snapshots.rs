@@ -10,7 +10,7 @@ use gherkin::{Feature, GherkinEnv};
 use super::*;
 use crate::parsing::{
     examples::{ExampleTable, OutlineRow},
-    feature::{ScenarioData, extract_scenario_steps},
+    feature::{ScenarioData, extract_scenario_steps_from_feature},
     tags::TagExpression,
 };
 
@@ -143,7 +143,7 @@ fn filtered_rows_with_a_blank_separator_share_compact_indices() {
     )
     .expect("fixture feature should parse");
     let mut data =
-        extract_scenario_steps(&feature, Some(0)).expect("scenario extraction should succeed");
+        extract_scenario_steps_from_feature(&feature, Some(0)).expect("scenario extraction should succeed");
     let expression = TagExpression::parse("@keep").expect("tag expression should parse");
     assert!(
         data.filter_by_tags(&expression),

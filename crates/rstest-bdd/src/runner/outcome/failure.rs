@@ -45,6 +45,8 @@ pub enum FailureKind {
     MissingFixture,
     /// The step body returned an error, typically an assertion.
     Assertion,
+    /// A step argument supplied by the frontend could not be decoded.
+    Argument,
     /// The step body panicked.
     Panic,
     /// A failure this version does not classify more precisely.
@@ -80,6 +82,7 @@ impl FailureKind {
                 StepError::MissingFixture { .. } => Self::MissingFixture,
                 StepError::ExecutionError { .. } => Self::Assertion,
                 StepError::PanicError { .. } => Self::Panic,
+                StepError::DocStringDecode { .. } => Self::Argument,
                 // Generated wrappers and the execution boundary both map
                 // this variant to `ExecutionError::Skip` before it can reach
                 // this arm, so a `HandlerFailed` carrying one is unclassified
@@ -174,6 +177,8 @@ enum FailureRepr {
         error: ExecutionError,
         /// Where the frontend wrote the failing invocation.
         source: Option<SourceLocation>,
+        /// Where the frontend wrote the failing step's DocString, when present.
+        argument_source: Option<SourceLocation>,
     },
     /// The run skipped, and policy converts that skip into a failure.
     ForcedSkip(ScenarioSkip),
@@ -187,6 +192,7 @@ impl ScenarioFailure {
     /// Every field is a parameter, including the source, so a constructor
     /// cannot silently omit the frontend's location: an absent location is a
     /// visible `None` at the call site rather than a default inside the type.
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn step(
         scenario: ScenarioIdentity,
@@ -194,12 +200,26 @@ impl ScenarioFailure {
         error: ExecutionError,
         source: Option<SourceLocation>,
     ) -> Self {
+        Self::step_with_argument_source(scenario, index, error, source, None)
+    }
+
+    /// Build a step failure that also carries the supplied DocString's
+    /// location, keeping the invocation and argument identities distinct.
+    #[must_use]
+    pub(crate) fn step_with_argument_source(
+        scenario: ScenarioIdentity,
+        index: usize,
+        error: ExecutionError,
+        source: Option<SourceLocation>,
+        argument_source: Option<SourceLocation>,
+    ) -> Self {
         Self {
             scenario,
             repr: Box::new(FailureRepr::Step {
                 index,
                 error,
                 source,
+                argument_source,
             }),
         }
     }
@@ -242,9 +262,11 @@ impl ScenarioFailure {
                 index,
                 error,
                 source,
+                argument_source,
             } => {
-                let path = source
-                    .as_ref()
+                let _ = (source, argument_source);
+                let path = self
+                    .diagnostic_source()
                     .map_or_else(|| self.scenario.path(), SourceLocation::path);
                 let rendered = crate::localization::render_or_fallback(|loader| {
                     error.format_with_loader_at(loader, Some(path))
@@ -336,11 +358,58 @@ impl ScenarioFailure {
     /// for the step that failed, a forced skip reports the skipping step's, and
     /// an empty plan reports `None` because no invocation exists. The scenario
     /// line is never returned here; read it with
-    /// [`scenario_line`](Self::scenario_line).
+    /// [`scenario_line`](Self::scenario_line). Selecting a diagnostic through
+    /// [`diagnostic_source`](Self::diagnostic_source) never overwrites this
+    /// identity.
     #[must_use]
     pub fn step_source(&self) -> Option<&SourceLocation> {
         match self.repr.as_ref() {
             FailureRepr::Step { source, .. } => source.as_ref(),
+            FailureRepr::ForcedSkip(skip) => skip.source(),
+            FailureRepr::EmptyPlan => None,
+        }
+    }
+
+    /// Borrow the supplied DocString's location for this step failure.
+    ///
+    /// Returns the argument source regardless of failure kind; a failure caused
+    /// by something other than the argument still has the DocString's location
+    /// inspectable.
+    #[must_use]
+    pub fn argument_source(&self) -> Option<&SourceLocation> {
+        match self.repr.as_ref() {
+            FailureRepr::Step { argument_source, .. } => argument_source.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// Select the location a diagnostic for this failure should report.
+    ///
+    /// A conversion failure reports the DocString's opening location when the
+    /// frontend supplied one; every other failure, and a conversion failure
+    /// without an argument location, reports the invocation location. This is a
+    /// selection only: [`step_source`](Self::step_source) and
+    /// [`argument_source`](Self::argument_source) keep both identities.
+    #[must_use]
+    pub fn diagnostic_source(&self) -> Option<&SourceLocation> {
+        match self.repr.as_ref() {
+            FailureRepr::Step {
+                error,
+                source,
+                argument_source,
+                ..
+            } => {
+                let is_argument_failure = matches!(
+                    error,
+                    ExecutionError::HandlerFailed { error, .. }
+                        if matches!(error.as_ref(), StepError::DocStringDecode { .. })
+                );
+                if is_argument_failure {
+                    argument_source.as_ref().or(source.as_ref())
+                } else {
+                    source.as_ref().or(argument_source.as_ref())
+                }
+            }
             FailureRepr::ForcedSkip(skip) => skip.source(),
             FailureRepr::EmptyPlan => None,
         }

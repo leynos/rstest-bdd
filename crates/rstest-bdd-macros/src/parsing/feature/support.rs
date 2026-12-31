@@ -2,7 +2,9 @@
 
 use gherkin::{Background, Examples, LineCol, Scenario, Span, Step, StepType, Table};
 
-use super::{ParsedStep, ScenarioData as ExtractedScenarioData, extract_scenario_steps};
+use super::{
+    ParsedStep, ScenarioData as ExtractedScenarioData, extract_scenario_steps_from_feature,
+};
 
 // Intentionally expect `unreachable_patterns` today (we match all current variants).
 // If `gherkin::StepType` adds variants, this expectation stops triggering and
@@ -256,7 +258,7 @@ pub(super) fn assert_feature_extraction(
     scenario_index: Option<usize>,
 ) {
     let feature = feature_builder.build();
-    let ExtractedScenarioData { steps, .. } = match extract_scenario_steps(&feature, scenario_index)
+    let ExtractedScenarioData { steps, .. } = match extract_scenario_steps_from_feature(&feature, scenario_index)
     {
         Ok(data) => data,
         Err(e) => {

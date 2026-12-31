@@ -41,6 +41,22 @@ pub enum StepError {
         /// Panic payload converted to a string.
         message: String,
     },
+    /// Raised when a caller-provided DocString decoder rejects the argument.
+    ///
+    /// The framework never interprets the annotation or body; the application
+    /// owns the decoder and its error text. This variant carries the identity
+    /// of the failing step and decoder, and the decoder's `Display` message,
+    /// but never the DocString body.
+    DocStringDecode {
+        /// Pattern text used when invoking the step.
+        pattern: String,
+        /// Name of the step function.
+        function: String,
+        /// Callable path used to decode the DocString.
+        decoder: String,
+        /// The decoder's `Display` error message.
+        message: String,
+    },
     /// Returned when a step asks the scenario to be skipped without unwinding.
     ///
     /// A step declared to return [`StepResult<T>`](crate::StepResult) can
@@ -128,6 +144,17 @@ impl StepError {
                     message,
                 },
             ),
+            Self::DocStringDecode {
+                pattern,
+                function,
+                decoder,
+                message,
+            } => localization::message_with_loader(loader, "step-error-docstring-decode", |args| {
+                args.set("pattern", pattern.clone());
+                args.set("function", function.clone());
+                args.set("decoder", decoder.clone());
+                args.set("message", message.clone());
+            }),
             Self::Skipped { message } => message
                 .clone()
                 .unwrap_or_else(|| "scenario skipped".to_owned()),

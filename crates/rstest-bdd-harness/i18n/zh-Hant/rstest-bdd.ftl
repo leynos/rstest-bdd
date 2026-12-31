@@ -1,6 +1,7 @@
 step-error-missing-fixture = 缺少步驟函式「{ $step }」所需型別為「{ $ty }」的治具「{ $name }」
 step-error-execution = 透過函式「{ $function }」執行步驟「{ $pattern }」時發生錯誤：{ $message }
 step-error-panic = 步驟「{ $pattern }」中的函式「{ $function }」發生 panic：{ $message }
+step-error-docstring-decode = 步驟「{ $pattern }」的 docstring 透過函式「{ $function }」與解碼器「{ $decoder }」解碼失敗：{ $message }
 step-keyword-parse-error = 無效的步驟關鍵字：{ $keyword }
 unsupported-step-type = 不支援的步驟型別：{ $step_type }
 placeholder-pattern-mismatch = 樣式不相符
@@ -37,3 +38,4 @@ failure-context-rule = 規則: { $rule }
 failure-context-scenario = 情境: { $scenario }
 failure-context-example = 範例: { $example }
 failure-context-step = 步驟: { $keyword } { $step }
+failure-context-docstring-relative = 註：解碼器回報的行號與欄號相對於正規化並替換後的 docstring 本文

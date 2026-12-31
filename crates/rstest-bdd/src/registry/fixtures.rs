@@ -79,7 +79,7 @@ mod tests {
     fn noop_step(
         _ctx: &mut crate::StepContext<'_>,
         _text: &str,
-        _docstring: Option<&str>,
+        _docstring: Option<crate::DocStringRef<'_>>,
         _table: Option<&[&[&str]]>,
     ) -> Result<crate::StepExecution, crate::StepError> {
         Ok(crate::StepExecution::from_value(None))
@@ -88,7 +88,7 @@ mod tests {
     fn noop_step_async<'ctx>(
         ctx: &'ctx mut crate::StepContext<'_>,
         text: &'ctx str,
-        docstring: Option<&'ctx str>,
+        docstring: Option<crate::DocStringRef<'ctx>>,
         table: Option<&'ctx [&'ctx [&'ctx str]]>,
     ) -> crate::StepFuture<'ctx> {
         Box::pin(std::future::ready(noop_step(ctx, text, docstring, table)))

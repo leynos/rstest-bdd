@@ -27,6 +27,8 @@ pub(in crate::codegen::scenario::runtime) struct OutlineStepData<'a> {
     pub(in crate::codegen::scenario::runtime) all_rows_steps: &'a [ProcessedStepTokens],
     /// One optional source line per step, rendered for the panic.
     pub(in crate::codegen::scenario::runtime) step_lines: &'a [TokenStream2],
+    /// One optional DocString opening line per step, rendered for the panic.
+    pub(in crate::codegen::scenario::runtime) docstring_lines: &'a [TokenStream2],
 }
 
 /// Generates the per-row step arrays shared by the loop and declaration forms.
@@ -70,7 +72,7 @@ pub(in crate::codegen::scenario::runtime) fn generate_outline_steps_declaration(
     let path = crate::codegen::rstest_bdd_path();
     let row_arrays = generate_row_arrays(all_rows_steps);
     quote! {
-        const __RSTEST_BDD_PRECONDITION_STEPS: &[&[(#path::StepKeyword, &str, Option<&str>, Option<&[&[&str]]>)]] = &[
+        const __RSTEST_BDD_PRECONDITION_STEPS: &[&[(#path::StepKeyword, &str, Option<#path::DocStringRef<'static>>, Option<&[&[&str]]>)]] = &[
             #(#row_arrays),*
         ];
         let __rstest_bdd_steps = __RSTEST_BDD_PRECONDITION_STEPS[__rstest_bdd_case_idx];
@@ -101,7 +103,7 @@ pub(in crate::codegen::scenario::runtime) fn generate_outline_steps_declaration(
 /// const __RSTEST_BDD_STEP_LINES: &[Option<u32>] = &[Some(5), ...];
 /// const __RSTEST_BDD_ALL_STEP_SOURCES: &[&[(&str, &str)]] = &[&[("And", "substituted text row 0")], ...];
 /// const __RSTEST_BDD_FAILURE_EXAMPLE_PAIRS: Option<&[&str]> = Some(&["col = \"v\""]);
-/// const __RSTEST_BDD_ALL_STEPS: &[&[(StepKeyword, &str, Option<&str>, Option<&[&[&str]]>)]] = &[
+/// const __RSTEST_BDD_ALL_STEPS: &[&[(StepKeyword, &str, Option<DocStringRef<'static>>, Option<&[&[&str]]>)]] = &[
 ///     &[(kw0, "substituted text row 0", ...), ...],
 ///     &[(kw0, "substituted text row 1", ...), ...],
 /// ];
@@ -127,6 +129,7 @@ pub(in crate::codegen::scenario::runtime) fn generate_step_executor_loop_outline
     let OutlineStepData {
         all_rows_steps,
         step_lines,
+        docstring_lines,
     } = step_data;
 
     let row_arrays = generate_row_arrays(all_rows_steps);
@@ -153,12 +156,14 @@ pub(in crate::codegen::scenario::runtime) fn generate_step_executor_loop_outline
     quote! {
         let mut __rstest_bdd_failed: Option<String> = None;
         let mut __rstest_bdd_failed_at: Option<usize> = None;
+        let mut __rstest_bdd_argument_failure = false;
         const __RSTEST_BDD_STEP_LINES: &[Option<u32>] = &[#(#step_lines),*];
+        const __RSTEST_BDD_DOCSTRING_LINES: &[Option<u32>] = &[#(#docstring_lines),*];
         const __RSTEST_BDD_ALL_STEP_SOURCES: &[&[(&str, &str)]] = &[
             #(#row_sources),*
         ];
         #failure_context
-        const __RSTEST_BDD_ALL_STEPS: &[&[(#path::StepKeyword, &str, Option<&str>, Option<&[&[&str]]>)]] = &[
+        const __RSTEST_BDD_ALL_STEPS: &[&[(#path::StepKeyword, &str, Option<#path::DocStringRef<'static>>, Option<&[&[&str]]>)]] = &[
             #(#row_arrays),*
         ];
         let __rstest_bdd_steps = __RSTEST_BDD_ALL_STEPS[__rstest_bdd_case_idx];
@@ -168,10 +173,15 @@ pub(in crate::codegen::scenario::runtime) fn generate_step_executor_loop_outline
                 .get(__rstest_bdd_case_idx)
                 .copied()
                 .unwrap_or(&[]);
+            let __rstest_bdd_step_line = __rstest_bdd_failed_at
+                .and_then(|at| __RSTEST_BDD_STEP_LINES.get(at).copied().flatten());
+            let __rstest_bdd_docstring_line = __rstest_bdd_failed_at
+                .and_then(|at| __RSTEST_BDD_DOCSTRING_LINES.get(at).copied().flatten());
             let __rstest_bdd_context = __rstest_bdd_failure_context(
                 __RSTEST_BDD_FEATURE_PATH,
-                __rstest_bdd_failed_at
-                    .and_then(|at| __RSTEST_BDD_STEP_LINES.get(at).copied().flatten()),
+                __rstest_bdd_step_line,
+                __rstest_bdd_docstring_line,
+                __rstest_bdd_argument_failure,
                 __rstest_bdd_scenario_name,
                 __rstest_bdd_step_sources,
                 __rstest_bdd_failed_at.unwrap_or(usize::MAX),

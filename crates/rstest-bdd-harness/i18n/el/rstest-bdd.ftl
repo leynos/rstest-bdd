@@ -1,6 +1,7 @@
 step-error-missing-fixture = Λείπει το fixture «{ $name }» τύπου «{ $ty }» για τη συνάρτηση βήματος «{ $step }»
 step-error-execution = Σφάλμα κατά την εκτέλεση του βήματος «{ $pattern }» μέσω της συνάρτησης «{ $function }»: { $message }
 step-error-panic = Πανικός στο βήμα «{ $pattern }», συνάρτηση «{ $function }»: { $message }
+step-error-docstring-decode = Η αποκωδικοποίηση του docstring απέτυχε στο βήμα «{ $pattern }» μέσω συνάρτησης «{ $function }» με αποκωδικοποιητή «{ $decoder }»: { $message }
 step-keyword-parse-error = μη έγκυρη λέξη-κλειδί βήματος: { $keyword }
 unsupported-step-type = μη υποστηριζόμενος τύπος βήματος: { $step_type }
 placeholder-pattern-mismatch = το πρότυπο δεν ταιριάζει
@@ -37,3 +38,4 @@ failure-context-rule = κανόνας: { $rule }
 failure-context-scenario = σενάριο: { $scenario }
 failure-context-example = παράδειγμα: { $example }
 failure-context-step = βήμα: { $keyword } { $step }
+failure-context-docstring-relative = σημείωση: η γραμμή και η στήλη του αποκωδικοποιητή, όταν αναφέρονται, είναι σχετικές με το κανονικοποιημένο, αντικατεστημένο κείμενο του docstring

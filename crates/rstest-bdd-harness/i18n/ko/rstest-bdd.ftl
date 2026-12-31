@@ -1,6 +1,7 @@
 step-error-missing-fixture = 스텝 함수 '{ $step }'에 필요한 타입 '{ $ty }'의 픽스처 '{ $name }'가 없습니다
 step-error-execution = 함수 '{ $function }'로 스텝 '{ $pattern }'을 실행하는 동안 오류가 발생했습니다: { $message }
 step-error-panic = 스텝 '{ $pattern }', 함수 '{ $function }'에서 패닉이 발생했습니다: { $message }
+step-error-docstring-decode = 스텝 '{ $pattern }'의 docstring을 함수 '{ $function }'과 디코더 '{ $decoder }'로 디코딩하지 못했습니다: { $message }
 step-keyword-parse-error = 잘못된 스텝 키워드입니다: { $keyword }
 unsupported-step-type = 지원되지 않는 스텝 유형입니다: { $step_type }
 placeholder-pattern-mismatch = 패턴이 일치하지 않습니다
@@ -37,3 +38,4 @@ failure-context-rule = 규칙: { $rule }
 failure-context-scenario = 시나리오: { $scenario }
 failure-context-example = 예: { $example }
 failure-context-step = 스텝: { $keyword } { $step }
+failure-context-docstring-relative = 참고: 디코더가 보고한 줄과 열은 정규화되고 치환된 docstring 본문 기준입니다

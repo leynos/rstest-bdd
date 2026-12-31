@@ -1,6 +1,7 @@
 step-error-missing-fixture = التجهيز « { $name } » من النوع « { $ty } » مفقود لدالة الخطوة « { $step } »
 step-error-execution = حدث خطأ أثناء تنفيذ الخطوة « { $pattern } » عبر الدالة « { $function } »: { $message }
 step-error-panic = ذعر في الخطوة « { $pattern } »، الدالة « { $function } »: { $message }
+step-error-docstring-decode = فشل فك ترميز سلسلة التوثيق للخطوة « { $pattern } » عبر الدالة « { $function } » باستخدام الفاك « { $decoder } »: { $message }
 step-keyword-parse-error = كلمة خطوة مفتاحية غير صالحة: { $keyword }
 unsupported-step-type = نوع خطوة غير مدعوم: { $step_type }
 placeholder-pattern-mismatch = عدم تطابق في النمط
@@ -37,3 +38,4 @@ failure-context-rule = قاعدة: { $rule }
 failure-context-scenario = سيناريو: { $scenario }
 failure-context-example = مثال: { $example }
 failure-context-step = خطوة: { $keyword } { $step }
+failure-context-docstring-relative = ملاحظة: سطر وعمود المُفكِّك، إذا أُبلِغ عنهما، نسبيان إلى جسم سلسلة التوثيق المُطبَّع والمُستبدَل

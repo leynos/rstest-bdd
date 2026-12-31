@@ -97,7 +97,7 @@ fn test_context(args: TestContextArgs<'_>) -> ScenarioTestContext<'_> {
 
 /// Process the first scenario through the per-file processor.
 fn process_first(
-    feature: &gherkin::Feature,
+    feature: &crate::parsing::feature::FeatureSnapshot,
     ctx: &ScenarioTestContext<'_>,
     used_names: &mut HashSet<String>,
 ) -> Result<Option<proc_macro2::TokenStream>, proc_macro2::TokenStream> {

@@ -25,7 +25,7 @@ const FIXTURE_NAME_POOL: [&str; 12] = [
 fn property_step_wrapper(
     _ctx: &mut StepContext<'_>,
     _text: &str,
-    _docstring: Option<&str>,
+    _docstring: Option<rstest_bdd::DocStringRef<'_>>,
     _table: Option<&[&[&str]]>,
 ) -> Result<StepExecution, StepError> {
     Ok(StepExecution::from_value(None))

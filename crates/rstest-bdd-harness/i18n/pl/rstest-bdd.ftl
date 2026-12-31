@@ -1,6 +1,7 @@
 step-error-missing-fixture = Brak fiksury « { $name } » typu « { $ty } » dla funkcji kroku « { $step } »
 step-error-execution = Błąd wykonywania kroku « { $pattern } » przez funkcję « { $function } »: { $message }
 step-error-panic = Panika w kroku « { $pattern } », funkcja « { $function } »: { $message }
+step-error-docstring-decode = Dekodowanie docstringu nie powiodło się dla kroku « { $pattern } » przez funkcję « { $function } » z dekoderem « { $decoder } »: { $message }
 step-keyword-parse-error = nieprawidłowe słowo kluczowe kroku: { $keyword }
 unsupported-step-type = nieobsługiwany typ kroku: { $step_type }
 placeholder-pattern-mismatch = niedopasowanie wzorca
@@ -37,3 +38,4 @@ failure-context-rule = reguła: { $rule }
 failure-context-scenario = scenariusz: { $scenario }
 failure-context-example = przykład: { $example }
 failure-context-step = krok: { $keyword } { $step }
+failure-context-docstring-relative = uwaga: zgłaszana przez dekoder linia i kolumna są względne wobec znormalizowanego, podstawionego tekstu docstringu

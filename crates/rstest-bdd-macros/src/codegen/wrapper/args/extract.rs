@@ -17,6 +17,7 @@ use super::{
         ClassificationContext,
         classify_datatable,
         classify_docstring,
+        classify_docstring_binding,
         classify_fixture_or_step,
         classify_harness_context,
         classify_step_struct,
@@ -164,6 +165,9 @@ fn classify_argument(
         return classify_step_struct(state, arg, placeholders);
     }
     if classify_harness_context(state, arg, placeholders)? {
+        return Ok(());
+    }
+    if classify_docstring_binding(state, arg, &pat, placeholders)? {
         return Ok(());
     }
     let is_placeholder = placeholders.contains(&pat.to_string());

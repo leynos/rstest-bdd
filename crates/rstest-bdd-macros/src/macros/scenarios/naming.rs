@@ -106,7 +106,7 @@ pub(super) fn reserve_feature_level_names(
             continue;
         };
         let stem = feature_stem(&rel_path);
-        let names = iter_scenarios(&feature)
+        let names = iter_scenarios(&feature.feature)
             .enumerate()
             .map(|(index, entry)| {
                 if entry.rule_name().is_some() {

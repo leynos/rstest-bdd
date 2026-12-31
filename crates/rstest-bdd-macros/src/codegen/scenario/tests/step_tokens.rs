@@ -22,7 +22,11 @@ fn step_with_content(
 ) -> ParsedStep {
     ParsedStep {
         text: text.to_owned(),
-        docstring: docstring.map(str::to_owned),
+        docstring: docstring.map(|content| crate::parsing::feature::ParsedDocString {
+            content: content.to_owned(),
+            annotation: None,
+            source: None,
+        }),
         table,
         ..blank()
     }
@@ -88,7 +92,7 @@ fn substituted_step_populates_value_docstring_and_table_tokens() {
     );
     assert_tokens(
         docstring,
-        &quote! { Some("subtotal: 5") },
+        &quote! { Some(::rstest_bdd::DocStringRef::new("subtotal: 5")) },
         "docstring tokens carry the substituted docstring",
     );
     assert_tokens(
@@ -174,7 +178,7 @@ fn undeclared_angle_bracket_text_survives_substitution() {
         .expect("one docstring token for one step");
     assert_tokens(
         docstring,
-        &quote! { Some("<message><item>apples</item></message>") },
+        &quote! { Some(::rstest_bdd::DocStringRef::new("<message><item>apples</item></message>")) },
         "docstring tags stay literal while the declared reference is substituted",
     );
     let table = tables.first().expect("one table token for one step");

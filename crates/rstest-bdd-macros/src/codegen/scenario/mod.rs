@@ -165,10 +165,12 @@ fn steps_reference_headers(
 ) -> bool {
     steps.iter().any(|step| {
         text_references_headers(&step.text, headers)
-            || step
-                .docstring
-                .as_deref()
-                .is_some_and(|docstring| text_references_headers(docstring, headers))
+            || step.docstring.as_ref().is_some_and(|docstring| {
+                text_references_headers(docstring.content(), headers)
+                    || docstring
+                        .annotation()
+                        .is_some_and(|annotation| text_references_headers(annotation, headers))
+            })
             || step.table.as_ref().is_some_and(|table| {
                 table.iter().any(|row| {
                     row.iter()

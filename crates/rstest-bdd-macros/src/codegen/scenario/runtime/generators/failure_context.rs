@@ -99,13 +99,40 @@ pub(in crate::codegen::scenario::runtime) fn generate_failure_context(
         },
     );
 
+    let relative_note = rendered_line(
+        "failure-context-docstring-relative",
+        &quote! { args.set("path", feature_path.to_owned()); },
+    );
+    let path = crate::codegen::rstest_bdd_path();
+
     quote! {
         const __RSTEST_BDD_FAILURE_RULE_NAME: ::core::option::Option<&str> = #rule_lit;
         #example_const
 
+        fn __rstest_bdd_diagnostic_line(
+            step_line: ::core::option::Option<u32>,
+            docstring_line: ::core::option::Option<u32>,
+            is_argument_failure: bool,
+        ) -> ::core::option::Option<u32> {
+            if is_argument_failure { docstring_line.or(step_line) } else { step_line }
+        }
+
+        fn __rstest_bdd_is_argument_failure(error: &dyn ::core::any::Any) -> bool {
+            matches!(
+                error.downcast_ref::<#path::ExecutionError>(),
+                ::core::option::Option::Some(#path::ExecutionError::HandlerFailed { error, .. })
+                    if matches!(
+                        error.as_ref(),
+                        #path::StepError::DocStringDecode { .. }
+                    )
+            )
+        }
+
         fn __rstest_bdd_failure_context(
             feature_path: &str,
             step_line: ::core::option::Option<u32>,
+            docstring_line: ::core::option::Option<u32>,
+            is_argument_failure: bool,
             scenario_name: &str,
             step_sources: &[(&str, &str)],
             failing_index: usize,
@@ -113,9 +140,13 @@ pub(in crate::codegen::scenario::runtime) fn generate_failure_context(
             example_pairs: ::core::option::Option<&str>,
         ) -> ::std::string::String {
             let mut context = ::std::string::String::new();
-            if let ::core::option::Option::Some(line) = step_line {
+            let __rstest_bdd_line = __rstest_bdd_diagnostic_line(step_line, docstring_line, is_argument_failure);
+            if let ::core::option::Option::Some(line) = __rstest_bdd_line {
                 let location = format!("{feature_path}:{line}");
                 #at_line
+            }
+            if is_argument_failure {
+                #relative_note
             }
             if let ::core::option::Option::Some(__rstest_bdd_rule) = rule_name {
                 #rule_line

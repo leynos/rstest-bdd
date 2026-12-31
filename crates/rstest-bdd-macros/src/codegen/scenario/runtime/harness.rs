@@ -50,7 +50,7 @@ fn generate_metadata_constants(
     } = components;
 
     quote! {
-        const __RSTEST_BDD_FEATURE_PATH: &str = #feature_literal;
+        const __RSTEST_BDD_FEATURE_PATH: &'static str = #feature_literal;
         const __RSTEST_BDD_SCENARIO_LINE: u32 = #scenario_line_literal;
         #policy_items
 

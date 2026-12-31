@@ -89,6 +89,7 @@ impl ScenarioTestConfig for OutlineTestTokensConfig<'_> {
         generate_code_components_outline(
             &self.all_rows_steps,
             &self.step_lines,
+            &self.docstring_lines,
             &ComponentConfig::from_metadata(&self.metadata),
         )
     }
@@ -167,7 +168,7 @@ fn assemble_test_tokens(
     let scenario_guard_instance = generate_scenario_guard_instance(tags_expr);
 
     quote! {
-        const __RSTEST_BDD_FEATURE_PATH: &str = #feature_literal;
+        const __RSTEST_BDD_FEATURE_PATH: &'static str = #feature_literal;
         const __RSTEST_BDD_SCENARIO_LINE: u32 = #scenario_line_literal;
         #policy_items
         #step_executor

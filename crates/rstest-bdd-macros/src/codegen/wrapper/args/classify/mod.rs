@@ -10,14 +10,17 @@ use std::collections::HashSet;
 
 use super::{Arg, ExtractedArgs, normalize_param_name};
 
+mod docstring_binding;
 mod harness_context;
 pub(crate) mod harness_extractor;
 mod step_struct;
 mod type_shape;
 
 pub(super) use fixture_or_step::classify_fixture_or_step;
+pub(super) use docstring_binding::classify_docstring_binding;
 pub(crate) use harness_context::classify_harness_context;
 pub(super) use step_struct::{classify_step_struct, extract_step_struct_attribute};
+use super::DocStringBinding;
 use type_shape::{is_docstring_canonical, is_type_seq, should_classify_as_datatable};
 
 /// Test whether `ty` is `CachedTable`, the lazily converted table representation.
@@ -370,7 +373,10 @@ pub(super) fn classify_docstring(
     if st.docstring_idx.is_some() {
         return Err(syn::Error::new_spanned(arg, DOCSTRING_TYPE_ERROR));
     }
-    let idx = st.push(Arg::DocString { pat: pat.clone() });
+    let idx = st.push(Arg::DocString {
+        pat: pat.clone(),
+        binding: DocStringBinding::Legacy,
+    });
     st.docstring_idx = Some(idx);
     Ok(true)
 }

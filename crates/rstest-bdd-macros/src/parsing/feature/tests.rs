@@ -102,7 +102,8 @@ fn loads_a_symlinked_feature_outside_its_directory() -> std::io::Result<()> {
         std::io::Error::other(format!("the symlinked feature should load: {error}"))
     })?;
     assert_eq!(
-        feature.name, "shared",
+        feature.feature().name,
+        "shared",
         "the symlink target's feature must be loaded"
     );
     Ok(())
@@ -146,7 +147,7 @@ fn reports_requested_index_and_available_count_on_oob() {
         vec![StepBuilder::new(StepType::Given, "step").build()],
     );
 
-    let Err(err) = extract_scenario_steps(&feature.build(), Some(2)) else {
+    let Err(err) = extract_scenario_steps_from_feature(&feature.build(), Some(2)) else {
         panic!("expected scenario extraction to fail for out of range index");
     };
 
@@ -177,15 +178,29 @@ Scenario: demo
     // Close deletes the file; cached read must still succeed
     tf.close().expect("close temp feature");
     let second = parse_and_load_feature(&path).expect("cached parse");
-    assert_eq!(first.name, second.name, "cached feature name differs");
     assert_eq!(
-        first.scenarios.len(),
-        second.scenarios.len(),
+        first.feature().name,
+        second.feature().name,
+        "cached feature name differs"
+    );
+    assert_eq!(
+        first.feature().scenarios.len(),
+        second.feature().scenarios.len(),
         "cached feature scenarios differ",
     );
     assert_eq!(
-        first.scenarios.iter().map(|s| &s.name).collect::<Vec<_>>(),
-        second.scenarios.iter().map(|s| &s.name).collect::<Vec<_>>(),
+        first
+            .feature()
+            .scenarios
+            .iter()
+            .map(|s| &s.name)
+            .collect::<Vec<_>>(),
+        second
+            .feature()
+            .scenarios
+            .iter()
+            .map(|s| &s.name)
+            .collect::<Vec<_>>(),
         "cached feature scenario names differ",
     );
 }
@@ -236,7 +251,7 @@ fn tag_filter_keeps_only_selected_rows_and_their_tags() {
     )
     .expect("fixture feature should parse");
     let mut data =
-        extract_scenario_steps(&feature, Some(0)).expect("scenario extraction should succeed");
+        extract_scenario_steps_from_feature(&feature, Some(0)).expect("scenario extraction should succeed");
     let expression = crate::parsing::tags::TagExpression::parse("@optional")
         .expect("tag expression should parse");
 
@@ -298,7 +313,7 @@ fn examples_rows_inherit_only_their_own_rule_tags() {
     .expect("fixture feature should parse");
 
     let expectation = |scenario_index: usize, rule: &str, scenario: &str, block: &str| {
-        let data = extract_scenario_steps(&feature, Some(scenario_index))
+        let data = extract_scenario_steps_from_feature(&feature, Some(scenario_index))
             .expect("rule-owned scenario extraction should succeed");
         let examples = data
             .examples

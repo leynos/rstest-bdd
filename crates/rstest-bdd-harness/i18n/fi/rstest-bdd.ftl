@@ -1,6 +1,7 @@
 step-error-missing-fixture = Fixtuuri "{ $name }" tyyppiä "{ $ty }" puuttuu askelfunktiolle "{ $step }"
 step-error-execution = Virhe suoritettaessa askelta "{ $pattern }" funktion "{ $function }" kautta: { $message }
 step-error-panic = Paniikki askeleessa "{ $pattern }", funktiossa "{ $function }": { $message }
+step-error-docstring-decode = Docstringin purku epäonnistui askeleessa "{ $pattern }" funktion "{ $function }" kautta dekooderilla "{ $decoder }": { $message }
 step-keyword-parse-error = virheellinen askelen avainsana: { $keyword }
 unsupported-step-type = askeltyyppiä { $step_type } ei tueta
 placeholder-pattern-mismatch = kuvio ei täsmää
@@ -37,3 +38,4 @@ failure-context-rule = sääntö: { $rule }
 failure-context-scenario = skenaario: { $scenario }
 failure-context-example = esimerkki: { $example }
 failure-context-step = askel: { $keyword } { $step }
+failure-context-docstring-relative = huomautus: dekooderin raportoimat rivi ja sarake ovat suhteessa normalisoituun ja korvattuun docstring-tekstiin

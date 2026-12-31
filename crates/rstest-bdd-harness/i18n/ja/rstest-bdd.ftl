@@ -1,6 +1,7 @@
 step-error-missing-fixture = ステップ関数「{ $step }」に必要な型「{ $ty }」のフィクスチャー「{ $name }」が見つかりません
 step-error-execution = 関数「{ $function }」でステップ「{ $pattern }」を実行中にエラーが発生しました: { $message }
 step-error-panic = ステップ「{ $pattern }」、関数「{ $function }」でパニックが発生しました: { $message }
+step-error-docstring-decode = ステップ「{ $pattern }」の docstring を関数「{ $function }」とデコーダ「{ $decoder }」でデコードできませんでした: { $message }
 step-keyword-parse-error = 無効なステップキーワードです: { $keyword }
 unsupported-step-type = サポートされていないステップタイプです: { $step_type }
 placeholder-pattern-mismatch = パターンが一致しません
@@ -37,3 +38,4 @@ failure-context-rule = ルール: { $rule }
 failure-context-scenario = シナリオ: { $scenario }
 failure-context-example = 例: { $example }
 failure-context-step = ステップ: { $keyword } { $step }
+failure-context-docstring-relative = 注: デコーダーが報告する行と列は、正規化および置換後の docstring 本文に対する相対位置です

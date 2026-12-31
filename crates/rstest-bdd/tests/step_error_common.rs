@@ -265,10 +265,13 @@ pub fn invoke_step(invocation: &StepInvocation<'_>) -> Result<StepExecution, Ste
     else {
         panic!("step '{}' not found in registry", invocation.step_pattern);
     };
+    let docstring = invocation
+        .docstring
+        .map(rstest_bdd::DocStringRef::new);
     Ok(step_fn(
         &mut ctx,
         invocation.step_text,
-        invocation.docstring,
+        docstring,
         invocation.datatable,
     )?)
 }

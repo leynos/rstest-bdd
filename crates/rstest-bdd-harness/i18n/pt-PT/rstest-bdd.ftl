@@ -1,6 +1,7 @@
 step-error-missing-fixture = Falta a fixture '{ $name }' do tipo '{ $ty }' para a função de passo '{ $step }'
 step-error-execution = Erro ao executar o passo '{ $pattern }' através da função '{ $function }': { $message }
 step-error-panic = Pânico no passo '{ $pattern }', função '{ $function }': { $message }
+step-error-docstring-decode = Falha na descodificação do docstring do passo '{ $pattern }' pela função '{ $function }' com descodificador '{ $decoder }': { $message }
 step-keyword-parse-error = palavra-chave de passo inválida: { $keyword }
 unsupported-step-type = tipo de passo não suportado: { $step_type }
 placeholder-pattern-mismatch = o padrão não corresponde
@@ -37,3 +38,4 @@ failure-context-rule = regra: { $rule }
 failure-context-scenario = cenário: { $scenario }
 failure-context-example = exemplo: { $example }
 failure-context-step = passo: { $keyword } { $step }
+failure-context-docstring-relative = nota: linha e coluna do descodificador, quando indicadas, são relativas ao corpo normalizado e substituído do docstring

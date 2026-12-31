@@ -78,12 +78,30 @@ pub enum Arg {
         /// Stores the internal `ty` value.
         ty: syn::Type,
     },
-    /// Represents the internal validation outcome.
+    /// A DocString argument: legacy `docstring: String`, owned `DocString`,
+    /// or decoded through a caller-provided callable.
     DocString {
         /// Stores the internal `pat` value.
         pat: syn::Ident,
+        /// How the wrapper binds this DocString argument.
+        binding: DocStringBinding,
     },
 }
+
+/// How a DocString parameter is bound by a generated wrapper.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DocStringBinding {
+    /// The legacy `docstring: String` parameter receives the body text.
+    Legacy,
+    /// `#[docstring] document: DocString` receives an owned attributed value.
+    Owned,
+    /// `#[docstring(with = decode)] value: T` receives the callable's output.
+    Decoded {
+        /// Callable path resolved in the caller's scope.
+        decoder: syn::Path,
+    },
+}
+
 
 /// Borrowed view of an [`Arg::Fixture`], so callers never re-match the variant.
 #[derive(Clone, Copy)]
@@ -216,7 +234,11 @@ impl fmt::Debug for Arg {
                 .field("pat", pat)
                 .field("ty", ty)
                 .finish(),
-            Self::DocString { pat } => f.debug_struct("DocString").field("pat", pat).finish(),
+            Self::DocString { pat, binding } => f
+                .debug_struct("DocString")
+                .field("pat", pat)
+                .field("binding", binding)
+                .finish(),
         }
     }
 }
@@ -282,7 +304,13 @@ impl fmt::Debug for ExtractedArgs {
                     Arg::Step { pat, .. } => format!("step {pat}"),
                     Arg::StepStruct { pat, .. } => format!("step_struct {pat}"),
                     Arg::DataTable { pat, .. } => format!("datatable {pat}"),
-                    Arg::DocString { pat } => format!("docstring {pat}"),
+                    Arg::DocString { pat, binding } => match binding {
+                        DocStringBinding::Legacy => format!("docstring {pat}"),
+                        DocStringBinding::Owned => format!("docstring_owned {pat}"),
+                        DocStringBinding::Decoded { decoder } => {
+                            format!("docstring_decoded {pat} ({decoder:?})")
+                        }
+                    },
                 })
                 .collect();
             dbg.field("args", &labels);

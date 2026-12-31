@@ -182,7 +182,7 @@ fn generate_sync_wrapper_quote(
         fn #wrapper_ident(
             #ctx_ident: &mut #path::StepContext<'_>,
             #text_ident: &str,
-            docstring: Option<&str>,
+            docstring: Option<#path::DocStringRef<'_>>,
             table: Option<&[&[&str]]>,
         ) -> Result<#path::StepExecution, #path::StepError> {
             use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -217,7 +217,7 @@ fn generate_async_wrapper_quote(
         fn #wrapper_ident<'ctx>(
             #ctx_ident: &'ctx mut #path::StepContext<'_>,
             #text_ident: &'ctx str,
-            docstring: Option<&'ctx str>,
+            docstring: Option<#path::DocStringRef<'ctx>>,
             table: Option<&'ctx [&'ctx [&'ctx str]]>,
         ) -> #path::StepFuture<'ctx> {
             Box::pin(async move {

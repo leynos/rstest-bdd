@@ -27,7 +27,7 @@ pub(crate) fn ordered_parameter_names(args: &ExtractedArgs) -> Vec<String> {
             Arg::Step { pat, .. }
             | Arg::StepStruct { pat, .. }
             | Arg::DataTable { pat, .. }
-            | Arg::DocString { pat } => pat.to_string(),
+            | Arg::DocString { pat, .. } => pat.to_string(),
         })
         .collect()
 }

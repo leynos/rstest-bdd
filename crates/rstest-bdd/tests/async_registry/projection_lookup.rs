@@ -59,7 +59,7 @@ const DISTINCTIVE_FUZZY_TEXT: &str = "a distinctive fuzzy step with 42";
 fn distinctive_sync_handler(
     _ctx: &mut StepContext<'_>,
     _text: &str,
-    _docstring: Option<&str>,
+    _docstring: Option<rstest_bdd::DocStringRef<'_>>,
     _table: Option<&[&[&str]]>,
 ) -> Result<StepExecution, StepError> {
     Ok(StepExecution::skipped(SYNC_MARKER.to_owned()))
@@ -69,7 +69,7 @@ fn distinctive_sync_handler(
 fn distinctive_async_handler<'ctx>(
     _ctx: &'ctx mut StepContext<'_>,
     _text: &'ctx str,
-    _docstring: Option<&'ctx str>,
+    _docstring: Option<rstest_bdd::DocStringRef<'ctx>>,
     _table: Option<&'ctx [&'ctx [&'ctx str]]>,
 ) -> StepFuture<'ctx> {
     Box::pin(std::future::ready(Ok(StepExecution::skipped(
