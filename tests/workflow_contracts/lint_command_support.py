@@ -97,7 +97,9 @@ def _blank_arithmetic_comments(chunk: str) -> str:
             word_start = False
             continue
         if char == "\\" and index + 1 < len(chunk):
-            word_start, index = _copy_escape_pair(chunk, index, cleaned)
+            cleaned.append(chunk[index : index + 2])
+            word_start = chunk[index + 1] == "\n" and word_start
+            index += 2
             continue
         if char in "'\"":
             quote, word_start = char, False
@@ -121,12 +123,6 @@ def _copy_escaped(chunk: str, index: int, cleaned: list[str]) -> int:
         cleaned.append(chunk[index])
         return index + 1
     return index
-
-
-def _copy_escape_pair(chunk: str, index: int, cleaned: list[str]) -> tuple[bool, int]:
-    """Copy a backslash pair and return whether a continuation follows it."""
-    cleaned.append(chunk[index : index + 2])
-    return chunk[index + 1] == "\n", index + 2
 
 
 class _Scanner:
