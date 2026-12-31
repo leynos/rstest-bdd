@@ -8,14 +8,12 @@
 //! paths and snapshot guards remain in `staging`; individual test groups stay
 //! in the parent module so this boundary is not reused as general test setup.
 
-use std::{env, io};
+use std::{env, ffi::OsString, io};
 
 use camino::Utf8Path;
 
 use super::{
-    MacroFixtureCase,
     lint,
-    macros_fixture,
     normalized,
     run_conditional_ambiguous_step_test,
     run_conditional_ordering_tests,
@@ -28,6 +26,29 @@ use super::{
     staging,
     tracking,
 };
+
+/// Resolve the physical target root and run normalized feature-loader
+/// diagnostics against committed snapshots.
+///
+/// Target-path diagnostics fold paths under the resolved root's trybuild
+/// staging tree to the shared token, while parse-error diagnostics also apply
+/// the wider fixture-path normalizer. `target_dir` is the injected
+/// `CARGO_TARGET_DIR` spelling passed to those normalizers.
+///
+/// The redirected-root regression calls this same composition helper so its
+/// wrapper root is resolved and folded by the runner path rather than by a
+/// separate test copy.
+///
+/// # Errors
+///
+/// Returns target-root resolution, snapshot I/O, or diagnostic mismatch errors.
+pub(crate) fn run_normalized_macro_diagnostics(
+    target_directory: &Utf8Path,
+    target_dir: Option<&OsString>,
+) -> io::Result<()> {
+    let effective_root = staging::effective_target_root(target_directory)?;
+    normalized::run_macro_diagnostics(target_dir, Some(effective_root.as_str()))
+}
 
 #[test]
 #[serial_test::serial(trybuild_target_directory)]
@@ -83,11 +104,12 @@ fn step_macros_compile() -> io::Result<()> {
             #[cfg(windows)]
             let alternate_root = staging::stage_unrelatable_feature_root()?;
             run_failing_macro_tests(&t);
-            normalized::run_macro_diagnostics(target_dir.as_ref())?;
+            run_normalized_macro_diagnostics(&target_directory, target_dir.as_ref())?;
             // POSIX absolute paths share `/`. Windows exercises D4 only when
             // the staged C: fixture differs from trybuild's target drive.
             #[cfg(windows)]
             if alternate_root.is_some() {
+                use super::{MacroFixtureCase, macros_fixture};
                 t.compile_fail(
                     macros_fixture(MacroFixtureCase::from("scenario_unrelatable_path.rs"))
                         .as_std_path(),
@@ -96,9 +118,6 @@ fn step_macros_compile() -> io::Result<()> {
             run_passing_ui_tests(&t);
             run_failing_ui_tests(&t)?;
             lint::run_lint_ui_tests()?;
-            t.compile_fail(
-                macros_fixture(MacroFixtureCase::from("scenarios_missing_dir.rs")).as_std_path(),
-            );
             run_conditional_ordering_tests(&t, target_dir.as_ref())?;
             run_conditional_ambiguous_step_test(&t);
             run_feature_tracking_test(&t);

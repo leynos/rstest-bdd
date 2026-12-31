@@ -8,17 +8,34 @@
 
 use std::{
     env,
+    ffi::OsStr,
     io::{self, Write as _},
     process::Command,
 };
 
 use camino::Utf8Path;
 
+/// An environment override applied only to the spawned scoped child.
+#[derive(Clone, Copy)]
+pub(crate) struct EnvOverride<'a> {
+    key: &'a str,
+    value: &'a OsStr,
+}
+
+impl<'a> EnvOverride<'a> {
+    /// Create an environment override for the scoped child.
+    pub(crate) fn new(key: &'a str, value: &'a OsStr) -> Self { Self { key, value } }
+}
+
 /// Names the variable whose presence makes this binary run the body itself.
 const CHILD_MARKER: &str = "RSTEST_BDD_TRYBUILD_SCOPED_CHILD";
 
 /// Prefix of the fixture filter argument `trybuild` reads from the arguments.
 const FILTER_PREFIX: &str = "trybuild=";
+
+/// Whether this process was started as a scoped child by [`run_scoped`] or
+/// [`run_scoped_with_env`].
+pub(crate) fn is_scoped_child() -> bool { env::var_os(CHILD_MARKER).is_some() }
 
 /// The libtest name of a test, given its `module_path!()`-qualified name: the
 /// binary's own crate segment is not part of the name libtest filters on.
@@ -67,19 +84,43 @@ pub(crate) fn run_scoped(
     target_directory: &Utf8Path,
     body: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<()> {
-    if env::var_os(CHILD_MARKER).is_some() {
+    run_scoped_with_env(qualified_test, target_directory, &[], body)
+}
+
+/// Runs `body` with the scoped environment plus explicit child environment
+/// overrides.
+///
+/// The overrides are applied only to the spawned child, preserving the same
+/// process-isolation rule as [`run_scoped`] while letting a regression supply
+/// a Cargo wrapper without mutating the test process. Duplicate keys are
+/// applied in order, as with [`Command::env`].
+///
+/// # Errors
+///
+/// As [`run_scoped`].
+pub(crate) fn run_scoped_with_env(
+    qualified_test: &str,
+    target_directory: &Utf8Path,
+    environment: &[EnvOverride<'_>],
+    body: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
+    if is_scoped_child() {
         return body();
     }
     let parent_arguments: Vec<String> = env::args_os()
         .skip(1)
         .filter_map(|argument| argument.into_string().ok())
         .collect();
-    let output = Command::new(env::current_exe()?)
+    let mut command = Command::new(env::current_exe()?);
+    command
         .args(child_arguments(qualified_test, &parent_arguments))
         .env(CHILD_MARKER, "1")
         .env("CARGO_TARGET_DIR", target_directory)
-        .env_remove("RUST_BACKTRACE")
-        .output()?;
+        .env_remove("RUST_BACKTRACE");
+    for override_value in environment {
+        command.env(override_value.key, override_value.value);
+    }
+    let output = command.output()?;
     if output.status.success() {
         // Pass the child's progress output through, as the in-process run showed
         // it under `--nocapture`.
@@ -99,11 +140,18 @@ pub(crate) fn run_scoped(
 mod tests {
     //! Unit tests for the child's name and argument derivation.
 
-    use std::{env, io};
+    use std::{env, ffi::OsStr, io};
 
     use camino::Utf8Path;
 
-    use super::{CHILD_MARKER, child_arguments, libtest_name, run_scoped};
+    use super::{
+        CHILD_MARKER,
+        EnvOverride,
+        child_arguments,
+        libtest_name,
+        run_scoped,
+        run_scoped_with_env,
+    };
 
     /// A target directory no real run uses, so the parent can tell its own
     /// environment apart from the child's.
@@ -165,6 +213,38 @@ mod tests {
         assert!(
             err.to_string().contains("probe body failure"),
             "the child's failure message must reach the parent's error: {err}"
+        );
+    }
+
+    /// Explicit overrides reach only the scoped child, so the parent keeps its
+    /// own environment while the child sees the injected value and target.
+    #[test]
+    fn run_scoped_with_env_gives_overrides_only_to_the_child() {
+        let override_name = "RSTEST_BDD_SCOPED_ENV_PROBE";
+        let override_value = OsStr::new("override-value");
+        let before = env::var_os(override_name);
+        let result = run_scoped_with_env(
+            concat!(
+                module_path!(),
+                "::run_scoped_with_env_gives_overrides_only_to_the_child"
+            ),
+            Utf8Path::new(PROBE_TARGET),
+            &[EnvOverride::new(override_name, override_value)],
+            || {
+                let value = env::var_os(override_name);
+                if value.as_deref() != Some(override_value) {
+                    return Err(io::Error::other(format!(
+                        "the child's {override_name} was {value:?}, not {override_value:?}"
+                    )));
+                }
+                Ok(())
+            },
+        );
+        result.expect("the scoped child should see its environment override and pass");
+        assert_eq!(
+            env::var_os(override_name),
+            before,
+            "run_scoped_with_env must leave this process's environment as it was"
         );
     }
 

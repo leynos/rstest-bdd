@@ -1482,7 +1482,7 @@ the generated manifest depends on.
 
 ### Trybuild fixture staging rules
 
-The core `rstest-bdd` staging has three rules for a new compile-fail case.
+The core `rstest-bdd` staging has four rules for a new compile-fail case.
 
 - A committed `.stderr` snapshot that contains `$WORKSPACE/target` must be
   listed in `TARGET_ROOT_SNAPSHOTS` in
@@ -1502,6 +1502,21 @@ The core `rstest-bdd` staging has three rules for a new compile-fail case.
   `trybuild_macros/normalized.rs` and the normalizer in `wrappers.rs`.
   `gherkin::ParseError` renders a `HashSet`, so the raw token order varies
   between calls.
+- A fixture whose diagnostic names the trybuild target root can move with a
+  wrapper's target redirection: `mbx` and similar wrappers leave `target` as a
+  symlink to a cache directory, so the nested compiler reports the physical
+  cache path while `CARGO_TARGET_DIR` names the lexical root. The runner
+  resolves that root once through `effective_target_root` in
+  `staging/target_root.rs`, and `normalize_effective_target_root` in
+  `wrappers/effective_root.rs` folds only paths under
+  `<effective root>/tests/trybuild` back to `$WORKSPACE/target`, using forward
+  slashes on every host. Path-only diagnostics use
+  `compile_fail_with_normalized_output` with `target_path_normalizer`;
+  `scenario_missing_file`, `scenarios_autodiscovery_invalid_path`,
+  `scenarios_missing_dir`, `scenario_parse_error`, and `scenario_invalid_utf8`
+  are registered in `trybuild_macros/normalized.rs`. Relative paths, unrelated
+  absolute paths, already-normalized output, and an ordinary external
+  `--target-dir` keep their existing behaviour.
 
 ### Stamps live inside the artefact directory
 
