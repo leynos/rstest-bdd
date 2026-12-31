@@ -105,6 +105,7 @@ pub(crate) struct AdmissionRefusal {
 impl Admission {
     /// The running totals as a cost record, for tests and diagnostics.
     #[must_use]
+    #[cfg(test)]
     pub(crate) const fn totals(self) -> DumpCost {
         DumpCost {
             bytes: self.bytes,

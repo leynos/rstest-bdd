@@ -24,7 +24,7 @@ use super::decode::RawRegistryArrays;
 
 /// Which of the three known collections an entry was found in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Collection {
+pub(crate) enum Collection {
     /// The `steps` array.
     Steps,
     /// The `scenarios` array.
