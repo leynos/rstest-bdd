@@ -332,6 +332,15 @@ canonical fold used by the skip and failure handlers.
   fixed in `333ec9e01`; and `nested_fixture_preparation`, which needs
   `make prepare-nested-fixtures` on the rebased tree (the fixture graph cache
   stamp predates the rebase).
+- 2026-12-31: the continue-on-failure workspace nextest pass on `814fcbcd4`
+  ran 3,730 of 4,086 tests: 3,729 passed, 1 recorded failure (not reproduced in
+  the log tail; the running process was stopped by the background command
+  limit), and 356 were not run, including the
+  `rstest-bdd::trybuild_macros::preparation::nested_fixture_preparation` test
+  whose nested trybuild preparation was still running at 2,856 s when the run
+  was terminated. The other three nested-preparation tests passed. The trybuild
+  macro fixtures therefore need a dedicated preparation and suite run before
+  the PR is marked ready.
 
 ## Decision log
 
