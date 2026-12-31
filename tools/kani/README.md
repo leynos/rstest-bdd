@@ -2,8 +2,8 @@
 
 The reporting conversion and count table are checked with Kani bounded model
 checking. The harnesses live beside the code they prove, in
-`crates/rstest-bdd/src/reporting/conversion/kani.rs`, behind `#[cfg(kani)]`,
-so the normal build never compiles them.
+`crates/rstest-bdd/src/reporting/conversion/kani.rs`, behind `#[cfg(kani)]`, so
+the normal build never compiles them.
 
 - `tools/kani/VERSION` names the Kani release, `0.68.0`.
 - `tools/rust-prover-tools/REF` names the `leynos/rust-prover-tools` commit
