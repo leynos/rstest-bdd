@@ -218,8 +218,10 @@ historical ExecPlan raised budgets in this area.
   `cargo test -p rstest-bdd-macros --all-features --lib` passed 1,005 tests,
   `make check-fmt`, `make spelling`, and `make markdownlint` passed, and
   `cs delta origin/main` reported no findings.
-- [ ] Commit and push the CodeScene refactor (rebased onto the current
-  `origin/main`), then seek equilibrium and merge.
+- [x] 2026-12-31: Committed and pushed the CodeScene refactor rebased onto
+  `origin/main`; after the rebase, `scripts/check_doc_examples.py` and the
+  macros Clippy target with the new workspace `missing_errors_doc` lint pass.
+- [ ] Seek equilibrium (hosted CI, assessments, CodeRabbit review) and merge.
 
 ## Surprises & discoveries
 
@@ -595,3 +597,7 @@ post results to #1134, and shepherd to merge.
   audit found zero trusted items, and `make lint`, `make typecheck`,
   `make check-fmt`, `make spelling`, `make markdownlint`, and the macros
   library suite (1,005 tests) passed after the refactor.
+- 2026-12-31: Rebased onto `origin/main` (incorporating the documentation
+  example gate and `missing_errors_doc` workspace lint), verified those two
+  gates on the rebased tree, pushed the refactor, and recorded the push in
+  Progress; hosted CI and the PR equilibrium checks remain.
