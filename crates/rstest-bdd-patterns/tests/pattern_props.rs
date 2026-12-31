@@ -130,9 +130,16 @@ fn starts_hazardous(segment: &Segment) -> bool {
 
 /// Separate a raw-brace-ending segment from a following segment that would
 /// otherwise merge into a doubled brace or a placeholder opening.
+///
+/// An empty literal renders nothing, so it is dropped rather than allowed to
+/// act as an invisible bridge between two raw-brace segments that would then
+/// touch in the rendered source.
 fn separate_raw_braces(segments: Vec<Segment>) -> Vec<Segment> {
     let mut out: Vec<Segment> = Vec::with_capacity(segments.len());
     for segment in segments {
+        if matches!(&segment, Segment::Literal(text) if text.is_empty()) {
+            continue;
+        }
         if out
             .last()
             .is_some_and(|last| ends_raw_brace(last) && starts_hazardous(&segment))
@@ -140,6 +147,9 @@ fn separate_raw_braces(segments: Vec<Segment>) -> Vec<Segment> {
             out.push(Segment::Literal("-".to_owned()));
         }
         out.push(segment);
+    }
+    if out.is_empty() {
+        out.push(Segment::Literal("-".to_owned()));
     }
     out
 }
