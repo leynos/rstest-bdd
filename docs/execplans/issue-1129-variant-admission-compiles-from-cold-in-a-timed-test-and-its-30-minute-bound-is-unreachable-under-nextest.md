@@ -5,7 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: COMPLETE
+Status: IN PROGRESS
 
 Branch:
 
@@ -238,21 +238,23 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
   command boundary, both runners, zero nested builds in assertion cases, reuse
   on repeat warm-up, stale/corrupt/missing and failed-preparation record
   controls), update CI/Makefile/docs, and run the full gates. Evidence:
-  `make check-variant-admission-workflow` passed every step end to end (nine
-  steps after the review repairs; logs `/tmp/variant-workflow2.log` and
-  subsequent runs): refusal under `make nextest-run` and plain Cargo against an
-  empty target root with zero recorded fixture commands; focused preparation
-  recorded at least six fixture builds including both forced recompiles and
-  exactly one `cargo clean -p`; assertion-only runs under `make nextest-run`,
-  default nextest profile and plain Cargo passed with zero fixture commands; a
-  second preparation reused the record with zero commands; a stale, corrupt and
-  then missing record each refused with the focused remedy and zero commands;
-  and a failed key probe (an unparsable Cargo configuration at the fixture
-  scratch root) failed the preparation and left no current record. The Python
-  judgement, property and driver tests pass, the `nextest_config` contract test
-  passes (16 passed), and a prepared `variant_admission` assertion-only run
-  passed 11 tests in 0.20 s. Remaining: the full repository-wide gates and the
-  pull-request CI run.
+  `make check-variant-admission-workflow` passed every step end to end in its
+  eight-step form before the first review round (log
+  `/tmp/variant-workflow2.log` and the run recorded in the pull request):
+  refusal under `make nextest-run` and plain Cargo against an empty target root
+  with zero recorded fixture commands; focused preparation recorded at least
+  six fixture builds including both forced recompiles and exactly one
+  `cargo clean -p`; assertion-only runs under `make nextest-run`, default
+  nextest profile and plain Cargo passed with zero fixture commands; a second
+  preparation reused the record with zero commands; and stale, corrupt and
+  missing records each refused with the focused remedy and zero commands. The
+  nine-step form added after the review round (stale/corrupt/missing, then a
+  failed key probe that must leave no record) has had no completed end-to-end
+  rerun on `731bcdb`; the attempt was stopped in the compile queue, so that
+  rerun is pending. The Python judgement, property and driver tests pass, the
+  `nextest_config` contract test passes (16 passed), and a prepared
+  `variant_admission` assertion-only run passed 11 tests in 0.20 s. Remaining:
+  the full repository-wide gates and the pull-request CI run.
 - [x] (2026-12-31 16:00Z) Address the first formal CodeRabbit review and both
   assessments (`variant-admission-execplan-20261231-01` and
   `variant-admission-original-issue-20261231-01`): the complete survivor-path
@@ -301,25 +303,81 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
   1800-second per-step bound during the cold outer build, and the rerun on the
   same worktree passed.
 
+- [x] (2026-12-31 18:30Z) Address the second CodeRabbit review round
+  (`variant-admission-execplan-20261231-02`), the original-issue assessment
+  reply (`variant-admission-original-issue-20261231-02`) and the reopened
+  inline threads: the preparation hook is activated by the exact command-local
+  value `RSTEST_BDD_VARIANT_ADMISSION_PREPARE=1` (decision D10 supersedes the
+  `#[ignore]` approach in D9(a)), set in both `make prepare-nested-fixtures`
+  branches, both Linux coverage `prepare-command`s and the trunk fixture
+  warm-up, and excluded from the key and the checker's consumer environment; the
+  `CACHEDIR.TAG` skip in `input_hash`; the `is_file()` survivor predicate with
+  `FORMAT_VERSION` 2; `reader_outcome`'s record-first error ordering with the
+  focused remedy on probe failure; and an expanded workflow check. The check
+  now has 14 steps: cold refusals for the assertion-only and whole-binary
+  routes under nextest and plain Cargo with no record and zero commands; the
+  focused preparation; warm assertion-only passes; warm whole-binary passes
+  under default nextest and plain Cargo with every case reported, zero commands
+  and unchanged record bytes; record reuse; staleness through a real scratch
+  `[build] jobs = 1` configuration with unchanged JSON bytes and re-acceptance
+  after its removal, then corrupt and missing refusals across the Make consumer
+  and both direct runner routes; a failed key probe leaving no record; and
+  interruption through a `build.rustc` stand-in that acknowledges `-vV` and
+  blocks, verifying invalidation, terminating and reaping the tree, requiring
+  no published record or commands, and requiring both direct readers to refuse
+  after the configuration is restored. The interrupted-preparation control is
+  distinct from the failed-probe control. Focused contracts pin the
+  command-local marker at every site and the Make fallback branch. Validation
+  evidence for this round on the working tree: `make lint-python` (interrogate
+  100 %, ruff, pylint, df12 pylint, ambrleaks) passes; 47 variant-admission and
+  Makefile Python tests pass; 566 workflow-contract tests pass;
+  `make check-fmt`, `make markdownlint` and `make -B spelling` pass; `ty check`
+  passes; the `input_hash` unit tests pass (20 passed); the `variant_admission`
+  unit tests pass (24 passed, including the new survivor-predicate tests);
+  clippy on the `rstest-bdd-harness` package with all targets, all features and
+  `-D warnings` passes (after the survivor tests dropped an unnecessary
+  `Result` return); and the `nextest_config` contract passes (16 passed). The
+  fourteen-step end-to-end rerun, `make lint`, `make test` and host CI are
+  pending; the earlier eight-step pass is evidence for the eight-step form only
+  and is not carried forward to this head.
+
+- [ ] (2026-12-31 18:45Z) Validation of the expanded fourteen-step workflow
+  check, the Rust unit and integration tests, and the repository-wide gates on
+  the current head. Status remains `IN PROGRESS` until these pass.
+
 ## Surprises & discoveries
 
 - Observation: the preparation's original record key hashed the probe
   preparation's own environment and working directory; the probe working
-  directory must be the harness crate directory (not the workspace root) so a
+  directory must be the fixture scratch root (`CARGO_TARGET_TMPDIR`, the
+  ancestry the nested build runs on) rather than the workspace root, so a
   relative toolchain configuration resolves as the nested build does, and
   `CARGO_TARGET_TMPDIR` must be excluded from or normalized in the key because
   it names a scratch path that differs between runners and isolated target
   roots. Evidence: the first assertion-only rerun after preparation reported
   the record stale; excluding `CARGO_TARGET_TMPDIR` from `build_settings` and
-  probing from `crates/rstest-bdd-harness` made the second preparation and
-  reader agree. Impact: the key now covers all build-relevant variables except
-  the two scratch target selectors, and the key tests pin that exclusion.
+  probing from the fixture scratch root made the second preparation and reader
+  agree. Impact: the key now covers all build-relevant variables except the two
+  scratch target selectors, and the key tests pin that exclusion. The earlier
+  wording of this entry named the harness crate directory; the code probes from
+  the scratch root, and this entry is corrected to match it.
 - Observation: the worktree's `target` was cold, and the shared compile
   admission pool was hundreds of requests deep, so even compiling the test
   binaries took minutes; the focused preparation itself took 456.79 s. This is
   exactly the queue exposure the issue describes, and it validates moving the
   fixture builds out of the assertion cases. Evidence:
   `/tmp/variant-admission-prep2.log` and `build-limits-status`.
+
+- Observation: the first version of the `CACHEDIR.TAG` skip test wrote the tag
+  after computing the "before" hash and compared against a tree that already
+  carried an untagged `build-artefacts` directory. The hash diff was the
+  directory's own name and kind, not the tag: once the tag is present from the
+  start, populating the tree with output and the published record leaves the
+  hash unchanged (20 `input_hash` tests pass). Evidence: the failing
+  `a_cargo_cache_tree_beneath_a_hashed_root_never_reaches_the_hash` run in
+  `/tmp/va-rust-test.log` and the corrected rerun in `/tmp/va-rust-test2.log`.
+  Impact: the test now seeds the tag before its baseline hash, so it detects a
+  regression in the skip rather than the directory's first appearance.
 
 - Observation: the issue's "30 minute bound is unreachable under nextest" is
   accurate for the old test bodies, but the preparation override already runs
@@ -437,15 +495,57 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
   summing to +3,461 / -273), with 22 non-ExecPlan files against the 40-file
   tolerance. Date/Author: 2026-12-31, agent implementing issue 1129.
 
+- D9. Decision: address the second formal review round with four changes.
+  (a) A preparation run is restricted to an explicit pass: the
+  `nested_fixture_preparation` test carries `#[ignore]`,
+  `make prepare-nested-fixtures` selects it with `--run-ignored all` (nextest)
+  or `-- --include-ignored` (plain Cargo), and both Linux coverage
+  `prepare-command`s pass `--run-ignored all`. Rejected alternatives: an
+  activation environment variable, which would introduce ambient process state
+  into the test, and leaving the test unguarded, which lets an unfiltered cold
+  run compile fixtures inside a test body and lets a warm unfiltered plain
+  Cargo run race a reader against `record::prepare`'s discard-before-probe
+  window. (b) The input walker skips any directory carrying Cargo's
+  `CACHEDIR.TAG` signature, so a custom target directory beneath a hashed
+  source tree never invalidates the record key. Rejected alternative: a new
+  public `input_hash_excluding` seam, which would change the recorded public
+  API surface the plan's Interface tolerance forbids; the tag rule is systemic
+  and needs no API change. (c) Survivor paths use `is_file()` again and
+  `FORMAT_VERSION` moves to `2` to invalidate records written under the weaker
+  `exists()` check. (d) `reader_outcome` checks the record's presence and shape
+  before probing the key and includes the focused remedy with a probe error;
+  the workflow check gains plain-Cargo refusal checks alongside the nextest
+  ones and an interrupted-preparation control distinct from the failed-probe
+  control. Date/Author: 2026-12-31, agent implementing issue 1129.
+
+- D10. Decision: supersede D9(a)'s `#[ignore]` activation guard with the exact
+  command-local value `RSTEST_BDD_VARIANT_ADMISSION_PREPARE=1`, which
+  `nested_fixture_preparation` checks and which returns success immediately
+  when absent. Rationale: the original-issue assessment rejected `#[ignore]`
+  because it is a global runner option any ordinary invocation can pass and
+  because the requirement is that fixture compilation happens only in dedicated
+  preparation invocations. The marker is set as a command-local assignment in
+  both `make prepare-nested-fixtures` branches (nextest and the plain Cargo
+  fallback), both Linux coverage `prepare-command`s and the trunk "Warm the
+  nested fixture builds" step; it is excluded from the record key and the
+  checker clears any inherited value before running consumer routes. The
+  workflow check also runs the whole binary unfiltered under default nextest
+  and plain Cargo, cold and warm, to prove the hook is a no-op without the
+  marker. Rejected alternatives: keeping `#[ignore]` alongside the marker,
+  which leaves two activation mechanisms and lets `--include-ignored` launch
+  the hook; exporting the marker in a step or recipe environment, which would
+  leak into timed tests. Date/Author: 2026-12-31, agent implementing issue 1129.
+
 ## Outcomes & retrospective
 
-Implemented. Every variant-admission fixture compile, including the deliberate
-eviction rebuild and the `cargo clean -p` rebuild, now runs in the binary's
-`nested_fixture_preparation` test, which `make prepare-nested-fixtures` selects
-under both nextest and plain Cargo. The two named regression cases read one
-versioned record published atomically below `CARGO_TARGET_TMPDIR`; they create
-no fixture, clean no package and build nothing, and a missing, stale or
-malformed record fails with the focused
+Implemented; validation of the expanded check is proceeding under `IN PROGRESS`
+as recorded in `Progress`. Every variant-admission fixture compile, including
+the deliberate eviction rebuild and the `cargo clean -p` rebuild, now runs in
+the binary's `nested_fixture_preparation` test, which
+`make prepare-nested-fixtures` selects under both nextest and plain Cargo. The
+two named regression cases read one versioned record published atomically below
+`CARGO_TARGET_TMPDIR`; they create no fixture, clean no package and build
+nothing, and a missing, stale or malformed record fails with the focused
 `make prepare-nested-fixtures PREPARE_FLAGS='-p rstest-bdd-harness --test
 variant_admission'`
 command under either runner. `NESTED_BUILD_TIMEOUT` is gone: each spawn is
@@ -492,9 +592,12 @@ revision):
 - `cargo test --locked --offline -p rstest-bdd --test nextest_config`:
   16 passed.
 - `make check-variant-admission-workflow`: pass (8/8 steps) on the
-  implementing revision; after the first formal review it has nine steps
+  implementing revision; after the first formal review it had nine steps
   (stale/corrupt/missing record refusal, then the failed-probe no-record
-  control) and its end-to-end rerun is recorded in the pull request.
+  control), and after the second review ten (plain-Cargo refusal checks and the
+  interrupted-preparation control). Neither later form has a completed
+  end-to-end rerun recorded; the nine-step attempt on `731bcdb` was stopped in
+  the compile queue.
 - `cargo test ... -p rstest-bdd-harness --test variant_admission` with
   preparation then assertion-only: 11 assertion tests pass in ~0.2 s.
 
@@ -511,7 +614,9 @@ Review-round evidence (on the review-repair revision):
 - Clippy on the `variant_admission` target with `--all-features -- -D warnings`
   and `cargo +nightly-2026-08-07 fmt --all -- --check`: pass.
 - `make check-variant-admission-workflow` end-to-end rerun and the hosted CI
-  run on the review-repair head are recorded in the pull request.
+  run on the review-repair head are recorded in the pull request. The latest
+  recorded end-to-end pass is the eight-step run; the nine- and ten-step reruns
+  remain pending.
 
 The full local `make test` did not complete in the implementing session because
 the shared compile-admission queue exceeded the background command limit; the
@@ -841,7 +946,10 @@ Outcomes.
   Compatibility: none.
 - `EP-M3` outcome: cold-path validation, docs, and gates green. Requirements:
   `REQ-cold`, `REQ-docs`. Acceptance: validation script tests plus full gates.
-  Recovery: revert commit. Remaining gaps: none. Compatibility: none.
+  Recovery: revert commit. Remaining gaps: none. Compatibility: none. Status
+  note: met for the eight-step workflow form at the first review round; the
+  expanded fourteen-step form added in D9/D10 is `IN PROGRESS` until its
+  end-to-end rerun and the full gates pass.
 
 ## Concrete steps
 
@@ -946,8 +1054,26 @@ not recorded in `tools/public-api/rstest-bdd-harness.api`, or a stand-in
   spawn bound, report parser and passing-line recognizer; the developers guide
   documents the record and the workflow helper modules; and D8 records the
   code-size tolerance escalation (3,188 net lines across `crates`, `scripts` and
-  `tests` against the unchanged 2,000-line budget). Status moves to
-  `COMPLETE`; the remaining evidence is the end-to-end workflow rerun and the
-  hosted CI run on the review-repair head, both recorded on the pull request.
+  `tests` against the unchanged 2,000-line budget). Status stayed `COMPLETE`
+  pending the end-to-end workflow rerun and the hosted CI run on the
+  review-repair head, both recorded on the pull request.
+- 2026-12-31: Second review round (decision D9). The `#[ignore]` activation
+  guard keeps preparation to an explicit pass; `input_hash` skips
+  `CACHEDIR.TAG`-tagged directories so a custom target directory beneath a
+  hashed source tree cannot invalidate the record key; the survivor predicate
+  returns to `is_file()` with `FORMAT_VERSION` 2; reader errors check the
+  record before probing the key and carry the focused remedy; and the workflow
+  check gains plain-Cargo refusal checks and an interrupted-preparation
+  control. The failed key probe is not an interruption test, and the plan
+  records the eight-step pass separately from the pending nine- and ten-step
+  reruns. Status moved to `IN PROGRESS` until those reruns and the gates
+  complete.
+- 2026-12-31: Third review round (decision D10 and the expanded check). The
+  command-local activation marker replaced `#[ignore]`, and the workflow check
+  grew to fourteen steps covering ordinary whole-binary runs, real-config
+  staleness, and interruption through a `build.rustc` stand-in. The eight-step
+  pass remains evidence for that earlier form only. Status remains
+  `IN PROGRESS` pending the fourteen-step rerun, Rust tests and gates on this
+  head.
 
 [^issue]: <https://github.com/leynos/rstest-bdd/issues/1129>

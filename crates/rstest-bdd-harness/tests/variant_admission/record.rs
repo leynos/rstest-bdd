@@ -28,7 +28,10 @@ use serde::{Deserialize, Serialize};
 use super::experiment::{ExperimentA, ExperimentB};
 
 /// The record's own format version; an older or newer shape is a miss.
-const FORMAT_VERSION: u32 = 1;
+///
+/// Version 2 changed the survivor predicate from `exists()` to `is_file()`, so
+/// a record written by the weaker check is not a current record.
+const FORMAT_VERSION: u32 = 2;
 
 /// The file name the record is published under inside the scratch root.
 pub(super) const RECORD_FILE: &str = ".variant-admission-record.json";
@@ -218,17 +221,56 @@ pub(super) fn publish(path: &Path, key: String, observed: Observed) -> io::Resul
 /// Returns [`RecordMiss`] describing why the record cannot be used; never
 /// spawns a process and never writes to the filesystem.
 pub(super) fn load(path: &Path, key: &str) -> Result<Observed, RecordMiss> {
+    let stored = read_stored(path)?;
+    if !is_current(&stored, key) {
+        return Err(RecordMiss::Stale);
+    }
+    Ok(stored.observed)
+}
+
+/// Parse the record at `path`, reporting absence or corruption directly.
+///
+/// # Errors
+///
+/// As [`load`], except that a well-formed record is returned without a key
+/// check.
+fn read_stored(path: &Path) -> Result<Stored, RecordMiss> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(RecordMiss::Missing),
         Err(error) => return Err(RecordMiss::Malformed(error.to_string())),
     };
-    let stored: Stored =
-        serde_json::from_slice(&bytes).map_err(|error| RecordMiss::Malformed(error.to_string()))?;
-    if !is_current(&stored, key) {
-        return Err(RecordMiss::Stale);
+    serde_json::from_slice(&bytes).map_err(|error| RecordMiss::Malformed(error.to_string()))
+}
+
+/// The record an assertion case reads, or the message telling it what to do.
+///
+/// The record's presence and shape are checked before `key` is computed, so a
+/// reader on an unprepared tree reports the focused remedy without spending a
+/// toolchain probe; a failing probe still names the remedy alongside its own
+/// error, because the record cannot be judged without it.
+///
+/// # Errors
+///
+/// Returns the reader-facing message for a missing, malformed, stale or
+/// unprobeable record; every message names [`PREPARATION_COMMAND`].
+pub(super) fn reader_outcome(
+    path: &Path,
+    key: impl FnOnce() -> io::Result<String>,
+) -> Result<Observed, String> {
+    if let Err(miss) = read_stored(path) {
+        return Err(miss.describe());
     }
-    Ok(stored.observed)
+    let key = match key() {
+        Ok(key) => key,
+        Err(error) => {
+            return Err(format!(
+                "the record key could not be computed: {error}; run `{PREPARATION_COMMAND}` to \
+                 rebuild the record"
+            ));
+        }
+    };
+    load(path, &key).map_err(|miss| miss.describe())
 }
 
 #[cfg(test)]

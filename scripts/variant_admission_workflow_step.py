@@ -14,16 +14,8 @@ line per fixture ``cargo build`` and ``cargo clean`` it runs, so a reader
 counts fixture commands at the command boundary.
 """
 
-import contextlib
-import os
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - runs fixed argvs; no shell.
 from pathlib import Path
-
-from prepared_fixture_step import VARIANT_ADMISSION_REPORT_ENV
-from prepared_fixture_tree import settle
-from variant_admission_workflow_report import (
-    report_path,
-)
 
 #: The repository root, two levels above ``scripts/``.
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -174,6 +166,56 @@ def plain_cargo_argv() -> list[str]:
     ]
 
 
+def unfiltered_nextest_argv() -> list[str]:
+    """Return the whole variant-admission binary under the default profile.
+
+    No assertion expression and no activation marker: this is what an ordinary
+    unfiltered nextest run selects. Both assertion cases must pass and the
+    preparation hook must be an inactive no-op, recording zero fixture
+    commands and leaving the record bytes unchanged.
+
+    Returns
+    -------
+    list[str]
+        The ``cargo nextest run`` argv selecting the whole binary.
+    """
+    return [
+        "cargo",
+        "nextest",
+        "run",
+        "--profile",
+        "default",
+        "--offline",
+        "-p",
+        "rstest-bdd-harness",
+        "--test",
+        "variant_admission",
+    ]
+
+
+def unfiltered_plain_cargo_argv() -> list[str]:
+    """Return the whole variant-admission binary under plain ``cargo test``.
+
+    No positional filter and no activation marker, so the preparation hook is
+    selected and must return success immediately without touching the record.
+
+    Returns
+    -------
+    list[str]
+        The ``cargo test`` argv selecting the whole binary.
+    """
+    return [
+        "cargo",
+        "test",
+        "--locked",
+        "--offline",
+        "-p",
+        "rstest-bdd-harness",
+        "--test",
+        "variant_admission",
+    ]
+
+
 def pinned_build_env() -> dict[str, str]:
     """Return the build settings the Makefile pins, for non-Make routes.
 
@@ -249,69 +291,3 @@ def step_timeout_seconds(argv: list[str]) -> float:
         if is_preparation_step(argv)
         else STEP_TIMEOUT_SECONDS
     )
-
-
-def run_step(
-    argv: list[str],
-    *,
-    target_dir: Path,
-    env_overrides: dict[str, str] | None = None,
-    timeout_seconds: float = STEP_TIMEOUT_SECONDS,
-) -> subprocess.CompletedProcess[str]:
-    """Run one validation command against *target_dir*.
-
-    Only ``CARGO_TARGET_DIR``, the command-boundary report path and any
-    ``env_overrides`` are set. ``RUSTFLAGS`` and the other build settings stay
-    the Makefile's to own for the Make-routed steps, so preparation and
-    consumers cannot disagree about the environment fingerprint.
-
-    Parameters
-    ----------
-    argv : list[str]
-        The command and its arguments.
-    target_dir : Path
-        The isolated target root every step shares.
-    env_overrides : dict[str, str] | None
-        Extra environment values for the plain Cargo route, which must match
-        the preparation's effective environment.
-    timeout_seconds : float
-        The wall-clock bound for the step. Assertion steps keep
-        ``STEP_TIMEOUT_SECONDS``; the preparation step passes
-        ``PREPARATION_TIMEOUT_SECONDS`` so its own shared deadline can run
-        its course.
-
-    Returns
-    -------
-    subprocess.CompletedProcess[str]
-        The captured result, never raised on a non-zero status.
-
-    Raises
-    ------
-    subprocess.TimeoutExpired
-        When the step outlives *timeout_seconds*.
-    KeyboardInterrupt
-        When the driver is interrupted while the step runs.
-    """
-    env = os.environ.copy()
-    env["CARGO_TARGET_DIR"] = str(target_dir)
-    env[VARIANT_ADMISSION_REPORT_ENV] = str(report_path(target_dir))
-    if env_overrides:
-        env.update(env_overrides)
-    with contextlib.ExitStack() as stack:
-        process = stack.enter_context(
-            subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell.
-                argv,
-                cwd=REPO_ROOT,
-                env=env,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                start_new_session=True,
-            )
-        )
-        try:
-            stdout, stderr = process.communicate(timeout=timeout_seconds)
-        except subprocess.TimeoutExpired, KeyboardInterrupt:
-            settle(stack, process)
-            raise
-        return subprocess.CompletedProcess(argv, process.returncode, stdout, stderr)

@@ -1913,29 +1913,44 @@ the stamp or either target.
 binary's own workflow. It starts from an isolated target root and counts the
 fixture build and clean invocations the binary makes at the command boundary,
 so the outer compilation of the test binary is never mistaken for fixture
-compilation. It requires the assertion-only selection to refuse an empty
-preparation with the focused
+compilation. It requires the assertion-only selection and the whole binary to
+refuse an empty preparation with the focused
 `make prepare-nested-fixtures PREPARE_FLAGS='-p rstest-bdd-harness --test
 variant_admission'`
-command under both nextest and plain Cargo; the focused preparation to perform
-the real builds, the `cargo clean -p` and both forced recompiles; the
-assertion-only selection to pass with zero fixture commands under
-`make nextest-run`, the default nextest profile and plain Cargo with the
-Makefile's pinned `RUSTFLAGS`; and a second preparation to reuse the record
-with zero commands. It also makes the published record stale, corrupt and
-missing in turn, and makes the key probe fail with an unparsable Cargo
-configuration, requiring each refusal to record zero fixture commands and the
-failed preparation to leave no current record. The driver's step timeout is the
-preparation's own 75-minute deadline plus the assertion steps' 30-minute bound,
-so a preparation that legitimately spends its deadline is not killed earlier by
-the checker than by the policy it validates. Its helper modules are
-`scripts/variant_admission_workflow_step.py` (commands, environment and step
-timeout), `scripts/variant_admission_workflow_report.py` (the command-boundary
-report grammar and reader), `scripts/variant_admission_workflow_judgements.py`
+command under both nextest and plain Cargo, with no record published and zero
+fixture commands; the focused preparation to perform the real builds, the
+`cargo clean -p` and both forced recompiles; the assertion-only selection to
+pass with zero fixture commands under `make nextest-run`, the default nextest
+profile and plain Cargo with the Makefile's pinned `RUSTFLAGS`; the whole
+binary to pass warm under both default nextest and plain Cargo with every case
+reported, zero fixture commands and the record bytes unchanged; and a second
+preparation to reuse the record with zero commands. It also makes the published
+record stale through a real scratch `[build] jobs = 1` Cargo configuration with
+the JSON bytes left untouched, requires every reader route to refuse, then
+removes the configuration and requires the unchanged record to be accepted
+again; corrupts and deletes the record in turn, requiring the Make consumer and
+both direct runner routes to refuse with zero fixture commands; makes the key
+probe fail with an unparsable Cargo configuration, requiring the failed
+preparation to leave no current record; and interrupts a fresh preparation
+through a `build.rustc` stand-in that acknowledges `-vV` and blocks, requiring
+the record to be invalidated, the process tree to be terminated and reaped, no
+record to be published, zero fixture commands, and both direct readers to
+refuse once the configuration is restored. A failed probe and an interruption
+are different failures, so neither control stands in for the other. The
+driver's step timeout is the preparation's own 75-minute deadline plus the
+assertion steps' 30-minute bound, so a preparation that legitimately spends its
+deadline is not killed earlier by the checker than by the policy it validates.
+Its helper modules are `scripts/variant_admission_workflow_step.py` (commands,
+environment and step timeout),
+`scripts/variant_admission_workflow_execution.py` (starting steps and clearing
+inherited activation), `scripts/variant_admission_workflow_routes.py` (reader
+route tables and their judgements),
+`scripts/variant_admission_workflow_report.py` (the command-boundary report
+grammar and reader), `scripts/variant_admission_workflow_judgements.py`
 (outcome rules) and `scripts/variant_admission_workflow_records.py` (record
 guards). `RSTEST_BDD_VARIANT_ADMISSION_CMD_REPORT` is the environment variable
 the binary appends its `variant-admission-command:` lines to; the driver
-(`scripts/variant_admission_workflow_step.py`) sets its path and
+(`scripts/variant_admission_workflow_execution.py`) sets its path and
 `scripts/prepared_fixture_step.py` owns the line grammar, so a different report
 path or grammar must change both sides and their unit tests. It is not a leg of
 `make test` and is not a required check; run it when changing the
@@ -1947,7 +1962,7 @@ variant-admission preparation, record or shared preparation policy.
 versioned record, `.variant-admission-record.json`, under `CARGO_TARGET_TMPDIR`
 (Cargo's integration-test scratch root for the resolved target directory), so
 it is removed with the target tree and is shared by the preparation test and
-the two assertion cases of the same binary. `FORMAT_VERSION` is `1`; any other
+the two assertion cases of the same binary. `FORMAT_VERSION` is `2`; any other
 `format` value is a miss, and so is a record whose key differs. Its key is
 `compose_key` over four length-prefixed parts: the `input_hash` of the harness
 and repository inputs (workspace `Cargo.toml`, `Cargo.lock`,
@@ -1958,13 +1973,15 @@ the effective nested build settings (the sorted build-relevant variables from
 `build_settings`) and the resolved toolchain identity probed from the scratch
 root. Scratch paths (`CARGO_TARGET_DIR`, `CARGO_TARGET_TMPDIR`) and runner-only
 variables such as `NEXTEST_RUN_ID` and `LLVM_PROFILE_FILE` are excluded, and
-the walk hashes only named files and directories so publishing the record
-cannot invalidate its own key. Publication is atomic: the previous record is
-removed before the key probe runs, the observation is written to a temporary
-sibling and renamed into place only after both experiments finish, and a failed
-or interrupted preparation leaves no current record. A current record is
-written back without re-running the experiments, so a repeat warm-up is a local
-file read.
+the walk hashes only named files and directories and skips any directory
+carrying Cargo's `CACHEDIR.TAG` signature, so publishing the record and writing
+build output beneath a hashed source tree cannot invalidate the key even when a
+custom target directory is not named `target`. Publication is atomic: the
+previous record is removed before the key probe runs, the observation is
+written to a temporary sibling and renamed into place only after both
+experiments finish, and a failed or interrupted preparation leaves no current
+record. A current record is written back without re-running the experiments, so
+a repeat warm-up is a local file read.
 
 When a key input changes, the record is stale and the assertion cases refuse
 with the focused preparation command; run it again. A contributor who changes
@@ -1973,7 +1990,16 @@ build-relevant environment variable (including `RUSTFLAGS`), the Cargo or
 `rustc` toolchain, or `compose_key`'s shape, must rebuild the record through
 `make prepare-nested-fixtures` rather than editing it: `FORMAT_VERSION` is the
 one field to bump when the stored `Observed` shape changes, and the record is
-never checked in. The record guards in the workflow check
+never checked in. `nested_fixture_preparation` is gated on the exact
+command-local value `RSTEST_BDD_VARIANT_ADMISSION_PREPARE=1`. Without it the
+hook returns success immediately, so an unfiltered Nextest or plain Cargo run
+cannot start the fixture builds inside the suite and cannot race a reader
+against the record's discard-before-probe window.
+`make prepare-nested-fixtures` sets the marker as a command-local assignment in
+both its nextest and plain Cargo branches; both Linux coverage
+`prepare-command`s and the trunk fixture warm-up do the same. The marker is
+excluded from the record key and from the timed consumer environment. The
+record guards in the workflow check
 (`scripts/variant_admission_workflow_records.py`) mirror these rules against an
 isolated target root.
 

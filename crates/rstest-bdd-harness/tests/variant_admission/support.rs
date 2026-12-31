@@ -157,6 +157,24 @@ pub(super) fn spawn_bound(deadline: Deadline, what: &str) -> io::Result<std::tim
 /// A fresh deadline for a reader's toolchain probe.
 pub(super) fn reader_deadline() -> Deadline { Deadline::starting_now(PREPARATION_COMMAND_TIMEOUT) }
 
+/// The command-local variable that activates the preparation hook.
+///
+/// `make prepare-nested-fixtures` and the coverage `prepare-command`s set it
+/// as a command-local assignment, so it never enters the environment of a
+/// timed consumer and, because it is not a build setting, never enters the
+/// record key.
+pub(super) const PREPARATION_MARKER: &str = "RSTEST_BDD_VARIANT_ADMISSION_PREPARE";
+
+/// Whether `value` is the exact value that activates preparation.
+fn is_activation_value(value: Option<&std::ffi::OsStr>) -> bool {
+    value.and_then(|value| value.to_str()) == Some("1")
+}
+
+/// Whether this process was started by the explicit preparation pass.
+pub(super) fn is_preparation_activated() -> bool {
+    is_activation_value(std::env::var_os(PREPARATION_MARKER).as_deref())
+}
+
 /// The shared deadline for the two preparation experiments.
 ///
 /// Three preparation command caps: 25 m × 3 = 75 m, under the default
@@ -283,6 +301,24 @@ pub(super) fn nextest_refusal(preparation: &Preparation) -> io::Result<(io::Erro
     }
 }
 
+/// Exact build-relevant settings that enter the record key.
+const BUILD_SETTING_EXACT: [&str; 5] = [
+    "RUSTFLAGS",
+    "CARGO_ENCODED_RUSTFLAGS",
+    "CARGO_INCREMENTAL",
+    "RUSTDOCFLAGS",
+    "RUSTUP_TOOLCHAIN",
+];
+
+/// Prefixes of the build-relevant settings that enter the record key.
+const BUILD_SETTING_PREFIXES: [&str; 5] = [
+    "RUSTC",
+    "RUSTDOC",
+    "CARGO_BUILD_",
+    "CARGO_PROFILE_",
+    "CARGO_TARGET_",
+];
+
 /// The build-relevant environment settings that enter the record key.
 ///
 /// The same set the preparation stamp fingerprints; everything else is
@@ -291,26 +327,11 @@ pub(super) fn nextest_refusal(preparation: &Preparation) -> io::Result<(io::Erro
 /// scratch paths that differ between runners and validation target roots; the
 /// fixture preparation sets its own target directory anyway.
 pub(super) fn build_settings(environment: &NestedCargoEnv) -> Vec<(String, String)> {
-    const EXACT: [&str; 5] = [
-        "RUSTFLAGS",
-        "CARGO_ENCODED_RUSTFLAGS",
-        "CARGO_INCREMENTAL",
-        "RUSTDOCFLAGS",
-        "RUSTUP_TOOLCHAIN",
-    ];
-    const PREFIXES: [&str; 5] = [
-        "RUSTC",
-        "RUSTDOC",
-        "CARGO_BUILD_",
-        "CARGO_PROFILE_",
-        "CARGO_TARGET_",
-    ];
     let mut settings: Vec<(String, String)> = environment
         .iter()
         .filter_map(|(key, value)| {
             let name = key.to_string_lossy().into_owned();
-            let relevant = is_build_setting(&name, &EXACT, &PREFIXES);
-            relevant.then(|| {
+            is_build_setting(&name).then(|| {
                 let value = value
                     .to_str()
                     .map_or_else(|| value.to_string_lossy().into_owned(), str::to_owned);
@@ -323,12 +344,15 @@ pub(super) fn build_settings(environment: &NestedCargoEnv) -> Vec<(String, Strin
 }
 
 /// Whether `name` is a build-relevant setting for the record key.
-fn is_build_setting(name: &str, exact: &[&str], prefixes: &[&str]) -> bool {
+fn is_build_setting(name: &str) -> bool {
     // Both name scratch paths that differ between runners and validation target
     // roots; the fixture preparation sets its own target directory anyway.
     let is_scratch_path = name == "CARGO_TARGET_DIR" || name == "CARGO_TARGET_TMPDIR";
     !is_scratch_path
-        && (exact.contains(&name) || prefixes.iter().any(|prefix| name.starts_with(prefix)))
+        && (BUILD_SETTING_EXACT.contains(&name)
+            || BUILD_SETTING_PREFIXES
+                .iter()
+                .any(|prefix| name.starts_with(prefix)))
 }
 
 #[cfg(test)]

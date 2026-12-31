@@ -30,7 +30,7 @@ use super::{
         authority::{self, DirectoryIdentity},
         stamp::STAMP_VERSION,
     },
-    markers::{CYCLE_MARKER, DIRECTORY_END, is_build_output},
+    markers::{CYCLE_MARKER, DIRECTORY_END, is_build_output, is_cache_entry},
 };
 
 /// Hash every entry beneath `roots`, in the order the caller gave them.
@@ -235,6 +235,11 @@ fn hash_named<H: Hasher>(
         if is_build_output(&text) {
             return Ok(());
         }
+        if is_cache_entry(directory, &name)? {
+            // Skipped before its name is hashed, because absence and presence
+            // of Cargo's target tree must compose the same hash.
+            return Ok(());
+        }
         text.hash(walk.hasher);
     }
     let entry = Entry {
@@ -271,10 +276,15 @@ pub(in crate::nested_cargo::preparation) fn hash_sorted<H: Hasher>(
         if is_build_output(&name) {
             continue;
         }
-        name.hash(walk.hasher);
         // Each entry is opened through its own containing directory, because
         // the sequence a test supplies need not lie under one root.
         let (parent, entry_name, traversals) = open_entry(&path)?;
+        if is_cache_entry(&parent, &entry_name)? {
+            // Skipped before its name is hashed, because absence and presence
+            // of Cargo's target tree must compose the same hash.
+            continue;
+        }
+        name.hash(walk.hasher);
         let entry = Entry {
             parent: &parent,
             name: entry_name,

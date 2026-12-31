@@ -241,11 +241,15 @@ fn new_second_hash(
     Ok(second_hash.clone())
 }
 
-/// The recorded names that no longer exist under `profile`.
+/// The recorded names whose file is no longer present under `profile`.
+///
+/// A recorded artefact is a file, so a directory sitting at the path counts as
+/// missing rather than as a survivor: the original assertion required a file,
+/// and the same predicate is used by [`all_paths_present`].
 fn missing_paths(profile: &Path, recorded: &[String]) -> Vec<String> {
     recorded
         .iter()
-        .filter(|name| !profile.join(name).exists())
+        .filter(|name| !profile.join(name).is_file())
         .cloned()
         .collect()
 }
@@ -324,3 +328,7 @@ fn profile_of(preparation: &Preparation) -> io::Result<PathBuf> {
         .cloned()
         .ok_or_else(|| io::Error::other("the fixture describes the profile its units land in"))
 }
+
+#[cfg(test)]
+#[path = "experiment_tests.rs"]
+mod tests;

@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check_variant_admission_workflow as driver
 import variant_admission_workflow_judgements as judge
 import variant_admission_workflow_step as step
+from variant_admission_workflow_report import report_path
 
 if typ.TYPE_CHECKING:
     import subprocess
@@ -29,6 +30,21 @@ from variant_admission_workflow_test_support import (
     write_reports,
 )
 
+RECORD_CONTENT = '{"format":2,"key":"k","observed":{}}\n'
+CORRUPT_CONTENT = '{"format":1,'
+
+
+class _FakeProcess:
+    """A running preparation the interrupt control can poll."""
+
+    def poll(self) -> int | None:
+        """Report that the preparation is still running."""
+        return None
+
+    def communicate(self) -> tuple[str, str]:
+        """Return empty captured streams."""
+        return "", ""
+
 
 class _DriverFakeRunner:
     """A stand-in runner that records argv and files fixed reports."""
@@ -37,7 +53,28 @@ class _DriverFakeRunner:
         """Record results under the isolated root *tmp_path*."""
         self.target_dir = tmp_path
         self.seen: list[list[str]] = []
-        self.assertion_positions: list[int] = []
+        self.prepared = 0
+        self.interrupted = False
+
+    def _record_path(self) -> Path:
+        """Return the record path the real preparation publishes."""
+        return self.target_dir / "tmp" / ".variant-admission-record.json"
+
+    def _config_path(self) -> Path:
+        """Return the scratch Cargo configuration the controls write."""
+        return self.target_dir / "tmp" / ".cargo" / "config.toml"
+
+    def _state(self) -> str:
+        """Return the record state the controls have arranged."""
+        record = self._record_path()
+        if not record.exists():
+            return "missing"
+        if record.read_text("utf-8") == CORRUPT_CONTENT:
+            return "corrupt"
+        config = self._config_path()
+        if config.exists() and "jobs = 1" in config.read_text("utf-8"):
+            return "stale"
+        return "current"
 
     def step(
         self,
@@ -49,40 +86,53 @@ class _DriverFakeRunner:
         del env_overrides
         self.seen.append(argv)
         if argv == step.preparation_argv():
-            return self._preparation_result(self.seen.count(argv))
-        if is_assertion_route(argv):
-            return self._assertion_result()
+            return self._preparation_result()
+        if is_assertion_route(argv) or is_unfiltered_route(argv):
+            return self._reader_result(argv)
         return a_result()
 
-    def _preparation_result(self, occurrence: int) -> subprocess.CompletedProcess[str]:
-        """Return the result for the *occurrence*-th preparation run."""
-        if occurrence == 1:
+    def _preparation_result(self) -> subprocess.CompletedProcess[str]:
+        """Return the result for the next preparation run."""
+        self.prepared += 1
+        config = self._config_path()
+        if config.exists() and "this is not" in config.read_text("utf-8"):
+            # Step 13 plants an unparsable configuration; the preparation fails
+            # after discarding the record and records no command.
+            self._record_path().unlink(missing_ok=True)
+            return a_result(returncode=101, stderr="the key probe failed")
+        if self.prepared == 1:
             write_reports(self.target_dir, a_passing_preparation())
-            return a_result(stdout=PREPARATION_PASSED)
-        if occurrence == 2:
-            return a_result(stdout=PREPARATION_PASSED)
-        # Step 9 plants an unparsable configuration; the preparation fails
-        # after discarding the record and records no command.
-        self.target_dir.joinpath("tmp", ".variant-admission-record.json").unlink(
-            missing_ok=True
-        )
-        return a_result(returncode=101, stderr="the key probe failed")
+            record = self._record_path()
+            record.parent.mkdir(parents=True, exist_ok=True)
+            record.write_text(RECORD_CONTENT, encoding="utf-8")
+        return a_result(stdout=PREPARATION_PASSED)
 
-    def _assertion_result(self) -> subprocess.CompletedProcess[str]:
-        """Return the assertion-only route's result for the current stage."""
-        self.assertion_positions.append(len(self.seen))
-        # The first two assertion-only runs precede preparation and must
-        # refuse; the later three pass; the corrupt/missing controls at the
-        # end must refuse again.
-        if self.seen.count(step.preparation_argv()) == 0 or (
-            len(self.assertion_positions) >= 6
-        ):
+    def _reader_result(self, argv: list[str]) -> subprocess.CompletedProcess[str]:
+        """Return the reader result for the current record and route."""
+        if self.prepared == 0 or self._state() != "current":
             return a_result(returncode=101, stderr=f"run `{step.FOCUSED_REMEDY}`")
-        return a_result(stdout=passing_lines(step.ASSERTION_CASES))
+        names = step.ASSERTION_CASES
+        if is_unfiltered_route(argv):
+            names = (*names, step.PREPARATION_CASE)
+        return a_result(stdout=passing_lines(names))
+
+    def start(self, argv: list[str]) -> subprocess.Popen[str]:
+        """Simulate starting the preparation for the interrupt control."""
+        self.seen.append(argv)
+        # The real preparation discards the record before probing the key; the
+        # stand-in compiler then acknowledges `-vV`.
+        self._record_path().unlink(missing_ok=True)
+        ack = self.target_dir / "tmp" / ".variant-admission-stand-in.ack"
+        ack.write_text("--version --verbose\n", encoding="utf-8")
+        return typ.cast("subprocess.Popen[str]", _FakeProcess())
+
+    def interrupt(self, process: subprocess.Popen[str]) -> None:
+        """Simulate terminating and reaping the started preparation."""
+        self.interrupted = process is not None
 
     def reports(self) -> list[CommandReport]:
         """Return the reports currently written under the target root."""
-        path = step.report_path(self.target_dir)
+        path = report_path(self.target_dir)
         return (
             judge.parse_report_lines(path.read_text("utf-8")) if path.exists() else []
         )
@@ -92,16 +142,18 @@ class _DriverFakeRunner:
         del message
 
 
+def is_unfiltered_route(argv: list[str]) -> bool:
+    """Return whether *argv* is one of the whole-binary routes."""
+    return argv in (
+        step.unfiltered_nextest_argv(),
+        step.unfiltered_plain_cargo_argv(),
+    )
+
+
 def test_the_driver_runs_every_route_and_requires_clean_refusals(
     tmp_path: Path,
 ) -> None:
     """The driver asks for nextest, plain Cargo and the focused preparation."""
-    # The corrupt/missing step looks for the record; give it one beneath the
-    # isolated target root where Cargo's integration-test scratch area lives.
-    record_dir = tmp_path / "tmp"
-    record_dir.mkdir(parents=True)
-    (record_dir / ".variant-admission-record.json").write_text("{}", encoding="utf-8")
-
     fake = _DriverFakeRunner(tmp_path)
     runner = typ.cast("driver.Runner", fake)
     driver.run_workflow(runner)
@@ -111,8 +163,21 @@ def test_the_driver_runs_every_route_and_requires_clean_refusals(
     assert fake.seen[1] == step.plain_cargo_argv(), (
         "the second step must be plain Cargo"
     )
-    assert fake.seen[2] == step.preparation_argv(), "the third step must be preparation"
-    assert fake.seen.count(step.preparation_argv()) == 3, (
-        "preparation must run for the warm-up, the reuse check and the "
-        "failed-probe control"
+    assert fake.seen[2] == step.unfiltered_nextest_argv(), (
+        "the third step must run the whole binary under default nextest"
     )
+    assert fake.seen[3] == step.unfiltered_plain_cargo_argv(), (
+        "the fourth step must run the whole binary under plain Cargo"
+    )
+    assert fake.seen[4] == step.preparation_argv(), "the fifth step must be preparation"
+    assert fake.seen.count(step.unfiltered_nextest_argv()) == 2, (
+        "the whole-binary nextest route must run cold and warm"
+    )
+    assert fake.seen.count(step.unfiltered_plain_cargo_argv()) == 2, (
+        "the whole-binary plain Cargo route must run cold and warm"
+    )
+    assert fake.seen.count(step.preparation_argv()) == 4, (
+        "preparation must run for the warm-up, the reuse check, the "
+        "failed-probe control and the interrupt control"
+    )
+    assert fake.interrupted, "the interrupt control must terminate its preparation"

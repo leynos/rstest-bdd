@@ -155,11 +155,14 @@ test-group = "cargo-spawning"
 # The variant-admission regression's assertion cases read the record its
 # `nested_fixture_preparation` test publishes, so they compile nothing; they
 # stay in this binary override at 600 s as a hang detector for local reads. The
-# preparation test itself matches the first preparation override above, which
-# nextest applies before this one, and runs the real fixture builds, the
-# deliberate eviction rebuild and the `cargo clean -p` rebuild under the
-# shared 75-minute deadline. Both entries remain in the serialized lane so no
-# nested-Cargo test overlaps another.
+# preparation hook is gated on the command-local
+# `RSTEST_BDD_VARIANT_ADMISSION_PREPARE=1` marker `make prepare-nested-fixtures`
+# sets, so an ordinary run executes it as a no-op; an activated preparation
+# pass matches the first preparation override above, which nextest applies
+# before this one, and runs the real fixture builds, the deliberate eviction
+# rebuild and the `cargo clean -p` rebuild under the shared 75-minute deadline.
+# Both entries remain in the serialized lane so no nested-Cargo test overlaps
+# another.
 filter = "binary_id(rstest-bdd-harness::variant_admission)"
 slow-timeout = { period = "600s", terminate-after = 1, grace-period = "5s" }
 test-group = "cargo-spawning"

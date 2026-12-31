@@ -183,6 +183,73 @@ fn a_failed_probe_or_experiment_leaves_no_current_record() -> io::Result<()> {
     Ok(())
 }
 
+#[test]
+fn a_missing_or_malformed_record_reports_the_remedy_before_probing_the_key() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join(RECORD_FILE);
+    let mut probed = false;
+    let message = reader_outcome(&path, || {
+        probed = true;
+        Ok("key".to_owned())
+    })
+    .expect_err("an absent record must refuse");
+    assert!(
+        message.contains(PREPARATION_COMMAND),
+        "a missing record must name the focused preparation command: {message}"
+    );
+    assert!(
+        !probed,
+        "a missing record must be reported without probing the toolchain"
+    );
+    fs::write(&path, b"not a record")?;
+    let message = reader_outcome(&path, || {
+        probed = true;
+        Ok("key".to_owned())
+    })
+    .expect_err("a malformed record must refuse");
+    assert!(
+        message.contains(PREPARATION_COMMAND),
+        "a malformed record must name the focused preparation command: {message}"
+    );
+    assert!(
+        !probed,
+        "a malformed record must be reported without probing the toolchain"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_failed_key_probe_still_names_the_remedy() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join(RECORD_FILE);
+    publish(&path, "key".to_owned(), sample())?;
+    let message = reader_outcome(&path, || Err(io::Error::other("rustc probe failed")))
+        .expect_err("a failed key probe must refuse");
+    assert!(
+        message.contains("rustc probe failed"),
+        "the probe error must be reported: {message}"
+    );
+    assert!(
+        message.contains(PREPARATION_COMMAND),
+        "a failed key probe must still name the focused preparation command: {message}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_stale_record_refuses_with_the_remedy() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join(RECORD_FILE);
+    publish(&path, "old".to_owned(), sample())?;
+    let message =
+        reader_outcome(&path, || Ok("new".to_owned())).expect_err("a stale record must refuse");
+    assert!(
+        message.contains(PREPARATION_COMMAND),
+        "a stale record must name the focused preparation command: {message}"
+    );
+    Ok(())
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
 
@@ -215,10 +282,8 @@ proptest! {
     ) {
         let observed = Observed {
             variants: overridden_variants(
-                &first_hash,
-                &second_hash,
-                first_units,
-                second_units,
+                (&first_hash, &second_hash),
+                (first_units, second_units),
                 missing,
             ),
             rebuild: overridden_rebuild(before),
@@ -240,12 +305,12 @@ proptest! {
 }
 
 fn overridden_variants(
-    first_hash: &str,
-    second_hash: &str,
-    first_units: usize,
-    second_units: usize,
+    hashes: (&str, &str),
+    units: (usize, usize),
     missing: Vec<String>,
 ) -> ExperimentA {
+    let (first_hash, second_hash) = hashes;
+    let (first_units, second_units) = units;
     let mut variants = ExperimentA::sample();
     variants.first_hash = first_hash.to_owned();
     variants.second_hash = second_hash.to_owned();

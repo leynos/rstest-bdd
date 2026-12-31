@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import variant_admission_workflow_judgements as judge
 import variant_admission_workflow_step as step
-from variant_admission_workflow_report import CommandReport
+from variant_admission_workflow_report import CommandReport, report_path
 
 
 def a_result(
@@ -26,7 +26,7 @@ def a_result(
 
 def write_reports(target_dir: Path, reports: list[CommandReport]) -> None:
     """Append *reports* to the command-boundary report under *target_dir*."""
-    path = step.report_path(target_dir)
+    path = report_path(target_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as handle:
         handle.write(judge.reports_text(reports))

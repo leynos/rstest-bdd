@@ -36,12 +36,12 @@ pub(crate) fn workspace_root() -> PathBuf {
 /// The repository inputs that determine what the experiments compile.
 ///
 /// Only named files and the fixture source directory are hashed, never the
-/// scratch root itself: a custom `CARGO_TARGET_DIR` could otherwise place the
-/// record or build output inside a hashed root, so publishing the record
-/// would invalidate the key it was written under. Cargo configuration is
-/// collected for the workspace ancestry and for the stable fixture scratch
-/// ancestry, because a build beneath an external target tree reads
-/// configuration along that tree's own path to the filesystem root.
+/// scratch root itself. Cargo configuration is collected for the workspace
+/// ancestry and for the stable fixture scratch ancestry, because a build
+/// beneath an external target tree reads configuration along that tree's own
+/// path to the filesystem root. Build output inside a hashed root is skipped
+/// by Cargo's `CACHEDIR.TAG` cache tag, so a custom target directory beneath a
+/// source tree never invalidates the key that published the record.
 pub(crate) fn harness_inputs() -> io::Result<Vec<PathBuf>> {
     let workspace = workspace_root();
     let scratch = Path::new(env!("CARGO_TARGET_TMPDIR"));
@@ -74,7 +74,6 @@ pub(crate) fn harness_inputs() -> io::Result<Vec<PathBuf>> {
 /// build-relevant variables enter the key. The probe is bounded by `deadline`.
 pub(crate) fn describe_key(deadline: Deadline) -> io::Result<String> {
     let scratch = Path::new(env!("CARGO_TARGET_TMPDIR"));
-    fs::create_dir_all(scratch)?;
     let environment = env_for_directory(scratch, ProfileDestination::ChildScratch)?;
     let probe_preparation = probe_preparation(scratch, environment.clone())?;
     let instruments = instruments_within(&probe_preparation, deadline);

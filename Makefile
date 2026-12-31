@@ -481,11 +481,16 @@ prefetch-fixture-deps: ## Warm the Cargo cache for every offline test route
 # package selection and features in `PREPARE_FLAGS`, so a loaded host pays the
 # cold nested builds here rather than inside a timed test's deadline. The
 # preparation tests also remain members of the suite, where `.config/nextest.toml`
-# schedules them first; on a prepared tree they stamp in seconds. Run this
-# directly when a run selects a subset — a filtered `cargo nextest run`, or a
-# single test — because nextest then fails the timed test with the command that
-# prepares it rather than letting that test's deadline pay for a cold build. It
-# is idempotent: a warm target directory costs one stamp read per family.
+# schedules them first; on a prepared tree they stamp in seconds. The
+# variant-admission preparation is additionally gated on the command-local
+# `RSTEST_BDD_VARIANT_ADMISSION_PREPARE=1` assignment below: an ordinary
+# unfiltered Nextest or plain Cargo run executes that hook as a no-op, so it
+# never starts a fixture build inside a test body and never withdraws a warm
+# record its readers need. Run this directly when a run selects a subset — a
+# filtered `cargo nextest run`, or a single test — because nextest then fails
+# the timed test with the command that prepares it rather than letting that
+# test's deadline pay for a cold build. It is idempotent: a warm target
+# directory costs one stamp read per family.
 #
 # The environment deliberately matches the pass it prepares. The preparation
 # stamps record the build-relevant environment and the toolchain, so preparing
@@ -517,10 +522,10 @@ PREPARE_PROFILE := local
 endif
 prepare-nested-fixtures: ## Prepare the nested-Cargo fixture build trees before a test pass
 	if command -v cargo-nextest >/dev/null 2>&1; then \
-		RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) nextest run --profile $(PREPARE_PROFILE) --offline $(PREPARE_FLAGS) $(BUILD_JOBS) \
+		RSTEST_BDD_VARIANT_ADMISSION_PREPARE=1 RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) nextest run --profile $(PREPARE_PROFILE) --offline $(PREPARE_FLAGS) $(BUILD_JOBS) \
 			-E 'test(/nested_fixture_preparation$$/)'; \
 	else \
-		RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --offline $(PREPARE_FLAGS) $(BUILD_JOBS) \
+		RSTEST_BDD_VARIANT_ADMISSION_PREPARE=1 RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --offline $(PREPARE_FLAGS) $(BUILD_JOBS) \
 			nested_fixture_preparation; \
 	fi
 

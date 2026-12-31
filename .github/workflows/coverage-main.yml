@@ -336,7 +336,8 @@ jobs:
           # record key and target tree match the timed run; the offline-proof
           # profile is inherited from this step's `NEXTEST_PROFILE`.
           prepare-command: >-
-            cargo llvm-cov nextest --no-report --offline --locked
+            RSTEST_BDD_VARIANT_ADMISSION_PREPARE=1 cargo llvm-cov nextest
+            --no-report --offline --locked
             -p rstest-bdd-harness --test variant_admission --all-features
             -E 'test(/nested_fixture_preparation$/)'
           # Run the Python coverage suite serially: its lockfile and Makefile
@@ -747,8 +748,8 @@ jobs:
           set -euo pipefail
           sccache --show-stats | grep -E 'Compile requests|Cache hits|Cache misses' || true
           make prefetch-fixture-deps
-          cargo llvm-cov nextest --no-report --manifest-path Cargo.toml \
-            --workspace --all-features --all-targets \
+          RSTEST_BDD_VARIANT_ADMISSION_PREPARE=1 cargo llvm-cov nextest --no-report \
+            --manifest-path Cargo.toml --workspace --all-features --all-targets \
             -E 'test(/nested_fixture_preparation$/)'
 
       - name: Report compiler cache statistics

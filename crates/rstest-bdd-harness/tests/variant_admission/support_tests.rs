@@ -21,6 +21,25 @@ use rstest_bdd_harness::nested_cargo::{
 use super::*;
 
 #[test]
+fn only_the_exact_preparation_marker_activates_the_hook() {
+    let value = |text: &str| Some(std::ffi::OsString::from(text));
+    assert!(
+        is_activation_value(value("1").as_deref()),
+        "the exact value `1` must activate preparation"
+    );
+    for other in ["", "0", "true", "yes", " 1", "1 "] {
+        assert!(
+            !is_activation_value(value(other).as_deref()),
+            "only the exact value `1` may activate preparation, got {other:?}"
+        );
+    }
+    assert!(
+        !is_activation_value(None),
+        "an absent marker must leave preparation inactive"
+    );
+}
+
+#[test]
 fn a_spent_deadline_refuses_before_spawning_cargo() {
     let fixture_dir = tempfile::tempdir().expect("a temp directory");
     let environment = env_for_directory(fixture_dir.path(), ProfileDestination::ChildScratch)
@@ -58,6 +77,7 @@ fn build_settings_exclude_runner_only_variables_and_keep_build_ones() {
         ("NEXTEST_RUN_ID".into(), "run-1".into()),
         ("LLVM_PROFILE_FILE".into(), "a.profraw".into()),
         ("CARGO_TARGET_TMPDIR".into(), "/tmp/scratch".into()),
+        (PREPARATION_MARKER.into(), "1".into()),
     ];
     let environment = rstest_bdd_harness::nested_cargo::env_from_vars(
         vars,
@@ -133,10 +153,11 @@ proptest! {
 }
 
 #[test]
-fn the_key_inputs_list_named_files_and_cargo_configuration_never_scratch() {
+fn the_key_inputs_list_named_files_and_cargo_configuration_never_the_record() {
     let inputs = super::key::harness_inputs().expect("the key inputs must resolve");
     let workspace = super::key::workspace_root();
     let scratch = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let record = super::record_path();
     assert!(
         inputs
             .iter()
@@ -150,9 +171,66 @@ fn the_key_inputs_list_named_files_and_cargo_configuration_never_scratch() {
         "the harness source must be a key input: {inputs:?}"
     );
     assert!(
-        inputs
-            .iter()
-            .all(|path| path != scratch && !path.starts_with(scratch)),
-        "the scratch root and the record inside it must never be hashed: {inputs:?}"
+        inputs.iter().all(|path| path != &record),
+        "the published record must never be a named input: {inputs:?}"
     );
+    // Cargo configuration beneath the fixture scratch ancestry is deliberately
+    // a named input, so the scratch root may contribute `.cargo/config.toml`
+    // and nothing else; build output there is excluded by path instead.
+    let scratch_inputs: Vec<&PathBuf> = inputs
+        .iter()
+        .filter(|path| path.starts_with(scratch))
+        .collect();
+    assert!(
+        scratch_inputs.iter().all(|path| {
+            path.parent()
+                .and_then(Path::file_name)
+                .is_some_and(|name| name == ".cargo")
+                && path
+                    .file_name()
+                    .is_some_and(|name| name == "config.toml" || name == "config")
+        }),
+        "only the scratch Cargo configuration may sit beneath the scratch root as a named \
+         input, got {scratch_inputs:?}"
+    );
+}
+
+/// A custom target tree under a hashed source root never invalidates the key.
+///
+/// This mirrors the record-key layout: a source tree is a named input and the
+/// resolved target root, carrying Cargo's cache tag, the scratch area and the
+/// published record, sits beneath it. Publishing the record and writing build
+/// output must leave the hash unchanged; editing a real source file must
+/// change it.
+#[test]
+fn a_custom_target_tree_under_a_hashed_source_root_never_changes_the_key() -> io::Result<()> {
+    let workspace = tempfile::tempdir()?;
+    let source = workspace.path().join("src");
+    let target = source.join("build-artefacts");
+    let scratch = target.join("tmp");
+    std::fs::create_dir_all(&source)?;
+    std::fs::create_dir_all(&target)?;
+    std::fs::create_dir_all(&scratch)?;
+    std::fs::write(source.join("lib.rs"), "pub fn a() {}")?;
+    std::fs::write(
+        target.join("CACHEDIR.TAG"),
+        "Signature: 8a477f597d28d172789f06886806bc55\n",
+    )?;
+    let roots = vec![source.clone()];
+    let before = rstest_bdd_harness::nested_cargo::input_hash(&roots)?;
+    std::fs::write(scratch.join(".variant-admission-record.json"), "{}")?;
+    std::fs::create_dir_all(target.join("debug/deps"))?;
+    std::fs::write(target.join("debug/deps/lib.rlib"), "binary")?;
+    let after = rstest_bdd_harness::nested_cargo::input_hash(&roots)?;
+    assert_eq!(
+        before, after,
+        "publishing the record and build output beneath a hashed source must not change the key"
+    );
+    std::fs::write(source.join("lib.rs"), "pub fn b() {}")?;
+    let edited = rstest_bdd_harness::nested_cargo::input_hash(&roots)?;
+    assert_ne!(
+        before, edited,
+        "a genuine source edit must still change the key"
+    );
+    Ok(())
 }

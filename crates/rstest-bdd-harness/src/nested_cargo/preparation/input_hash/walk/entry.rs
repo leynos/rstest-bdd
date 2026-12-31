@@ -14,7 +14,14 @@ use std::{
 use cap_std::fs::Dir;
 
 use super::{
-    super::markers::{KIND_DIRECTORY, KIND_FILE, KIND_OTHER, KIND_SYMLINK, PROVENANCE_KIND},
+    super::markers::{
+        KIND_DIRECTORY,
+        KIND_FILE,
+        KIND_OTHER,
+        KIND_SYMLINK,
+        PROVENANCE_KIND,
+        is_cache_directory,
+    },
     Entry,
     Walk,
     hash_directory,
@@ -76,6 +83,11 @@ pub(super) fn hash_entry<H: Hasher>(
     // followed through [`hash_symlink`], which charges its link to the walk's
     // traversal count instead of entering the replacement unchecked.
     if let Some(directory) = open_directory(entry, walk)? {
+        if is_cache_directory(&directory)? {
+            // A directory Cargo tagged as a cache tree is build output and is
+            // skipped before its kind reaches the hash.
+            return Ok(());
+        }
         KIND_DIRECTORY.hash(walk.hasher);
         hash_directory(&directory, entry.path, walk, entry.traversals)
     } else {
@@ -237,7 +249,14 @@ fn hash_link_from<H: Hasher>(
         return Err(authority::loop_error());
     }
     match link_target::resolve_counting(resolved.parent, &link, &mut traversals)? {
-        Target::Directory(directory) => hash_directory(&directory, resolved.path, walk, traversals),
+        Target::Directory(directory) => {
+            if is_cache_directory(&directory)? {
+                // A link into a tagged cache tree contributes its name and
+                // link kind, but the tagged tree itself is build output.
+                return Ok(());
+            }
+            hash_directory(&directory, resolved.path, walk, traversals)
+        }
         Target::Entry { parent, name, .. } => {
             let next = Resolved {
                 parent: &parent,
@@ -290,7 +309,12 @@ fn hash_resolved_directory<H: Hasher>(
     walk: &mut Walk<'_, H>,
 ) -> std::io::Result<()> {
     match authority::open_dir_nofollow(resolved.parent, resolved.name) {
-        Ok(directory) => hash_directory(&directory, resolved.path, walk, resolved.traversals),
+        Ok(directory) => {
+            if is_cache_directory(&directory)? {
+                return Ok(());
+            }
+            hash_directory(&directory, resolved.path, walk, resolved.traversals)
+        }
         Err(_) if is_symlink_now(resolved.parent, resolved.name) => hash_link_from(resolved, walk),
         Err(error) => Err(error),
     }

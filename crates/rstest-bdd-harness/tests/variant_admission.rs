@@ -18,6 +18,15 @@
 //! fixture, clean a package, or build one, and a missing or stale record fails
 //! with the focused `make prepare-nested-fixtures` command under either runner.
 //!
+//! `nested_fixture_preparation` is gated on the command-local activation
+//! variable `RSTEST_BDD_VARIANT_ADMISSION_PREPARE=1`, so an unfiltered cold
+//! Nextest or plain Cargo run executes it as an immediate no-op and cannot
+//! start fixture builds inside the suite or withdraw a warm record its readers
+//! need. The preparation pass sets it as a command-local assignment: `make
+//! prepare-nested-fixtures` does so in both its nextest and plain Cargo
+//! branches, and the Linux coverage `prepare-command`s and the trunk warm-up
+//! do the same. The marker is never part of the record key.
+//!
 //! Unix-only: nested `cargo` from tests is unreliable on Windows under
 //! nextest, the same reason the sibling helper suites are gated.
 
@@ -37,17 +46,19 @@ mod support;
 use std::io;
 
 use record::Observed;
-use support::{describe_key, experiment_window, reader_deadline, record_path};
+use support::{
+    describe_key,
+    experiment_window,
+    is_preparation_activated,
+    reader_deadline,
+    record_path,
+};
 
 /// Read the current record without creating a fixture or starting a build.
 fn current_record() -> Observed {
-    let key = match describe_key(reader_deadline()) {
-        Ok(key) => key,
-        Err(error) => panic!("the record key could not be computed: {error}"),
-    };
-    match record::load(&record_path(), &key) {
+    match record::reader_outcome(&record_path(), || describe_key(reader_deadline())) {
         Ok(observed) => observed,
-        Err(miss) => panic!("{}", miss.describe()),
+        Err(message) => panic!("{message}"),
     }
 }
 
@@ -171,9 +182,16 @@ fn an_unchanged_request_reproduces_its_recorded_paths() {
 /// deliberate rebuilds that are the behaviour under test. The timed assertions
 /// read the published record, so a deep compile queue cannot spend their time.
 /// `.config/nextest.toml` runs this test first with the preparation budget, and
-/// `make prepare-nested-fixtures` selects it.
+/// `make prepare-nested-fixtures` selects it with the command-local
+/// `RSTEST_BDD_VARIANT_ADMISSION_PREPARE=1` assignment. Without that marker
+/// the hook returns success immediately: an unfiltered cold run compiles no
+/// fixture inside a test body, and an unfiltered warm run never withdraws a
+/// record beside a reader that is inspecting it.
 #[test]
 fn nested_fixture_preparation() -> io::Result<()> {
+    if !is_preparation_activated() {
+        return Ok(());
+    }
     let deadline = experiment_window();
     let path = record_path();
     // `record::prepare` removes any previous record before the key probe runs,

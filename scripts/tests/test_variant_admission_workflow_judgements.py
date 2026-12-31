@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import variant_admission_workflow_judgements as judge
 import variant_admission_workflow_step as step
 from variant_admission_workflow_judgements import StepFailureError
-from variant_admission_workflow_report import CommandReport
+from variant_admission_workflow_report import CommandReport, report_path
 from variant_admission_workflow_test_support import (
     PREPARATION_PASSED,
     a_passing_preparation,
@@ -181,9 +181,7 @@ def test_preparation_rejects_missing_or_uncompiled_commands(
 def test_assertion_runs_must_not_append_commands(tmp_path: Path) -> None:
     """A pass with no new report lines is accepted; a command is not."""
     write_reports(tmp_path, [CommandReport("first-rebuild", "build", 1)])
-    before = len(
-        judge.parse_report_lines(step.report_path(tmp_path).read_text("utf-8"))
-    )
+    before = len(judge.parse_report_lines(report_path(tmp_path).read_text("utf-8")))
     judge.expect_assertion_pass_without_commands(
         a_result(),
         target_dir=tmp_path,

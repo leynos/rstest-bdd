@@ -51,7 +51,10 @@ pub(super) use walk::{Walk, hash_names, hash_sorted};
 /// named `target`, `.git` or `wip` are skipped, as are the stamp files the
 /// preparation module writes and the `.profraw` profiles an instrumented test
 /// binary leaves behind, so a nested build never invalidates the fingerprint
-/// that describes it.
+/// that describes it. A directory carrying Cargo's `CACHEDIR.TAG` signature is
+/// skipped too, because Cargo writes that tag into whichever target directory
+/// the build resolved — the basename rule cannot recognize a custom
+/// `CARGO_TARGET_DIR` or `build.target-dir`.
 ///
 /// Each entry contributes what kind of entry it is, and each directory
 /// contributes `DIRECTORY_END` after its last entry, so the walk records the
@@ -91,6 +94,12 @@ pub fn input_hash(roots: &[PathBuf]) -> io::Result<String> { walk::hash_roots(ro
 #[cfg(test)]
 #[path = "input_hash/tests.rs"]
 mod tests;
+
+// The cache-directory tag cases sit apart from the walk's own unit tests so
+// each file stays inside the repository's line budget.
+#[cfg(test)]
+#[path = "input_hash/cache_tests.rs"]
+mod cache_tests;
 
 // Symbolic links are only created by these cases on Unix; the Windows lanes
 // compile with `-D warnings`, so an empty Unix-only module would leave its

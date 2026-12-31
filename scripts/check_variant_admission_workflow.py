@@ -12,25 +12,45 @@ the outer test binary:
    preparation command, with zero fixture commands recorded.
 2. Run the same assertion-only selection under plain ``cargo test`` and require
    the same refusal and zero fixture commands.
-3. Run ``make prepare-nested-fixtures PREPARE_FLAGS='-p rstest-bdd-harness
+3. Run the whole variant-admission binary under the default nextest profile,
+   with no filter and no activation marker, and require the same refusal and
+   zero fixture commands with no record published.
+4. Run the whole binary under plain ``cargo test`` and require the same refusal
+   and zero fixture commands with no record published.
+5. Run ``make prepare-nested-fixtures PREPARE_FLAGS='-p rstest-bdd-harness
    --test variant_admission'`` and require the real builds, the ``cargo clean
    -p`` and both forced recompiles to occur there.
-4. Run the assertion-only selection under ``make nextest-run`` again and require
+6. Run the assertion-only selection under ``make nextest-run`` again and require
    a pass, with a passing line for every case in
    ``variant_admission_workflow_step.ASSERTION_CASES`` and zero fixture
    commands.
-5. Run the same selection under the default nextest profile and require a pass
+7. Run the same selection under the default nextest profile and require a pass
    with every assertion case reported and zero fixture commands.
-6. Run it under plain ``cargo test --locked --offline -p rstest-bdd-harness
+8. Run it under plain ``cargo test --locked --offline -p rstest-bdd-harness
    --test variant_admission -- --exact <case> <case>`` (one per case in
    ``ASSERTION_CASES``) with the same effective environment and require a pass
    with every assertion case reported and zero fixture commands.
-7. Repeat the focused preparation and require it to reuse the record: the
-   preparation case reports passing, with zero fixture commands.
-8. Make the record stale (a different key), corrupt it, then delete it and
-   require the assertion-only selection to refuse after each change with zero
-   fixture commands before restoring the original bytes. This proves the
-   record is load-bearing, not merely present.
+9. Run the whole variant-admission binary under the default nextest profile
+   again: both assertion cases must pass, the preparation hook must be an
+   inactive no-op that still reports passing, zero fixture commands may be
+   recorded, and the record bytes must be unchanged.
+10. Run the whole binary under plain ``cargo test`` and require the same warm
+    pass, zero fixture commands and unchanged record bytes.
+11. Repeat the focused preparation and require it to reuse the record: the
+    preparation case reports passing, with zero fixture commands.
+12. Make the record stale through a real scratch Cargo configuration change
+    (``[build] jobs = 1``) with its JSON bytes unchanged, corrupt it, then
+    delete it, and require every reader route to refuse after each change with
+    zero fixture commands; removing the scratch configuration must make the
+    unchanged record accepted again. This proves the record is load-bearing,
+    not merely present.
+13. Make the key probe fail through an unparsable Cargo configuration at the
+    scratch root and require the failed preparation to leave no current record
+    and record zero fixture commands.
+14. Seed a current record, select a stand-in compiler that acknowledges
+    ``-vV`` and blocks, interrupt the preparation once the acknowledgement
+    arrives, and require no published record or fixture commands; after
+    restoring the configuration both direct readers must refuse.
 
 The check is deliberately not part of ``make test``: it starts from an empty
 private target root and pays for the outer build and the tiny fixture builds.
@@ -49,7 +69,8 @@ import tempfile
 import typing as typ
 from pathlib import Path
 
-from prepared_fixture_tree import TreeSurvivedError
+from prepared_fixture_tree import TreeSurvivedError, terminate_tree
+from variant_admission_workflow_execution import run_step, start_step
 from variant_admission_workflow_judgements import (
     StepFailureError,
     expect_assertion_pass_without_commands,
@@ -58,21 +79,23 @@ from variant_admission_workflow_judgements import (
 )
 from variant_admission_workflow_records import (
     _require_failed_preparation_leaves_no_record,
+    _require_interrupted_preparation_leaves_no_record,
     _require_record_guards_refuse,
     find_record,
 )
 from variant_admission_workflow_report import CommandReport, read_reports
+from variant_admission_workflow_routes import (
+    require_assertion_routes_pass,
+    require_empty_tree_refusals,
+    require_preparation_runs_commands,
+    require_second_preparation_reuses,
+    require_unfiltered_refusals,
+    require_unfiltered_warm_routes_pass,
+)
 from variant_admission_workflow_step import (
-    ASSERTION_CASES,
     FOCUSED_REMEDY,
     PREPARATION_TIMEOUT_SECONDS,
     STEP_TIMEOUT_SECONDS,
-    default_nextest_argv,
-    nextest_run_argv,
-    pinned_build_env,
-    plain_cargo_argv,
-    preparation_argv,
-    run_step,
     step_timeout_seconds,
 )
 
@@ -133,6 +156,35 @@ class Runner:
             timeout_seconds=step_timeout_seconds(argv),
         )
 
+    def start(self, argv: list[str]) -> subprocess.Popen[str]:
+        """Start one step without waiting, for the interrupted-preparation control.
+
+        Parameters
+        ----------
+        argv : list[str]
+            The command and its arguments.
+
+        Returns
+        -------
+        subprocess.Popen[str]
+            The running step in its own process group.
+        """
+        return start_step(argv, target_dir=self.target_dir)
+
+    @staticmethod
+    def interrupt(process: subprocess.Popen[str]) -> None:
+        """Terminate a started step's whole process tree and reap it.
+
+        Parameters
+        ----------
+        process : subprocess.Popen[str]
+            The process group to terminate.
+        """
+        try:
+            terminate_tree(process)
+        finally:
+            process.wait()
+
     def reports(self) -> list[CommandReport]:
         """Return the command-boundary reports recorded so far.
 
@@ -155,102 +207,6 @@ class Runner:
         report(sys.stderr, message)
 
 
-def _assert_no_reports(runner: Runner, message: str) -> None:
-    """Fail with *message* when the command boundary recorded any command."""
-    if runner.reports():
-        raise StepFailureError(message)
-
-
-def _require_empty_tree_refusals(runner: Runner) -> None:
-    """Require both assertion routes to refuse before any preparation."""
-    runner.note("step 1/9: nextest assertion-only must refuse an empty tree")
-    expect_refusal(runner.step(nextest_run_argv()))
-    _assert_no_reports(
-        runner,
-        "an assertion-only nextest run must record zero fixture commands",
-    )
-    runner.note("step 2/9: plain cargo assertion-only must refuse an empty tree")
-    expect_refusal(runner.step(plain_cargo_argv(), env_overrides=pinned_build_env()))
-    _assert_no_reports(
-        runner,
-        "an assertion-only plain Cargo run must record zero fixture commands",
-    )
-
-
-def _require_preparation_runs_commands(runner: Runner) -> int:
-    """Run the focused preparation and return the report count it left."""
-    runner.note("step 3/9: focused preparation must run the real fixture commands")
-    before = len(runner.reports())
-    return expect_preparation_commands(
-        runner.step(preparation_argv()),
-        target_dir=runner.target_dir,
-        reports_before=before,
-    )
-
-
-class AssertionRoute(typ.NamedTuple):
-    """One way a direct test run selects the assertion cases.
-
-    Attributes
-    ----------
-    note : str
-        The progress line naming the step.
-    argv : list[str]
-        The command selecting the assertion cases.
-    uses_pinned_env : bool
-        Whether the route bypasses the Makefile and needs the Makefile's
-        effective build flags passed explicitly.
-    """
-
-    note: str
-    argv: list[str]
-    uses_pinned_env: bool
-
-
-ASSERTION_ROUTES = (
-    AssertionRoute(
-        "step 4/9: nextest assertion-only must pass with zero commands",
-        nextest_run_argv(),
-        uses_pinned_env=False,
-    ),
-    AssertionRoute(
-        "step 5/9: default nextest assertion-only must pass with zero commands",
-        default_nextest_argv(),
-        uses_pinned_env=True,
-    ),
-    AssertionRoute(
-        "step 6/9: plain cargo assertion-only must pass with zero commands",
-        plain_cargo_argv(),
-        uses_pinned_env=True,
-    ),
-)
-
-
-def _require_assertion_routes_pass(runner: Runner, reports_before: int) -> None:
-    """Require every assertion route to pass without fixture commands."""
-    pinned = pinned_build_env()
-    for route in ASSERTION_ROUTES:
-        runner.note(route.note)
-        env_overrides = pinned if route.uses_pinned_env else None
-        expect_assertion_pass_without_commands(
-            runner.step(route.argv, env_overrides=env_overrides),
-            target_dir=runner.target_dir,
-            reports_before=reports_before,
-            expected_passes=ASSERTION_CASES,
-        )
-
-
-def _require_second_preparation_reuses(runner: Runner) -> None:
-    """Require a repeat preparation to reuse the record without commands."""
-    runner.note("step 7/9: a second preparation must reuse the record")
-    before = len(runner.reports())
-    expect_assertion_pass_without_commands(
-        runner.step(preparation_argv()),
-        target_dir=runner.target_dir,
-        reports_before=before,
-    )
-
-
 def run_workflow(runner: Runner) -> None:
     """Drive the workflow's steps through *runner*.
 
@@ -264,12 +220,15 @@ def run_workflow(runner: Runner) -> None:
     Each judgement raises [`StepFailureError`] when a step produces the wrong
     outcome.
     """
-    _require_empty_tree_refusals(runner)
-    reports_before = _require_preparation_runs_commands(runner)
-    _require_assertion_routes_pass(runner, reports_before)
-    _require_second_preparation_reuses(runner)
+    require_empty_tree_refusals(runner)
+    require_unfiltered_refusals(runner)
+    reports_before = require_preparation_runs_commands(runner)
+    require_assertion_routes_pass(runner, reports_before)
+    require_unfiltered_warm_routes_pass(runner, reports_before)
+    require_second_preparation_reuses(runner)
     _require_record_guards_refuse(runner)
     _require_failed_preparation_leaves_no_record(runner)
+    _require_interrupted_preparation_leaves_no_record(runner)
 
 
 def report(stream: typ.TextIO, message: str) -> None:
