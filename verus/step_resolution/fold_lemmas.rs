@@ -88,6 +88,20 @@ pub proof fn lemma_best_is_maximal(rows: Seq<CandidateRank>, best: CandidateRank
     }
 }
 
+pub proof fn lemma_best_complete(
+    rows: Seq<CandidateRank>,
+    best: CandidateRank,
+    best_index: int,
+)
+    requires
+        0 <= best_index < rows.len(),
+        best == rows[best_index],
+        all_below(rows, best, rows.len() as int),
+    ensures is_maximal(rows, best_index)
+{
+    lemma_best_is_maximal(rows, best, best_index);
+}
+
 pub proof fn lemma_push_extends(rows: Seq<CandidateRank>, best: CandidateRank, indices: Seq<usize>, scan: int)
     requires
         0 <= scan < rows.len(),

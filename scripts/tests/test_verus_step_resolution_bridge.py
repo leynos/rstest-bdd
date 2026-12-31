@@ -232,6 +232,19 @@ def test_conditional_definition_is_refused(tmp_path: Path) -> None:
         check_step_resolution_bridge(tmp_path)
 
 
+def test_enclosing_item_guard_is_refused(tmp_path: Path) -> None:
+    """A conditionally compiled enclosing impl is refused."""
+    functions = SCORE_FUNCTIONS.replace(
+        "impl SpecificityScore {",
+        "#[cfg(any())]\nimpl SpecificityScore {",
+    )
+    assert functions != SCORE_FUNCTIONS, "fixture guard must change the impl"
+    write_tree(tmp_path, TreeOverrides(score_functions=functions))
+
+    with pytest.raises(BridgeError, match="conditionally compiles enclosing item"):
+        check_step_resolution_bridge(tmp_path)
+
+
 def test_renamed_score_import_is_refused(tmp_path: Path) -> None:
     """A proof root importing a copied score file is refused."""
     write_tree(tmp_path)

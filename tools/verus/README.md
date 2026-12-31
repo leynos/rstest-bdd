@@ -72,5 +72,6 @@ total and transitive, that the returned row is maximal, and that `Tied` retains
 exactly the maximal indices. Candidate construction and regex matching remain
 adapter responsibilities outside the proved fold.
 `scripts/verus_step_resolution_bridge.py` (run by `make lint`) checks the
-imports, contract attributes, gated/shipped twin declarations, and the seeded
-control regions.
+imports, contract attributes, enclosing configuration guards, and gated/shipped
+twin declarations. It does not inspect the seeded controls; use
+`make verus-negative` for those.

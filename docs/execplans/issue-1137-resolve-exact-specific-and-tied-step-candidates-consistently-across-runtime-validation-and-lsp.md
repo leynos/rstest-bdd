@@ -124,7 +124,8 @@ the actual callers.
 - [x] (2026-12-31) Add cross-layer differential fixtures and property tests:
   `crates/rstest-bdd/tests/scoped_resolution_parity.rs` (runtime scoped
   fixture, reversed registration/scope order, repeated libraries, tie
-  diagnostics, usage tracking), the editor parity and navigation tests in
+  diagnostics, handler execution and the `unused_steps()` usage state), the
+  editor parity and navigation tests in
   `crates/rstest-bdd-server/src/handlers/diagnostics/tests/resolution_parity*.rs`,
   the raw-exact and library-deferral macro unit tests in
   `crates/rstest-bdd-macros/src/validation/steps/tests/mod.rs`, and the

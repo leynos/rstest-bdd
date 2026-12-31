@@ -114,6 +114,19 @@ fn eligible(definitions: &[Definition], scope: &[(usize, bool)]) -> Vec<Definiti
         .collect()
 }
 
+/// Compare two candidate ranks independently of `CandidateRank::cmp_rank`.
+///
+/// The oracle spells the documented rule directly: the exact class is one top
+/// class, and regex candidates compare by the lexicographic score oracle.
+fn oracle_rank_order(left: CandidateRank, right: CandidateRank) -> std::cmp::Ordering {
+    match (left.is_exact, right.is_exact) {
+        (true, true) => std::cmp::Ordering::Equal,
+        (true, false) => std::cmp::Ordering::Greater,
+        (false, true) => std::cmp::Ordering::Less,
+        (false, false) => oracle_score_order(left.score, right.score),
+    }
+}
+
 /// Independent filter-and-sort oracle returning winner or tied identities.
 fn oracle(definitions: &[Definition], scope: &[(usize, bool)]) -> OracleOutcome {
     let mut rows = eligible(definitions, scope);
@@ -121,17 +134,14 @@ fn oracle(definitions: &[Definition], scope: &[(usize, bool)]) -> OracleOutcome 
         return OracleOutcome::Missing;
     }
     rows.sort_by(|left, right| {
-        right
-            .rank
-            .cmp_rank(&left.rank)
-            .then_with(|| left.id.cmp(&right.id))
+        oracle_rank_order(right.rank, left.rank).then_with(|| left.id.cmp(&right.id))
     });
     let Some(top) = rows.first().map(|row| row.rank) else {
         return OracleOutcome::Missing;
     };
     let tied: Vec<usize> = rows
         .iter()
-        .take_while(|row| row.rank.cmp_rank(&top) == std::cmp::Ordering::Equal)
+        .take_while(|row| oracle_rank_order(row.rank, top) == std::cmp::Ordering::Equal)
         .map(|row| row.id)
         .collect();
     if tied.len() == 1 {
@@ -322,12 +332,58 @@ proptest! {
             std::cmp::Ordering::Equal,
             "two exact candidates compare equal regardless of score"
         );
+        let regex_peer = CandidateRank::regex(second_exact_score);
         prop_assert_eq!(
-            regex.cmp_rank(&CandidateRank::regex(other_score)),
-            other_score.cmp_score(&other_score),
+            regex.cmp_rank(&regex_peer),
+            oracle_score_order(other_score, second_exact_score),
+            "regex candidates compare by the independent specificity oracle"
+        );
+        prop_assert_eq!(
+            regex.cmp_rank(&regex_peer),
+            other_score.cmp_score(&second_exact_score),
             "regex candidates compare by specificity score"
         );
         prop_assert_eq!(exact.cmp_rank(&regex), std::cmp::Ordering::Greater);
         prop_assert_eq!(regex.cmp_rank(&exact), std::cmp::Ordering::Less);
+    }
+
+    #[test]
+    fn regex_rank_compares_every_score_field(
+        literals in 0usize..3usize,
+        placeholders in 0usize..3usize,
+        typed in 0usize..3usize,
+    ) {
+        let score_of = |literal_count: usize, holders: usize, typed_hints: usize| {
+            CandidateRank::regex(SpecificityScore {
+                literal_chars: literal_count,
+                placeholder_count: holders,
+                typed_placeholder_count: typed_hints,
+            })
+        };
+        let base = score_of(literals, placeholders, typed);
+        let more_literals = score_of(literals + 1, placeholders, typed);
+        let fewer_placeholders = if placeholders == 0 {
+            base
+        } else {
+            score_of(literals, placeholders - 1, typed)
+        };
+        let more_typed = score_of(literals, placeholders, typed + 1);
+        prop_assert_eq!(
+            more_literals.cmp_rank(&base),
+            std::cmp::Ordering::Greater,
+            "more literal characters must rank greater when the other fields are equal"
+        );
+        if placeholders > 0 {
+            prop_assert_eq!(
+                fewer_placeholders.cmp_rank(&base),
+                std::cmp::Ordering::Greater,
+                "equal literals with fewer placeholders must rank greater"
+            );
+        }
+        prop_assert_eq!(
+            more_typed.cmp_rank(&base),
+            std::cmp::Ordering::Greater,
+            "equal literals and placeholders with more typed placeholders must rank greater"
+        );
     }
 }

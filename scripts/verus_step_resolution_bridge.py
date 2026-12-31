@@ -84,14 +84,7 @@ def _import_path(active: str, module: str, proof_root: Path) -> str:
         Raised when the declaration is absent, repeated, conditional, nested,
         or lacks a `#[path]` attribute.
     """
-    matches = list(re.finditer(rf"\bmod\s+{re.escape(module)}\s*;", active))
-    if not matches:
-        msg = f"{proof_root} does not import a module named {module} by #[path]"
-        raise BridgeError(msg)
-    if len(matches) > 1:
-        msg = f"{proof_root} has multiple {module} module declarations"
-        raise BridgeError(msg)
-    match = matches[0]
+    match = _single_module_match(active, module, proof_root)
     attributes = attached_attributes(active[: match.start()])
     if any(
         re.match(r"#\[\s*cfg(?:_attr)?\s*\(", attribute) for attribute in attributes
@@ -104,6 +97,23 @@ def _import_path(active: str, module: str, proof_root: Path) -> str:
     if brace_depths(active)[match.start()] != 0:
         msg = f"{proof_root} imports {module} inside a nested scope"
         raise BridgeError(msg)
+    return _path_attribute(attributes, module, proof_root)
+
+
+def _single_module_match(active: str, module: str, proof_root: Path) -> re.Match[str]:
+    """Return the unique `mod <module>;` declaration in comment-free text."""
+    matches = list(re.finditer(rf"\bmod\s+{re.escape(module)}\s*;", active))
+    if not matches:
+        msg = f"{proof_root} does not import a module named {module} by #[path]"
+        raise BridgeError(msg)
+    if len(matches) > 1:
+        msg = f"{proof_root} has multiple {module} module declarations"
+        raise BridgeError(msg)
+    return matches[0]
+
+
+def _path_attribute(attributes: list[str], module: str, proof_root: Path) -> str:
+    """Return the declared `#[path = "..."]` value attached to a module."""
     for attribute in attributes:
         candidate = re.fullmatch(r'#\[\s*path\s*=\s*"([^"]+)"\s*\]', attribute)
         if candidate is not None:
@@ -158,6 +168,149 @@ def _is_contract(attribute: str, body_pattern: re.Pattern[str]) -> bool:
     return match is not None and body_pattern.fullmatch(match.group("body")) is not None
 
 
+def _find_unique_definition(active: str, path: Path, signature: str) -> re.Match[str]:
+    """
+    Return the unique definition matching `signature` in comment-free text.
+
+    Parameters
+    ----------
+    active : str
+        Comment-free file contents.
+    path : Path
+        File declaring the function, for error messages.
+    signature : str
+        Regular expression matching the definition's opening.
+
+    Returns
+    -------
+    re.Match[str]
+        The matched definition.
+
+    Raises
+    ------
+    BridgeError
+        Raised when the definition is missing or repeated.
+    """
+    matches = list(re.finditer(signature, active))
+    if not matches:
+        msg = f"{path} does not declare the verified function: {signature}"
+        raise BridgeError(msg)
+    if len(matches) > 1:
+        msg = f"{path} defines the verified function more than once: {signature}"
+        raise BridgeError(msg)
+    return matches[0]
+
+
+def _check_contract_attributes(
+    attributes: list[str],
+    path: Path,
+    signature: str,
+    body_pattern: re.Pattern[str],
+) -> None:
+    """
+    Check that the definition's attributes carry the unconditional contract.
+
+    Parameters
+    ----------
+    attributes : list[str]
+        Attributes attached to the definition.
+    path : Path
+        File declaring the function, for error messages.
+    signature : str
+        Regular expression matching the definition's opening.
+    body_pattern : re.Pattern[str]
+        Regular expression matching the required postcondition body.
+
+    Raises
+    ------
+    BridgeError
+        Raised when the contract is absent or altered, or the definition is
+        conditionally compiled.
+    """
+    if not any(_is_contract(attribute, body_pattern) for attribute in attributes):
+        msg = f"{path} does not attach the verified contract to {signature}"
+        raise BridgeError(msg)
+    for attribute in attributes:
+        if re.match(r"#\[\s*cfg(?:_attr)?\s*\(", attribute) is None:
+            continue
+        if _is_contract(attribute, body_pattern):
+            continue
+        msg = (
+            f"{path} conditionally compiles {signature}; the proof "
+            "contract must attach to the unconditional definition"
+        )
+        raise BridgeError(msg)
+
+
+def _enclosing_item_attributes(active: str, offset: int) -> list[list[str]]:
+    """
+    Return the attached attributes of every block enclosing `offset`.
+
+    Parameters
+    ----------
+    active : str
+        Comment-free source text.
+    offset : int
+        Offset of the verified definition inside `active`.
+
+    Returns
+    -------
+    list[list[str]]
+        Attribute blocks attached to each enclosing item header, outermost
+        last. Each entry is the attribute list of one enclosing block.
+    """
+    depths = brace_depths(active)
+    depth = depths[offset] if offset < len(depths) else 0
+    enclosing: list[list[str]] = []
+    limit = offset
+    while depth > 0:
+        depth -= 1
+        open_index = -1
+        for index in range(limit - 1, -1, -1):
+            if active[index] == "{" and depths[index] == depth:
+                open_index = index
+                break
+        if open_index < 0:
+            break
+        line_start = active.rfind("\n", 0, open_index) + 1
+        enclosing.append(attached_attributes(active[:line_start]))
+        limit = open_index
+    return enclosing
+
+
+def _check_enclosing_guards(
+    active: str, offset: int, path: Path, signature: str
+) -> None:
+    """
+    Reject a verified definition inside a conditionally compiled item.
+
+    Parameters
+    ----------
+    active : str
+        Comment-free source text.
+    offset : int
+        Offset of the verified definition inside `active`.
+    path : Path
+        File declaring the function, for error messages.
+    signature : str
+        Regular expression matching the definition's opening.
+
+    Raises
+    ------
+    BridgeError
+        Raised when an enclosing item carries a `cfg` or `cfg_attr` guard.
+    """
+    for attributes in _enclosing_item_attributes(active, offset):
+        if any(
+            re.match(r"#\[\s*cfg(?:_attr)?\s*\(", attribute) for attribute in attributes
+        ):
+            msg = (
+                f"{path} conditionally compiles enclosing item around {signature}; "
+                "the proof contract must attach to an unconditional definition"
+            )
+            raise BridgeError(msg)
+
+
 def _require_contract(
     text: str, path: Path, signature: str, body_pattern: re.Pattern[str]
 ) -> None:
@@ -182,25 +335,10 @@ def _require_contract(
         absent or altered, or the definition is conditionally compiled.
     """
     active = strip_comments(text)
-    matches = list(re.finditer(signature, active))
-    if not matches:
-        msg = f"{path} does not declare the verified function: {signature}"
-        raise BridgeError(msg)
-    if len(matches) > 1:
-        msg = f"{path} defines the verified function more than once: {signature}"
-        raise BridgeError(msg)
-    attributes = attached_attributes(active[: matches[0].start()])
-    if not any(_is_contract(attribute, body_pattern) for attribute in attributes):
-        msg = f"{path} does not attach the verified contract to {signature}"
-        raise BridgeError(msg)
-    for attribute in attributes:
-        is_cfg = re.match(r"#\[\s*cfg(?:_attr)?\s*\(", attribute) is not None
-        if is_cfg and not _is_contract(attribute, body_pattern):
-            msg = (
-                f"{path} conditionally compiles {signature}; the proof "
-                "contract must attach to the unconditional definition"
-            )
-            raise BridgeError(msg)
+    match = _find_unique_definition(active, path, signature)
+    attributes = attached_attributes(active[: match.start()])
+    _check_contract_attributes(attributes, path, signature, body_pattern)
+    _check_enclosing_guards(active, match.start(), path, signature)
 
 
 def _require_contracts(score_text: str, resolution_text: str) -> None:

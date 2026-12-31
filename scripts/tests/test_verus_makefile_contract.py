@@ -8,7 +8,7 @@ import shutil
 import stat
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - integration test invokes the trusted local Makefile.
 import typing as typ
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -247,10 +247,11 @@ def test_every_registered_proof_root_has_negative_controls() -> None:
     controls = make_variable_with_continuations("VERUS_NEGATIVE_CONTROLS").split()
     control_roots = {control.split(":", 1)[0] for control in controls}
     for root in roots:
-        prefix = root.removesuffix("/main.rs") + "/negative/"
-        assert any(control_root.startswith(prefix) for control_root in control_roots), (
-            f"{root} has no negative control under {prefix}"
-        )
+        prefix = PurePosixPath(root).parent / "negative"
+        assert any(
+            prefix in PurePosixPath(control_root).parents
+            for control_root in control_roots
+        ), f"{root} has no negative control under {prefix}"
 
 
 def test_verus_negative_fails_when_a_control_verifies(tmp_path: Path) -> None:

@@ -109,19 +109,27 @@ impl ServerState {
         self.scenario_scopes.replace_rust_file(path, bindings);
     }
 
+    /// Return the libraries a feature's steps are validated against.
+    fn feature_libraries(&self, feature_path: &Path) -> Result<Vec<String>, ScenarioScopeConflict> {
+        Ok(self
+            .scenario_scopes
+            .libraries_for_feature(feature_path)?
+            .unwrap_or_else(|| vec![String::from("rstest_bdd::global")]))
+    }
+
     /// Return keyword-compatible definitions in a feature's selected scope.
     pub(crate) fn steps_for_feature_keyword(
         &self,
         feature_path: &Path,
         keyword: StepType,
     ) -> Result<Vec<&Arc<CompiledStepDefinition>>, ScenarioScopeConflict> {
-        let libraries = self
-            .scenario_scopes
-            .libraries_for_feature(feature_path)?
-            .unwrap_or_else(|| vec![String::from("rstest_bdd::global")]);
+        let libraries = self.feature_libraries(feature_path)?;
         Ok(self
             .step_registry
-            .steps_for_keyword_in_scope(keyword, &libraries))
+            .steps_for_keyword_in_scope_with_scores(keyword, &libraries)
+            .into_iter()
+            .map(|(compiled, _)| compiled)
+            .collect())
     }
 
     /// Return keyword-compatible definitions and cached scores for a feature.
@@ -130,10 +138,7 @@ impl ServerState {
         feature_path: &Path,
         keyword: StepType,
     ) -> Result<Vec<(&Arc<CompiledStepDefinition>, SpecificityScore)>, ScenarioScopeConflict> {
-        let libraries = self
-            .scenario_scopes
-            .libraries_for_feature(feature_path)?
-            .unwrap_or_else(|| vec![String::from("rstest_bdd::global")]);
+        let libraries = self.feature_libraries(feature_path)?;
         Ok(self
             .step_registry
             .steps_for_keyword_in_scope_with_scores(keyword, &libraries))

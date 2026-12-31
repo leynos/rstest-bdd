@@ -88,7 +88,7 @@ fn errors_when_step_ambiguous(#[case] case: AmbiguousCase<'_>) {
 #[rstest]
 #[case::typed_beats_generic("I have {item}", "I have {n:u32}", "I have 1")]
 #[case::exact_beats_regex("I have {item}", "I have 1", "I have 1")]
-#[case::more_literals_wins("overlap {item}", "overlap apples", "overlap apples")]
+#[case::more_literals_wins("overlap {item}", "overlap apples {tail}", "overlap apples today")]
 #[serial]
 fn validation_uses_shared_resolution_precedence(
     #[case] loser: &str,
@@ -222,22 +222,27 @@ fn scoped_validation_reports_unselected_library_hints() {
 fn scoped_validation_reports_equal_candidates_without_precedence() {
     let error = scoped_validation_error(ScopedCase {
         definitions: &[
-            ("accounts", "the domain is empty"),
             ("filesystem", "the domain is empty"),
+            ("accounts", "the domain is empty"),
         ],
-        selected: &["accounts", "filesystem"],
+        selected: &["filesystem", "accounts"],
     });
     assert!(error.contains("Ambiguous step definition"));
-    assert!(error.contains("Selected libraries: [accounts, filesystem]"));
+    assert!(error.contains("Selected libraries: [filesystem, accounts]"));
     assert!(
         error.contains("  - accounts: 'the domain is empty'")
             && error.contains("  - filesystem: 'the domain is empty'"),
         "tied candidates must be listed in canonical library order: {error}"
     );
+    let accounts_entry = error
+        .find("\n  - accounts: 'the domain is empty'")
+        .expect("accounts candidate listed");
+    let filesystem_entry = error
+        .find("\n  - filesystem: 'the domain is empty'")
+        .expect("filesystem candidate listed");
     assert!(
-        error.find("accounts").expect("accounts listed")
-            < error.find("filesystem").expect("filesystem listed"),
-        "diagnostic order must not depend on selected-library declaration order: {error}"
+        accounts_entry < filesystem_entry,
+        "candidate entries must be ordered canonically: {error}"
     );
 }
 

@@ -27,7 +27,10 @@ use std::cmp::Ordering;
 ///     SpecificityScore::calculate("the output is foo").expect("valid specific pattern");
 /// let generic =
 ///     SpecificityScore::calculate("the output is {value}").expect("valid generic pattern");
-/// assert!(specific > generic);
+/// assert!(
+///     specific > generic,
+///     "a literal pattern must outrank a generic placeholder pattern"
+/// );
 /// ```
 #[cfg(not(verus_keep_ghost))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -86,7 +89,11 @@ impl SpecificityScore {
     ///     placeholder_count: 1,
     ///     typed_placeholder_count: 0,
     /// };
-    /// assert_eq!(literal.cmp_score(&placeholder), Ordering::Greater);
+    /// assert_eq!(
+    ///     literal.cmp_score(&placeholder),
+    ///     Ordering::Greater,
+    ///     "a pattern with more literal characters must compare greater"
+    /// );
     /// ```
     #[cfg_attr(
         verus_keep_ghost,
@@ -94,27 +101,25 @@ impl SpecificityScore {
     )]
     #[must_use]
     pub fn cmp_score(&self, other: &Self) -> Ordering {
-        if self.literal_chars != other.literal_chars {
-            if self.literal_chars < other.literal_chars {
-                Ordering::Less
-            } else {
-                Ordering::Greater
-            }
-        } else if self.placeholder_count != other.placeholder_count {
-            if self.placeholder_count > other.placeholder_count {
-                Ordering::Less
-            } else {
-                Ordering::Greater
-            }
-        } else if self.typed_placeholder_count != other.typed_placeholder_count {
-            if self.typed_placeholder_count < other.typed_placeholder_count {
-                Ordering::Less
-            } else {
-                Ordering::Greater
-            }
-        } else {
-            Ordering::Equal
+        if self.literal_chars < other.literal_chars {
+            return Ordering::Less;
         }
+        if self.literal_chars > other.literal_chars {
+            return Ordering::Greater;
+        }
+        if self.placeholder_count > other.placeholder_count {
+            return Ordering::Less;
+        }
+        if self.placeholder_count < other.placeholder_count {
+            return Ordering::Greater;
+        }
+        if self.typed_placeholder_count < other.typed_placeholder_count {
+            return Ordering::Less;
+        }
+        if self.typed_placeholder_count > other.typed_placeholder_count {
+            return Ordering::Greater;
+        }
+        Ordering::Equal
     }
 }
 
