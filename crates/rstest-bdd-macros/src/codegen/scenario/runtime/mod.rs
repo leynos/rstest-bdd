@@ -276,7 +276,7 @@ impl RunAndBody<'_> {
 /// Assemble a generated test without harness delegation.
 fn assemble_test_tokens(
     inputs: ScenarioTokenInputs<'_>,
-    components: CodeComponents,
+    components: &CodeComponents,
     context: TokenAssemblyContext<'_>,
 ) -> TokenStream2 {
     let ScenarioTokenInputs { literals, policy } = inputs;
@@ -343,7 +343,7 @@ fn assemble_test_tokens_with_context<P, I, Q>(
     block: &syn::Block,
     return_kind: ScenarioReturnKind,
     is_async: bool,
-    components: CodeComponents,
+    components: &CodeComponents,
     ctx_iterators: ContextIterators<P, I, Q>,
     harness: Option<(&syn::Path, &TokenStream2)>,
 ) -> TokenStream2
@@ -382,7 +382,7 @@ where
             harness_path,
             harness_crate,
         };
-        assemble_test_tokens_with_harness(inputs, &components, context, harness)
+        assemble_test_tokens_with_harness(inputs, components, context, harness)
     } else {
         assemble_test_tokens(inputs, components, context)
     }
@@ -404,7 +404,7 @@ where
         config.block(),
         config.return_kind(),
         config.is_async(),
-        components,
+        &components,
         ctx_iterators,
         config.harness(),
     )

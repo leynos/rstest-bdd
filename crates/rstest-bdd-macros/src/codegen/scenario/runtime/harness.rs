@@ -80,7 +80,7 @@ struct PreRunParams<'a> {
 /// reporting value and the lowered plan, and evaluate `skip_unless`. The plan
 /// moves into the runner closure; the adapter reads the scenario name from the
 /// name binding these declarations follow.
-fn generate_pre_run_bindings(params: PreRunParams<'_>) -> TokenStream2 {
+fn generate_pre_run_bindings(params: &PreRunParams<'_>) -> TokenStream2 {
     let PreRunParams {
         case_bindings,
         tags_expr,
@@ -275,7 +275,7 @@ pub(super) fn assemble_test_tokens_with_harness(
 
     let constants = generate_metadata_constants(literals, components, &policy.items);
     let name_binding = generate_scenario_name_binding(literals);
-    let pre_run = generate_pre_run_bindings(PreRunParams {
+    let pre_run = generate_pre_run_bindings(&PreRunParams {
         case_bindings: &policy.bindings,
         tags_expr: &policy.tags_expr,
         row_binding: &components.row_binding,

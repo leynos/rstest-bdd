@@ -19,6 +19,10 @@ use crate::{
 ///
 /// A conversion error panics without publishing, so an inconsistent pair never
 /// reaches a reporter.
+///
+/// # Panics
+///
+/// Panics with the conversion error when the plan and outcome do not agree.
 pub fn publish_outcome(plan: &ScenarioPlan, outcome: &ScenarioOutcome) {
     let record = match record_from(plan, outcome) {
         Ok(record) => record,
@@ -43,12 +47,20 @@ pub fn publish_outcome(plan: &ScenarioPlan, outcome: &ScenarioOutcome) {
 /// and outcome do not convert.
 pub fn publish_outcome_and_fold(
     plan: &ScenarioPlan,
-    outcome: ScenarioOutcome,
+    outcome: &ScenarioOutcome,
 ) -> Result<(), crate::runner::ScenarioFailure> {
     let folded = outcome.clone().into_harness_result();
-    publish_outcome(plan, &outcome);
+    publish_outcome(plan, outcome);
     folded
 }
+
+/// One lowered step: keyword, text, docstring, and data table.
+type MacroStep<'a> = (
+    crate::StepKeyword,
+    &'a str,
+    Option<&'a str>,
+    Option<&'a [&'a [&'a str]]>,
+);
 
 /// Build the scenario plan a generated test records against.
 ///
@@ -69,7 +81,7 @@ pub fn macro_plan(
     scope: crate::StepScope,
     tags: &crate::reporting::ScenarioTags,
     allow_skipped: bool,
-    steps: &[(crate::StepKeyword, &str, Option<&str>, Option<&[&[&str]]>)],
+    steps: &[MacroStep<'_>],
     step_lines: &[Option<u32>],
 ) -> ScenarioPlan {
     let mut builder =

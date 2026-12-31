@@ -100,7 +100,7 @@ fn assert_example_pairs_and_filtered_text(tokens: &str) {
     );
     assert!(
         tokens.contains(
-            r#"example_pairs : :: core :: option :: Option :: Some (__RSTEST_BDD_EXAMPLE_PAIRS [__rstest_bdd_case_idx])"#
+            "example_pairs : :: core :: option :: Option :: Some (__RSTEST_BDD_EXAMPLE_PAIRS [__rstest_bdd_case_idx])"
         ),
         "each case must select its own retained-row example pairs: {tokens}",
     );

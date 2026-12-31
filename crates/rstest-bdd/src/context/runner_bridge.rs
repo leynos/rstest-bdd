@@ -55,6 +55,7 @@ use crate::{
 ///
 /// [`complete`]: Self::complete
 pub struct PassRecorder {
+    /// The plan the pass record is built from.
     plan: ScenarioPlan,
     /// Set once another path has recorded an outcome, suppressing the pass.
     recorded: Cell<bool>,
@@ -102,7 +103,7 @@ impl Drop for PassRecorder {
             return;
         }
         let outcome = passed_outcome(&self.plan);
-        match super::outcome_publisher::publish_outcome_and_fold(&self.plan, outcome) {
+        match super::outcome_publisher::publish_outcome_and_fold(&self.plan, &outcome) {
             Ok(()) => {}
             Err(failure) => panic_with_failure(&self.plan, &failure, &NO_REPORTING),
         }
@@ -257,7 +258,7 @@ pub fn finish_precondition(plan: &ScenarioPlan, message: Option<String>) {
     let scope = ScenarioScope::new(&mut context);
     let outcome = crate::runner::precondition_skip(plan, scope, message);
     record_bypassed(plan, &outcome);
-    match super::outcome_publisher::publish_outcome_and_fold(plan, outcome) {
+    match super::outcome_publisher::publish_outcome_and_fold(plan, &outcome) {
         Ok(()) => {}
         Err(failure) => panic_with_failure(plan, &failure, &NO_REPORTING),
     }
@@ -281,7 +282,7 @@ fn finish(plan: &ScenarioPlan, outcome: ScenarioOutcome, reporting: &FailureRepo
             }
             false
         }
-        _ => match super::outcome_publisher::publish_outcome_and_fold(plan, outcome) {
+        _ => match super::outcome_publisher::publish_outcome_and_fold(plan, &outcome) {
             Ok(()) => false,
             Err(failure) => panic_with_failure(plan, &failure, reporting),
         },
