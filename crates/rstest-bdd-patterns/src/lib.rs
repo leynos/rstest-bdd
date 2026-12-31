@@ -6,6 +6,7 @@
 
 mod capture;
 mod errors;
+pub mod examples;
 mod hint;
 mod keyword;
 mod outline;

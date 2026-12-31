@@ -184,36 +184,15 @@ fn collect_table_lines<'a>(
     })
 }
 
-/// Count the cells in one table row without counting escaped pipes or a
-/// trailing comment after the closing delimiter.
+/// Count the cells in one table row using the shared escape-aware scanner.
 ///
-/// Gherkin rows are `| cell | cell |`, with each cell opened by `|` and the
-/// row closed by a final `|`. A backslash escapes the next character, and
-/// after the closing pipe optional spaces may precede a `#` comment. When a
-/// trailing comment contains pipes, only the last pipe whose remainder is
-/// empty or a comment can close the row.
+/// Gherkin rows are `| cell | cell |`, optionally padded and followed by a
+/// `#` comment. A backslash escapes the next byte, and a trailing comment may
+/// contain unescaped pipes. The row grammar, including how the closing
+/// separator is chosen, is owned by `rstest_bdd_patterns::examples`; the
+/// macro only asks for the logical cell count of a framed row.
 pub(super) fn count_row_columns(line: &str) -> Option<usize> {
-    let mut escaped = false;
-    let mut pipes = Vec::new();
-    for (index, character) in line.char_indices() {
-        if escaped {
-            escaped = false;
-            continue;
-        }
-        match character {
-            '\\' => escaped = true,
-            '|' => pipes.push(index),
-            _ => {}
-        }
-    }
-    let closing = pipes.iter().rposition(|&index| {
-        let rest = line.get(index + 1..).unwrap_or("");
-        let rest = rest.trim_start_matches([' ', '\t']);
-        rest.is_empty() || rest.starts_with('#')
-    })?;
-    // The first pipe opens the first cell and the selected pipe closes the
-    // last one, so a row with N cells has N + 1 pipes up to `closing`.
-    (closing > 0).then_some(closing)
+    rstest_bdd_patterns::examples::scan_row(line).cell_count()
 }
 
 /// Build the width-mismatch diagnostic for a source table.

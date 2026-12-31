@@ -1,0 +1,149 @@
+# Use one escape-aware Examples cell scanner for compiler diagnostics and editor ranges (issue 1140)
+
+This ExecPlan is a living document. The sections `Constraints`,
+`Tolerances`, `Risks`, `Progress`, `Surprises and discoveries`, `Decision log`,
+`Outcomes and retrospective`, `Conformance basis`, and `Verification plan`
+must be kept up to date as work proceeds.
+
+Status: IN PROGRESS
+
+Branch:
+`issue-1140-use-one-escape-aware-examples-cell-scanner-for-compiler-diagnostics-and-editor-ranges`
+
+## Purpose and big picture
+
+`rstest-bdd` reads Examples tables in three places: the macro diagnostics
+fallback after a Gherkin parse failure, the macro width validation on parsed
+spans, and the editor's span extraction in the language server. Each place
+currently decides cell boundaries with its own pipe counting or escape
+scanning. This plan replaces those copies with one escape-aware scanner in
+`rstest-bdd-patterns` that both the macro and the server import, so that a row
+such as `| a \| b | c |` has the same logical width in a compiler error and in
+editor spans.
+
+The scanner lives in `crates/rstest-bdd-patterns/src/examples.rs` as pure
+functions over a row string. The macro crate uses it for width recovery and
+the accepted-parsed-row check, and the server uses it for header cell and data
+row spans. The work is done on a branch rebased onto the block-local Examples
+headers work (PR #1110) so the reported block/index coordinates match that
+model.
+
+## Constraints
+
+- Product owner for the row scan: `rstest-bdd-patterns::examples`; no second
+  production scanner may remain in the macro or server crates.
+- Valid input uses the parser-provided table structure. Raw recovery runs only
+  after a parse failure and only where an Examples block and malformed row are
+  unambiguous.
+- No production dependency may be added. The scanner uses `core` only.
+- Files stay at or below 400 lines, modules start with `//!`, public items have
+  Rustdoc examples, and assertions carry diagnostics. Prose uses
+  en-GB-oxendict spelling at 80 columns.
+- The compiled crate uses `verus` proof attributes behind
+  `cfg(verus_keep_ghost)`; ordinary builds erase them. Do not add `unsafe`.
+- The scanner's surface is recorded in `tools/public-api/rstest-bdd-patterns.api`
+  by `make update-public-api` after review.
+
+## Tolerances (exception triggers)
+
+- Scope: if more than 20 files or 1000 net lines (code plus docs, excluding
+  this ExecPlan) are needed, stop and report.
+- Interfaces: if a public API must change beyond the new patterns-crate items,
+  stop and report.
+- Tests: if a gate still fails after two fix attempts, stop and report the
+  logs.
+- Ambiguity: if the block-local model conflicts with a Gherkin parse outcome,
+  record the case and preserve the original parser error.
+
+## Risks
+
+- Risk: an incorrect escape transition regresses either accepted rows or
+  malformed-row recovery. Mitigation: `proptest` against an independent
+  renderer and parser oracle, plus explicit named cases for odd and even
+  backslash runs.
+- Risk: the Verus bridge check refuses a proof that duplicates the kernel.
+  Mitigation: keep the scanner pure and import the production file with
+  `#[path]`, as `verus/harness_borrow` does.
+- Risk: rebasing onto PR #1110 conflicts with `main`. Mitigation: the branch is
+  cut from the 1110 head and the 1110 files are the integration base; keep
+  1110 changes intact and add 1140 work on top.
+- Risk: public-API drift. Mitigation: run `make update-public-api` and review
+  the diff in `tools/public-api/rstest-bdd-patterns.api` in the same commit.
+
+## Progress
+
+- [x] (2026-12-31) Rebasing branch onto block-local base and setting Lody
+      session title.
+- [ ] (pending) Verify baseline tests and public API state on the rebased base.
+- [ ] (pending) Add `rstest-bdd-patterns::examples` scanner with unit tests and
+      proptest.
+- [ ] (pending) Wire macro validation fallback and accepted-row validation to
+      the scanner; remove superseded counting.
+- [ ] (pending) Wire server header and data-row spans to the scanner; remove
+      server pipe scanner.
+- [ ] (pending) Add the Verus proof root, negative controls, and bridge check
+      updates.
+- [ ] (pending) Run mutation testing and record evidence; run all gates; open
+      draft PR.
+
+## Surprises and discoveries
+
+- The branch was created from `main`, but the block-local model from issue
+  #1012 (PR #1110) is not merged yet. Rebase onto
+  `origin/issue-1012-support-block-local-headers-in-scenario-outline-examples`
+  keeps the integration point the issue requires.
+- A raw line has separators at `|` not preceded by an odd-length backslash run.
+  The LSP's previous `unescaped_pipe_positions` tracks a single `escaped`
+  boolean and is correct for odd/even runs but silently discards trailing
+  garbage after the last separator. The new scanner exposes framing explicitly.
+
+## Decision log
+
+- Decision: integrate on the PR #1110 head as the branch base rather than on
+  `main`. Rationale: the issue requires rebasing onto the block-local model
+  and PR #1110 is open, not merged. Date: 2026-12-31.
+- Decision: place the scanner in `rstest-bdd-patterns` rather than
+  `rstest-bdd-macros` or `rstest-bdd-server`. Rationale: both crates already
+  depend on `rstest-bdd-patterns`, and the crate holds other shared Gherkin
+  helpers such as `find_outline_placeholders`. Date: 2026-12-31.
+
+## Outcomes and retrospective
+
+Pending.
+
+## Conformance basis
+
+- Issue: https://github.com/leynos/rstest-bdd/issues/1140
+- Programme tracker: https://github.com/leynos/rstest-bdd/issues/1134
+- Prerequisite: https://github.com/leynos/rstest-bdd/pull/1110 and issue #1012
+- Source snapshot: https://github.com/leynos/rstest-bdd/issues/1138
+- Coordination: issue #1012 and PR #1110 (block-local headers); issue #1138
+  (checked offsets); issue #1141 (substitution plan).
+- Governing docs: `docs/users-guide.md`, `docs/rstest-bdd-design.md`,
+  `docs/developers-guide.md`, `docs/testing-strategy.md`.
+
+## Verification plan
+
+Obligations and methods:
+
+1. Escape parity across odd and even backslash runs.
+   - Method: named `rstest` cases plus `proptest` rendering logical cells with
+     independent Gherkin escaping, whitespace, and line endings; compare with
+     the pinned `gherkin` parser on accepted rows.
+   - Discharge: the proptest passes and a seeded regression is recorded.
+2. Strict scan progress and ordered disjoint cell boundaries.
+   - Method: Verus proof over the pure scanner kernel; `make verus` must report
+     zero errors, with negative controls rejected by `make verus-negative` and
+     zero trusted items by `make verus-trust-audit`.
+   - Discharge: transcripts in the PR.
+3. Adjacent separator count equals logical width under explicit framing.
+   - Method: Verus lemma plus proptest.
+4. Malformed rows in a later block, lookalikes in comments and DocStrings, and
+   unrelated syntax failures.
+   - Method: loader regression tests in both `compile-time-validation` feature
+     configurations; mutation testing for the scanner and validation branches.
+   - Discharge: tests pass, mutants are killed or dispositioned.
+
+Axioms: the pinned `gherkin 0.16` parser is the accepted-row oracle; the
+Verus toolchain and Z3 are trusted; line endings are `\n` or `\r\n` as Gherkin
+accepts.

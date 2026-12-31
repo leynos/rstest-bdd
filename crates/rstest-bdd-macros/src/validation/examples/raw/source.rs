@@ -91,8 +91,18 @@ impl<'a> LineText<'a> {
     /// Whether the line begins a Gherkin section that ends a tableless block.
     pub(super) fn is_section_boundary(self) -> bool { self.heading() != LineHeading::Other }
 
+    /// Whether the line is a Gherkin comment, which the grammar skips even
+    /// inside a `DocString` body.
+    fn is_comment(self) -> bool { self.0.starts_with('#') }
+
     /// The `DocString` fence that begins on this line, if any.
+    ///
+    /// A comment line never opens a `DocString`, matching the parser's
+    /// `comment()` rule, which discards the whole line.
     fn docstring_fence(self) -> Option<DocStringFence> {
+        if self.is_comment() {
+            return None;
+        }
         if self.0.starts_with("\"\"\"") {
             Some(DocStringFence::TripleQuote)
         } else if self.0.starts_with("```") {
@@ -168,9 +178,45 @@ impl<'a> RawSource<'a> {
             .filter(|(index, line)| self.is_visible(*index) && !line.is_blank_or_comment())
     }
 
+    /// Whether the source declares a language other than English.
+    ///
+    /// The parser reads `# language: xx` before the feature keyword and
+    /// switches its keyword tables to that language. The fallback only
+    /// recognises English headings, so a declared non-English language leaves
+    /// it unable to identify headings and it must not replace the parser's own
+    /// diagnostic.
+    fn declares_non_english_language(&self) -> bool {
+        for line in &self.lines {
+            let text = line.as_str();
+            if text.is_empty() {
+                continue;
+            }
+            let Some(rest) = text.strip_prefix('#') else {
+                return false;
+            };
+            let Some(language) = parse_language_directive(rest) else {
+                continue;
+            };
+            return language != "en";
+        }
+        false
+    }
+
     /// Every Examples heading that sits inside a scenario and outside closed
-    /// `DocStrings`.
+    /// `DocStrings`, or an empty list when the source declares a non-English
+    /// language.
+    ///
+    /// The parser's `language_directive()` accepts `# language: xx` only
+    /// before the feature keyword, where it must be the first non-comment
+    /// construct. An unsupported language makes the parser fail before any
+    /// English heading is meaningful; a supported non-English language makes
+    /// the parser use other keywords, so English lookalike lines are comments
+    /// or description text, not headings. Either way the fallback yields no
+    /// headings and the parser's diagnostic survives.
     pub(super) fn examples_headings(&self) -> Vec<usize> {
+        if self.declares_non_english_language() {
+            return Vec::new();
+        }
         let mut in_scenario = false;
         let mut headings = Vec::new();
         for (index, line) in self.content_lines() {
@@ -213,6 +259,12 @@ fn lines_outside_closed_docstrings(lines: &[LineText<'_>]) -> Vec<bool> {
 }
 
 /// Find the closing line of a `DocString` that opens at `open_index`.
+///
+/// The parser's `docstring()` rule accepts only a fence followed by optional
+/// horizontal whitespace and the line ending, and its body skips `comment()`
+/// lines (because `nl()` consumes a trailing comment). A closing fence is
+/// therefore recognised only when the line contains the fence token followed
+/// by optional padding, and a comment line inside the body never closes it.
 fn find_docstring_close(
     lines: &[LineText<'_>],
     open_index: usize,
@@ -221,7 +273,7 @@ fn find_docstring_close(
     let token = fence.token();
     let opening_line = lines.get(open_index)?;
     let after_open = opening_line.as_str().strip_prefix(token)?;
-    if after_open.contains(token) {
+    if after_open.ends_with(token) {
         return Some(open_index);
     }
     lines
@@ -229,6 +281,21 @@ fn find_docstring_close(
         .enumerate()
         .skip(open_index.saturating_add(1))
         .find_map(|(offset, line)| {
-            (!line.as_str().starts_with('#') && line.as_str().contains(token)).then_some(offset)
+            let close = (!line.is_comment()).then(|| line.as_str().ends_with(token))?;
+            close.then_some(offset)
         })
+}
+
+/// Parse the body of a `# language: xx` comment, returning `xx`.
+///
+/// The parser's `language_directive()` allows horizontal padding around the
+/// `#`, the `language` keyword, the colon, and the language code, and ends at
+/// the line ending.
+fn parse_language_directive(comment_body: &str) -> Option<&str> {
+    let rest = comment_body.trim_start_matches([' ', '\t']);
+    let rest = rest.strip_prefix("language")?;
+    let rest = rest.trim_start_matches([' ', '\t']);
+    let rest = rest.strip_prefix(':')?;
+    let language = rest.trim_matches([' ', '\t']);
+    (!language.is_empty()).then_some(language)
 }
