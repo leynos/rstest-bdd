@@ -15,7 +15,7 @@ conversion rather than building records themselves.
 ## Context and problem statement
 
 Roadmap 13.2.1 will move the Gherkin `#[scenario]` and `scenarios!` macros off
-their hand-written report guard and skip handler and onto `rstest_bdd::runner`.
+their handwritten report guard and skip handler and onto `rstest_bdd::runner`.
 Before that migration the reporting pipeline could not represent the runner's
 outcomes: `reporting::ScenarioStatus` had only `Passed` and `Skipped`,
 `ScenarioMetadata::line` was a non-optional `u32`, and the one conversion from
