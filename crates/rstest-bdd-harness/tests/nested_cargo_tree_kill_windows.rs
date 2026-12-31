@@ -12,10 +12,13 @@
 //! environment marker supplied through `Command::env`, so no shell has to be
 //! present.
 //!
-//! Each helper publishes its pid to a readiness file, which the outer test
-//! observes while the bounded call is still running. The test opens owned
-//! handles for both fixture processes before the timeout and confirms they are
-//! alive, so a fixture that never started cannot pass the kill assertion.
+//! Each helper publishes its pid and Win32 creation stamp to a readiness file,
+//! which the outer test observes while the bounded call is still running. The
+//! test opens owned handles, verifies each creation stamp against the published
+//! one so a reused pid cannot be armed, and confirms both fixture processes are
+//! alive, so a fixture that never started cannot pass the kill assertion. Both
+//! the bounded call and the observer run on worker threads behind an
+//! independent outer bound, so a hung runner under test fails the test itself.
 
 #![cfg(windows)]
 
@@ -30,7 +33,6 @@ use std::{
 };
 
 use camino::Utf8PathBuf;
-use rstest_bdd_harness::nested_cargo::run_bounded_with_timeout;
 
 use crate::probe::ProcessHandle;
 
@@ -64,6 +66,17 @@ const READY_BOUND: Duration = Duration::from_secs(10);
 /// [`DRAINED_DESCENDANT_LIFETIME`] and the killed-child [`KILL_BOUND`], either
 /// of which a hang would approach.
 const DRAIN_RETURN_BOUND: Duration = Duration::from_secs(10);
+/// Independent outer bound for a bounded call in either test.
+///
+/// The timeout call should return within about [`KILL_BOUND`] plus two drain
+/// grace periods (about 24 s), and the success call within
+/// [`DRAIN_RETURN_BOUND`]. This bound makes the test fail on its own budget if
+/// the runner under test hangs, rather than depending on the test runner's own
+/// watchdog. It stays below [`HELPER_LIFETIME`], so a call that waited for the
+/// helper's sleep instead of the bound is reported by the test.
+const CALL_OUTER_BOUND: Duration = Duration::from_secs(35);
+/// Extra time allowed for the observer to arm handles and check liveness.
+const OBSERVE_MARGIN: Duration = Duration::from_secs(20);
 /// Finite fail-safe lifetime of a killed fixture helper and its descendant.
 ///
 /// This is the issue coding plan's fixture lifetime. It sits above
@@ -84,12 +97,11 @@ const HELPER_TEST_QUALIFIED: &str = concat!(module_path!(), "::descendant_helper
 /// A timed-out leader's descendant is terminated with it.
 ///
 /// The outer test observes both fixture processes through readiness files while
-/// the bounded call runs: it opens armed handles for the leader and descendant
-/// before the timeout and confirms both are running. Only then does it accept
-/// the timeout, and only then does it require both retained handles to signal
-/// within [`STOP_BOUND`]. The probe is validated against this running test
-/// process first, so a probe that reported everything as stopped cannot pass
-/// without proving anything.
+/// the bounded call runs: it opens owned handles whose creation stamps match the
+/// published identities, arms them only after that check, and confirms both are
+/// running before the timeout. Only then does it accept the timeout, and only
+/// then does it require both retained handles to signal within [`STOP_BOUND`].
+/// The probe is validated against this running test process first.
 #[test]
 fn run_bounded_kills_the_descendants_of_a_timed_out_child() -> io::Result<()> {
     let probe_check = ProcessHandle::open_unarmed(std::process::id())?;
@@ -100,16 +112,17 @@ fn run_bounded_kills_the_descendants_of_a_timed_out_child() -> io::Result<()> {
     let ready = fixture::ReadyDir::create("kill")?;
     let leader_file = ready.leader_file();
     let descendant_file = ready.descendant_file();
-    let mut helper = helper_command(LEADER_ROLE, ready.path())?;
+    let helper = helper_command(LEADER_ROLE, ready.path())?;
     let started = Instant::now();
-    let observer = thread::spawn(move || {
+    let observer = call::spawn_observer(move || {
         fixture::observe_timeout(&leader_file, &descendant_file, READY_BOUND, started)
     });
-    let error = run_bounded_with_timeout(&mut helper, KILL_BOUND)
+    let call_handle = call::spawn_bounded_call(helper, KILL_BOUND);
+    let observed = observer.wait(READY_BOUND + OBSERVE_MARGIN, "the readiness observation")??;
+    let remaining = CALL_OUTER_BOUND.saturating_sub(started.elapsed());
+    let error = call_handle
+        .wait(remaining, "run_bounded_with_timeout")?
         .expect_err("the leader waits on its descendant and must outlive the bound");
-    let observed = observer
-        .join()
-        .map_err(|_| io::Error::other("the readiness observer panicked"))??;
     let message = error.to_string();
     // Establish the precondition before trusting the kill result: both fixture
     // processes were alive before the bound expired. A fixture that exited
@@ -155,30 +168,32 @@ fn run_bounded_kills_the_descendants_of_a_timed_out_child() -> io::Result<()> {
 ///
 /// `process-wrap` 10 reports a Windows job-object child as running until the
 /// whole job empties. If the bounded wait used that rule, this leader's exit
-/// would wait for its 30 s descendant and the call would be reported as a
-/// timeout. Completion must instead be the leader's own exit, bounded only by
-/// the drain grace period, so the assertions are: `Ok`, a success status, the
-/// output written before the exit, a descendant still alive as the call
-/// returns, and an elapsed time within [`DRAIN_RETURN_BOUND`], well below the
-/// descendant's lifetime.
+/// would wait for its 30 s descendant and be reported as a timeout. Completion
+/// is the leader's own exit, bounded only by the drain grace period: the test
+/// requires `Ok`, a success status, the output written before the exit, a
+/// descendant still alive at return, and an elapsed time within
+/// [`DRAIN_RETURN_BOUND`].
 #[test]
 fn run_bounded_returns_when_a_successful_child_leaves_a_pipe_holding_descendant() -> io::Result<()>
 {
     let ready = fixture::ReadyDir::create("success")?;
     let descendant_file = ready.descendant_file();
-    let mut helper = helper_command(SUCCESS_LEADER_ROLE, ready.path())?;
+    let helper = helper_command(SUCCESS_LEADER_ROLE, ready.path())?;
     let started = Instant::now();
-    let observer =
-        thread::spawn(move || fixture::observe_success(&descendant_file, READY_BOUND, started));
-    let output = run_bounded_with_timeout(&mut helper, KILL_BOUND).map_err(|error| {
-        io::Error::other(format!(
-            "a successful leader must not be reported as a timeout: {error}"
-        ))
-    })?;
+    let observer = call::spawn_observer(move || {
+        fixture::observe_success(&descendant_file, READY_BOUND, started)
+    });
+    let call_handle = call::spawn_bounded_call(helper, KILL_BOUND);
+    let observed = observer.wait(READY_BOUND + OBSERVE_MARGIN, "the readiness observation")??;
+    let remaining = CALL_OUTER_BOUND.saturating_sub(started.elapsed());
+    let output = call_handle
+        .wait(remaining, "run_bounded_with_timeout")?
+        .map_err(|error| {
+            io::Error::other(format!(
+                "a successful leader must not be reported as a timeout: {error}"
+            ))
+        })?;
     let elapsed = started.elapsed();
-    let observed = observer
-        .join()
-        .map_err(|_| io::Error::other("the readiness observer panicked"))??;
     // Keep the streams separate: a collector that dropped one stream's text
     // would still pass a merged-buffer assertion, so each is checked against
     // its own field.
@@ -225,10 +240,10 @@ fn run_bounded_returns_when_a_successful_child_leaves_a_pipe_holding_descendant(
     Ok(())
 }
 
-/// The helper body: run it only in the child copy that carries a role marker.
+/// The helper body: runs only in the child copy that carries a role marker.
 ///
-/// The entry is ignored so an ordinary suite run skips it; the outer tests
-/// re-execute this binary with `--ignored` and the role marker.
+/// Ignored in an ordinary suite run; the outer tests re-execute with
+/// `--ignored` and the role marker.
 #[test]
 #[ignore = "fixture entry; the outer tests re-execute this binary with --ignored"]
 fn descendant_helper() -> io::Result<()> {
@@ -236,34 +251,37 @@ fn descendant_helper() -> io::Result<()> {
         return Ok(());
     };
     let role = role.as_os_str();
-    let ready_dir =
-        PathBuf::from(env::var_os(fixture::READY_DIR_VARIABLE).ok_or_else(|| {
-            io::Error::other("the fixture role marker has no readiness directory")
-        })?);
+    let ready = env::var_os(fixture::READY_DIR_VARIABLE)
+        .map(PathBuf::from)
+        .ok_or_else(|| io::Error::other("the fixture role has no readiness directory"))?;
+    let own_identity = fixture::Identity {
+        pid: std::process::id(),
+        created: probe::current_creation_time()?,
+    };
     if role == OsStr::new(DESCENDANT_ROLE) {
         let lifetime = if env::var_os(DRAINED_VARIABLE).is_some() {
             DRAINED_DESCENDANT_LIFETIME
         } else {
             HELPER_LIFETIME
         };
-        fixture::publish_pid(&ready_dir, fixture::DESCENDANT_FILE, std::process::id())?;
+        fixture::publish_identity(&ready, fixture::DESCENDANT_FILE, own_identity)?;
         thread::sleep(lifetime);
         return Ok(());
     }
-    fixture::publish_pid(&ready_dir, fixture::LEADER_FILE, std::process::id())?;
-    let mut descendant = helper_command(DESCENDANT_ROLE, &ready_dir)?.spawn()?;
-    // Wait for the descendant to publish its own pid before saying the fixture
-    // is ready, so the outer observer can open both handles while both live.
-    fixture::wait_for_pid(
-        &ready_dir.join(fixture::DESCENDANT_FILE),
+    fixture::publish_identity(&ready, fixture::LEADER_FILE, own_identity)?;
+    let mut descendant = helper_command(DESCENDANT_ROLE, &ready)?.spawn()?;
+    // Wait for the descendant's identity before saying the fixture is ready,
+    // so the observer can open and verify both handles while both live.
+    fixture::wait_for_identity(
+        &ready.join(fixture::DESCENDANT_FILE),
         "descendant",
         READY_BOUND,
     )?;
     write_line(DESCENDANT_READY_MARKER)?;
     if role == OsStr::new(SUCCESS_LEADER_ROLE) {
         // Exit without waiting: the descendant keeps the inherited pipes open.
-        // A distinct marker per stream lets the test prove each pipe was
-        // captured independently rather than through one merged buffer.
+        // A distinct marker per stream proves each pipe was captured
+        // independently rather than through one merged buffer.
         drop(descendant);
         write_line("finished-stdout")?;
         write_err_line("finished-stderr")?;
@@ -358,6 +376,12 @@ fn stop_process(descendant: &ProcessHandle) -> io::Result<()> {
     }
 }
 
+/// Independent outer bounds for the tree-kill tests.
+///
+/// The worker-thread helpers live in their own child module so this file stays
+/// under the repository's 400-line source limit.
+#[path = "nested_cargo_tree_kill_windows/call.rs"]
+mod call;
 /// Readiness files and pre-timeout observation for the tree-kill fixtures.
 ///
 /// The fixture protocol lives in its own child module so this file stays under

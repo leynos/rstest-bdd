@@ -205,6 +205,14 @@ lines are additions minus deletions.
   ignored-kill-error limit. The overrun of the plan's code, file and
   documentation tolerances is recorded with the owner's disposition under
   Tolerances.
+- [x] (2026-12-31) Addressed the second-round assessment findings: helpers
+  publish their Win32 creation stamp beside their pid, and the observer opens
+  an unarmed handle and arms cleanup only after the stamp matches, so a pid
+  Windows reused after the success leader dropped its `Child` handle is
+  rejected before it can be terminated. Readiness directories are created
+  exclusively, the bounded call and observer run on worker threads behind an
+  independent 35 s outer bound, and the plan and guide state the revision,
+  EP-M3 text and qualified cleanup claims.
 - [ ] `EP-M4` `make test` on the rebased head. Attempts were blocked by the
   documented shared-cache contention (issue 1039): one preparation hit its 1500
   s per-command bound under `profile.local`, under `DEEP_QUEUE_PREPARE=1` the
@@ -433,6 +441,16 @@ lines are additions minus deletions.
   stranded fixture on every early return. The helper entry is ignored so an
   ordinary suite run skips it. Date/Author: 2026-12-31, agent, after the
   original-issue and ExecPlan completeness assessments at `590a5546e`.
+  - Addendum 2026-12-31 (later): the follow-up assessment at `929fda344` kept
+    the PID-reuse concern because the success leader could drop its descendant
+    handle and the descendant could exit before the observer opened and armed
+    its handle. Each helper now also publishes its Win32 creation stamp, and
+    the observer opens an unarmed handle and arms it only after the stamp
+    matches the published one, so a reused pid is rejected before cleanup is
+    authorized. The readiness directory is created exclusively (`create_dir`,
+    `AlreadyExists` retried with the next serial), and both the bounded call
+    and the observer run on worker threads behind an independent outer bound
+    (`CALL_OUTER_BOUND`, 35 s) so a hung runner under test fails the test.
   - Disposition 2026-12-31: the coding plan asked for the successful-leader
     case to be run against the dependency bump alone to show the compatibility
     gap before the leader poll. That disposable run was not repeated; the gap
@@ -712,29 +730,38 @@ passes.
 ### `EP-M3` Windows descendant and completion tests
 
 Add `crates/rstest-bdd-harness/tests/nested_cargo_tree_kill_windows.rs` gated
-`#![cfg(windows)]`. It spawns the current test binary with
-`--exact descendant_helper --nocapture` and a role marker in its environment.
-The helper (a `#[test]` that passes trivially in an ordinary run) prints its
-own pid, spawns a descendant, prints the descendant pid, and either waits for
-it or exits without waiting, according to the role.
+`#![cfg(windows)]`. It re-executes the current test binary with
+`--exact <helper> --ignored --nocapture` and a role marker in its environment.
+The helper entry is a `#[test]` that is ignored in an ordinary run. Each role
+publishes its pid and Win32 creation stamp to a fresh, exclusively created
+readiness directory, and the leader waits for the descendant's identity before
+printing its ready marker; it then either waits for the descendant or exits
+without waiting, according to the role.
 
-Two outer tests use it:
+Two outer tests use it, each running the bounded call and an observer thread
+behind an independent outer bound:
 
 - `run_bounded_kills_the_descendants_of_a_timed_out_child` runs the waiting
-  role through `run_bounded_with_timeout` with a 20 s bound, requires a
-  `TimedOut` error, parses both pids from the captured output, and polls both
-  under one 10 s deadline.
+  role through `run_bounded_with_timeout` with a 20 s bound. The observer opens
+  owned handles for the leader and descendant while the call runs, verifies
+  each creation stamp against the published identity (so a reused pid is never
+  armed for cleanup), and confirms both are alive before the timeout. The test
+  requires a `TimedOut` error, the ready marker, and both retained handles to
+  signal under one 10 s deadline.
 - `run_bounded_returns_when_a_successful_child_leaves_a_pipe_holding_descendant`
   runs the exiting role with the same bound, requires `Ok` with a success
   status and the output written before the exit, requires the call to return
   within `DRAIN_RETURN_BOUND` (10 s, versus the 30 s descendant lifetime and
   the 2 s `DRAIN_GRACE`), and requires the descendant to still be running at
-  that moment. It then ends that descendant itself, so a failing assertion
-  leaves no long process on the runner.
+  that moment. It then ends that descendant itself through the retained handle,
+  so a failing assertion leaves no long process on the runner.
 
 Both use a handwritten Win32 probe, first validated against the running test
 process for liveness; the shell-less design is required because the runner may
-not provide a shell with the right quoting.
+not provide a shell with the right quoting. The probe keeps its `unsafe`
+confined to `nested_cargo_tree_kill_windows/probe.rs`; readiness files and
+observers live in `nested_cargo_tree_kill_windows/fixture.rs`, and the
+worker-thread bounds in `nested_cargo_tree_kill_windows/call.rs`.
 
 Acceptance: the cross-target check builds the new target; the native Windows
 lane runs both tests and passes. Before that lane exists, no local claim is

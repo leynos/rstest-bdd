@@ -3573,15 +3573,22 @@ On Windows the job object is owned by the `process-wrap` wrapper: it creates
 the child suspended, assigns it to the job, and resumes its threads. The
 dependency floor is load-bearing. Version 9.1.1 returned a job-creation or
 thread-resume error with the child still suspended and never resumed; 10.x
-terminates the child on each of those failure paths instead. Keep the floor
-unless a later release demonstrably keeps that cleanup.
+attempts to terminate the child on each of those failure paths instead, and
+ignores an error from that termination call, so the cleanup holds when the
+termination itself succeeds. Keep the floor unless a later release demonstrably
+keeps that cleanup.
 
 The native proof is
 `crates/rstest-bdd-harness/tests/nested_cargo_tree_kill_windows.rs`, which has
-two tests. Each helper publishes its pid to a per-test readiness directory, and
-an observer thread opens owned process handles for the leader and descendant
-while the bounded call runs, so cleanup cannot be diverted by pid reuse and an
-early fixture exit fails instead of vacuous success.
+two tests. Each helper publishes its pid and Win32 creation stamp to a fresh,
+exclusively created per-test readiness directory. An observer thread opens
+owned process handles for the leader and descendant while the bounded call
+runs, rejects a handle whose creation stamp does not match the published one so
+a reused pid is never armed for cleanup, and confirms both handles are
+unsignalled before the timeout, so an early fixture exit fails instead of
+vacuous success. The call and the observer run on worker threads behind an
+independent outer bound, so a hung runner under test fails the test itself
+rather than waiting on the test runner's watchdog.
 `run_bounded_kills_the_descendants_of_a_timed_out_child` starts a leader that
 spawns a descendant, confirms both handles are unsignalled before the bound
 expires, times the call out, and requires both handles to signal.
