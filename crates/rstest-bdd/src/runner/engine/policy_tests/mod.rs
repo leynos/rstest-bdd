@@ -33,3 +33,4 @@ mod absorb;
 mod assemble;
 mod classify;
 mod fixtures;
+mod rows;
