@@ -133,18 +133,22 @@ def _attached_attributes(active: str, start: int) -> list[str]:
     return attributes
 
 
-def _single_kernel_declaration(active: str, proof_root: Path) -> str:
-    """Return the `#[path]` of the proof root's single kernel import."""
+def _kernel_module_match(active: str) -> re.Match[str]:
+    """Return the proof root's single top-level `mod kernel;` match."""
     matches = list(re.finditer(r"\bmod\s+kernel\s*;", active))
     if len(matches) != 1:
         msg = f"{PROOF_ROOT} must import a module named kernel once by #[path]"
         raise BridgeError(msg)
     match = matches[0]
-    depth = active[: match.start()].count("{") - active[: match.start()].count("}")
-    if depth != 0:
+    prefix = active[: match.start()]
+    if prefix.count("{") != prefix.count("}"):
         msg = f"{PROOF_ROOT} imports kernel inside a nested scope"
         raise BridgeError(msg)
-    attached = _attached_attributes(active, match.start())
+    return match
+
+
+def _kernel_path_attribute(attached: list[str]) -> str:
+    """Return the proof root's `#[path]` attribute, rejecting a conditional one."""
     if any(re.match(r"#\[\s*cfg(?:_attr)?\s*\(", attr) for attr in attached):
         msg = (
             f"{PROOF_ROOT} imports kernel conditionally; "
@@ -162,12 +166,19 @@ def _single_kernel_declaration(active: str, proof_root: Path) -> str:
     return paths[-1]
 
 
+def _single_kernel_declaration(active: str) -> str:
+    """Return the `#[path]` of the proof root's single kernel import."""
+    match = _kernel_module_match(active)
+    attached = _attached_attributes(active, match.start())
+    return _kernel_path_attribute(attached)
+
+
 def _kernel_path(root: Path) -> Path:
     """Return the production kernel path the proof root imports."""
     proof_root = root / PROOF_ROOT
     _require_proof_root(proof_root)
     active = strip_comments(proof_root.read_text(encoding="utf-8"))
-    declared = _single_kernel_declaration(active, proof_root)
+    declared = _single_kernel_declaration(active)
     imported = (proof_root.parent / declared).resolve()
     expected = (root / KERNEL_PATH).resolve()
     if imported != expected:
@@ -179,14 +190,35 @@ def _kernel_path(root: Path) -> Path:
     return imported
 
 
-def _require_twin_exports(active: str) -> None:
-    """Check that the kernel re-exports every twin function and type."""
+def _reexported_twin_names(active: str) -> set[str]:
+    """Return every name the kernel re-exports from `verified`."""
     exports = re.findall(
         r"pub\s+use\s+verified::\s*\{([^}]*)\}", active, flags=re.DOTALL
     )
-    names = {
+    return {
         name.strip() for group in exports for name in group.split(",") if name.strip()
     }
+
+
+def _require_gated_module(
+    active: str, module: str, path: str, description: str
+) -> None:
+    """Raise unless `active` declares `module` gated on `verus_keep_ghost`."""
+    pattern = (
+        r"#\[cfg\(verus_keep_ghost\)\]\s*#\[path\s*=\s*"
+        + re.escape(f'"{path}"')
+        + r"\]\s*mod\s+"
+        + module
+        + r"\s*;"
+    )
+    if not re.search(pattern, active):
+        msg = f"{KERNEL_PATH} does not declare the gated {description}"
+        raise BridgeError(msg)
+
+
+def _require_twin_exports(active: str) -> None:
+    """Check that the kernel re-exports every twin function and type."""
+    names = _reexported_twin_names(active)
     missing = [name for name in _REQUIRED_EXPORTS if name not in names]
     if missing:
         msg = (
@@ -194,18 +226,15 @@ def _require_twin_exports(active: str) -> None:
             f"cfg(verus_keep_ghost): {missing}"
         )
         raise BridgeError(msg)
-    if not re.search(
-        r'#\[cfg\(verus_keep_ghost\)\]\s*#\[path\s*=\s*"kernel/verified\.rs"\]\s*mod\s+verified\s*;',
+    _require_gated_module(
+        active, "verified", "kernel/verified.rs", "verified twin module"
+    )
+    _require_gated_module(
         active,
-    ):
-        msg = f"{KERNEL_PATH} does not declare the gated verified twin module"
-        raise BridgeError(msg)
-    if not re.search(
-        r'#\[cfg\(verus_keep_ghost\)\]\s*#\[path\s*=\s*"kernel/verified_projection\.rs"\]\s*mod\s+verified_projection\s*;',
-        active,
-    ):
-        msg = f"{KERNEL_PATH} does not declare the gated verified projection module"
-        raise BridgeError(msg)
+        "verified_projection",
+        "kernel/verified_projection.rs",
+        "verified projection module",
+    )
 
 
 def check_bridge(root: Path) -> None:

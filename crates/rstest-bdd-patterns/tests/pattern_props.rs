@@ -15,19 +15,7 @@ use rstest_bdd_patterns::{CompiledPattern, PatternError, get_type_pattern};
 
 /// A literal character that has no pattern syntax meaning.
 fn plain_char() -> impl Strategy<Value = char> {
-    prop_oneof![
-        Just('a'),
-        Just('b'),
-        Just(' '),
-        Just('-'),
-        Just('_'),
-        Just('1'),
-        Just('é'),
-        Just('日'),
-        Just('🌍'),
-        Just('.'),
-        Just('+'),
-    ]
+    select_chars(&['a', 'b', ' ', '-', '_', '1', 'é', '日', '🌍', '.', '+'])
 }
 
 /// A character that may follow a backslash without changing the oracle facts.
@@ -37,17 +25,12 @@ fn plain_char() -> impl Strategy<Value = char> {
 /// raw-brace segments, so both are left to the doubled-brace and literal
 /// segments.
 fn escape_char() -> impl Strategy<Value = char> {
-    prop_oneof![
-        Just('a'),
-        Just('b'),
-        Just(' '),
-        Just('_'),
-        Just('1'),
-        Just('é'),
-        Just('日'),
-        Just('.'),
-        Just('+'),
-    ]
+    select_chars(&['a', 'b', ' ', '_', '1', 'é', '日', '.', '+'])
+}
+
+/// Build a strategy choosing uniformly from a fixed character list.
+fn select_chars(chars: &'static [char]) -> impl Strategy<Value = char> {
+    prop::sample::select(chars)
 }
 
 /// A placeholder name: ASCII letter or underscore then alphanumeric/underscore.

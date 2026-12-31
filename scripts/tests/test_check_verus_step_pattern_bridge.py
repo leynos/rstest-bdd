@@ -12,6 +12,14 @@ PROJECTION_TWIN = Path(
 )
 PROOF_ROOT = Path("verus/step_pattern/main.rs")
 
+
+def write_proof_root(tmp_path: Path, kernel_path: Path, template: str) -> None:
+    """Write a proof root importing `kernel_path`, expanding `{relative}`."""
+    proof_root = tmp_path / PROOF_ROOT
+    relative = kernel_path.relative_to(proof_root.parent, walk_up=True).as_posix()
+    proof_root.write_text(template.replace("{relative}", relative), encoding="utf-8")
+
+
 PROOF_FUNCTIONS = (
     "is_name_byte",
     "is_ascii_whitespace",
@@ -230,12 +238,11 @@ def write_tree(
         PROJECTION_TWIN_BODY if projection_twin is None else projection_twin,
         encoding="utf-8",
     )
-    proof_root = root / PROOF_ROOT
-    proof_root.parent.mkdir(parents=True, exist_ok=True)
-    relative = kernel_path.relative_to(proof_root.parent, walk_up=True).as_posix()
-    proof_root.write_text(
-        f'#[path = "{relative}"]\nmod kernel;\n\nfn main() {{}}\n',
-        encoding="utf-8",
+    (root / PROOF_ROOT).parent.mkdir(parents=True, exist_ok=True)
+    write_proof_root(
+        root,
+        kernel_path,
+        '#[path = "{relative}"]\nmod kernel;\n\nfn main() {}\n',
     )
     return kernel_path
 
@@ -337,11 +344,10 @@ def test_projection_divergence_is_refused(tmp_path: Path) -> None:
 def test_conditional_kernel_import_is_refused(tmp_path: Path) -> None:
     """A proof root importing the kernel conditionally is refused."""
     kernel_path = write_tree(tmp_path)
-    proof_root = tmp_path / PROOF_ROOT
-    relative = kernel_path.relative_to(proof_root.parent, walk_up=True).as_posix()
-    proof_root.write_text(
-        f'#[cfg(any())]\n#[path = "{relative}"]\nmod kernel;\n\nfn main() {{}}\n',
-        encoding="utf-8",
+    write_proof_root(
+        tmp_path,
+        kernel_path,
+        '#[cfg(any())]\n#[path = "{relative}"]\nmod kernel;\n\nfn main() {}\n',
     )
 
     with pytest.raises(BridgeError, match="conditionally"):
@@ -351,12 +357,11 @@ def test_conditional_kernel_import_is_refused(tmp_path: Path) -> None:
 def test_unrelated_earlier_conditional_is_not_attached(tmp_path: Path) -> None:
     """An earlier conditional item does not make the kernel import conditional."""
     kernel_path = write_tree(tmp_path)
-    proof_root = tmp_path / PROOF_ROOT
-    relative = kernel_path.relative_to(proof_root.parent, walk_up=True).as_posix()
-    proof_root.write_text(
+    write_proof_root(
+        tmp_path,
+        kernel_path,
         "#[cfg(any())]\nconst UNUSED: usize = 0;\n\n"
-        f'#[path = "{relative}"]\nmod kernel;\n\nfn main() {{}}\n',
-        encoding="utf-8",
+        '#[path = "{relative}"]\nmod kernel;\n\nfn main() {}\n',
     )
 
     check_bridge(tmp_path)
@@ -365,12 +370,11 @@ def test_unrelated_earlier_conditional_is_not_attached(tmp_path: Path) -> None:
 def test_path_text_in_earlier_item_is_not_attached(tmp_path: Path) -> None:
     """A path-looking string in another item is not the kernel's attribute."""
     kernel_path = write_tree(tmp_path)
-    proof_root = tmp_path / PROOF_ROOT
-    relative = kernel_path.relative_to(proof_root.parent, walk_up=True).as_posix()
-    proof_root.write_text(
-        f'const DECOY: &str = r#"#[path = "{relative}"]"#;\n'
+    write_proof_root(
+        tmp_path,
+        kernel_path,
+        'const DECOY: &str = r#"#[path = "{relative}"]"#;\n'
         "mod kernel;\n\nfn main() {}\n",
-        encoding="utf-8",
     )
 
     with pytest.raises(BridgeError, match="by \\#\\[path\\]"):
@@ -383,11 +387,10 @@ def test_renamed_path_is_refused(tmp_path: Path) -> None:
     copy = tmp_path / "elsewhere/kernel.rs"
     copy.parent.mkdir()
     copy.write_text(kernel_path.read_text(encoding="utf-8"), encoding="utf-8")
-    proof_root = tmp_path / PROOF_ROOT
-    relative = copy.relative_to(proof_root.parent, walk_up=True).as_posix()
-    proof_root.write_text(
-        f'#[path = "{relative}"]\nmod kernel;\n\nfn main() {{}}\n',
-        encoding="utf-8",
+    write_proof_root(
+        tmp_path,
+        copy,
+        '#[path = "{relative}"]\nmod kernel;\n\nfn main() {}\n',
     )
 
     with pytest.raises(BridgeError, match="expected"):

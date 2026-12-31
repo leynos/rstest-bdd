@@ -170,13 +170,12 @@ fn scan_balanced_body(bytes: &[u8], start: usize) -> PlaceholderScan {
         let byte = bytes.get(cursor).copied().unwrap_or_default();
         if byte == OPEN_BRACE {
             depth = depth.saturating_add(1);
+        } else if byte == CLOSE_BRACE && depth == 0 {
+            return PlaceholderScan::Closed {
+                close: cursor,
+                hint: None,
+            };
         } else if byte == CLOSE_BRACE {
-            if depth == 0 {
-                return PlaceholderScan::Closed {
-                    close: cursor,
-                    hint: None,
-                };
-            }
             depth = depth.saturating_sub(1);
         }
         cursor += 1;
