@@ -80,3 +80,6 @@ pub(in crate::nested_cargo::preparation) use super::stamp_file::{render, write_s
 mod dir_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, windows))]
+#[path = "stamp/windows_dir_tests.rs"]
+mod windows_dir_tests;

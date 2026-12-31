@@ -692,6 +692,25 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
       now use `matching_stamp_within_after_resolve` so the directory is
       replaced between resolution and the read, and both were confirmed to
       fail against the previous implementation. The targeted cases pass.
+- [x] 2026-12-31: round-30 assessment (`rstest-bdd-946-plan-30`,
+      `rstest-bdd-946-issue-30`) found the Windows absolute-target path dropped
+      the directory requirement: `resolve_rooted` canonicalized the target and
+      `named_rooted` returned `requires_directory: false`. The authority
+      resolver now has `canonical_path_requiring_directory`, which reports
+      whether the path or its final link target ended in a separator, and
+      `named_rooted` carries it into the named entry so the Windows read keeps
+      the requirement. The doc comments in `stamp/file.rs` and
+      `link_target.rs` now state that a readable directory whose mode denies
+      search fails with `EISDIR`, while an unreadable one fails with `EACCES`.
+      The Windows regression
+      `a_directory_stamp_target_retains_its_requirement_through_the_windows_read`
+      verifies the stored absolute link target retains its trailing separator,
+      replaces the resolved directory with a regular file between resolution
+      and the read, and confirms both the capability and
+      `std::fs::read_to_string` refuse the replacement.
+      `matching_stamp_within_after_resolve` is now compiled for all test
+      targets so the Windows case can use it, while `matching_stamp_within`
+      stays Unix-only.
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries

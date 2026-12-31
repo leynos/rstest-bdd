@@ -42,7 +42,7 @@ pub(super) use identity::{DirectoryIdentity, directory_identity};
 pub(super) use resolver::volume_root;
 pub(super) use resolver::{
     canonical_path,
-    canonical_path_counting,
+    canonical_path_requiring_directory,
     exists_error,
     loop_error,
     not_a_directory,

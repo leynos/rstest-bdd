@@ -143,7 +143,10 @@ pub(super) fn resolve_root_relative(
 /// the listing directory's. The authority boundary owns that expansion. When
 /// `directory_target` is [`DirectoryTarget::Named`] the target is named below
 /// its open parent instead of opened, so a caller that will read it performs
-/// the open itself.
+/// the open itself; the name carries the spelling's directory requirement
+/// (a trailing separator, or on Unix a final `.`) through that read.
+/// On Unix a named target walks from its volume root through the same
+/// handle-bound walk, so a final `.` keeps the search check it performs.
 pub(super) fn resolve_rooted(
     target: &Path,
     traversals: &mut usize,
@@ -158,10 +161,11 @@ pub(super) fn resolve_rooted(
         let policy = FinalPolicy::for_target(target, directory_target);
         return resolve_from_root(target, traversals, policy);
     }
-    let resolved = authority::canonical_path_counting(target, traversals)?;
+    let (resolved, requires_directory) =
+        authority::canonical_path_requiring_directory(target, traversals)?;
     match directory_target {
         DirectoryTarget::Opened => opened_rooted(&resolved),
-        DirectoryTarget::Named => named_rooted(&resolved),
+        DirectoryTarget::Named => named_rooted(&resolved, requires_directory),
     }
 }
 
@@ -184,12 +188,15 @@ fn opened_rooted(resolved: &Path) -> io::Result<Target> {
 /// Name an already-canonicalized rooted target below its open parent.
 ///
 /// A filesystem root has no final component, so it stays an opened directory.
-fn named_rooted(resolved: &Path) -> io::Result<Target> {
+/// `requires_directory` keeps a trailing-separator or final-`.` requirement
+/// from the target's spelling, so a named read still refuses a regular file
+/// that replaced the directory after resolution.
+fn named_rooted(resolved: &Path, requires_directory: bool) -> io::Result<Target> {
     match authority::open_parent(resolved) {
         Ok((parent, name)) => Ok(Target::Entry {
             parent,
             name,
-            requires_directory: false,
+            requires_directory,
         }),
         Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
             Ok(Target::Directory(authority::open_dir(resolved)?))

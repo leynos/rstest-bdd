@@ -62,11 +62,26 @@ pub(in crate::nested_cargo::preparation) fn canonical_path(path: &Path) -> io::R
 /// one bound. Carrying the running count through this resolver lets an absolute
 /// link target keep counting from the links already followed, rather than
 /// resetting the bound at each component.
-pub(in crate::nested_cargo::preparation) fn canonical_path_counting(
+fn canonical_path_counting(path: &Path, traversals: &mut usize) -> io::Result<PathBuf> {
+    Resolver::new(path, traversals)?.resolve()
+}
+
+/// Resolve `path` to its canonical location and report whether it named a
+/// directory by its spelling.
+///
+/// The resolved path is [`canonical_path_counting`]'s answer. The flag says
+/// the path, or a final link target in its chain, ended in a trailing
+/// separator (or, on Unix, a final `.`), so a caller that resolves the
+/// directory to a name below its parent must keep requiring a directory when
+/// it opens that name.
+pub(in crate::nested_cargo::preparation) fn canonical_path_requiring_directory(
     path: &Path,
     traversals: &mut usize,
-) -> io::Result<PathBuf> {
-    Resolver::new(path, traversals)?.resolve()
+) -> io::Result<(PathBuf, bool)> {
+    let resolver = Resolver::new(path, traversals)?;
+    let requires_directory = resolver.wants_directory;
+    let canonical = resolver.resolve()?;
+    Ok((canonical, requires_directory))
 }
 
 /// One path being resolved component by component.

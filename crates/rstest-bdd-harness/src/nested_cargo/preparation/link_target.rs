@@ -121,9 +121,13 @@ pub(in crate::nested_cargo::preparation) fn resolve_counting(
 /// open a directory with a search-only capability: Linux opens a directory
 /// capability with `O_PATH`, which needs no permission on the directory itself,
 /// while `std::fs::read_to_string` opens the target for reading and therefore
-/// reports `EACCES` for an unreadable or non-searchable directory. Returning
-/// the parent handle and name lets the caller open the entry with the same
-/// read access the baseline used, still bound to the opened directory.
+/// reports `EACCES` for an unreadable directory and `EISDIR` for a readable
+/// one, including one whose mode denies search. Returning the parent handle
+/// and name lets the caller open the entry with the same read access the
+/// baseline used, still bound to the opened directory; a target ending in `.`
+/// stays an opened handle, because reading `.` enforces the search permission
+/// that spelling requires. A name whose spelling required a directory keeps
+/// that requirement in the entry's `requires_directory` field.
 ///
 /// # Errors
 ///

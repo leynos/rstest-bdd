@@ -241,10 +241,19 @@ are kept without giving every caller ambient access.
   the resolver marks the named entry as required to be a directory and
   `stamp/file.rs` opens that name with the separator still attached, so a
   regular file that replaced the directory is refused with `ENOTDIR` while a
-  readable directory still opens with `EISDIR` and an unreadable or
-  non-searchable one with `EACCES`, matching the baseline. A rooted target
-  ending in `.` walks from its volume root through the same resolver so a link
-  chain cannot lose the check. The Linux regression
+  readable directory still opens with `EISDIR` (including one whose mode denies
+  search) and an unreadable one with `EACCES`, matching the baseline. On
+  Windows an absolute named target is canonicalized at the authority boundary,
+  which reports whether the path or its final link target ended in a separator
+  (`canonical_path_requiring_directory`); `named_rooted` carries that flag into
+  the named entry, so the Windows read preserves the same requirement. The
+  Windows regression
+  `a_directory_stamp_target_retains_its_requirement_through_the_windows_read`
+  verifies the stored link target retains its trailing separator, replaces the
+  resolved directory with a regular file between resolution and the read, and
+  confirms both the capability and `std::fs::read_to_string` refuse the
+  replacement. A rooted target ending in `.` walks from its volume root through
+  the same resolver so a link chain cannot lose the check. The Linux regression
   `a_stamp_link_to_a_directory_matches_the_baseline_refusal` parameterizes the
   directory cases `readable_directory`, `readable_directory_separator`,
   `unreadable_directory`, `non_searchable_directory`, `relative_dot`,

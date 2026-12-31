@@ -110,7 +110,7 @@ pub(in crate::nested_cargo::preparation) fn matching_stamp_within(
 ///
 /// Tests use the closure to replace the resolved target before the read, so a
 /// target that was checked as a directory cannot instead be read as a file.
-#[cfg(all(test, unix))]
+#[cfg(test)]
 pub(in crate::nested_cargo::preparation) fn matching_stamp_within_after_resolve(
     directory: &Dir,
     name: &OsStr,
@@ -207,10 +207,10 @@ fn read_outward_stamp(
 /// handle and a replacement file cannot be read as the target. A directory
 /// named with a trailing separator, or a non-directory, is opened below its
 /// parent as `std::fs::read_to_string` opened it: a readable directory fails
-/// the open with `EISDIR`, an unreadable or non-searchable one with `EACCES`.
-/// A named entry the spelling required to be a directory is opened with a
-/// trailing separator, so a regular file that replaced it is refused with
-/// `ENOTDIR` rather than read as the stamp.
+/// the open with `EISDIR` (including one whose mode denies search), and an
+/// unreadable one with `EACCES`. A named entry the spelling required to be a
+/// directory is opened with a trailing separator, so a regular file that
+/// replaced it is refused with `ENOTDIR` rather than read as the stamp.
 fn read_link_target(
     directory: &Dir,
     target: &Path,
