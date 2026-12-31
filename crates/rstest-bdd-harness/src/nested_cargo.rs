@@ -18,7 +18,10 @@
 //! `cargo` via a `PATH` lookup. Execution is bounded in the `bounded`
 //! submodule: both output pipes are drained concurrently, a caller can cap
 //! retained output while the reader drains, the child is killed on timeout, and
-//! the error carries the command context plus the captured output.
+//! the error carries the command context plus the captured output. The detailed
+//! [`run_bounded_capture`] entry point reports per-stream retention, discard,
+//! and terminal reason; [`StreamCapture::complete_bytes`] is the predicate a
+//! parser must consult before treating a prefix as the whole stream.
 //!
 //! Cold fixture builds are moved out of timed test bodies by the `preparation`
 //! submodule, which stamps prepared artefact directories and fails fast under
@@ -30,16 +33,20 @@ use std::{
 };
 
 mod bounded;
-mod drain;
+mod capture;
+mod collector;
 mod environment;
+mod pipe_capture;
 mod preparation;
 mod profile;
 
 pub use bounded::{
     run_bounded,
+    run_bounded_capture,
     run_bounded_with_timeout,
     run_bounded_with_timeout_and_output_limit,
 };
+pub use capture::{ChildOutcome, CollectionTerminal, ProcessCapture, StreamCapture};
 pub use environment::{
     NestedCargoEnv,
     absolute_target_directory,

@@ -5,12 +5,11 @@
 //! [`macrotest_support`](super) because the two do not depend on each other:
 //! these read a checked-in file, while those build and locate a tree.
 
-use std::{
-    fs,
-    io,
-    path::Path,
-    process::{Command, ExitStatus},
-};
+use std::{fs, io, path::Path, process::ExitStatus};
+
+mod expand_probe;
+
+use expand_probe::expand_probe_status;
 
 /// What the refresh route's two settings say, as a pure decision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -133,29 +132,6 @@ fn opt_in_requested() -> bool { std::env::var_os(OPT_IN_KEY).is_some() }
 /// Whether *value* names offline mode, for any configuration value.
 fn offline_mode_holds_for(value: Option<&str>) -> bool { matches!(value, Some("true" | "1")) }
 
-/// The exit status of the `cargo expand --version` availability probe.
-///
-/// # Errors
-///
-/// Returns the spawn error when the probe cannot be started; a command that
-/// starts and exits non-zero is still a status.
-fn expand_probe_status() -> io::Result<ExitStatus> {
-    expand_probe_command().output().map(|output| output.status)
-}
-
-/// Build the `cargo expand --version` availability probe.
-///
-/// Offline, because the probe reads only its own version and a test run must
-/// not resolve anything: the macrotest route is opt-in, but a developer who
-/// enables it should still not turn a version check into a registry request.
-fn expand_probe_command() -> Command {
-    let mut command = Command::new("cargo");
-    command
-        .env("CARGO_NET_OFFLINE", "true")
-        .args(["expand", "--version"]);
-    command
-}
-
 /// Reads a snapshot file at `path`, panicking with file context on failure.
 fn read_snapshot(path: &Path) -> String {
     match fs::read_to_string(path) {
@@ -197,44 +173,6 @@ pub fn assert_snapshot_omits(path: &Path, needle: &str) {
         "expected {} to omit {needle:?}",
         path.display(),
     );
-}
-
-#[cfg(test)]
-mod tests {
-    //! Argument and environment assertions for the expand probe.
-
-    use std::{ffi::OsStr, process::Command};
-
-    use super::expand_probe_command;
-
-    #[test]
-    fn the_expand_probe_runs_cargo_expand_version_offline() {
-        let command: Command = expand_probe_command();
-        let arguments = command
-            .get_args()
-            .map(|argument| argument.to_string_lossy().into_owned())
-            .collect::<Vec<_>>();
-        let offline = command
-            .get_envs()
-            .find(|(key, _)| *key == OsStr::new("CARGO_NET_OFFLINE"))
-            .and_then(|(_, value)| value);
-
-        assert_eq!(
-            command.get_program(),
-            OsStr::new("cargo"),
-            "the probe must run `cargo`, not another executable"
-        );
-        assert_eq!(
-            arguments,
-            ["expand", "--version"],
-            "the probe must ask only for the subcommand's version"
-        );
-        assert_eq!(
-            offline,
-            Some(OsStr::new("true")),
-            "the `cargo expand --version` probe must run offline"
-        );
-    }
 }
 
 #[cfg(test)]

@@ -288,7 +288,7 @@ fn run_generated_test(
     name: &str,
     source: &str,
     timeout: Duration,
-) -> Result<std::process::Output, Box<dyn std::error::Error>> {
+) -> Result<nested_cargo::ProcessCapture, Box<dyn std::error::Error>> {
     // Create and remove the generated source through a capability on the
     // prepared crate's directory, so this test writes only inside the tree
     // `trybuild` owns. The relative source path is a UTF-8 value.
@@ -318,7 +318,7 @@ fn run_generated_test(
         // `check --test` type-checks the generated `#[test]` bodies without
         // building the package's compile-fail fixture bins.
         .args(["check", "--offline", "--locked", "--test", name]);
-    let result = nested_cargo::run_bounded_with_timeout(&mut command, timeout);
+    let result = nested_cargo::run_bounded_capture(&mut command, timeout, usize::MAX);
     let cleanup = crate_dir.remove_file(&source_path);
     match result {
         Ok(output) => {
@@ -351,10 +351,11 @@ fn compile_generated_test_mode(
         TEST_MODE_POSITIVE,
         timeout,
     )?;
-    let positive_stderr = String::from_utf8_lossy(&positive.stderr);
-    if !positive.status.success() {
+    let positive_stderr = String::from_utf8_lossy(positive.stderr().bytes());
+    if !positive.child().succeeded() {
         return Err(std::io::Error::other(format!(
-            "the positive harness scenarios must compile in test mode: {positive_stderr}"
+            "the positive harness scenarios must compile in test mode ({}): {positive_stderr}",
+            positive.stderr().terminal_description(),
         ))
         .into());
     }
@@ -365,8 +366,8 @@ fn compile_generated_test_mode(
         TEST_MODE_AWAIT_REJECTED,
         timeout,
     )?;
-    let negative_stderr = String::from_utf8_lossy(&negative.stderr);
-    if negative.status.success() {
+    let negative_stderr = String::from_utf8_lossy(negative.stderr().bytes());
+    if negative.child().succeeded() {
         return Err(std::io::Error::other(format!(
             "a synchronous harness body must reject `.await` in test mode: {negative_stderr}"
         ))

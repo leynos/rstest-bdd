@@ -5,7 +5,7 @@
 //! background ordering, and selection observable independently, so a dropped
 //! or conflated rule case cannot pass.
 
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use rstest::fixture;
 use rstest_bdd_macros::{given, scenario, scenarios, then, when};
@@ -310,12 +310,17 @@ fn feature_level_skip_is_rejected_under_fail_on_skipped() -> Result<(), Box<dyn 
         .args(["--exact", "feature_level_skip_control", "--nocapture"])
         .env("RSTEST_BDD_SKIP_CONTROL_CHILD", "1")
         .env("RSTEST_BDD_FAIL_ON_SKIPPED", "1");
-    let output = rstest_bdd_harness::nested_cargo::run_bounded(&mut command)?;
+    let capture = rstest_bdd_harness::nested_cargo::run_bounded_capture(
+        &mut command,
+        Duration::from_secs(300),
+        usize::MAX,
+    )?;
     assert!(
-        !output.status.success(),
-        "the feature-level scenario must fail when its skip is forced: status={:?}, stderr={}",
-        output.status,
-        String::from_utf8_lossy(&output.stderr),
+        !capture.child().succeeded(),
+        "the feature-level scenario must fail when its skip is forced: child={}, stderr ({}): {}",
+        capture.child(),
+        capture.stderr().terminal_description(),
+        String::from_utf8_lossy(capture.stderr().bytes()),
     );
     Ok(())
 }

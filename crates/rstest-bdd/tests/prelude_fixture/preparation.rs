@@ -194,18 +194,21 @@ pub(crate) fn prepare() -> io::Result<PreparationSummary> {
 /// Compile one fixture, reporting what it cost.
 fn build_fixture(environment: &NestedCargoEnv, fixture: support::Fixture) -> io::Result<usize> {
     let mut command = support::fixture_command(environment, fixture, &["--no-run"]);
-    let output = nested_cargo::run_bounded_with_timeout(
+    let capture = nested_cargo::run_bounded_capture(
         &mut command,
         nested_cargo::PREPARATION_COMMAND_TIMEOUT,
+        usize::MAX,
     )?;
-    if !output.status.success() {
+    if !capture.child().succeeded() {
         return Err(io::Error::other(format!(
-            "preparing the {fixture} fixture failed:\nstdout:\n{}\nstderr:\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr),
+            "preparing the {fixture} fixture failed:\nstdout ({}):\n{}\nstderr ({}):\n{}",
+            capture.stdout().terminal_description(),
+            String::from_utf8_lossy(capture.stdout().bytes()),
+            capture.stderr().terminal_description(),
+            String::from_utf8_lossy(capture.stderr().bytes()),
         )));
     }
-    Ok(nested_cargo::count_compiling(&output.stderr))
+    Ok(nested_cargo::count_compiling(capture.stderr().bytes()))
 }
 
 /// Gate a timed run on the family having been prepared.

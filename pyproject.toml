@@ -95,6 +95,7 @@ extend-ignore = [
 # Test support beside the tests it serves: assertion failures are its chosen
 # diagnostic channel, as they are in the test modules themselves.
 "scripts/tests/makefile_contract_support.py" = ["assert"]
+"scripts/tests/verus_pipe_capture_contract_support.py" = ["assert"]
 "tests/workflow_contracts/*_test.py" = [
     "assert",
     "too-many-arguments",

@@ -105,19 +105,22 @@ pub(crate) fn ui_clippy_command(bin: &str) -> io::Result<Command> {
 /// runner bound at all.
 pub(super) fn prepare_ui_clippy() -> io::Result<nested_cargo::PreparationSummary> {
     let mut command = ui_clippy_command(UI_CLIPPY_PROBE)?;
-    let output = nested_cargo::run_bounded_with_timeout(
+    let capture = nested_cargo::run_bounded_capture(
         &mut command,
         nested_cargo::PREPARATION_COMMAND_TIMEOUT,
+        usize::MAX,
     )?;
-    if !output.status.success() {
+    if !capture.child().succeeded() {
         return Err(io::Error::other(format!(
-            "preparing the UI-lint fixture failed:\nstdout:\n{}\nstderr:\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr),
+            "preparing the UI-lint fixture failed:\nstdout ({}):\n{}\nstderr ({}):\n{}",
+            capture.stdout().terminal_description(),
+            String::from_utf8_lossy(capture.stdout().bytes()),
+            capture.stderr().terminal_description(),
+            String::from_utf8_lossy(capture.stderr().bytes()),
         )));
     }
     Ok(nested_cargo::PreparationSummary {
-        compiled_units: count_checked_units(&output.stderr),
+        compiled_units: count_checked_units(capture.stderr().bytes()),
     })
 }
 

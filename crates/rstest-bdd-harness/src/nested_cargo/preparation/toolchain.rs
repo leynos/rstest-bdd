@@ -226,17 +226,21 @@ fn probe(
     // runner report its own timeout instead of naming the probe. `-vV` is a
     // few milliseconds' work on any healthy host, so the bound is generous
     // against real work and still far below the runner's.
-    let output = super::super::run_bounded_with_timeout(&mut command, bound).map_err(|error| {
-        io::Error::new(
-            error.kind(),
-            format!(
-                "cannot run `{} -vV` at {}: {error}",
-                probe.label,
-                probe.executable.display()
-            ),
-        )
-    })?;
-    let stdout = String::from_utf8(output.stdout).map_err(|error| {
+    let capture =
+        super::super::run_bounded_capture(&mut command, bound, usize::MAX).map_err(|error| {
+            io::Error::new(
+                error.kind(),
+                format!(
+                    "cannot run `{} -vV` at {}: {error}",
+                    probe.label,
+                    probe.executable.display()
+                ),
+            )
+        })?;
+    let Some(stdout) = capture.stdout().complete_bytes() else {
+        return Err(probe_incomplete_error(probe, &capture));
+    };
+    let stdout = String::from_utf8(stdout.to_vec()).map_err(|error| {
         io::Error::new(
             io::ErrorKind::InvalidData,
             format!(
@@ -246,7 +250,32 @@ fn probe(
             ),
         )
     })?;
-    identity_from(probe.label, output.status.success(), &stdout)
+    identity_from(probe.label, capture.child().succeeded(), &stdout)
+}
+
+/// Build the error for a probe whose stdout did not end in a timely EOF.
+///
+/// Retained bytes are kept for diagnosis, but only completeness permits
+/// parsing them as the whole version report.
+fn probe_incomplete_error(probe: &Probe<'_>, capture: &super::super::ProcessCapture) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!(
+            concat!(
+                "`{} -vV` at {} did not produce a complete stdout ({}; ",
+                "{} bytes retained; excess discarded: {}); ",
+                "stdout supplied: {}; stderr ({}): {}"
+            ),
+            probe.label,
+            probe.executable.display(),
+            capture.stdout().terminal_description(),
+            capture.stdout().bytes().len(),
+            capture.stdout().discarded_excess(),
+            String::from_utf8_lossy(capture.stdout().bytes()),
+            capture.stderr().terminal_description(),
+            String::from_utf8_lossy(capture.stderr().bytes()),
+        ),
+    )
 }
 
 /// The directory a `-vV` probe runs in.

@@ -21,15 +21,19 @@ on:
       - "crates/rstest-bdd-patterns/src/docstring/kernel.rs"
       - "crates/rstest-bdd-patterns/src/source/kernel.rs"
       - "crates/rstest-bdd-patterns/src/source/kernel_tests.rs"
+      - "crates/rstest-bdd-harness/src/nested_cargo/pipe_capture.rs"
       - "tools/verus/**"
       - "tools/rust-prover-tools/**"
       - "scripts/check_docstring_kernel_bridge.py"
       - "scripts/check_source_admission_bridge.py"
       - "scripts/check_verus_kernel_bridge.py"
+      - "scripts/check_verus_pipe_capture_bridge.py"
+      - "scripts/tests/test_check_verus_kernel_bridge.py"
       - "scripts/tests/test_check_docstring_kernel_bridge.py"
       - "scripts/tests/test_check_source_admission_bridge.py"
-      - "scripts/tests/test_check_verus_kernel_bridge.py"
+      - "scripts/tests/test_check_verus_pipe_capture_bridge.py"
       - "scripts/tests/test_verus_makefile_contract.py"
+      - "scripts/tests/test_verus_pipe_capture_makefile_contract.py"
       - "Makefile"
       - ".github/workflows/proofs.yml"
   pull_request:
@@ -39,15 +43,19 @@ on:
       - "crates/rstest-bdd-patterns/src/docstring/kernel.rs"
       - "crates/rstest-bdd-patterns/src/source/kernel.rs"
       - "crates/rstest-bdd-patterns/src/source/kernel_tests.rs"
+      - "crates/rstest-bdd-harness/src/nested_cargo/pipe_capture.rs"
       - "tools/verus/**"
       - "tools/rust-prover-tools/**"
       - "scripts/check_docstring_kernel_bridge.py"
       - "scripts/check_source_admission_bridge.py"
       - "scripts/check_verus_kernel_bridge.py"
+      - "scripts/check_verus_pipe_capture_bridge.py"
+      - "scripts/tests/test_check_verus_kernel_bridge.py"
       - "scripts/tests/test_check_docstring_kernel_bridge.py"
       - "scripts/tests/test_check_source_admission_bridge.py"
-      - "scripts/tests/test_check_verus_kernel_bridge.py"
+      - "scripts/tests/test_check_verus_pipe_capture_bridge.py"
       - "scripts/tests/test_verus_makefile_contract.py"
+      - "scripts/tests/test_verus_pipe_capture_makefile_contract.py"
       - "Makefile"
       - ".github/workflows/proofs.yml"
 
@@ -95,6 +103,15 @@ jobs:
       - name: Audit the proof tree for trusted items
         run: make verus-trust-audit 2>&1 | tee verus-trust-audit-transcript.log
         shell: bash
+      - name: Run the pipe-capture Verus proof
+        run: make verus-pipe-capture 2>&1 | tee verus-pipe-capture-transcript.log
+        shell: bash
+      - name: Reject every pipe-capture negative control
+        run: make verus-pipe-capture-negative 2>&1 | tee verus-pipe-capture-negative-transcript.log
+        shell: bash
+      - name: Audit the pipe-capture proof tree
+        run: make verus-pipe-capture-trust-audit 2>&1 | tee verus-pipe-capture-trust-audit-transcript.log
+        shell: bash
       - name: Upload the proof transcripts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -104,6 +121,9 @@ jobs:
             verus-transcript.log
             verus-negative-transcript.log
             verus-trust-audit-transcript.log
+            verus-pipe-capture-transcript.log
+            verus-pipe-capture-negative-transcript.log
+            verus-pipe-capture-trust-audit-transcript.log
           if-no-files-found: warn
           retention-days: 30
 

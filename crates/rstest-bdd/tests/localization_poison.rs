@@ -7,10 +7,7 @@
 //! implementation constant, and proves that a thread-local override still wins
 //! while the global lock is poisoned.
 
-use std::{
-    env,
-    process::{Command, Output},
-};
+use std::{env, process::Command, time::Duration};
 
 use rstest_bdd::{
     ExecutionError,
@@ -28,8 +25,11 @@ use rstest_bdd::{
     },
     runner::{ScenarioFailure, ScenarioPlanBuilder, ScenarioScope, run_scenario},
 };
-use rstest_bdd_harness::nested_cargo::run_bounded;
+use rstest_bdd_harness::nested_cargo::{ProcessCapture, run_bounded_capture};
 use unic_langid::langid;
+
+/// Wall-clock bound for the isolated child run.
+const CHILD_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Environment marker that selects the isolated child scenario.
 const CHILD_MARKER: &str = "RSTEST_BDD_LOCALIZATION_POISON_CHILD";
@@ -72,7 +72,7 @@ fn line_reports(line: &str, expected: &str) -> bool {
 }
 
 /// Start a child of this test binary that runs only `qualified_test`.
-fn spawn_child(qualified_test: &str) -> Output {
+fn spawn_child(qualified_test: &str) -> ProcessCapture {
     let Ok(executable) = env::current_exe() else {
         panic!("the test executable path should resolve");
     };
@@ -81,10 +81,9 @@ fn spawn_child(qualified_test: &str) -> Output {
         .args(["--exact", libtest_name(qualified_test), "--nocapture"])
         .env(CHILD_MARKER, "1")
         .env_remove("RUST_BACKTRACE");
-    let Ok(output) = run_bounded(&mut child) else {
-        panic!("the isolated localization child should complete within its bound");
-    };
-    output
+    run_bounded_capture(&mut child, CHILD_TIMEOUT, usize::MAX).unwrap_or_else(|error| {
+        panic!("the isolated localization child should complete within its bound: {error}")
+    })
 }
 
 /// Render a fallible localization result as a stable report token.
@@ -196,12 +195,19 @@ fn poisoned_global_loader_reports_and_falls_back() {
         run_poison_scenario();
         return;
     }
-    let output = spawn_child(qualified);
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    let capture = spawn_child(qualified);
+    let Some(stdout_bytes) = capture.stdout().complete_bytes() else {
+        panic!(
+            "isolated poison stdout was incomplete ({}); {}",
+            capture.stdout().terminal_description(),
+            child_output(&capture),
+        );
+    };
+    let stdout = String::from_utf8_lossy(stdout_bytes);
     assert!(
-        output.status.success(),
-        "the isolated poison scenario must pass; stdout:\n{stdout}\nstderr:\n{}",
-        String::from_utf8_lossy(&output.stderr),
+        capture.child().succeeded(),
+        "the isolated poison scenario must pass; {}",
+        child_output(&capture),
     );
     for expected in EXPECTED_REPORT {
         assert!(
@@ -209,6 +215,17 @@ fn poisoned_global_loader_reports_and_falls_back() {
             "the child report must contain {expected:?} as a complete token; got:\n{stdout}",
         );
     }
+}
+
+/// Combined stdout and stderr, with completeness labels for diagnostics.
+fn child_output(capture: &ProcessCapture) -> String {
+    format!(
+        "stdout ({}):\n{}\nstderr ({}):\n{}",
+        capture.stdout().terminal_description(),
+        String::from_utf8_lossy(capture.stdout().bytes()),
+        capture.stderr().terminal_description(),
+        String::from_utf8_lossy(capture.stderr().bytes()),
+    )
 }
 
 /// The boundary rule accepts an exact line and a libtest-prefixed line, and

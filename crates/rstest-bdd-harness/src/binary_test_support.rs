@@ -6,16 +6,15 @@
 
 use std::{
     env,
-    fmt,
     path::{Path, PathBuf},
-    process::{Command, ExitStatus, Output},
+    process::{Command, Output},
 };
 
 use thiserror::Error;
 
 mod cargo_commands;
 
-use cargo_commands::{build_command, metadata_command};
+use cargo_commands::{build_binary_capture, metadata_command};
 
 /// The name of a workspace binary as passed to `cargo build --bin`.
 ///
@@ -42,30 +41,9 @@ impl std::fmt::Display for BinaryName<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(self.0) }
 }
 
-/// Captured output from `cargo build --bin` when it exits unsuccessfully.
-#[derive(Debug)]
-pub struct BuildFailureCapture {
-    /// Exit status reported by `cargo build --bin`.
-    pub status: ExitStatus,
-    /// Bytes captured from the command's standard output.
-    pub stdout: Vec<u8>,
-    /// Bytes captured from the command's standard error.
-    pub stderr: Vec<u8>,
-}
+mod failure_capture;
 
-impl fmt::Display for BuildFailureCapture {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let stdout = String::from_utf8_lossy(&self.stdout);
-        let stderr = String::from_utf8_lossy(&self.stderr);
-        write!(
-            f,
-            "`cargo build --bin` failed with status {}\nstdout:\n{stdout}\nstderr:\n{stderr}",
-            self.status,
-        )
-    }
-}
-
-impl std::error::Error for BuildFailureCapture {}
+pub use failure_capture::BuildFailureCapture;
 
 /// Failure modes for [`locate_or_build_binary`].
 #[derive(Debug, Error)]
@@ -281,14 +259,22 @@ pub fn locate_or_build_binary(
     let target_dir = target_directory_for_manifest(manifest_path)?;
     let binary = binary_path_in_target_dir(&target_dir, binary_name);
     if !binary.is_file() {
-        let output = build_binary(workspace_root, binary_name)?;
-        if !output.status.success() {
-            return Err(BuildFailureCapture {
-                status: output.status,
-                stdout: output.stdout,
-                stderr: output.stderr,
-            }
-            .into());
+        let capture = build_binary_capture(workspace_root, binary_name)?;
+        let Some(status) = capture.child().exit_status() else {
+            return Err(BinaryLocateError::CargoSpawn(std::io::Error::other(
+                format!("bounded build did not exit normally: {}", capture.child()),
+            )));
+        };
+        if !status.success() {
+            return Err(BuildFailureCapture::from_capture(status, &capture).into());
+        }
+        if capture.stdout().complete_bytes().is_none()
+            || capture.stderr().complete_bytes().is_none()
+        {
+            // One or both streams were cut off; a report labelled with their
+            // terminals is more useful than a successful binary built from a
+            // capture whose diagnostics were not all observed.
+            return Err(BuildFailureCapture::from_capture(status, &capture).into());
         }
     }
     if binary.is_file() {
@@ -320,7 +306,9 @@ pub fn locate_or_build_binary(
 /// assert!(output.status.success() || !output.stderr.is_empty());
 /// ```
 pub fn build_binary(workspace_root: &Path, binary_name: BinaryName<'_>) -> std::io::Result<Output> {
-    build_command(workspace_root, binary_name).output()
+    build_binary_capture(workspace_root, binary_name)?
+        .into_legacy_output()
+        .ok_or_else(|| std::io::Error::other("bounded build did not exit normally"))
 }
 
 #[cfg(test)]

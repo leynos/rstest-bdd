@@ -124,14 +124,33 @@ fn macros_direct_fixture_runs_its_scenario() -> io::Result<()> { run_fixture(MAC
 #[test]
 fn renamed_rstest_fixture_runs_its_scenarios() -> io::Result<()> { run_fixture(RENAMED_RSTEST) }
 
+/// Combined stdout and stderr, with completeness labels for diagnostics.
+fn child_output(capture: &nested_cargo::ProcessCapture) -> String {
+    format!(
+        "stdout ({}):\n{}\nstderr ({}):\n{}",
+        capture.stdout().terminal_description(),
+        String::from_utf8_lossy(capture.stdout().bytes()),
+        capture.stderr().terminal_description(),
+        String::from_utf8_lossy(capture.stderr().bytes()),
+    )
+}
+
 /// Omitting `rstest` fails with the actionable diagnostic, not a bare import.
 #[test]
 fn missing_rstest_fixture_reports_the_actionable_diagnostic() -> io::Result<()> {
     preparation::ensure()?;
     let environment = support::child_environment()?;
     let mut command = support::fixture_command(&environment, MISSING_RSTEST, &["--no-run"]);
-    let output = nested_cargo::run_bounded_with_timeout(&mut command, support::RUN_TIMEOUT)?;
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    let capture =
+        nested_cargo::run_bounded_capture(&mut command, support::RUN_TIMEOUT, usize::MAX)?;
+    let Some(stderr_bytes) = capture.stderr().complete_bytes() else {
+        return Err(io::Error::other(format!(
+            "missing-rstest stderr was incomplete ({}); {}",
+            capture.stderr().terminal_description(),
+            child_output(&capture),
+        )));
+    };
+    let stderr = String::from_utf8_lossy(stderr_bytes);
     // rustc wraps long diagnostics at the terminal width; collapse the
     // continuation whitespace so a phrase assertion cannot depend on where it
     // broke.
@@ -145,7 +164,7 @@ fn missing_rstest_fixture_reports_the_actionable_diagnostic() -> io::Result<()> 
     let expected_fix = format!("`rstest = \"{requirement}\"`");
 
     assert!(
-        !output.status.success(),
+        !capture.child().succeeded(),
         "the missing-rstest fixture must fail to compile:\n{stderr}"
     );
     assert!(
@@ -187,17 +206,32 @@ fn missing_rstest_fixture_compiles_and_runs_a_callable_scenario() -> io::Result<
     let environment = support::child_environment()?;
     let mut command =
         support::fixture_command(&environment, MISSING_RSTEST, &["--test", "callable"]);
-    let output = nested_cargo::run_bounded_with_timeout(&mut command, support::RUN_TIMEOUT)?;
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    let capture =
+        nested_cargo::run_bounded_capture(&mut command, support::RUN_TIMEOUT, usize::MAX)?;
+    let Some(stderr_bytes) = capture.stderr().complete_bytes() else {
+        return Err(io::Error::other(format!(
+            "callable stderr was incomplete ({}); {}",
+            capture.stderr().terminal_description(),
+            child_output(&capture),
+        )));
+    };
+    let Some(stdout_bytes) = capture.stdout().complete_bytes() else {
+        return Err(io::Error::other(format!(
+            "callable stdout was incomplete ({}); {}",
+            capture.stdout().terminal_description(),
+            child_output(&capture),
+        )));
+    };
+    let stderr = String::from_utf8_lossy(stderr_bytes);
     let normalized = stderr.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
         !normalized.contains("rstest-bdd[E003]"),
         "callable emission must not report the missing-`rstest` diagnostic:\n{stderr}"
     );
     assert!(
-        output.status.success(),
+        capture.child().succeeded(),
         "the callable scenario in the missing-rstest fixture must build and run:\nstdout:\n{}\nstderr:\n{stderr}",
-        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(stdout_bytes),
     );
     Ok(())
 }
@@ -292,13 +326,13 @@ fn run_fixture(fixture: Fixture) -> io::Result<()> {
     preparation::ensure()?;
     let environment = support::child_environment()?;
     let mut command = support::fixture_command(&environment, fixture, &[]);
-    let output = nested_cargo::run_bounded_with_timeout(&mut command, support::RUN_TIMEOUT)?;
-    if output.status.success() {
+    let capture =
+        nested_cargo::run_bounded_capture(&mut command, support::RUN_TIMEOUT, usize::MAX)?;
+    if capture.child().succeeded() {
         return Ok(());
     }
     Err(io::Error::other(format!(
-        "the {fixture} fixture failed:\nstdout:\n{}\nstderr:\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr),
+        "the {fixture} fixture failed:\n{}",
+        child_output(&capture),
     )))
 }

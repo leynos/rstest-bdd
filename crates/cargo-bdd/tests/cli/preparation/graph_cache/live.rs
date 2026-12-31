@@ -167,16 +167,37 @@ pub(super) fn metadata_command(
 fn metadata(environment: &nested_cargo::NestedCargoEnv, timeout: Duration) -> Result<String> {
     let fixture = fixture_dir();
     let mut command = metadata_command(environment, &fixture);
-    let output = nested_cargo::run_bounded_with_timeout(&mut command, timeout)
+    let capture = nested_cargo::run_bounded_capture(&mut command, timeout, usize::MAX)
         .wrap_err_with(|| format!("resolving the fixture metadata in {}", fixture.display()))?;
-    if !output.status.success() {
+    let combined = || {
+        format!(
+            "stdout ({}):\n{}\nstderr ({}):\n{}",
+            capture.stdout().terminal_description(),
+            String::from_utf8_lossy(capture.stdout().bytes()),
+            capture.stderr().terminal_description(),
+            String::from_utf8_lossy(capture.stderr().bytes()),
+        )
+    };
+    let Some(status) = capture.child().exit_status() else {
         return Err(eyre::eyre!(
-            "`cargo metadata` failed for the CLI fixture:\nstdout:\n{}\nstderr:\n{}\n{COLD_CACHE_REMEDY}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
+            "`cargo metadata` did not exit for the CLI fixture:\n{}\n{COLD_CACHE_REMEDY}",
+            combined()
+        ));
+    };
+    if !status.success() {
+        return Err(eyre::eyre!(
+            "`cargo metadata` failed for the CLI fixture:\n{}\n{COLD_CACHE_REMEDY}",
+            combined()
         ));
     }
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    let Some(stdout) = capture.stdout().complete_bytes() else {
+        return Err(eyre::eyre!(
+            "`cargo metadata` for the CLI fixture produced incomplete stdout ({}):\n{}\n{COLD_CACHE_REMEDY}",
+            capture.stdout().terminal_description(),
+            combined()
+        ));
+    };
+    let stdout = String::from_utf8_lossy(stdout);
     let json = stdout
         .lines()
         .find(|line| line.starts_with('{'))

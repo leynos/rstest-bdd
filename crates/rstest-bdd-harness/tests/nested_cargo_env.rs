@@ -30,6 +30,9 @@ mod fixtures;
 #[path = "nested_cargo_env/tree_kill.rs"]
 mod tree_kill;
 
+#[path = "nested_cargo_env/capture.rs"]
+mod capture;
+
 use fixtures::{caller_env, cmd_env, scratch_env, vars};
 
 #[test]

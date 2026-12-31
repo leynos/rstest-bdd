@@ -103,20 +103,28 @@ fn build_dep_info_outcome(deadline: Instant) -> DepInfoOutcome {
         ],
         deadline,
     );
-    let (stdout, baseline_error) = match output {
-        Ok(captured) => (captured.stdout, None),
-        Err(err) => (String::new(), Some(err)),
+    let captured = match output {
+        Ok(captured) => captured,
+        Err(err) => {
+            let mut abandoned = outcome::DepInfoOutcome::abandoned(err, String::new());
+            abandoned.child_env_detail = process::describe_env(&env);
+            return abandoned;
+        }
     };
-    if let Some(baseline_error) = baseline_error {
-        let mut abandoned = outcome::DepInfoOutcome::abandoned(baseline_error, stdout);
-        abandoned.child_env_detail = process::describe_env(&env);
-        return abandoned;
-    }
+    let stdout = captured.stdout.clone();
+    let json = match process::parseable_artefact_stdout(&captured) {
+        Ok(json) => json,
+        Err(error) => {
+            let mut abandoned = outcome::DepInfoOutcome::abandoned(error, stdout);
+            abandoned.child_env_detail = process::describe_env(&env);
+            return abandoned;
+        }
+    };
 
     // Cargo's `target/debug/.fingerprint/<pkg>-<hash>/dep-test-<name>` is the
     // *real* rebuild input; rustc's `.d` written next to the binary is a
     // stable proxy for it with the same hash suffix.
-    let Some(executable) = process::locate_test_executable(&stdout).map(PathBuf::from) else {
+    let Some(executable) = process::locate_test_executable(json).map(PathBuf::from) else {
         let error = format!(
             "no `compiler-artifact` with a test-binary `executable` was reported by `cargo test --no-run --message-format=json`; child output:\n{stdout}"
         );
@@ -303,7 +311,7 @@ fn run_cargo(
     let mut cmd = process::cargo_command(env, &fixtures::scratch_fixture_dir());
     cmd.args(args);
     process::run_experiment_bounded(&mut cmd, deadline)
-        .map(process::Captured::from)
+        .map(process::Captured::from_capture)
         .map_err(|err| process::describe_failure(&err))
 }
 
