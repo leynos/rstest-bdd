@@ -316,6 +316,8 @@ proptest! {
 fn a_real_cargo_wrapper_symlink_diagnostic_normalizes_for_the_snapshot() -> std::io::Result<()> {
     use std::{fs, process::Command};
 
+    use rstest_bdd_harness::nested_cargo;
+
     let directory = tempfile::tempdir()?;
     let cache = directory.path().join("cache");
     let crate_root = cache.join("tests/trybuild/rstest-bdd");
@@ -334,14 +336,18 @@ fn a_real_cargo_wrapper_symlink_diagnostic_normalizes_for_the_snapshot() -> std:
         &crate_root,
         lexical_target.join("tests/trybuild/rstest-bdd"),
     )?;
-    let output = Command::new("cargo")
+    let mut command = Command::new("cargo");
+    command
         .env("CARGO_NET_OFFLINE", "true")
         .current_dir(&crate_root)
         .arg("check")
         .arg("--offline")
         .arg("--target-dir")
-        .arg(&lexical_target)
-        .output()?;
+        .arg(&lexical_target);
+    let output = nested_cargo::run_bounded_with_timeout(
+        &mut command,
+        nested_cargo::PREPARATION_COMMAND_TIMEOUT,
+    )?;
     let stderr = String::from_utf8_lossy(&output.stderr);
     let raw = stderr
         .lines()
