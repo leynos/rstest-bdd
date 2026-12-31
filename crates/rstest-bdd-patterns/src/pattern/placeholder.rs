@@ -26,6 +26,7 @@ pub(crate) struct PlaceholderSpec {
 
 /// Builds diagnostics for one placeholder anchored at its opening brace.
 struct PlaceholderDiagnostics {
+    /// Byte offset of the placeholder's opening brace in the pattern.
     start: usize,
 }
 

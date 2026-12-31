@@ -274,16 +274,18 @@ External assumptions: `regex` crate matching and compilation semantics;
   under the get-based reads, where `get(len)` yields `None`/`0` and the loop
   exits at `len` with the same result. The timeouts are the `+= with *=`
   mutants in `scan_name`, `skip_whitespace` and `scan_hint`, each an infinite
-  loop counted as caught by the timeout rule. The follow-up run
-  (`mutants.out.followup`) re-tests the three disjunctions and
-  `scan_name < with <=` against the added table. Mutation evidence for
-  `kernel.rs` and `placeholder.rs` was measured on the pre-refactor source
-  (`99b3a1348`); the later `scan_balanced_body` and `placeholder.rs` refactors
-  are behaviour-preserving, are checked by the bridge statement comparison and
-  Verus proof, and their tests pass. The detached run continues over `lexer.rs`
-  and `placeholder.rs`; the remaining files (`rstest-bdd`, `rstest-bdd-macros`,
-  `rstest-bdd-server`) remain outstanding because each mutant rebuild queues
-  behind the shared compile admission.
+  loop counted as caught by the timeout rule. A fresh follow-up run re-tests
+  the three disjunctions and `scan_name < with <=` against the added table.
+  Mutation evidence for `kernel.rs` and `placeholder.rs` was measured on the
+  pre-refactor source (`99b3a1348`) and archived in
+  `/tmp/mutants-out-1135-partial`; the later `scan_balanced_body` and
+  `placeholder.rs` refactors are behaviour-preserving, are checked by the
+  bridge statement comparison and Verus proof, and their tests pass. The
+  detached run was stopped after it began re-testing the refactored files,
+  because each mutant rebuild queued behind the shared compile admission for
+  several minutes; the remaining files (`lexer.rs`, `placeholder.rs`,
+  `rstest-bdd`, `rstest-bdd-macros`, `rstest-bdd-server`) remain outstanding
+  for a follow-up mutation run.
 - [ ] EP-M7: DOCS AND DELIVERY. Update design/developer/user/testing docs,
   full gates, push, draft PR, CodeRabbit, babysit and merge. Evidence at
   2026-12-31 18:50 on `9986875e4`: the first CodeRabbit review's 18 findings
@@ -303,14 +305,24 @@ External assumptions: `regex` crate matching and compilation semantics;
   `verus_step_pattern_statements.py`, `check_verus_step_pattern_bridge.py`,
   `placeholder.rs`, `pattern_props.rs` and
   `test_check_verus_step_pattern_bridge.py` are now 10.0, and `kernel.rs`'s
-  `scan_balanced_body` no longer trips a critical rule. The compile-pass
-  trybuild fixture `step_pattern_shared_compiler.rs` passed under a filtered
-  `step_macros_compile` run; that run's only failure was the post-trybuild
-  `tracking::assert_trybuild_tracking_registered_in_dep_info` assertion, which
-  requires the unfiltered run. The full unfiltered `step_macros_compile` run,
-  `make lint` (workspace Clippy, rustdoc, Whitaker), `make typecheck`,
-  `make test` and `make public-api` remain to be run once the host compile
-  queue allows; the host was carrying ~300 waiting compiler requests.
+  `scan_balanced_body` no longer trips a critical rule. A second CodeRabbit
+  review raised six further findings, all addressed: `CompiledPattern` doctest
+  assertions carry diagnostic messages; the divergence characterization asserts
+  explicit legacy and shared outcomes per case instead of comparing render
+  formats; `PlaceholderDiagnostics::start` is documented; raw strings with
+  hashes and `br` prefixes, lifetimes versus character literals, and quoted
+  brackets inside `#[doc]` attributes are handled by
+  `verus_step_pattern_masking.py`; and regression tests live in
+  `scripts/tests/test_verus_step_pattern_masking.py` and
+  `scripts/tests/test_verus_step_pattern_bridge_attributes.py`. The
+  compile-pass trybuild fixture `step_pattern_shared_compiler.rs` passed under
+  a filtered `step_macros_compile` run; that run's only failure was the
+  post-trybuild `tracking::assert_trybuild_tracking_registered_in_dep_info`
+  assertion, which requires the unfiltered run. The full unfiltered
+  `step_macros_compile` run, `make lint` (workspace Clippy, rustdoc, Whitaker),
+  `make typecheck`, `make test` and `make public-api` remain to be run once the
+  host compile queue allows; the host was carrying ~300 waiting compiler
+  requests.
 
 ## Surprises & discoveries
 
