@@ -261,13 +261,15 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
   selection to one `--exact` flag followed by both case names (libtest rejects
   a repeated `--exact` before running any test) and taught the judgement to
   accept both nextest `PASS` lines and libtest `... ok` lines. Evidence:
-  `make lint-python`, `make check-fmt`, the 17 judgement tests and
-  `cargo clippy -p rstest-bdd-harness --test variant_admission --all-features
-  -- -D warnings` pass. With the Makefile's `RUSTFLAGS`, the focused
-  preparation compiled both experiments in 277 s, and `make nextest-run` with
-  the expression and plain `cargo test -- --exact <case> <case>` each
-  reported both assertion cases passing. The end-to-end workflow was re-run
-  after these changes.
+  `make lint-python`, `make check-fmt`, the 17 judgement tests and clippy on the
+  `variant_admission` target with all features and `-D warnings` pass. With
+  the Makefile's `RUSTFLAGS`, the focused preparation compiled both experiments
+  in 277 s, and `make nextest-run` with the expression and plain
+  `cargo test -- --exact <case> <case>` each reported both assertion cases
+  passing. The end-to-end workflow was re-run after these changes and passed
+  all eight steps; a first attempt under a deep compile queue hit the driver's
+  1800-second per-step bound during the cold outer build, and the rerun on the
+  same worktree passed.
 
 ## Surprises & discoveries
 
@@ -430,7 +432,9 @@ revision):
   codes into pylint's output; the test passes with `FORCE_COLOR` unset.
 - `cargo test --locked --offline -p rstest-bdd --test nextest_config`:
   16 passed.
-- `make check-variant-admission-workflow`: pass (8/8 steps).
+- `make check-variant-admission-workflow`: pass (8/8 steps) on the
+  implementing revision and again after the review-pass changes (log
+  `/tmp/variant-workflow5.log`).
 - `cargo test ... -p rstest-bdd-harness --test variant_admission` with
   preparation then assertion-only: 11 assertion tests pass in ~0.2 s.
 
@@ -844,8 +848,9 @@ not recorded in `tools/public-api/rstest-bdd-harness.api`, or a stand-in
   their evidence: the build threshold is six, the assertion routes require a
   passing line per case in `ASSERTION_CASES` in either runner's output format,
   the Makefile supplies the effective `RUSTFLAGS`, and the plain Cargo
-  selection uses a single `--exact`. No change to the constraints or
-  tolerances; remaining work is the end-to-end workflow re-run, the full gate
-  run, and merging the pull request.
+  selection uses a single `--exact`. The end-to-end workflow re-run passed all
+  eight steps after those changes. No change to the constraints or tolerances;
+  remaining work is the full gate run, marking the pull request ready, and
+  merging it.
 
 [^issue]: <https://github.com/leynos/rstest-bdd/issues/1129>
