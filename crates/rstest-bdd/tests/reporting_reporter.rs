@@ -20,40 +20,113 @@ use rstest_bdd::{
         junit,
         record as record_scenario,
     },
+    runner::FailureKind,
 };
-use serde_json::Value;
+use serde_json::{Map, Value};
 
-/// Build one record from `(feature, name, line, tags, status)`.
-fn record(
-    feature: &str,
-    name: &str,
+/// Source identity a test passes to [`Entry::record`].
+struct Entry<'a> {
+    /// Feature path recorded as the scenario's document.
+    feature: &'a str,
+    /// Scenario name.
+    name: &'a str,
+    /// Optional scenario line; `None` records an unknown line.
     line: Option<u32>,
-    tags: &[&str],
-    status: ScenarioStatus,
-) -> ScenarioRecord {
-    let mut metadata = ScenarioMetadata::new(
-        feature,
-        name,
-        line.unwrap_or(1),
-        tags.iter()
-            .map(|tag| (*tag).to_owned())
-            .collect::<Vec<String>>(),
-    );
-    if line.is_none() {
-        metadata = metadata.without_line();
-    }
-    ScenarioRecord::from_metadata(metadata, status)
+    /// Tags attached to the scenario.
+    tags: &'a [&'a str],
 }
 
-/// Parse a JSON report and return its scenarios array.
-fn parse_scenarios(json: &str) -> Vec<Value> {
+impl<'a> Entry<'a> {
+    /// Build an entry with no tags.
+    fn new(feature: &'a str, name: &'a str, line: Option<u32>) -> Self {
+        Self {
+            feature,
+            name,
+            line,
+            tags: &[],
+        }
+    }
+
+    /// Attach tags to the entry.
+    fn with_tags(mut self, tags: &'a [&'a str]) -> Self {
+        self.tags = tags;
+        self
+    }
+
+    /// Build one record from this entry and a status.
+    fn record(&self, status: ScenarioStatus) -> ScenarioRecord {
+        let mut metadata = ScenarioMetadata::new(
+            self.feature,
+            self.name,
+            self.line.unwrap_or(1),
+            self.tags
+                .iter()
+                .map(|tag| (*tag).to_owned())
+                .collect::<Vec<String>>(),
+        );
+        if self.line.is_none() {
+            metadata = metadata.without_line();
+        }
+        ScenarioRecord::from_metadata(metadata, status)
+    }
+}
+
+/// Parse a JSON report and return its single scenario object.
+fn single_scenario(json: &str) -> Value {
     let Ok(parsed) = serde_json::from_str::<Value>(json) else {
         panic!("JSON report must parse: {json}");
     };
     let Some(scenarios) = parsed.get("scenarios").and_then(Value::as_array) else {
         panic!("scenarios array must exist: {json}");
     };
-    scenarios.clone()
+    let [scenario] = scenarios.as_slice() else {
+        panic!("expected exactly one scenario; got {scenarios:?}");
+    };
+    scenario.clone()
+}
+
+/// Read a string-valued field of a JSON object.
+fn string_field(object: &Map<String, Value>, key: &str) -> Option<String> {
+    object.get(key).and_then(Value::as_str).map(str::to_owned)
+}
+
+/// Read a numeric field of a JSON object.
+fn number_field(object: &Map<String, Value>, key: &str) -> Option<u64> {
+    object.get(key).and_then(Value::as_u64)
+}
+
+/// Assert a string field of a JSON object.
+fn assert_string(object: &Map<String, Value>, key: &str, expected: &str) {
+    assert_eq!(
+        string_field(object, key).as_deref(),
+        Some(expected),
+        "field {key} must equal {expected:?} in {object:?}",
+    );
+}
+
+/// Assert a numeric field of a JSON object.
+fn assert_number(object: &Map<String, Value>, key: &str, expected: u64) {
+    assert_eq!(
+        number_field(object, key),
+        Some(expected),
+        "field {key} must equal {expected} in {object:?}",
+    );
+}
+
+/// Borrow a JSON value as an object.
+fn as_object(value: &Value) -> &Map<String, Value> {
+    let Some(object) = value.as_object() else {
+        panic!("expected a JSON object; got {value}");
+    };
+    object
+}
+
+/// Return the object-valued `key` member of a JSON object.
+fn object_member<'a>(object: &'a Map<String, Value>, key: &str) -> &'a Map<String, Value> {
+    let Some(member) = object.get(key).and_then(Value::as_object) else {
+        panic!("the {key} object must exist in {object:?}");
+    };
+    member
 }
 
 /// A failed record serializes its kind and terminal coordinates, and omits
@@ -61,67 +134,46 @@ fn parse_scenarios(json: &str) -> Vec<Value> {
 #[test]
 fn json_reports_failure_kind_and_terminal_coordinates() {
     let failed = ScenarioStatus::Failed(
-        FailedScenario::new(rstest_bdd::runner::FailureKind::Assertion)
+        FailedScenario::new(FailureKind::Assertion)
             .with_scenario("notes/cases.toml", Some(4))
             .with_terminal("notes/cases.toml", 9, Some(3)),
     );
-    let record = record("notes/cases.toml", "failed scenario", Some(4), &[], failed);
-    let json = json::to_string(&[record]).expect("JSON serialization must succeed");
-    let scenarios = parse_scenarios(&json);
-    let [scenario] = scenarios.as_slice() else {
-        panic!("expected exactly one scenario; got {scenarios:?}");
-    };
-    assert_eq!(
-        scenario.get("status").and_then(Value::as_str),
-        Some("failed")
-    );
-    assert_eq!(scenario.get("line").and_then(Value::as_u64), Some(4));
-    let failure = scenario
-        .get("failure")
-        .and_then(Value::as_object)
-        .expect("failure object must exist");
-    assert_eq!(
-        failure.get("kind").and_then(Value::as_str),
-        Some("assertion")
-    );
-    assert_eq!(
-        failure.get("terminal_path").and_then(Value::as_str),
-        Some("notes/cases.toml"),
-    );
-    assert_eq!(
-        failure.get("terminal_line").and_then(Value::as_u64),
-        Some(9)
-    );
-    assert_eq!(
-        failure.get("terminal_column").and_then(Value::as_u64),
-        Some(3),
-    );
+    let entry = Entry::new("notes/cases.toml", "failed scenario", Some(4));
+    let json = json::to_string(&[entry.record(failed)]).expect("JSON serialization must succeed");
+    let scenario = single_scenario(&json);
+    let object = as_object(&scenario);
+    assert_string(object, "status", "failed");
+    let failure = object_member(object, "failure");
+    assert_string(failure, "kind", "assertion");
+    assert_string(failure, "terminal_path", "notes/cases.toml");
+    assert_number(failure, "terminal_line", 9);
+    assert_number(failure, "terminal_column", 3);
     assert!(
         scenario.get("skip").is_none(),
-        "a failed record must not carry skip details",
+        "a failed record must not carry skip details: {scenario}",
     );
 }
 
 /// A failed record with no terminal omits its optional failure fields.
 #[test]
 fn json_omits_absent_failure_coordinates() {
-    let failed =
-        ScenarioStatus::Failed(FailedScenario::new(rstest_bdd::runner::FailureKind::Other));
-    let record = record("notes/cases.toml", "empty plan", None, &[], failed);
-    let json = json::to_string(&[record]).expect("JSON serialization must succeed");
-    let scenarios = parse_scenarios(&json);
-    let [scenario] = scenarios.as_slice() else {
-        panic!("expected exactly one scenario; got {scenarios:?}");
-    };
-    assert_eq!(scenario.get("line"), Some(&Value::Null));
-    let failure = scenario
-        .get("failure")
-        .and_then(Value::as_object)
-        .expect("failure object must exist");
-    assert_eq!(failure.get("kind").and_then(Value::as_str), Some("other"));
-    assert!(failure.get("terminal_path").is_none());
-    assert!(failure.get("terminal_line").is_none());
-    assert!(failure.get("terminal_column").is_none());
+    let failed = ScenarioStatus::Failed(FailedScenario::new(FailureKind::Other));
+    let entry = Entry::new("notes/cases.toml", "empty plan", None);
+    let json = json::to_string(&[entry.record(failed)]).expect("JSON serialization must succeed");
+    let scenario = single_scenario(&json);
+    assert_eq!(
+        scenario.get("line"),
+        Some(&Value::Null),
+        "an unknown line must serialize as null: {scenario}",
+    );
+    let failure = object_member(as_object(&scenario), "failure");
+    assert_string(failure, "kind", "other");
+    for key in ["terminal_path", "terminal_line", "terminal_column"] {
+        assert!(
+            failure.get(key).is_none(),
+            "optional field {key} must be omitted when absent: {failure:?}",
+        );
+    }
 }
 
 /// A skipped record carries its terminal path, line, and column.
@@ -134,40 +186,24 @@ fn json_reports_skip_terminal_coordinates() {
             Some(7),
         ),
     );
-    let record = record(
-        "spec/cases.toml",
-        "pending",
-        Some(10),
-        &["@allow_skipped"],
-        skipped,
-    );
-    let json = json::to_string(&[record]).expect("JSON serialization must succeed");
-    let scenarios = parse_scenarios(&json);
-    let [scenario] = scenarios.as_slice() else {
-        panic!("expected exactly one scenario; got {scenarios:?}");
-    };
-    let skip = scenario
-        .get("skip")
-        .and_then(Value::as_object)
-        .expect("skip object must exist");
-    assert_eq!(
-        skip.get("message").and_then(Value::as_str),
-        Some("maintenance")
-    );
+    let entry = Entry::new("spec/cases.toml", "pending", Some(10)).with_tags(&["@allow_skipped"]);
+    let json = json::to_string(&[entry.record(skipped)]).expect("JSON serialization must succeed");
+    let scenario = single_scenario(&json);
+    let skip = object_member(as_object(&scenario), "skip");
+    assert_string(skip, "message", "maintenance");
     assert_eq!(
         skip.get("allow_skipped").and_then(Value::as_bool),
-        Some(true)
+        Some(true),
+        "the plan's own skip permission must be recorded: {skip:?}",
     );
     assert_eq!(
         skip.get("forced_failure").and_then(Value::as_bool),
-        Some(false)
+        Some(false),
+        "a permitted skip must not be forced: {skip:?}",
     );
-    assert_eq!(
-        skip.get("terminal_path").and_then(Value::as_str),
-        Some("spec/cases.toml"),
-    );
-    assert_eq!(skip.get("terminal_line").and_then(Value::as_u64), Some(12));
-    assert_eq!(skip.get("terminal_column").and_then(Value::as_u64), Some(7));
+    assert_string(skip, "terminal_path", "spec/cases.toml");
+    assert_number(skip, "terminal_line", 12);
+    assert_number(skip, "terminal_column", 7);
 }
 
 /// `JUnit` counts follow the documented table for every status shape.
@@ -184,14 +220,13 @@ fn junit_counts_follow_the_documented_table() {
             (1, 1, 1),
         ),
         (
-            ScenarioStatus::Failed(FailedScenario::new(
-                rstest_bdd::runner::FailureKind::Assertion,
-            )),
+            ScenarioStatus::Failed(FailedScenario::new(FailureKind::Assertion)),
             (1, 0, 1),
         ),
     ];
     for (status, expected) in cases {
-        let record = record("f.feature", "s", Some(1), &[], status);
+        let entry = Entry::new("f.feature", "s", Some(1));
+        let record = entry.record(status);
         assert_eq!(
             junit::counts(&record),
             expected,
@@ -200,29 +235,45 @@ fn junit_counts_follow_the_documented_table() {
     }
 }
 
+/// Render one record to a `JUnit` document.
+fn render_junit(entry: &Entry<'_>, status: ScenarioStatus) -> String {
+    let mut output = String::new();
+    junit::write(&mut output, &[entry.record(status)]).expect("JUnit rendering must succeed");
+    output
+}
+
+/// Assert the rendered output contains a fragment.
+fn assert_contains(output: &str, fragment: &str, what: &str) {
+    assert!(
+        output.contains(fragment),
+        "{what} must appear in the document; expected {fragment:?}; got: {output}",
+    );
+}
+
 /// A failed record renders a `<failure type="kind">` element with escaped text.
 #[test]
 fn junit_renders_failed_testcase_with_escaped_location() {
     let failed = ScenarioStatus::Failed(
-        FailedScenario::new(rstest_bdd::runner::FailureKind::Panic)
+        FailedScenario::new(FailureKind::Panic)
             .with_scenario("features/a&b.feature", Some(2))
             .with_terminal("features/a&b.feature", 8, Some(2)),
     );
-    let record = record("features/a&b.feature", "name <x>", Some(2), &[], failed);
-    let mut output = String::new();
-    junit::write(&mut output, &[record]).expect("JUnit rendering must succeed");
-    assert!(
-        output.contains("<failure type=\"panic\">features/a&amp;b.feature:8:2</failure>"),
-        "failure element must carry the escaped location; got: {output}",
+    let entry = Entry::new("features/a&b.feature", "name <x>", Some(2));
+    let output = render_junit(&entry, failed);
+    assert_contains(
+        &output,
+        "<failure type=\"panic\">features/a&amp;b.feature:8:2</failure>",
+        "the failure element's escaped location",
     );
-    assert!(
-        output.contains("tests=\"1\" failures=\"1\" skipped=\"0\""),
-        "suite summary must count the failure; got: {output}",
+    assert_contains(
+        &output,
+        "tests=\"1\" failures=\"1\" skipped=\"0\"",
+        "the suite summary for a failure",
     );
-    assert!(
-        output
-            .contains("<testcase name=\"name &lt;x&gt;\" classname=\"features/a&amp;b.feature\">"),
-        "testcase attributes must be escaped; got: {output}",
+    assert_contains(
+        &output,
+        "<testcase name=\"name &lt;x&gt;\" classname=\"features/a&amp;b.feature\">",
+        "the escaped testcase attributes",
     );
 }
 
@@ -235,20 +286,22 @@ fn junit_renders_forced_failure_skip_with_both_counts() {
         false,
         true,
     ));
-    let record = record("f.feature", "s", Some(1), &[], skipped);
-    let mut output = String::new();
-    junit::write(&mut output, &[record]).expect("JUnit rendering must succeed");
-    assert!(
-        output.contains("<skipped message=\"blocked &lt;now&gt;\" />"),
-        "skip message must be escaped; got: {output}",
+    let entry = Entry::new("f.feature", "s", Some(1));
+    let output = render_junit(&entry, skipped);
+    assert_contains(
+        &output,
+        "<skipped message=\"blocked &lt;now&gt;\" />",
+        "the escaped skip message",
     );
-    assert!(
-        output.contains("<failure type=\"fail_on_skipped\">"),
-        "forced skip must render its failure element; got: {output}",
+    assert_contains(
+        &output,
+        "<failure type=\"fail_on_skipped\">",
+        "the forced skip's failure element",
     );
-    assert!(
-        output.contains("tests=\"1\" failures=\"1\" skipped=\"1\""),
-        "forced skip must contribute to all three totals; got: {output}",
+    assert_contains(
+        &output,
+        "tests=\"1\" failures=\"1\" skipped=\"1\"",
+        "the suite summary for a forced skip",
     );
 }
 
@@ -260,11 +313,12 @@ fn junit_renders_forced_failure_skip_with_both_counts() {
 fn registry_dump_reports_failure_fields_and_nullable_line() {
     let _ = reporting::drain();
     let failed = ScenarioStatus::Failed(
-        FailedScenario::new(rstest_bdd::runner::FailureKind::Assertion)
+        FailedScenario::new(FailureKind::Assertion)
             .with_scenario("notes/cases.toml", Some(5))
             .with_terminal("notes/cases.toml", 9, Some(4)),
     );
-    record_scenario(record("notes/cases.toml", "dump failed", None, &[], failed));
+    let entry = Entry::new("notes/cases.toml", "dump failed", None);
+    record_scenario(entry.record(failed));
     let dump = dump_registry().expect("registry dump must serialize");
     let _ = reporting::drain();
     let parsed: Value = serde_json::from_str(&dump).expect("registry dump must parse");
@@ -276,19 +330,17 @@ fn registry_dump_reports_failure_fields_and_nullable_line() {
         .iter()
         .find(|entry| entry.get("scenario_name") == Some(&Value::String("dump failed".into())))
         .expect("the failed scenario must be dumped");
-    assert_eq!(dumped.get("status").and_then(Value::as_str), Some("failed"));
-    assert_eq!(dumped.get("line"), Some(&Value::Null));
+    let Some(object) = dumped.as_object() else {
+        panic!("a dumped scenario must be a JSON object: {dumped}");
+    };
+    assert_string(object, "status", "failed");
     assert_eq!(
-        dumped.get("failure_kind").and_then(Value::as_str),
-        Some("assertion"),
+        object.get("line"),
+        Some(&Value::Null),
+        "an unknown scenario line must dump as null: {object:?}",
     );
-    assert_eq!(
-        dumped.get("terminal_path").and_then(Value::as_str),
-        Some("notes/cases.toml"),
-    );
-    assert_eq!(dumped.get("terminal_line").and_then(Value::as_u64), Some(9));
-    assert_eq!(
-        dumped.get("terminal_column").and_then(Value::as_u64),
-        Some(4),
-    );
+    assert_string(object, "failure_kind", "assertion");
+    assert_string(object, "terminal_path", "notes/cases.toml");
+    assert_number(object, "terminal_line", 9);
+    assert_number(object, "terminal_column", 4);
 }
