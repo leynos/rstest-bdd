@@ -243,6 +243,43 @@ fn scoped_validation_reports_equal_candidates_without_precedence() {
 
 #[test]
 #[serial]
+fn scoped_validation_prefers_exact_then_scored_regex() -> Result<(), String> {
+    clear_registry();
+    let exact = syn::LitStr::new("the domain is empty", proc_macro2::Span::call_site());
+    let specific = syn::LitStr::new("the domain is {what}", proc_macro2::Span::call_site());
+    register_step_in_library(StepKeyword::Given, &specific, "accounts");
+    register_step_in_library(StepKeyword::Given, &exact, "filesystem");
+    let steps = [create_test_step(StepKeyword::Given, "the domain is empty")];
+    let libraries = vec![Box::<str>::from("filesystem"), Box::<str>::from("accounts")];
+    validate_steps_exist_in_scope(&steps, &libraries, true)
+        .map_err(|error| format!("exact definition must beat a regex match: {error}"))?;
+    let regex_text = [create_test_step(StepKeyword::Given, "the domain is busy")];
+    validate_steps_exist_in_scope(&regex_text, &libraries, true)
+        .map_err(|error| format!("specific regex must win when no exact exists: {error}"))
+}
+
+#[test]
+#[serial]
+fn scoped_validation_unknown_library_defers_strict_validation() -> Result<(), String> {
+    clear_registry();
+    let pattern = syn::LitStr::new("the domain is empty", proc_macro2::Span::call_site());
+    register_step_in_library(StepKeyword::Given, &pattern, "accounts");
+    let steps = [create_test_step(
+        StepKeyword::Given,
+        "a step only an external library defines",
+    )];
+    let libraries = vec![
+        Box::<str>::from("accounts"),
+        Box::<str>::from("external::shared"),
+    ];
+    validate_steps_exist_in_scope(&steps, &libraries, true)
+        .map_err(|error| format!("unknown library must defer the whole check: {error}"))?;
+    validate_steps_exist_in_scope(&steps, &libraries, false)
+        .map_err(|error| format!("non-strict mode must also defer: {error}"))
+}
+
+#[test]
+#[serial]
 fn scoped_validation_treats_repeated_library_as_one_vocabulary() -> Result<(), String> {
     clear_registry();
     let pattern = syn::LitStr::new("the domain is empty", proc_macro2::Span::call_site());
