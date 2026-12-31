@@ -157,7 +157,12 @@ def _cli_graph_failure(
     run: CliRun, graph: CargoGraph, evidence: Evidence, spec: RunSpec
 ) -> RunResult | None:
     """Return the CLI graph failure, or ``None`` when the graph is valid."""
-    problems = _member_source_problems(graph, run.archives, run.context.repository)
+    problems = _member_source_problems(
+        graph,
+        run.archives,
+        run.context.repository,
+        expect_candidate=run.context.case.source == "candidate",
+    )
     missing = [
         name for name in CLI_REQUIRED if not graph.active_paths(name, graph.root)
     ]
@@ -185,12 +190,15 @@ def _member_source_problems(
     graph: CargoGraph,
     archives: cabc.Mapping[str, ArchiveRecord],
     repository: str,
+    *,
+    expect_candidate: bool = True,
 ) -> list[str]:
     """Check first-party sources, allowing the member CLI package itself.
 
     The unpacked ``cargo-bdd`` package is the workspace member rather than a
     patched dependency, so its source is a local path; every other
-    first-party package must come from the candidate repository.
+    first-party package must come from the candidate repository (or from
+    crates.io when *expect_candidate* is false).
 
     Returns
     -------
@@ -218,7 +226,7 @@ def _member_source_problems(
                 ),
                 subset,
                 repository,
-                expect_candidate=True,
+                expect_candidate=expect_candidate,
             )
         )
     return problems
