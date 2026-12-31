@@ -10,6 +10,9 @@ use proptest::prelude::*;
 
 use super::admission::{Admission, AdmissionLimits, DumpCost};
 
+/// Whether an oracle total fits within its inclusive cap.
+fn fits(total: Option<usize>, cap: usize) -> bool { total.is_some_and(|value| value <= cap) }
+
 /// An independent oracle for admission, computed in `u128` so it never
 /// overflows for `usize` inputs.
 fn oracle_admits(totals: [usize; 4], cost: DumpCost, limits: AdmissionLimits) -> bool {
@@ -21,7 +24,6 @@ fn oracle_admits(totals: [usize; 4], cost: DumpCost, limits: AdmissionLimits) ->
     ];
     // u128 is not `From<usize>` on every target; widen through u64 where it
     // fits and check the residual explicitly for 128-bit `usize`.
-    fn fits(total: Option<usize>, cap: usize) -> bool { total.is_some_and(|value| value <= cap) }
     fits(proposed[0], limits.bytes)
         && fits(proposed[1], limits.steps)
         && fits(proposed[2], limits.scenarios)
@@ -78,25 +80,22 @@ proptest! {
         for cost in costs {
             let expected = oracle_admits(totals, cost, limits);
             let before = admission;
-            match admission.admit(cost, limits) {
-                Ok(next) => {
-                    prop_assert!(expected, "accepted a dump the oracle refuses: {:?}", cost);
-                    admission = next;
-                    totals = [
-                        totals[0] + cost.bytes,
-                        totals[1] + cost.steps,
-                        totals[2] + cost.scenarios,
-                        totals[3] + cost.bypassed_steps,
-                    ];
-                }
-                Err(_) => {
-                    prop_assert!(!expected, "refused a dump the oracle accepts: {:?}", cost);
-                    prop_assert_eq!(
-                        admission,
-                        before,
-                        "refusal must leave the running totals unchanged"
-                    );
-                }
+            if let Ok(next) = admission.admit(cost, limits) {
+                prop_assert!(expected, "accepted a dump the oracle refuses: {:?}", cost);
+                admission = next;
+                totals = [
+                    totals[0] + cost.bytes,
+                    totals[1] + cost.steps,
+                    totals[2] + cost.scenarios,
+                    totals[3] + cost.bypassed_steps,
+                ];
+            } else {
+                prop_assert!(!expected, "refused a dump the oracle accepts: {:?}", cost);
+                prop_assert_eq!(
+                    admission,
+                    before,
+                    "refusal must leave the running totals unchanged"
+                );
             }
         }
     }

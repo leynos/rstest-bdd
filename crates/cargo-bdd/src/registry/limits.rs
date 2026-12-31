@@ -6,7 +6,7 @@
 //! workspaces, rounded up to a power of two; the aggregate bounds are floored
 //! at the collection's documented memory ceiling so a consumer workspace larger
 //! than this repository is not refused for being large. The measurements and
-//! rounding arithmetic are recorded in the ExecPlan for issue 1146.
+//! rounding arithmetic are recorded in the `ExecPlan` for issue 1146.
 
 /// Retained byte cap for a single command's stream (stdout or stderr).
 ///

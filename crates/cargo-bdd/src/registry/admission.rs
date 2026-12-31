@@ -131,35 +131,32 @@ impl Admission {
         cost: DumpCost,
         limits: AdmissionLimits,
     ) -> std::result::Result<Self, AdmissionRefusal> {
-        let proposed = [
-            self.bytes.checked_add(cost.bytes),
-            self.steps.checked_add(cost.steps),
-            self.scenarios.checked_add(cost.scenarios),
-            self.bypassed_steps.checked_add(cost.bypassed_steps),
+        let bytes = self.bytes.checked_add(cost.bytes);
+        let steps = self.steps.checked_add(cost.steps);
+        let scenarios = self.scenarios.checked_add(cost.scenarios);
+        let bypassed_steps = self.bypassed_steps.checked_add(cost.bypassed_steps);
+        let candidate = Self {
+            bytes: bytes.unwrap_or(self.bytes),
+            steps: steps.unwrap_or(self.steps),
+            scenarios: scenarios.unwrap_or(self.scenarios),
+            bypassed_steps: bypassed_steps.unwrap_or(self.bypassed_steps),
+        };
+        let checks = [
+            (bytes, limits.bytes, RefusedCategory::Bytes),
+            (steps, limits.steps, RefusedCategory::Steps),
+            (scenarios, limits.scenarios, RefusedCategory::Scenarios),
+            (
+                bypassed_steps,
+                limits.bypassed_steps,
+                RefusedCategory::BypassedSteps,
+            ),
         ];
-        let limits_arr = [
-            limits.bytes,
-            limits.steps,
-            limits.scenarios,
-            limits.bypassed_steps,
-        ];
-        let categories = [
-            RefusedCategory::Bytes,
-            RefusedCategory::Steps,
-            RefusedCategory::Scenarios,
-            RefusedCategory::BypassedSteps,
-        ];
-        for index in 0..4 {
-            if let Some(refusal) = refusal(proposed[index], limits_arr[index], categories[index]) {
+        for (proposed, limit, category) in checks {
+            if let Some(refusal) = refusal(proposed, limit, category) {
                 return Err(refusal);
             }
         }
-        Ok(Self {
-            bytes: proposed[0].unwrap_or(self.bytes),
-            steps: proposed[1].unwrap_or(self.steps),
-            scenarios: proposed[2].unwrap_or(self.scenarios),
-            bypassed_steps: proposed[3].unwrap_or(self.bypassed_steps),
-        })
+        Ok(candidate)
     }
 }
 

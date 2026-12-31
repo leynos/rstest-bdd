@@ -15,7 +15,7 @@ const MEASURED_PACKAGE_RECORD_BYTES: usize = 51_713;
 
 #[test]
 fn production_limits_are_the_documented_powers_of_two() {
-    assert_eq!(STREAM_BYTES, 8 * 1024 * 1024, "the per-stream cap is 8 MiB",);
+    assert_eq!(STREAM_BYTES, 8 * 1024 * 1024, "the per-stream cap is 8 MiB");
     assert_eq!(RECORD_BYTES, 256 * 1024, "the per-record cap is 256 KiB");
     assert_eq!(
         REGISTRY_BYTES,
@@ -34,21 +34,26 @@ fn production_limits_are_the_documented_powers_of_two() {
     }
 }
 
-#[test]
-fn production_limits_exceed_the_measured_inputs() {
-    assert!(
-        STREAM_BYTES >= 4 * MEASURED_METADATA_BYTES,
-        "the stream cap carries four times the measured metadata stdout",
-    );
-    assert!(
-        RECORD_BYTES >= 4 * MEASURED_PACKAGE_RECORD_BYTES,
-        "the record cap carries four times the largest measured package record",
-    );
-    assert!(
-        REGISTRY_BYTES >= STREAM_BYTES,
-        "the aggregate byte budget holds at least one maximum-size dump",
-    );
-}
+// Compile-time checks: each limit is fixed, so the derivation holds only if
+// these constants still do.
+const STREAM_CARRIES_FOUR_TIMES_MEASURED_METADATA: bool =
+    STREAM_BYTES >= 4 * MEASURED_METADATA_BYTES;
+const RECORD_CARRIES_FOUR_TIMES_MEASURED_PACKAGE: bool =
+    RECORD_BYTES >= 4 * MEASURED_PACKAGE_RECORD_BYTES;
+const REGISTRY_HOLDS_A_MAXIMUM_DUMP: bool = REGISTRY_BYTES >= STREAM_BYTES;
+
+const _: () = assert!(
+    STREAM_CARRIES_FOUR_TIMES_MEASURED_METADATA,
+    "the stream cap carries four times the measured metadata stdout",
+);
+const _: () = assert!(
+    RECORD_CARRIES_FOUR_TIMES_MEASURED_PACKAGE,
+    "the record cap carries four times the largest measured package record",
+);
+const _: () = assert!(
+    REGISTRY_HOLDS_A_MAXIMUM_DUMP,
+    "the aggregate byte budget holds at least one maximum-size dump",
+);
 
 #[test]
 fn defaults_are_exactly_the_named_constants() {

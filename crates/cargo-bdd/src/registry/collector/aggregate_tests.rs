@@ -61,7 +61,7 @@ fn unknown_field() -> impl Strategy<Value = Option<Value>> {
 /// Generate one step entry, optionally carrying an unknown field.
 fn step_strategy() -> impl Strategy<Value = (Value, String)> {
     ("[a-z]{1,5}", unknown_field()).prop_map(|(pattern, unknown)| {
-        let mut entry = json!({
+        let entry = json!({
             "keyword": "Given",
             "pattern": pattern,
             "file": "f.feature",
@@ -69,7 +69,11 @@ fn step_strategy() -> impl Strategy<Value = (Value, String)> {
             "used": false,
         });
         if let Some(extra) = unknown {
-            entry["unknown"] = extra;
+            let mut entry = entry;
+            if let Value::Object(map) = &mut entry {
+                map.insert("unknown".to_owned(), extra);
+            }
+            return (entry, pattern);
         }
         (entry, pattern)
     })
@@ -78,7 +82,7 @@ fn step_strategy() -> impl Strategy<Value = (Value, String)> {
 /// Generate one scenario entry, optionally carrying an unknown field.
 fn scenario_strategy() -> impl Strategy<Value = (Value, String)> {
     ("[a-z]{1,5}", unknown_field()).prop_map(|(name, unknown)| {
-        let mut entry = json!({
+        let entry = json!({
             "feature_path": "f.feature",
             "scenario_name": name,
             "status": "passed",
@@ -87,7 +91,11 @@ fn scenario_strategy() -> impl Strategy<Value = (Value, String)> {
             "forced_failure": false,
         });
         if let Some(extra) = unknown {
-            entry["unknown"] = extra;
+            let mut entry = entry;
+            if let Value::Object(map) = &mut entry {
+                map.insert("unknown".to_owned(), extra);
+            }
+            return (entry, name);
         }
         (entry, name)
     })
@@ -125,8 +133,8 @@ fn dump_strategy() -> impl Strategy<Value = GeneratedDump> {
                 "scenarios": scenario_values,
                 "bypassed_steps": bypass_values,
             });
-            if future_top {
-                document["future"] = json!({"extra": [1, 2, 3]});
+            if future_top && let Value::Object(map) = &mut document {
+                map.insert("future".to_owned(), json!({"extra": [1, 2, 3]}));
             }
             GeneratedDump {
                 json: document.to_string(),
@@ -141,13 +149,15 @@ fn dump_strategy() -> impl Strategy<Value = GeneratedDump> {
 fn oracle_decode(bytes: &[u8]) -> Identifiers {
     let value: Value = serde_json::from_slice(bytes).expect("generated dump is valid JSON");
     let read = |key: &str, field: &str| -> Vec<String> {
-        value[key]
-            .as_array()
+        value
+            .get(key)
+            .and_then(Value::as_array)
             .expect("known arrays are present")
             .iter()
             .map(|entry| {
-                entry[field]
-                    .as_str()
+                entry
+                    .get(field)
+                    .and_then(Value::as_str)
                     .expect("identifier is a string")
                     .to_owned()
             })
@@ -156,15 +166,22 @@ fn oracle_decode(bytes: &[u8]) -> Identifiers {
     Identifiers {
         steps: read("steps", "pattern"),
         scenarios: read("scenarios", "scenario_name"),
-        bypassed: value["bypassed_steps"]
-            .as_array()
+        bypassed: value
+            .get("bypassed_steps")
+            .and_then(Value::as_array)
             .expect("known arrays are present")
             .iter()
             .map(|entry| {
                 format!(
                     "{}::{}",
-                    entry["scenario_name"].as_str().expect("scenario name"),
-                    entry["pattern"].as_str().expect("pattern"),
+                    entry
+                        .get("scenario_name")
+                        .and_then(Value::as_str)
+                        .expect("scenario name"),
+                    entry
+                        .get("pattern")
+                        .and_then(Value::as_str)
+                        .expect("pattern"),
                 )
             })
             .collect(),
@@ -215,44 +232,41 @@ proptest! {
                 && proposed_bypassed <= limits.registry_entries;
 
             let result = collector.admit(Path::new("fake-binary"), dump.json.as_bytes());
-            match result {
-                Ok(()) => {
-                    prop_assert!(fits, "accepted a dump the oracle refuses");
-                    expected.steps.extend(dump.steps);
-                    expected.scenarios.extend(dump.scenarios);
-                    expected.bypassed.extend(dump.bypassed);
-                    total_bytes = proposed_bytes;
-                    total_steps = proposed_steps;
-                    total_scenarios = proposed_scenarios;
-                    total_bypassed = proposed_bypassed;
-                    prop_assert_eq!(
-                        snapshot(&collector.registry),
-                        Identifiers {
-                            steps: expected.steps.clone(),
-                            scenarios: expected.scenarios.clone(),
-                            bypassed: expected.bypassed.clone(),
-                        },
-                        "accepted entries must keep document order across binaries",
-                    );
-                    prop_assert_eq!(
-                        collector.admission.totals(),
-                        super::super::admission::DumpCost {
-                            bytes: total_bytes,
-                            steps: total_steps,
-                            scenarios: total_scenarios,
-                            bypassed_steps: total_bypassed,
-                        },
-                        "aggregate totals must equal the sum of admitted dumps",
-                    );
-                }
-                Err(_) => {
-                    prop_assert!(!fits, "refused a dump the oracle accepts");
-                    prop_assert_eq!(
-                        snapshot(&collector.registry),
-                        before,
-                        "a refused dump must leave the accepted registry unchanged",
-                    );
-                }
+            if result.is_ok() {
+                prop_assert!(fits, "accepted a dump the oracle refuses");
+                expected.steps.extend(dump.steps);
+                expected.scenarios.extend(dump.scenarios);
+                expected.bypassed.extend(dump.bypassed);
+                total_bytes = proposed_bytes;
+                total_steps = proposed_steps;
+                total_scenarios = proposed_scenarios;
+                total_bypassed = proposed_bypassed;
+                prop_assert_eq!(
+                    snapshot(&collector.registry),
+                    Identifiers {
+                        steps: expected.steps.clone(),
+                        scenarios: expected.scenarios.clone(),
+                        bypassed: expected.bypassed.clone(),
+                    },
+                    "accepted entries must keep document order across binaries",
+                );
+                prop_assert_eq!(
+                    collector.admission.totals(),
+                    super::super::admission::DumpCost {
+                        bytes: total_bytes,
+                        steps: total_steps,
+                        scenarios: total_scenarios,
+                        bypassed_steps: total_bypassed,
+                    },
+                    "aggregate totals must equal the sum of admitted dumps",
+                );
+            } else {
+                prop_assert!(!fits, "refused a dump the oracle accepts");
+                prop_assert_eq!(
+                    snapshot(&collector.registry),
+                    before,
+                    "a refused dump must leave the accepted registry unchanged",
+                );
             }
         }
     }

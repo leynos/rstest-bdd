@@ -259,11 +259,10 @@ fn a_descendant_held_build_pipe_refuses_complete_looking_build_messages() -> io:
 fn a_failed_target_build_warns_and_is_skipped() -> io::Result<()> {
     let project = FakeProject::new()?;
     let good = project.binary("bin-b", &print_dump(&dump_with_step("survived")))?;
-    let mut bad = build_arm("bad", &[]).replace(
+    let bad = build_arm("bad", &[]).replace(
         "    ;;\n",
         "    echo \"compile error\" >&2\n    exit 101\n    ;;\n",
     );
-    bad = bad.replace("bad)\n", "bad)\n");
     let arms = build_body(&[
         bad,
         build_arm("good", &[compiler_message_line("good", &good)]),

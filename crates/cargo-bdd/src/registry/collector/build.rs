@@ -147,7 +147,7 @@ fn classify_build(
     subject: &str,
     limits: RegistryLimits,
 ) -> Result<Vec<PathBuf>> {
-    let status = exited(&capture.child(), subject)?;
+    let status = exited(capture.child(), subject)?;
     // Forward the bounded diagnostics before classifying the exit, matching
     // the previous direct-spawn behaviour where stderr reached the operator.
     forward_diagnostics(capture);

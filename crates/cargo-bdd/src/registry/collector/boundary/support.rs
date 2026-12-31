@@ -6,6 +6,7 @@
 //! executable script fixtures needs Unix permissions.
 
 use std::{
+    fmt::Write as _,
     fs,
     io,
     os::unix::fs::PermissionsExt as _,
@@ -169,7 +170,7 @@ pub(crate) fn compiler_message_line(name: &str, executable: &Path) -> String {
 pub(crate) fn build_arm(name: &str, lines: &[String]) -> String {
     let mut arm = format!("{name})\n");
     for line in lines {
-        arm.push_str(&format!("    printf '%s\\n' '{line}'\n"));
+        writeln!(arm, "    printf '%s\\n' '{line}'").expect("writing to a String cannot fail");
     }
     arm.push_str("    ;;\n");
     arm

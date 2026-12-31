@@ -203,7 +203,7 @@ fn a_build_message_exactly_at_the_record_limit_is_accepted() {
     // The limit is inclusive: a record whose length equals the limit decodes,
     // and one byte more is refused. Without the accepted case, a `>` mutated
     // to `>=` would never be observed.
-    let line = format!("{{\"reason\":\"build-finished\",\"success\":true}}");
+    let line = r#"{"reason":"build-finished","success":true}"#;
     let limit = line.len();
     let binaries = decode_test_binaries(line.as_bytes(), limit)
         .expect("a record exactly at the limit is accepted");
@@ -285,7 +285,10 @@ proptest! {
         );
         let oracle: serde_json::Value =
             serde_json::from_str(&document).expect("the generated document is valid JSON");
-        let expected_steps = oracle["steps"].as_array().map_or(0, Vec::len);
+        let expected_steps = oracle
+            .get("steps")
+            .and_then(serde_json::Value::as_array)
+            .map_or(0, Vec::len);
         match preflight(document.as_bytes(), limit) {
             Ok(cost) => {
                 prop_assert_eq!(cost.steps, expected_steps, "entry count matches the oracle");

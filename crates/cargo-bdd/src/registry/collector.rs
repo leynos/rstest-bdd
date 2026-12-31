@@ -140,7 +140,7 @@ fn load_metadata(
     let capture = run_supervised(&mut cmd, limits, timeout).context("running `cargo metadata`")?;
     // Match the previous `MetadataCommand::exec` rule: a non-zero exit fails
     // the lookup even if the partial stdout happens to contain a JSON object.
-    let status = stream::exited(&capture.child(), "`cargo metadata`")?;
+    let status = stream::exited(capture.child(), "`cargo metadata`")?;
     if !status.success() {
         let stderr = String::from_utf8_lossy(capture.stderr().bytes());
         bail!("`cargo metadata` failed ({status}): {stderr}");
@@ -175,8 +175,11 @@ fn parse_metadata(stdout: &[u8], line_limit: usize) -> Result<cargo_metadata::Me
 
 /// Accumulates admitted dumps while enforcing cumulative bounds.
 struct Collector {
+    /// The registry built from the dumps admitted so far.
     registry: RegistryDump,
+    /// Running wire-byte and entry totals of the admitted dumps.
     admission: Admission,
+    /// The bounds every dump and the running totals are checked against.
     limits: RegistryLimits,
 }
 
@@ -294,12 +297,14 @@ fn handle_binary_failure<'a>(bin: &Path, capture: &ProcessCapture) -> Result<Opt
 /// Describe an admission refusal with the binary it came from.
 fn refusal_error(bin: &Path, refusal: AdmissionRefusal) -> eyre::Report {
     let category = refusal.category.label();
-    match refusal.proposed {
-        Some(total) => eyre!(
-            "registry dump from {} exceeds its {category} budget: {total} > {}",
-            bin.display(),
-            refusal.limit
-        ),
-        None => eyre!("registry {category} total from {} overflows", bin.display()),
-    }
+    refusal.proposed.map_or_else(
+        || eyre!("registry {category} total from {} overflows", bin.display()),
+        |total| {
+            eyre!(
+                "registry dump from {} exceeds its {category} budget: {total} > {}",
+                bin.display(),
+                refusal.limit
+            )
+        },
+    )
 }

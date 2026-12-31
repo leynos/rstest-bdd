@@ -59,7 +59,10 @@ pub(crate) enum DumpError {
     },
     /// The document was not valid JSON, had trailing data after the value, or
     /// did not have the expected object and array shapes.
-    Malformed { source: serde_json::Error },
+    Malformed {
+        /// The underlying JSON syntax or shape error.
+        source: serde_json::Error,
+    },
 }
 
 impl fmt::Display for DumpError {
