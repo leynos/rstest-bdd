@@ -185,12 +185,15 @@ inventory below and include contingency.
       checked cumulative budgets, decoded, and merged. `registry/collector.rs`
       was split into `collector/{build,stream}.rs` to stay under the 400-line
       budget. 41 `registry` unit tests pass.
-- [ ] M4: finish CLI boundary/mutation/proof evidence, docs, floor checks,
-      and the pull request. Boundary tests with fake `cargo` and fake test
-      binaries (metadata failures, full pipes, malformed/oversized output,
-      unsupported flags, descendant-held handles, aggregate refusal, timeout)
-      and the multi-dump admission proptest are in place;
-      `cargo-mutants` scheduling is next.
+- [x] (2026-12-31) M4 partial: boundary tests with fake `cargo` and fake test
+      binaries, the multi-dump admission proptest, the 46-mutant survey of the
+      pure modules, `make check-fmt`, `make markdownlint`, `make spelling`,
+      `make nixie`, and `make lint` (Clippy, rustdoc, Whitaker, Python linters)
+      pass on the pushed branch. Clippy, Whitaker and rustdoc fixes from that
+      run are committed as checkpoints. The draft pull request is open at
+      `#1156`, based on the #1145 branch head.
+- [ ] M4 remaining: `make typecheck`, `make test`, the collector-module
+      mutation survey, the workspace 1.88 floor check, and review to merge.
 
 ## Deliverable inventory
 
@@ -338,11 +341,13 @@ on stream completion.
   `--output-format terse`: `admission_sequence_matches_model` and
   `overflowing_counter_is_refused`. Both SUCCESSFUL (0 failed; 2 of 2 `cover!`
   goals satisfied in the sequence harness), run on the rebased tree at
-  `a029e7feb` and again after the limits change. This establishes, within the
-  stated bounds (≤3 dumps, ≤2 entries per array, ≤4 bytes per dump, limits
-  ≤12), that a refusal leaves the accepted totals unchanged, an acceptance
-  matches the model, and overflow is refused. Order of decoded entries is not
-  claimed by Kani; it is covered by the proptest below.
+  `a029e7feb`, after the limits change, and again after the Clippy-driven
+  rewrite of `admit` into `(proposed, limit, category)` tuples (6.0 s and 1.2
+  s). Bounds: ≤3 dumps, ≤2 entries per array, ≤4 bytes per dump, limits ≤12;
+  `usize::MAX` limits in the overflow harness. This establishes, within those
+  bounds, that a refusal leaves the accepted totals unchanged, an acceptance
+  matches the model, and overflow is refused. Entry order is not claimed by
+  Kani; it is covered by the proptest below.
 - **proptest** — `admission_agrees_with_the_oracle` and
   `overflowing_addition_is_refused` (`registry/admission_tests.rs`);
   `aggregate_admission_matches_the_full_decode_oracle`
@@ -353,22 +358,36 @@ on stream completion.
   `the_record_limit_is_inclusive`, and
   `trailing_byte_after_a_complete_document_is_refused`
   (`registry/decode_tests.rs`).
-- **Unit/boundary tests** — 41 `registry` tests pass on the rebased tree,
-  including the fake-Cargo suite (`collector/boundary_tests.rs`) covering
-  metadata failure modes, full pipes, malformed and oversized build messages,
-  cap-refused complete-looking dumps, unsupported-flag skip only on a complete
-  invocation, descendant-held build and dump pipes, aggregate budget refusal,
-  and timeout; plus `registry/limits/tests.rs` pinning the limit constants.
+- **Unit/boundary tests** — 44 `registry` tests pass on the pushed tree
+  (`cargo test -p cargo-bdd --bin cargo-bdd registry`), including the
+  fake-Cargo suite (`collector/boundary_tests.rs`) covering metadata failure
+  modes, full pipes, malformed and oversized build messages, cap-refused
+  complete-looking dumps, unsupported-flag skip only on a complete invocation,
+  descendant-held build and dump pipes, aggregate budget refusal, and timeout;
+  plus `registry/limits/tests.rs` pinning the limit constants.
+- **Mutation survey (`cargo-mutants`, in-place, scoped to the registry
+  binary tests)** — pure modules `admission.rs`, `dump.rs`, `decode.rs`,
+  `limits.rs`: 49 mutants generated; 46 caught, 2 unviable (mutants that cannot
+  compile), 1 missed (`decode.rs:173 > with >=`) which was killed by adding
+  `a_build_message_exactly_at_the_record_limit_is_accepted` and re-running the
+  three earlier timeouts/misses (all 3 caught in 4 m). The two earlier timeouts
+  (`dump.rs:67 DumpError::fmt`, `dump.rs:121 count_checked -> Ok(0)`) were
+  re-run and caught. Collector modules (`collector.rs`, `collector/build.rs`,
+  `collector/stream.rs`, 57 mutants) are listed and queued after the full gates.
 - **Real fixture evidence (native, not bounded proof)** — the minimal fixture
   was built with the pinned nightly and its two test binaries exercised
   directly to record the measured sizes in the table above.
+- **Gates** — `make check-fmt` exit 0; `make markdownlint` 0 errors;
+  `make spelling` exit 0; `make nixie` all diagrams validated; `make lint` exit
+  0 (Clippy with `-D warnings`, rustdoc with `--cfg docsrs -D warnings`,
+  Whitaker Dylint suite, Python linters, file-length and script checks).
 - **Floors** — `cargo +1.89.0 check --locked -p cargo-bdd --bins` passed with
   stable `RUSTFLAGS`; the workspace 1.88 check is re-run after the mutation
   survey (see Progress).
-- **Outstanding** — mutation survey of `registry/` (in progress at this
-  writing); full `make check-fmt`, `make lint`, `make typecheck`, `make test`
-  gates; pull request and review.
+- **Outstanding** — `make typecheck`, `make test`, mutation survey of the
+  collector modules, workspace 1.88 floor check, review and merge.
 
 ## Outcomes & retrospective
 
-Pending completion of the mutation survey, full gate run, and pull request.
+Pending completion of `make typecheck`, `make test`, the collector mutation
+survey, the 1.88 floor check, and review.
