@@ -113,7 +113,14 @@ are now rejected with a clear diagnostic.
       combined ladder; negative controls regenerated and verified (`make
       verus`: 43 + 28 verified; all 10 controls matched; trust audit 0). The
       patterns public-API recording updated (325 added `source` items, 0
-      removed).
+      removed). Focused `cargo-mutants` over
+      `crates/rstest-bdd-patterns/src/source/*.rs` (70 mutants, in-place,
+      patterns lib tests): 48 caught, 6 initially missed (the two
+      `MAX_RUST_RAW_BYTES` arithmetic factors and `raw_len > raw_limit` at
+      `too_large_after_decode`), 9 unviable, 0 timeout; new tests pin the
+      caps/presets and the exact-raw-limit normalized ceiling, and a recheck
+      caught all 10 affected mutants (10 caught, 0 missed). Final result: 0
+      surviving mutants in the admission module. Caller-file sweep pending.
 - [ ] `EP-M6` Draft PR, CodeRabbit review milestones, merge through
       `$pr-babysitting`.
 
@@ -178,7 +185,11 @@ are now rejected with a clear diagnostic.
 
 ## Outcomes & retrospective
 
-Pending.
+All milestones through EP-M5 are implemented and verified: the shared admission
+kernel and bounded reader, server and macro migrations, the Verus proof root
+with negative controls and trust audit, deterministic measurements,
+documentation, and a focused mutation sweep with no surviving mutants in the
+admission module. EP-M6 (draft PR, CodeRabbit review, merge) remains.
 
 ## Context and orientation
 
@@ -330,9 +341,9 @@ Gates: make check-fmt, make lint, make typecheck, make test (sequentially)
 - Server tests reject sources above 1 MiB raw or normalized at `u32::MAX`,
   report `SourceTooLarge` and drop stale index; owned path retains one source.
 - Macro tests show aliases share one `Arc<Feature>`, warm lookup after removal
-  still succeeds, and DocString media-type behavior is unchanged.
+  still succeeds, and DocString media-type behaviour is unchanged.
 - Verus proof and negative controls pass without trusted items.
-- Documentation states limits and rejection behavior.
+- Documentation states limits and rejection behaviour.
 
 ## Idempotence and recovery
 
@@ -341,7 +352,37 @@ No destructive actions beyond scratch build artefacts.
 
 ## Artefacts and notes
 
-- Pending implementation transcripts.
+- Checked-in input sizes (tracked files, `git ls-files`): the largest
+  `.feature` file is `crates/rstest-bdd/tests/features/runner_sources.feature`
+  at 1,985 bytes; the largest `.rs` file is
+  `crates/rstest-bdd-harness/src/nested_cargo/preparation.rs` at 20,355 bytes.
+  The 1 MiB feature cap leaves >500x headroom and the 2 MiB Rust cap >100x,
+  justifying the compatibility statement in the users' guide.
+- Read-count measurements (`source::tests::measure_tests`): a small feature
+  (`Feature: small\n`, 15 bytes) is admitted in 2 `read` calls (one data read
+  plus the zero-byte EOF probe) observing exactly 15 bytes; a feature at the
+  inclusive 1 MiB cap is admitted in `1 MiB / 8 KiB + 1` = 129 reads observing
+  exactly 1,048,576 bytes. Both cases retain one `String` whose capacity is at
+  most twice the admitted byte count (no third copy, no per-chunk retained
+  growth). These are deterministic structural assertions, not host-timed
+  figures.
+- Retained-copy measurements: `index_feature_file_retains_one_normalized_source`
+  asserts the disk-backed adapter retains one normalized source;
+  `owned_newline_terminated_source_moves_without_a_second_copy` asserts the
+  owned save path moves the caller's buffer (same allocation pointer) into
+  `FeatureFileIndex`. `alias_paths_share_one_cached_arc` asserts canonical and
+  requested feature paths return `Arc::ptr_eq` ASTs from the macro cache.
+- Mutation evidence: `cargo-mutants 27.1.0` in-place over
+  `crates/rstest-bdd-patterns/src/source/*.rs`, tested with the patterns crate
+  lib tests (`-- --lib source::`). Initial 70 mutants: 48 caught, 6 missed, 9
+  unviable (constructions that fail to compile or conflict with the exhaustive
+  `Default::default()` replacements), 0 timeout. The six misses were
+  `MAX_RUST_RAW_BYTES = 2 * 1024 * 1024` factors (4) and `raw_len > raw_limit`
+  in `too_large_after_decode` (`==` and `>=`). Commit `07a97b768` added
+  `documented_byte_caps_pin_the_exported_limit_presets` and the exact-raw-limit
+  normalized-ceiling case; re-running the affected 10 mutants (`-F` filter over
+  the same file) caught all 10 (0 missed). No surviving mutant remains in the
+  admission module.
 
 ## Interfaces and dependencies
 
