@@ -239,15 +239,18 @@ fn failed_decode_reports_docstring_decode_and_selects_argument_source() {
     let failure = outcome
         .failure()
         .expect("a failed conversion must fail the scenario");
+    let error = failure.error();
     assert_eq!(
-        FailureKind::of(failure),
-        FailureKind::Argument,
+        error.map(FailureKind::of),
+        Some(FailureKind::Argument),
         "conversion failures must be classified as argument failures",
     );
-    let error = failure.error();
     assert!(
-        matches!(error, rstest_bdd::ExecutionError::HandlerFailed { error, .. }
-            if matches!(error.as_ref(), StepError::DocStringDecode { .. })),
+        matches!(
+            error,
+            Some(rstest_bdd::ExecutionError::HandlerFailed { error, .. })
+                if matches!(error.as_ref(), StepError::DocStringDecode { .. })
+        ),
         "the failure must be StepError::DocStringDecode: {error:?}"
     );
     assert_eq!(

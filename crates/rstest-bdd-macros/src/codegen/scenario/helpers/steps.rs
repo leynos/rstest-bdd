@@ -140,16 +140,21 @@ fn docstring_ref_tokens(docstring: &SubstitutedDocString) -> TokenStream2 {
     if let Some((line, column)) = docstring.source {
         let line_lit = syn::LitInt::new(&line.to_string(), proc_macro2::Span::call_site());
         let column_lit = syn::LitInt::new(&column.to_string(), proc_macro2::Span::call_site());
+        // Both the location and the view are named constants, so the borrow
+        // inside the view has `'static` lifetime and the value can sit in a
+        // `const` step array without borrowing a statement temporary.
         expr = quote! {
-            #expr.at(&{
-                const __RSTEST_BDD_DOCSTRING_SOURCE: #path::runner::SourceLocation =
+            {
+                static __RSTEST_BDD_DOCSTRING_SOURCE: #path::runner::SourceLocation =
                     #path::runner::SourceLocation::new_static(
                         __RSTEST_BDD_FEATURE_PATH,
                         #line_lit,
                         ::core::option::Option::Some(#column_lit),
                     );
-                __RSTEST_BDD_DOCSTRING_SOURCE
-            })
+                const __RSTEST_BDD_DOCSTRING_VALUE: #path::DocStringRef<'static> =
+                    #expr.at(&__RSTEST_BDD_DOCSTRING_SOURCE);
+                __RSTEST_BDD_DOCSTRING_VALUE
+            }
         };
     }
     expr
