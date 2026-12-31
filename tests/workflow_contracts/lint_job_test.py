@@ -355,6 +355,11 @@ def test_a_changed_hash_changes_only_its_own_key(tmp_path: Path) -> None:
         ('echo "make lint"', []),
         ("n=$(( $(printf 1 # don't scan this\n) + 1 ))\nmake lint\n", [_LINT]),
         ("n=$(( $(printf ' # ' >/dev/null; make lint >&2; printf 1) + 1 ))\n", [_LINT]),
+        ("n=$(( $(printf \"a\\\"b\") # don't\n))\nmake lint\necho 'done'\n", [_LINT]),
+        (
+            "n=$(( $(printf 'x'#tag >/dev/null; make lint >&2; printf 1) + 1 ))\n",
+            [_LINT],
+        ),
     ],
 )
 def test_paid_job_command_matcher_handles_shell_heredocs(

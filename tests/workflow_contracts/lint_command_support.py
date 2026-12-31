@@ -81,6 +81,54 @@ def _body_chunk(script: str, index: int, *, quoted: bool) -> tuple[str, int, int
         return "".join(parts), index, count
 
 
+def _blank_arithmetic_comments(chunk: str) -> str:
+    """Blank shell comments inside an arithmetic expansion."""
+    cleaned: list[str] = []
+    word_start, quote, index = False, "", 0
+    while index < len(chunk):
+        char = chunk[index]
+        if quote:
+            cleaned.append(char)
+            index += 1
+            if char == "\\" and quote == '"':
+                index = _copy_escaped(chunk, index, cleaned)
+            elif char == quote:
+                quote = ""
+            word_start = False
+            continue
+        if char == "\\" and index + 1 < len(chunk):
+            word_start, index = _copy_escape_pair(chunk, index, cleaned)
+            continue
+        if char in "'\"":
+            quote, word_start = char, False
+            cleaned.append(char)
+            index += 1
+            continue
+        if char == "#" and word_start:
+            newline = chunk.find("\n", index)
+            index = len(chunk) if newline == -1 else newline
+            word_start = True
+            continue
+        cleaned.append(char)
+        word_start = char in " \t\r\n;&|()<>"
+        index += 1
+    return "".join(cleaned)
+
+
+def _copy_escaped(chunk: str, index: int, cleaned: list[str]) -> int:
+    """Copy one escaped character when present and return the next index."""
+    if index < len(chunk):
+        cleaned.append(chunk[index])
+        return index + 1
+    return index
+
+
+def _copy_escape_pair(chunk: str, index: int, cleaned: list[str]) -> tuple[bool, int]:
+    """Copy a backslash pair and return whether a continuation follows it."""
+    cleaned.append(chunk[index : index + 2])
+    return chunk[index + 1] == "\n", index + 2
+
+
 class _Scanner:
     """Single-pass shell scanner that blanks heredoc bodies and comments."""
 
@@ -163,43 +211,11 @@ class _Scanner:
         """Copy arithmetic expansion, protecting shifts from heredoc matching."""
         end = self._script.find("))", self._index + 3)
         if end == -1:
-            end = len(self._script)
-            close = ""
+            end, close = len(self._script), ""
         else:
             close = "))"
         chunk = self._script[self._index : end]
-        # Inside arithmetic, a `#` after whitespace starts a comment; blank its
-        # text so apostrophes there cannot pair with later quotes.
-        cleaned: list[str] = []
-        word_start = False
-        quote = ""
-        index = 0
-        while index < len(chunk):
-            char = chunk[index]
-            if quote:
-                cleaned.append(char)
-                index += 1
-                if char == quote:
-                    quote = ""
-                continue
-            if char == "\\" and index + 1 < len(chunk):
-                cleaned.append(chunk[index : index + 2])
-                index += 2
-                continue
-            if char in "'\"":
-                quote = char
-                cleaned.append(char)
-                index += 1
-                continue
-            if char == "#" and word_start:
-                newline = chunk.find("\n", index)
-                index = len(chunk) if newline == -1 else newline
-                word_start = True
-                continue
-            cleaned.append(char)
-            word_start = char in " \t\r\n;&|()<>"
-            index += 1
-        self._out.append("".join(cleaned) + close)
+        self._out.append(_blank_arithmetic_comments(chunk) + close)
         self._index = end + len(close)
         self._at_start = self._word_start = False
 
