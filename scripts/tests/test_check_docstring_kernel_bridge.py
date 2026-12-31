@@ -189,6 +189,21 @@ def test_nested_kernel_import_is_refused(tmp_path: Path) -> None:
         check_bridge(tmp_path)
 
 
+def test_comment_markers_in_literals_do_not_hide_a_nested_import(
+    tmp_path: Path,
+) -> None:
+    """A URL literal's `//` must not blank the braces of an enclosing module."""
+    _write_proof_import(
+        tmp_path,
+        'const DOC: &str = "https://example.com";\n'
+        'mod wrapper {\n    #[path = "@PRODUCTION@"]\n    mod kernel;\n}\n'
+        "fn main() {}\n",
+    )
+
+    with pytest.raises(BridgeError, match="nested scope"):
+        check_bridge(tmp_path)
+
+
 def test_missing_kernel_function_is_refused(tmp_path: Path) -> None:
     """A kernel missing a verified function is refused."""
     write_tree(tmp_path, kernel=KERNEL_BODY.replace("pub fn clamp_to", "pub fn other"))

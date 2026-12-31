@@ -65,12 +65,78 @@ def _comment_step(text: str, index: int, depth: int) -> tuple[int, int, bool]:
     return 1, depth, False
 
 
+#: Literal openers that a comment scan must skip over: raw strings (with
+#: their `b`/`c` prefixes and hash count) and ordinary double-quoted strings.
+_RAW_STRING = re.compile(r'(?:br|cr|r)(?P<hashes>#*)"')
+#: A character literal with an optional escape. Lifetimes such as `'a` have
+#: no closing quote directly after one character and so do not match.
+_CHAR_LITERAL = re.compile(r"'(?:\\(?:u\{[0-9a-fA-F]+\}|x[0-9a-fA-F]{2}|.)|[^'\\\n])'")
+
+
+def _literal_end(text: str, index: int) -> int | None:
+    """
+    Return the index just past a string or character literal at `index`.
+
+    Parameters
+    ----------
+    text : str
+        Rust source text.
+    index : int
+        Offset of a possible literal opener.
+
+    Returns
+    -------
+    int | None
+        The offset after the literal, or `None` when no literal starts here.
+    """
+    if text.startswith('"', index):
+        cursor = index + 1
+        while cursor < len(text):
+            if text[cursor] == "\\":
+                cursor += 2
+            elif text[cursor] == '"':
+                return cursor + 1
+            else:
+                cursor += 1
+        return len(text)
+    raw = _RAW_STRING.match(text, index)
+    if raw is not None and not _is_ident_before(text, index):
+        closer = '"' + raw.group("hashes")
+        end = text.find(closer, raw.end())
+        return len(text) if end < 0 else end + len(closer)
+    char = _CHAR_LITERAL.match(text, index)
+    if char is not None:
+        return char.end()
+    return None
+
+
+def _is_ident_before(text: str, index: int) -> bool:
+    """Return whether the character before `index` continues an identifier."""
+    return index > 0 and (text[index - 1].isalnum() or text[index - 1] == "_")
+
+
 def strip_comments(text: str) -> str:
-    """Remove line and nested block comments from Rust source."""
+    """
+    Remove line and nested block comments from Rust source.
+
+    Comments inside string or character literals are left alone, so a `//`
+    in a URL or a brace in a literal is never mistaken for code.
+
+    Returns
+    -------
+    str
+        The source with comments removed and literals kept intact.
+    """
     result: list[str] = []
     depth = 0
     index = 0
     while index < len(text):
+        if depth == 0:
+            literal_end = _literal_end(text, index)
+            if literal_end is not None:
+                result.append(text[index:literal_end])
+                index = literal_end
+                continue
         consumed, depth, keep = _comment_step(text, index, depth)
         if keep:
             result.append(text[index])

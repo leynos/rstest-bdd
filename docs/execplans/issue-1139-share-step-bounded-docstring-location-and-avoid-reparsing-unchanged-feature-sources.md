@@ -306,7 +306,13 @@ exact commands, and the draft PR is pushed.
       `rust_source_blanking.code_only` (comments and literals blanked with
       offsets preserved) and a regression test covers `"{"`, `"{}"`,
       `'{'`, raw strings and lifetimes (13 bridge tests pass; reverting to
-      the raw text fails the new test).
+      the raw text fails the new test). Third pass: `strip_comments` in
+      `scripts/verus_kernel_bridge_declarations.py` started comments inside
+      string and character literals, so a literal containing `//` could hide
+      an enclosing module's braces from the scope checks; it now skips
+      string, raw-string and character literals (lifetimes stay code) and a
+      regression test pins that a URL literal does not hide a nested kernel
+      import (35 bridge tests pass; disabling the literal skip fails it).
 - [ ] M4 docs publication and PR.
 
 ## Surprises & discoveries
