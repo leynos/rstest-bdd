@@ -29,6 +29,7 @@ VERSION_FILE = REPO_ROOT / "tools/verus/VERSION"
 SUMS_FILE = REPO_ROOT / "tools/verus/SHA256SUMS"
 WORKFLOW = REPO_ROOT / ".github/workflows/proofs.yml"
 PROOF_ROOT = "verus/harness_borrow/main.rs"
+EXTRA_PROOF_ROOT = "verus/source_admission/main.rs"
 
 
 # Make hands recipe words to its recipe shell, which on MinGW/MSYS is a POSIX
@@ -56,6 +57,8 @@ EXPECTED_VERUS_ARGUMENTS: list[tuple[str, ...]] = [
         "pinned",
         "--proof-file",
         PROOF_ROOT,
+        "--proof-file",
+        EXTRA_PROOF_ROOT,
     )
 ]
 
@@ -198,7 +201,7 @@ def test_pin_files_are_well_formed() -> None:
 
 
 def test_verus_runs_the_registered_proof(tmp_path: Path) -> None:
-    """The proof target runs the registered root with the pinned solver."""
+    """The proof target runs every registered root with the pinned solver."""
     invocation = run_make("verus", tmp_path)
 
     assert invocation.result.returncode == 0, invocation.result.stdout

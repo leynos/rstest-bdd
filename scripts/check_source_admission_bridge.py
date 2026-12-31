@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""
+Check that the Verus proof verifies the production source-admission kernel.
+
+The proof lane verifies the shipped kernel directly:
+`verus/source_admission/main.rs` imports
+`crates/rstest-bdd-patterns/src/source/kernel.rs` with `#[path]`, and the
+kernel's specifications sit in `cfg(verus_keep_ghost)` attributes that ordinary
+builds erase. Two Rust type declarations are therefore selected by
+configuration: the Verus-native twin used by the proof, and the shipped
+definition. Nothing in Cargo compiles both at once, so this checker closes the
+seam mechanically.
+
+It verifies that:
+
+* the proof root's `#[path]` names the production kernel under the repository
+  root;
+* the kernel declares `checked_add`, `normalized_len`, `first_rejected_len`,
+  `admit_feature_len`, `admit_normalized_len`, and `read_transition`, each with
+  the exact verified contract attribute attached directly to it;
+* the top-level `cfg(verus_keep_ghost)` and `cfg(not(verus_keep_ghost))`
+  declarations of `ByteDomain`, `AdmissionExcess`, `ReadEvent`, and
+  `ReaderState` agree on their derives, variants, and fields.
+
+Usage
+-----
+python3 scripts/check_source_admission_bridge.py [--repo-root PATH]
+
+Exit codes
+----------
+0
+    The bridge, contracts, and declaration pairs agree.
+1
+    A check failed; each failure is reported on standard error.
+"""
+
+import re
+import sys
+import typing as typ
+from pathlib import Path
+
+from cyclopts import App, Parameter
+from verus_kernel_bridge_declarations import (
+    BridgeError,
+    DeclarationSet,
+    attached_attributes,
+    brace_depths,
+    check_declaration_pair,
+    parse_declarations,
+    strip_comments,
+)
+
+PROOF_ROOT = Path("verus/source_admission/main.rs")
+KERNEL_PATH = Path("crates/rstest-bdd-patterns/src/source/kernel.rs")
+DECLARATIONS = ("ByteDomain", "AdmissionExcess", "ReadEvent", "ReaderState")
+
+# The exact verified postcondition for each kernel function. Matching the
+# complete body rejects tautologies and additional clauses that would weaken a
+# contract.
+EXPECTED_CONTRACTS = {
+    "checked_add": r"crate::spec::checked_add_contract\s*\(\s*a\s+as\s+nat\s*,\s*b\s+as\s+nat\s*,\s*result\s*,?\s*\)",
+    "normalized_len": r"crate::spec::normalized_len_contract\s*\(\s*raw_len\s+as\s+nat\s*,\s*ends_with_lf\s*,\s*result\s*,?\s*\)",
+    "first_rejected_len": r"crate::spec::first_rejected_contract\s*\(\s*limit\s+as\s+nat\s*,\s*result\s*,?\s*\)",
+    "admit_feature_len": r"crate::spec::admit_feature_contract\s*\(\s*raw_len\s+as\s+nat\s*,\s*ends_with_lf\s*,\s*raw_limit\s+as\s+nat\s*,\s*max_normalized_len\s*,\s*result\s*,?\s*\)",
+    "admit_normalized_len": r"crate::spec::admit_normalized_contract\s*\(\s*raw_len\s+as\s+nat\s*,\s*ends_with_lf\s*,\s*max_normalized_len\s*,\s*result\s*,?\s*\)",
+    "read_transition": r"crate::spec::read_transition_contract\s*\(\s*raw_len\s+as\s+nat\s*,\s*event\s*,\s*raw_limit\s+as\s+nat\s*,\s*result\s*,?\s*\)",
+}
+
+# A `cfg_attr(verus_keep_ghost, verus_spec(..))` attribute. The greedy body
+# accepts nested parentheses such as `admit_feature_contract(..)`.
+_CONTRACT_ATTRIBUTE = re.compile(
+    r"#\[\s*cfg_attr\s*\(\s*verus_keep_ghost\s*,\s*"
+    r"verus_spec\s*\((?P<body>.*)\)\s*\)\s*\]",
+    flags=re.DOTALL,
+)
+
+
+def _require_proof_root(proof_root: Path) -> None:
+    """Raise when the proof root file is absent."""
+    if not proof_root.is_file():
+        msg = f"proof root does not exist: {PROOF_ROOT}"
+        raise BridgeError(msg)
+
+
+def _kernel_declaration_path(
+    active: str, declaration: re.Match[str], depths: list[int]
+) -> str | None:
+    """Return the `#[path]` of the proof root's kernel module declaration."""
+    attributes = attached_attributes(active[: declaration.start()])
+    if any(
+        re.match(r"#\[\s*cfg(?:_attr)?\s*\(", attribute) for attribute in attributes
+    ):
+        msg = (
+            f"{PROOF_ROOT} imports kernel conditionally; the proof build "
+            "import must be unconditional"
+        )
+        raise BridgeError(msg)
+    if depths[declaration.start()] != 0:
+        msg = f"{PROOF_ROOT} imports kernel inside a nested scope"
+        raise BridgeError(msg)
+    for attribute in attributes:
+        candidate = re.fullmatch(r'#\[\s*path\s*=\s*"([^"]+)"\s*\]', attribute)
+        if candidate is not None:
+            return candidate.group(1)
+    return None
+
+
+def proof_module_path(root: Path) -> Path:
+    """Return the kernel file named by the proof root's `#[path]`."""
+    proof_root = root / PROOF_ROOT
+    _require_proof_root(proof_root)
+    active = strip_comments(proof_root.read_text(encoding="utf-8"))
+    matches = list(re.finditer(r"\bmod\s+kernel\s*;", active))
+    if not matches:
+        msg = f"{PROOF_ROOT} does not import a module named kernel by #[path]"
+        raise BridgeError(msg)
+    if len(matches) > 1:
+        msg = f"{PROOF_ROOT} has multiple kernel module declarations"
+        raise BridgeError(msg)
+    depths = brace_depths(active)
+    declared_path = _kernel_declaration_path(active, matches[0], depths)
+    if declared_path is None:
+        msg = f"{PROOF_ROOT} does not import a module named kernel by #[path]"
+        raise BridgeError(msg)
+    return (proof_root.parent / declared_path).resolve()
+
+
+def _require_imported_kernel(root: Path) -> Path:
+    """Return the kernel file the proof root imports, after checking it."""
+    imported = proof_module_path(root)
+    expected = (root / KERNEL_PATH).resolve()
+    if imported != expected:
+        msg = f"proof root imports {imported}, expected {expected}"
+        raise BridgeError(msg)
+    if not imported.is_file():
+        msg = f"imported kernel file does not exist: {imported}"
+        raise BridgeError(msg)
+    return imported
+
+
+def _contract_attributes(active: str, function: str) -> list[str]:
+    """Return attributes attached directly to the one `function` definition."""
+    matches = list(re.finditer(rf"\bpub\s+fn\s+{re.escape(function)}\b", active))
+    if not matches:
+        msg = f"{KERNEL_PATH} does not declare {function}"
+        raise BridgeError(msg)
+    if len(matches) > 1:
+        msg = f"{KERNEL_PATH} defines {function} more than once"
+        raise BridgeError(msg)
+    return attached_attributes(active[: matches[0].start()])
+
+
+def _is_conditional_attribute(attribute: str) -> bool:
+    """Return whether `attribute` gates the item on configuration."""
+    return re.match(r"#\[\s*cfg(?:_attr)?\s*\(", attribute) is not None and not (
+        _CONTRACT_ATTRIBUTE.fullmatch(attribute) is not None
+    )
+
+
+def _is_expected_contract(attribute: str, function: str) -> bool:
+    """Return whether `attribute` attaches the exact verified postcondition."""
+    match = _CONTRACT_ATTRIBUTE.fullmatch(attribute)
+    if match is None:
+        return False
+    body = match.group("body").strip()
+    prefix = re.match(r"result\s*=>\s*ensures\s+", body)
+    if prefix is None:
+        return False
+    clause = body[prefix.end() :].strip().rstrip(",")
+    return (
+        re.fullmatch(EXPECTED_CONTRACTS[function], clause.strip(), flags=re.DOTALL)
+        is not None
+    )
+
+
+def _require_function_contract(active: str, function: str) -> None:
+    """Require the exact verified contract on an unconditional definition."""
+    attributes = _contract_attributes(active, function)
+    if not any(_is_expected_contract(attribute, function) for attribute in attributes):
+        msg = (
+            f"{KERNEL_PATH} does not attach the verified kernel contract "
+            f"(verus_spec) to {function}"
+        )
+        raise BridgeError(msg)
+    if any(_is_conditional_attribute(attribute) for attribute in attributes):
+        msg = (
+            f"{KERNEL_PATH} conditionally compiles {function}; the proof "
+            "contract must attach to the unconditional definition"
+        )
+        raise BridgeError(msg)
+
+
+def check_bridge(root: Path) -> None:
+    """Run every bridge, contract, and declaration check."""
+    imported = _require_imported_kernel(root)
+    text = imported.read_text(encoding="utf-8")
+    active = strip_comments(text)
+    for function in EXPECTED_CONTRACTS:
+        _require_function_contract(active, function)
+    declarations: DeclarationSet = parse_declarations(text)
+    for name in DECLARATIONS:
+        check_declaration_pair(declarations, name)
+
+
+#: The command-line application, following the scripting standards' Cyclopts
+#: convention; the repository root is settable from `RSTEST_BDD_REPO_ROOT`.
+app = App(name="check-source-admission-bridge", help=__doc__)
+
+
+@app.default
+def main(
+    *,
+    repo_root: typ.Annotated[
+        Path | None, Parameter(env_var="RSTEST_BDD_REPO_ROOT")
+    ] = None,
+) -> None:
+    """Check the proof-to-production bridge for the source-admission kernel."""
+    root = Path.cwd() if repo_root is None else repo_root
+    try:
+        check_bridge(root.resolve())
+    except BridgeError as error:
+        print(f"source-admission-bridge: {error}", file=sys.stderr)
+        raise SystemExit(1) from error
+
+
+if __name__ == "__main__":
+    app()
