@@ -222,10 +222,13 @@ fn server_outcome(state: &ServerState, feature_path: &Path, text: &str) -> Outco
             .collect();
         match resolve_candidates(&ranks) {
             CandidateResolution::Missing => Outcome::Missing,
-            CandidateResolution::Unique(index) => {
-                let (compiled, _) = eligible[index];
-                Outcome::Unique(server_identity(compiled))
-            }
+            CandidateResolution::Unique(index) => match eligible.get(index) {
+                Some((compiled, _)) => Outcome::Unique(server_identity(compiled)),
+                None => panic!(
+                    "fold returned index {index} outside {} rows",
+                    eligible.len()
+                ),
+            },
             CandidateResolution::Tied(indices) => Outcome::Tied(
                 indices
                     .into_iter()
