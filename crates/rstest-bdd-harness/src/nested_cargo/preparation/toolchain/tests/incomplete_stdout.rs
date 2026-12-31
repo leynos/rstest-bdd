@@ -77,10 +77,11 @@ fn a_failed_probe_with_incomplete_stdout_is_refused_for_incompleteness() -> io::
     let directory = tempfile::tempdir()?;
     let root = fs::canonicalize(directory.path())?;
     let cargo = root.join("cargo");
-    // The child fails immediately after printing a partial identity, so a
-    // failed exit and an incomplete stream are both true. The refusal must
-    // still be the completeness gate, not a parse of the prefix.
-    write_script(&cargo, "printf 'release: 1.0\n'; exit 1")?;
+    // The direct child fails immediately after printing a partial identity
+    // while a descendant keeps stdout open, so both a failed exit and an
+    // incomplete stream are true. The refusal must still be the completeness
+    // gate, not a parse of the prefix.
+    write_script(&cargo, "printf 'release: 1.0\\n'; sleep 30 & exit 1")?;
     let environment = env_from_vars(
         vec![(
             "CARGO_HOME".into(),
