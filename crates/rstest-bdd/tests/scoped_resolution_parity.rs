@@ -77,11 +77,7 @@ const ACCOUNTS: StepLibraryId =
     StepLibraryId::new(concat!(module_path!(), "::scoped_parity_accounts"));
 const UNKNOWN: StepLibraryId = StepLibraryId::new("unknown_library");
 
-fn reset_counters() {
-    for counter in [&ACCOUNTS_EXACT_CALLED] {
-        counter.store(0, Ordering::SeqCst);
-    }
-}
+fn reset_counters() { ACCOUNTS_EXACT_CALLED.store(0, Ordering::SeqCst); }
 
 fn look(
     scope: StepScope,
@@ -92,10 +88,11 @@ fn look(
 }
 
 fn look_winner(scope: StepScope, text: &str) -> (&'static str, &'static str) {
-    let step = look(scope, StepKeyword::Given, text)
-        .expect("lookup is unambiguous")
-        .expect("definition exists");
-    (step.module_path, step.pattern.as_str())
+    match look(scope, StepKeyword::Given, text) {
+        Ok(Some(step)) => (step.module_path, step.pattern.as_str()),
+        Ok(None) => panic!("lookup for {text:?} must find a definition"),
+        Err(error) => panic!("lookup for {text:?} must be unambiguous: {error}"),
+    }
 }
 
 #[test]

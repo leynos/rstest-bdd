@@ -209,11 +209,12 @@ pub(super) fn tied_definitions_from_message(message: &str) -> Vec<String> {
     message
         .split(", ")
         .map(|entry| {
-            let pattern = entry
-                .split_once('`')
-                .and_then(|(_, rest)| rest.split_once('`'))
-                .map(|(pattern, _)| pattern)
-                .expect("ambiguous diagnostic must name a pattern");
+            let Some((_, rest)) = entry.split_once('`') else {
+                panic!("ambiguous diagnostic entry must quote a pattern: {entry:?}");
+            };
+            let Some((pattern, _)) = rest.split_once('`') else {
+                panic!("ambiguous diagnostic entry must close its pattern quote: {entry:?}");
+            };
             let library = if entry.contains("resolution_filesystem") {
                 "resolution_filesystem"
             } else if entry.contains("resolution_accounts") {

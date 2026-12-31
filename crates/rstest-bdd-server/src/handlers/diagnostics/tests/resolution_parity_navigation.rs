@@ -49,12 +49,12 @@ fn step_position(
     feature_path: &std::path::Path,
     text: &str,
 ) -> Position {
-    let feature_index = state.feature_index(feature_path).expect("feature index");
-    let step = feature_index
-        .steps
-        .iter()
-        .find(|step| step.text == text)
-        .expect("fixture step");
+    let Some(feature_index) = state.feature_index(feature_path) else {
+        panic!("fixture feature {feature_path:?} must be indexed");
+    };
+    let Some(step) = feature_index.steps.iter().find(|step| step.text == text) else {
+        panic!("fixture feature must contain the step {text:?}");
+    };
     crate::handlers::util::span_to_lsp_range(feature_index.line_index(), step.span).start
 }
 
@@ -64,8 +64,10 @@ fn implementation_locations(
     uri: Url,
     position: Position,
 ) -> Vec<(std::path::PathBuf, u32)> {
-    let response = handle_implementation(state, &navigation_params(uri, position))
-        .expect("implementation request succeeds");
+    let response = match handle_implementation(state, &navigation_params(uri, position)) {
+        Ok(response) => response,
+        Err(error) => panic!("implementation request must succeed: {error}"),
+    };
     let locations: Vec<Location> = match response {
         Some(GotoImplementationResponse::Array(locations)) => locations,
         Some(GotoImplementationResponse::Scalar(location)) => vec![location],
@@ -77,10 +79,9 @@ fn implementation_locations(
     locations
         .into_iter()
         .map(|location| {
-            let path = location
-                .uri
-                .to_file_path()
-                .expect("navigation URI must be a file path");
+            let Ok(path) = location.uri.to_file_path() else {
+                panic!("navigation URI must be a file path: {}", location.uri);
+            };
             (path, location.range.start.line)
         })
         .collect()
@@ -158,11 +159,12 @@ fn implementation_navigation_keeps_global_tie_matches(
     let Ok(uri) = Url::from_file_path(&fixture.global_tie_feature) else {
         panic!("tie feature path is not a file URI");
     };
-    let feature_index = fixture
-        .state
-        .feature_index(&fixture.global_tie_feature)
-        .expect("tie feature index");
-    let step = feature_index.steps.first().expect("tie feature step");
+    let Some(feature_index) = fixture.state.feature_index(&fixture.global_tie_feature) else {
+        panic!("tie feature must be indexed");
+    };
+    let Some(step) = feature_index.steps.first() else {
+        panic!("tie feature must contain a step");
+    };
     let position =
         crate::handlers::util::span_to_lsp_range(feature_index.line_index(), step.span).start;
     let mut expected = vec![
