@@ -9,7 +9,7 @@ mod unix {
     // after a real nested Cargo run; the full runner-path regression lives in
     // `helper_tests/target_dir_effective_runner_unix.rs`.
 
-    use std::{fs, path::Path as StdPath, process::Command};
+    use std::{fs, path::Path as StdPath};
 
     use rstest_bdd_harness::nested_cargo;
 
@@ -31,11 +31,14 @@ mod unix {
         fs::write(crate_root.join("Cargo.toml"), NESTED_CRATE_MANIFEST)?;
         fs::write(crate_root.join("src/lib.rs"), NESTED_CRATE_LIB)?;
         let lexical_target = wrapper_target_link(&directory, &crate_root)?;
-        let mut command = Command::new("cargo");
+        let environment = nested_cargo::build_child_env(
+            &crate_root,
+            nested_cargo::ProfileDestination::ChildScratch,
+        )?;
+        let mut command = nested_cargo::cargo_command(&environment, &crate_root);
         command
             .env("CARGO_NET_OFFLINE", "true")
             .env("CARGO_TERM_COLOR", "never")
-            .current_dir(&crate_root)
             .args(["check", "--offline", "--color=never", "--target-dir"])
             .arg(&lexical_target);
         let output = nested_cargo::run_bounded_with_timeout(
