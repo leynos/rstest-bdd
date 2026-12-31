@@ -29,6 +29,27 @@ use std::cmp::Ordering;
 ///     SpecificityScore::calculate("the output is {value}").expect("valid generic pattern");
 /// assert!(specific > generic);
 /// ```
+#[cfg(not(verus_keep_ghost))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct SpecificityScore {
+    /// Total number of literal characters in the pattern.
+    pub literal_chars: usize,
+    /// Number of placeholder tokens in the pattern.
+    pub placeholder_count: usize,
+    /// Number of placeholders with type hints (e.g., `{n:u32}`).
+    pub typed_placeholder_count: usize,
+}
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::{verus, verus_spec};
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Verus-native twin of the shipped `SpecificityScore`.
+///
+/// The bridge check `scripts/check_verus_kernel_bridge.py` compares the two
+/// declarations so the shipped fields and derives cannot drift from the proof.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SpecificityScore {
     /// Total number of literal characters in the pattern.
@@ -37,6 +58,8 @@ pub struct SpecificityScore {
     pub placeholder_count: usize,
     /// Number of placeholders with type hints (e.g., `{n:u32}`).
     pub typed_placeholder_count: usize,
+}
+
 }
 
 impl SpecificityScore {
@@ -65,6 +88,10 @@ impl SpecificityScore {
     /// };
     /// assert_eq!(literal.cmp_score(&placeholder), Ordering::Greater);
     /// ```
+    #[cfg_attr(
+        verus_keep_ghost,
+        verus_spec(result => ensures result == crate::spec::score_cmp(*self, *other))
+    )]
     #[must_use]
     pub fn cmp_score(&self, other: &Self) -> Ordering {
         if self.literal_chars != other.literal_chars {
