@@ -195,6 +195,27 @@ fn an_oversized_build_message_is_refused_before_decode() {
 }
 
 #[test]
+fn a_build_message_exactly_at_the_record_limit_is_accepted() {
+    // The limit is inclusive: a record whose length equals the limit decodes,
+    // and one byte more is refused. Without the accepted case, a `>` mutated
+    // to `>=` would never be observed.
+    let line = format!("{{\"reason\":\"build-finished\",\"success\":true}}");
+    let limit = line.len();
+    let binaries = decode_test_binaries(line.as_bytes(), limit)
+        .expect("a record exactly at the limit is accepted");
+    assert!(
+        binaries.is_empty(),
+        "a build-finished record names no executable: {binaries:?}",
+    );
+    let error = decode_test_binaries(line.as_bytes(), limit - 1)
+        .expect_err("one byte below the record's length refuses it");
+    assert!(
+        matches!(error, MessageError::RecordTooLarge { bytes, .. } if bytes == line.len()),
+        "the refusal names the record's byte length: {error}",
+    );
+}
+
+#[test]
 fn unknown_cargo_message_reasons_remain_ignorable() {
     let stream = b"{\"reason\":\"future-kind\",\"payload\":\"value\"}\n";
     let binaries =
