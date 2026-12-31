@@ -10,8 +10,8 @@ import typing as typ
 
 from doc_examples_modules import crate_root_of, resolve_use_module
 from doc_examples_parsing import (
-    CRATES_DIR,
     LIB_FILE_NAME,
+    WORKSPACE_CRATE_DIRS,
     FunctionItem,
     ReExport,
     parse_source,
@@ -215,9 +215,27 @@ def public_api_functions(root: Path) -> list[FunctionItem]:
         One item per exported name at each crate root beneath *root*.
     """
     exported: list[FunctionItem] = []
-    for lib_file in sorted(root.glob(f"{CRATES_DIR}/*/src/{LIB_FILE_NAME}")):
+    for lib_file in sorted(_workspace_lib_files(root)):
         exported.extend(_crate_exports(lib_file))
     return exported
+
+
+def _workspace_lib_files(root: Path) -> list[Path]:
+    """Return every workspace library crate root beneath *root*.
+
+    The workspace declares library crates in both `crates/` and `examples/`,
+    and the documentation policy speaks of "a crate's `lib.rs`" without
+    excluding demonstration crates, so both directories are discovered.
+
+    Returns
+    -------
+    list[Path]
+        Each crate root's ``lib.rs``, in no particular directory order.
+    """
+    lib_files: list[Path] = []
+    for parent in WORKSPACE_CRATE_DIRS:
+        lib_files.extend(root.glob(f"{parent}/*/src/{LIB_FILE_NAME}"))
+    return lib_files
 
 
 def _crate_exports(lib_file: Path) -> list[FunctionItem]:

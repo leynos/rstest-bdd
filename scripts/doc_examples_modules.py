@@ -9,7 +9,7 @@ sibling workspace crate, or a module alias) to the file that owns the item, so
 
 import typing as typ
 
-from doc_examples_parsing import CRATES_DIR, LIB_FILE_NAME, parse_source
+from doc_examples_parsing import LIB_FILE_NAME, WORKSPACE_CRATE_DIRS, parse_source
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -228,7 +228,7 @@ def _resolve_super(
 
 
 def crate_root_of(module: Path) -> Path:
-    """Return the ``crates/<name>/src`` directory that owns *module*'s file.
+    """Return the ``<crate>/src`` directory that owns *module*'s file.
 
     Returns
     -------
@@ -236,10 +236,11 @@ def crate_root_of(module: Path) -> Path:
         The crate's ``src`` directory, whichever crate *module* lives in.
     """
     for parent in module.parents:
-        # A crate's `src` sits at `crates/<name>/src`, so `src`'s grandparent
-        # is `crates`. The check reads the candidate `src`'s ancestry rather
-        # than the module file's, so a nested module such as
-        # `crates/demo/src/api/inner.rs` still finds `crates/demo/src`.
-        if parent.name == "src" and parent.parent.parent.name == CRATES_DIR:
+        # A workspace crate's `src` sits at `<crates|examples>/<name>/src`, so
+        # `src`'s grandparent names the workspace directory. The check reads
+        # the candidate `src`'s ancestry rather than the module file's, so a
+        # nested module such as `crates/demo/src/api/inner.rs` still finds
+        # `crates/demo/src`.
+        if parent.name == "src" and parent.parent.parent.name in WORKSPACE_CRATE_DIRS:
             return parent
     return module.parent

@@ -22,12 +22,8 @@ from doc_examples_docs import (
     is_outer_block_doc,
     outer_block_doc,
 )
-from doc_examples_docs import (
-    left_strip_lines as _left_strip_lines,
-)
-from doc_examples_docs import (
-    split_lines as _split_lines,
-)
+from doc_examples_docs import left_strip_lines as _left_strip_lines
+from doc_examples_docs import split_lines as _split_lines
 from doc_examples_masking import (
     brace_delta,
     mask_source,
@@ -39,7 +35,8 @@ if typ.TYPE_CHECKING:
     import collections.abc as cabc
     from pathlib import Path
 
-CRATES_DIR = "crates"
+# Workspace directories whose `*/src/lib.rs` files are crate roots.
+WORKSPACE_CRATE_DIRS = ("crates", "examples")
 LIB_FILE_NAME = "lib.rs"
 
 # `pub fn`, excluding `pub(crate) fn`, with any of the modifiers that may

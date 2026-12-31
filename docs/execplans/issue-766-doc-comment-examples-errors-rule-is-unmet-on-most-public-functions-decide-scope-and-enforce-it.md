@@ -229,6 +229,17 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
   private helpers.
 - 2026-12-08: Error documentation uses Clippy's `missing_errors_doc` rather than
   a bespoke checker because the compiler already resolves reachability.
+- 2026-12-31: recorded the disposition of the audit's proposed documentation
+  pass over the 34 `rstest-bdd-macros` error paths, as the original-issue
+  assessment requested. The audit counted every nominal `pub fn`; the pass in
+  Phase 2 covered the exact public items instead (8 across the workspace, 3 in
+  this crate). The remaining matches are `pub(crate)` and `pub(super)` helpers
+  inside the macro crate, which is not part of the examples checker's surface
+  and is not a library API. They are covered by `missing_docs` and, where
+  Clippy deems them reachable, by `missing_errors_doc`; this plan does not
+  schedule documentation work for them. The one gap the assessment found in a
+  public item, the omitted harness-borrow conflict condition of `extract_args`,
+  is now recorded in its `# Errors` section.
 - 2026-12-08: Allowlist identity is `<repository-relative path>:<item name>`,
   which survives line moves and does not depend on public aliases.
 - 2026-12-11: the rebase targets `origin/main` at `94d22dbb`, not the original

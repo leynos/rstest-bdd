@@ -1965,10 +1965,11 @@ by this repository.
 
 The examples rule in the assistant instructions applies to **public API
 functions**: non-`#[doc(hidden)]` crate-root re-exports, locally-defined `pub`
-functions in a crate's `lib.rs`, and procedural-macro entry points. Types,
-constants, and functions reachable only through a module path remain subject to
-`missing_docs` and, where fallible, `missing_errors_doc`, but are out of scope
-for the examples checker. The scope and its rationale are recorded in
+functions in any crate root's `lib.rs` (the `crates/` and `examples/` workspace
+members alike), and procedural-macro entry points. Types, constants, and
+functions reachable only through a module path remain subject to `missing_docs`
+and, where fallible, `missing_errors_doc`, but are out of scope for the
+examples checker. The scope and its rationale are recorded in
 [ADR-0042](adrs/adr-0042-scope-documentation-examples-to-public-api.md).
 
 - **Ownership:** `[workspace.lints.clippy]` in `Cargo.toml` owns the `# Errors`

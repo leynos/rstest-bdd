@@ -291,8 +291,9 @@ fn classify_step_or_fixture(
 /// Returns a `syn::Error` when a parameter uses `self` or a pattern other than
 /// a simple identifier, when a special argument is misnamed or mistyped, when
 /// more than one data-table or docstring parameter is present, when a step
-/// placeholder has no matching parameter, or when an argument cannot be
-/// classified.
+/// placeholder has no matching parameter, when an argument cannot be
+/// classified, or when harness-context parameters request conflicting borrows
+/// (two exclusive borrows, or an exclusive borrow alongside a shared one).
 ///
 /// # Examples
 /// ```rust,ignore

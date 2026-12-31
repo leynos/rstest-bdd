@@ -50,7 +50,8 @@ Scope the examples rule to **public API functions** and enforce it.
 A public API function is one of:
 
 - a non-`#[doc(hidden)]` crate-root re-export that resolves to a function;
-- a locally-defined `pub` function in a crate's `lib.rs`;
+- a locally-defined `pub` function in a crate's `lib.rs`, including the
+  `examples/*/src/lib.rs` crates declared as workspace members;
 - a procedural-macro entry point.
 
 The following remain out of scope for examples: types, constants, and traits;
