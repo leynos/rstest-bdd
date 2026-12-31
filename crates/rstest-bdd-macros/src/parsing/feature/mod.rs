@@ -17,7 +17,7 @@ pub(crate) mod scenario_view;
 #[cfg(test)]
 pub(crate) use cache::count_parser_calls;
 use cache::{FEATURE_CACHE, FeatureEntry, parse_feature_source};
-use io::{parse_diagnostic, read_diagnostic, read_feature_source};
+use io::{docstring_diagnostic, parse_diagnostic, read_diagnostic, read_feature_source};
 use scenario_view::{ScenarioEntry, scenario_at, scenario_count};
 
 use crate::{
@@ -197,7 +197,9 @@ pub(crate) fn parse_and_load_feature(
     );
     // Only a genuine annotation rewrite allocates a new buffer and parses
     // again; an unchanged source keeps the first parse and the original text.
-    let entry = match docstring::rewrite_source_if_needed(&source, &first) {
+    let entry = match docstring::rewrite_source_if_needed(&source, &first)
+        .map_err(|err| docstring_diagnostic(&feature_path, &err))?
+    {
         None => Arc::new(FeatureEntry::new(source, first)),
         Some(rewritten) => {
             let feature = Arc::new(

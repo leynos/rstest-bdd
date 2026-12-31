@@ -26,10 +26,74 @@
 //! source. Remove it once the pinned `gherkin` release parses media-type
 //! annotations itself.
 
-use std::ops::Range;
+use std::fmt;
 
-use gherkin::Feature;
-use rstest_bdd_patterns::docstring::{self, locate};
+use gherkin::{Feature, Span};
+use rstest_bdd_patterns::docstring::{self, DocStringScanError, StepSearch, locate};
+
+/// Why a DocString annotation could not be located or removed.
+///
+/// The loader fails with a diagnostic naming the feature path instead of
+/// treating a source/AST disagreement as an unannotated feature.
+#[derive(Debug)]
+pub(crate) enum StripError {
+    /// The source is not valid Gherkin. Only the test-only convenience wrapper
+    /// parses a source itself; the loader maps its leading parse error through
+    /// the feature-path parse diagnostic before calling the rewrite.
+    #[cfg(test)]
+    Parse(gherkin::ParseError),
+    /// The pinned parser accepted the source, then its AST and the source
+    /// disagreed about a step's DocString.
+    Locate {
+        /// Span of the step whose DocString could not be found.
+        step: Span,
+        /// What the bounded scan reported inside that step's search range.
+        error: DocStringScanError,
+    },
+    /// The AST and source disagree about the step's DocString: its range lies
+    /// outside the source or the range contains no opening fence even though
+    /// the AST reports a DocString.
+    LocateMismatch {
+        /// Span of the step whose DocString could not be found.
+        step: Span,
+        /// The range that was searched.
+        search: std::ops::Range<usize>,
+    },
+    /// The located annotation ranges were not disjoint and ordered, so the
+    /// splice refused them.
+    SpliceFailed {
+        /// Span of the first step whose annotation could not be spliced.
+        step: Span,
+    },
+}
+
+impl fmt::Display for StripError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            #[cfg(test)]
+            Self::Parse(error) => write!(formatter, "{error}"),
+            Self::Locate { step, error } => write!(
+                formatter,
+                "cannot locate the DocString of step at bytes {}..{}: {error}",
+                step.start, step.end
+            ),
+            Self::LocateMismatch { step, search } => write!(
+                formatter,
+                "the DocString of step at bytes {}..{} was not found in the searched range \
+                 {}..{}",
+                step.start, step.end, search.start, search.end
+            ),
+            Self::SpliceFailed { step } => write!(
+                formatter,
+                "the annotations starting at the step at bytes {}..{} could not be removed \
+                 from the source",
+                step.start, step.end
+            ),
+        }
+    }
+}
+
+impl std::error::Error for StripError {}
 
 /// Remove media-type annotations from docstring delimiter lines in `source`.
 ///
@@ -46,9 +110,10 @@ use rstest_bdd_patterns::docstring::{self, locate};
 ///
 /// # Errors
 ///
-/// Returns the parser error when `source` is not valid Gherkin. The caller
-/// reports it with the feature path and runs the Examples validation over the
-/// original source.
+/// Returns a [`StripError`]: the parser error when `source` is not valid
+/// Gherkin, or a location/splice error when the parsed AST and the source
+/// disagree. The loader reports it with the feature path; a parse error runs
+/// the Examples validation over the original source.
 ///
 /// # Examples
 ///
@@ -75,18 +140,27 @@ use rstest_bdd_patterns::docstring::{self, locate};
 /// );
 /// ```
 #[cfg(test)]
-pub(crate) fn strip_media_type_from_source(source: &str) -> Result<String, gherkin::ParseError> {
-    let feature = Feature::parse(source, gherkin::GherkinEnv::default())?;
-    Ok(rewrite_source(source, &feature).unwrap_or_else(|| source.to_owned()))
+pub(crate) fn strip_media_type_from_source(source: &str) -> Result<String, StripError> {
+    let feature =
+        Feature::parse(source, gherkin::GherkinEnv::default()).map_err(StripError::Parse)?;
+    Ok(rewrite_source(source, &feature)?.unwrap_or_else(|| source.to_owned()))
 }
 
 /// Rewrite media-type annotations using an already parsed feature.
 ///
-/// Returns `None` when no opener carries an annotation, so the caller can
+/// Returns `Ok(None)` when no opener carries an annotation, so the caller can
 /// reuse the parsed feature without allocating a second source buffer or
 /// parsing again. Otherwise the derived source is temporary and only its
 /// spans are interpreted against it.
-pub(super) fn rewrite_source_if_needed(source: &str, feature: &Feature) -> Option<String> {
+///
+/// # Errors
+///
+/// Returns [`StripError`] when the AST and source disagree about a step's
+/// DocString or the annotation splice is refused.
+pub(super) fn rewrite_source_if_needed(
+    source: &str,
+    feature: &Feature,
+) -> Result<Option<String>, StripError> {
     rewrite_source(source, feature)
 }
 
@@ -96,36 +170,97 @@ pub(super) fn rewrite_source_if_needed(source: &str, feature: &Feature) -> Optio
 /// derived from the AST, so an unclosed opener is never repaired by a later
 /// step's closing fence. Recognized annotation ranges are checked for order
 /// and disjointness and spliced into one buffer in source order.
-fn rewrite_source(source: &str, feature: &Feature) -> Option<String> {
-    let deletions: Vec<Range<usize>> = annotated_docstrings(source, feature)
-        .filter_map(|located| located.annotation)
-        .collect();
-    if deletions.is_empty() {
-        return None;
+///
+/// # Errors
+///
+/// Returns [`StripError`] for a step whose DocString cannot be located in its
+/// bounded search range, or when the splice refuses the collected ranges.
+fn rewrite_source(source: &str, feature: &Feature) -> Result<Option<String>, StripError> {
+    let mut deletions = Vec::new();
+    let mut first_step = None;
+    for located in step_docstrings(source, feature)? {
+        let Some(annotation) = located.located.annotation else {
+            continue;
+        };
+        if first_step.is_none() {
+            first_step = Some(located.step);
+        }
+        deletions.push(annotation);
     }
+    let Some(step) = first_step else {
+        return Ok(None);
+    };
     docstring::splice_removals(source, deletions)
+        .map(Some)
+        .ok_or(StripError::SpliceFailed { step })
+}
+
+/// A located step DocString paired with the owning step's span for diagnostics.
+#[derive(Clone, Debug)]
+struct LocatedStepDocString {
+    /// Span of the step whose DocString was located; span offsets are source
+    /// byte offsets.
+    step: Span,
+    /// The DocString within the step's bounded search range.
+    located: docstring::LocatedDocString,
 }
 
 /// Locate the DocString of every step that the parsed AST reports as
 /// carrying one, inside its step-bounded search range.
 ///
-/// A synthetic fixture whose spans do not describe `source` cannot supply a
-/// search range; such steps are skipped rather than scanned unboundedly.
-fn annotated_docstrings<'a>(
-    source: &'a str,
-    feature: &'a Feature,
-) -> impl Iterator<Item = docstring::LocatedDocString> + 'a {
+/// # Errors
+///
+/// Returns [`StripError::Locate`] when the scan reports an error within a
+/// step's range and [`StripError::LocateMismatch`] when a step the AST reports
+/// as carrying a DocString has no opening fence in its range. The splice
+/// itself rejects overlapping or out-of-order ranges as
+/// [`StripError::SpliceFailed`].
+fn step_docstrings(
+    source: &str,
+    feature: &Feature,
+) -> Result<Vec<LocatedStepDocString>, StripError> {
     let source_len = source.len();
-    docstring::step_searches(feature, source_len)
+    let mut located = Vec::new();
+    for entry in docstring::step_searches(feature, source_len)
         .into_iter()
         .filter(|entry| entry.step.docstring.is_some())
-        .filter_map(move |entry| {
-            let bounded = entry.search.end <= source_len;
-            bounded
-                .then(|| locate(source, entry.search))
-                .and_then(Result::ok)
-                .flatten()
-        })
+    {
+        located.push(locate_step_docstring(source, &entry)?);
+    }
+    Ok(located)
+}
+
+/// Locate one step's DocString and pair it with the owning step's span.
+///
+/// The caller supplies only steps whose AST entry carries a DocString, so a
+/// missing opener is a source/AST mismatch and therefore an error rather than
+/// an absent annotation.
+///
+/// # Errors
+///
+/// Returns [`StripError::Locate`] when the bounded scan fails and
+/// [`StripError::LocateMismatch`] when the AST reports a DocString that the
+/// range does not contain.
+fn locate_step_docstring(
+    source: &str,
+    entry: &StepSearch<'_>,
+) -> Result<LocatedStepDocString, StripError> {
+    let step = entry.step.span;
+    let source_len = source.len();
+    let search = &entry.search;
+    if search.start > search.end || search.end > source_len {
+        return Err(StripError::LocateMismatch {
+            step,
+            search: search.clone(),
+        });
+    }
+    let found =
+        locate(source, search.clone()).map_err(|error| StripError::Locate { step, error })?;
+    let located = found.ok_or_else(|| StripError::LocateMismatch {
+        step,
+        search: search.clone(),
+    })?;
+    Ok(LocatedStepDocString { step, located })
 }
 
 #[cfg(test)]

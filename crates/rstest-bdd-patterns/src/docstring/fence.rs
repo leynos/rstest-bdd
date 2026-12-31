@@ -1,5 +1,5 @@
-//! One delimiter family: recognition of its opening line, closing line and
-//! the bytes of its run.
+//! One delimiter family: recognition of its opening line and the bytes of its
+//! run.
 
 /// The delimiter run that opens or closes a Gherkin DocString.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -60,13 +60,5 @@ impl Fence {
                 let rest = trimmed.strip_prefix(fence.as_str())?;
                 Some((fence, rest))
             })
-    }
-
-    /// Whether a closing line's trimmed text is this fence followed only by
-    /// optional ASCII spaces or tabs.
-    pub(super) fn closes(self, trimmed_line: &str) -> bool {
-        trimmed_line
-            .strip_prefix(self.as_str())
-            .is_some_and(|rest| rest.trim_matches([' ', '\t']).is_empty())
     }
 }

@@ -4136,15 +4136,25 @@ Rstest-bdd therefore normalizes the feature source before parsing. The shared
 use: `locate(source, search)` accepts a half-open byte range derived from the
 parsed AST for the owning step and returns the fence family, opener/closer
 token ranges, raw body range, complete block, indentation, opening suffix and
-optional annotation range, all in original-source byte coordinates. The scan
-never leaves the range, so a missing closer is reported rather than recovered
-from a later step, scenario, rule or table. `step_search` and `step_searches`
-derive each step's range from the pinned `gherkin` spans: `Step::span` covers
-the directive through the end of the step line, excluding its line ending,
-while the next step's `span.start`, an attached table's `span.start` and the
-enclosing container's `span.end` bound the following block. The arithmetic
-kernel (`range_bounds`, `ranges_disjoint`, `spliced_len`) is verified by Verus
-in `verus/docstring_location/`.
+optional annotation range, all in original-source byte coordinates. The closing
+rule mirrors the pinned `gherkin` 0.16 parser: the first occurrence of the same
+fence after the opener closes the block, even after body text or on the opener
+line, provided the rest of its line is spaces or tabs, an optional `#` comment
+and a line ending (or the source end); a fence inside a comment or blank line
+is body text. `content` is the raw slice between the fence runs, the exact
+input to `textwrap::dedent`; `block` covers the opening line through the end of
+the closing line's body, excluding its line ending. The scan never leaves the
+range, so a missing closer is reported (`MissingClosingFence`) rather than
+recovered from a later step, scenario, rule or table, and a first fence with
+other trailing text is reported as `InvalidClosingFence` rather than skipped.
+`step_search` and `step_searches` derive each step's range from the pinned
+`gherkin` spans: `Step::span` covers the directive through the end of the step
+line, excluding its line ending, while the next step's `span.start`, an
+attached table's `span.start` and the enclosing container's `span.end` bound
+the following block. The arithmetic kernel (`range_bounds`, `ranges_disjoint`,
+`spliced_len`) is verified by Verus in `verus/docstring_location/`; the kernel
+takes no source text, so `splice_removals` keeps the source-bound and UTF-8
+boundary checks itself.
 
 In the macro loader, `parse_and_load_feature` parses the original source once
 to locate the annotated openers, so invalid original Gherkin fails there,
@@ -4176,7 +4186,10 @@ The loader resolves the requested path before reading it and opens the resolved
 file's parent as a `cap_std::fs_utf8::Dir` capability, so a symlink whose
 target lies outside the link's own directory remains readable; diagnostics keep
 the requested path. `Feature::parse_path` is no longer used: the rewritten
-source is parsed with `Feature::parse`.
+source is parsed with `Feature::parse`. A source/AST disagreement about a
+step's DocString (a range out of bounds, no opener, a bounded-scan error, or a
+refused splice) is a typed `StripError` reported as a compile error naming the
+feature path, never silently treated as unannotated.
 
 `parse_and_load_feature` keeps the first parse when no annotation is removed;
 only a genuine rewrite collects the annotation deletion ranges, splices them

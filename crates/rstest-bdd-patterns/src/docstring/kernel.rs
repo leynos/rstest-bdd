@@ -12,9 +12,14 @@
 //! - whether deletion ranges are valid and sorted ([`ranges_disjoint`]);
 //! - the output length of a splice that removes those ranges ([`spliced_len`]).
 //!
-//! Byte copying itself stays in the callers; the kernel's postconditions
-//! guarantee the slices they index are in bounds and that the output buffer
-//! capacity is a subtraction that cannot underflow.
+//! Byte copying itself stays in the callers. None of these functions takes a
+//! source text: [`ranges_disjoint`] checks only that the pairs are ordered
+//! and not inverted, and [`spliced_len`] returns the source length minus the
+//! removal total (or `None` when the total exceeds it). The postconditions
+//! therefore do not establish that a caller's offsets lie inside a particular
+//! source or on UTF-8 character boundaries. [`super::splice_removals`] keeps
+//! those checks — range bounds against the source length, character
+//! boundaries, and checked slices for the copies — beside these contracts.
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::{SpecAdd, SpecEq, SpecOrd, SpecSub, int, nat, proof, verus, verus_spec};

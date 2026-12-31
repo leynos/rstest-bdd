@@ -45,6 +45,23 @@ proof fn witness_spliced_len_none() {
         by (compute);
 }
 
+/// An inverted range fails the validity predicate at its own index.
+proof fn witness_inverted_range_rejected() {
+    assert(!spec::pair_starts_after_previous(seq![(5usize, 3usize)], 0)) by (compute);
+    // A malformed inverted range contributes zero width to the length
+    // contract; the validity predicate, not the length, rejects it.
+    assert(spec::pair_width((5usize, 3usize)) == 0) by (compute);
+    assert(spec::spliced_contract(seq![(5usize, 3usize)], 10, Some(10))) by (compute);
+}
+
+/// An overlapping pair fails the non-overlap predicate at the later index.
+proof fn witness_overlap_rejected() {
+    assert(!spec::pair_does_not_overlap(seq![(0usize, 10usize), (5usize, 12usize)], 1))
+        by (compute);
+    assert(!spec::pair_starts_after_previous(seq![(0usize, 10usize), (5usize, 12usize)], 1))
+        by (compute);
+}
+
 /// Sorted disjoint ranges satisfy the validity predicate element-wise.
 ///
 /// The universal quantifiers inside `disjoint_spec` are witnessed on a

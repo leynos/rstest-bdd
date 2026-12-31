@@ -108,6 +108,14 @@ fn a_range_starting_inside_the_directive_line_resumes_at_the_next_line() {
     DocStringScanError::InvalidRange { start: 20, end: 10 },
     "invalid DocString scan range 20..10",
 )]
+#[case::invalid_closing_quotes(
+    DocStringScanError::InvalidClosingFence { offset: 31, fence: Fence::Quotes },
+    "DocString closing fence \"\"\" at byte 31 is not followed by a line ending, trailing whitespace or a comment",
+)]
+#[case::invalid_closing_backticks(
+    DocStringScanError::InvalidClosingFence { offset: 31, fence: Fence::Backticks },
+    "DocString closing fence ``` at byte 31 is not followed by a line ending, trailing whitespace or a comment",
+)]
 fn scan_error_display_names_the_problem(#[case] error: DocStringScanError, #[case] expected: &str) {
     assert_eq!(
         error.to_string(),

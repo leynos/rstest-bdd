@@ -130,6 +130,47 @@ pub(super) const RULE_SOURCE: &str = concat!(
     "        \"\"\"\n",
 );
 
+/// An annotated docstring closed directly after its body text, the first
+/// fence occurrence for the pinned parser.
+pub(super) const CLOSER_AFTER_BODY_SOURCE: &str = concat!(
+    "Feature: f\n",
+    "  Scenario: s\n",
+    "    Given a step\n",
+    "      \"\"\"json\n",
+    "      body\"\"\"\n",
+);
+
+/// An annotated backtick docstring closed after body text and followed by a
+/// comment on the closing line.
+pub(super) const BACKTICK_COMMENT_CLOSER_SOURCE: &str = concat!(
+    "Feature: f\n",
+    "  Scenario: s\n",
+    "    Given a step\n",
+    "      ```json\n",
+    "      body``` # end\n",
+);
+
+/// An annotated docstring whose closing fence is followed by trailing text;
+/// the pinned parser rejects this source.
+pub(super) const INVALID_CLOSER_SOURCE: &str = concat!(
+    "Feature: f\n",
+    "  Scenario: s\n",
+    "    Given a step\n",
+    "      \"\"\"json\n",
+    "      body\"\"\" trailing\n",
+    "      \"\"\"\n",
+);
+
+/// An annotated docstring whose closing fence is the final byte of the
+/// source, with no line ending.
+pub(super) const CLOSER_AT_SOURCE_END_SOURCE: &str = concat!(
+    "Feature: f\n",
+    "  Scenario: s\n",
+    "    Given a step\n",
+    "      \"\"\"json\n",
+    "      body\"\"\"",
+);
+
 /// A first line written after the opening delimiter.
 #[derive(Clone, Copy)]
 pub(super) struct FirstLine<'a>(pub(super) &'a str);
@@ -183,7 +224,7 @@ pub(super) fn parse_feature(source: Source<'_>) -> Result<Feature, String> {
 }
 
 /// Return the first step's docstring or a diagnostic.
-fn first_docstring(feature: &Feature) -> Result<String, String> {
+pub(super) fn first_docstring(feature: &Feature) -> Result<String, String> {
     feature
         .scenarios
         .first()

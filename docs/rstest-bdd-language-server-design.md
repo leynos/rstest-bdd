@@ -917,13 +917,17 @@ text:
   `rstest_bdd_patterns::docstring::locate` utility within the owning step's
   AST-derived search range (`step_search_in_sequence`), in original-source byte
   coordinates. The reported `IndexedDocstring.span` covers the opening fence
-  line through the closing fence line's fence, excluding the closing line
-  ending. The indexed value remains the `gherkin`-parsed value (for `"""json`
-  it starts with the annotation line). A source/AST mismatch or a missing
-  closing fence in the step's range yields
-  `FeatureIndexError::DocstringSpanNotFound`. Spans are converted to UTF-16
-  protocol ranges through the cached `LineIndex` built from the same source
-  snapshot; a reported range never covers a synthetic trailing newline.
+  line through the closing fence line's fence (and any trailing comment on that
+  line's body), excluding the closing line ending. The indexed value remains
+  the `gherkin`-parsed value (for `"""json` it starts with the annotation
+  line). The locator follows the pinned parser's closing rule: the first
+  matching fence after the opener closes the block, even after body text or on
+  the opener line, provided the rest of that line is spaces, tabs, an optional
+  `#` comment and a line ending. A source/AST mismatch, a missing closing fence
+  in the step's range, or a first closing fence with non-comment trailing text
+  yields `FeatureIndexError::DocstringSpanNotFound`. Spans are converted to
+  UTF-16 protocol ranges through the cached `LineIndex` built from the same
+  source snapshot; a reported range never covers a synthetic trailing newline.
 - Examples table header cells: the server parses the first table-row line
   inside the Examples block and computes spans for each header cell from the
   text between pipe separators.

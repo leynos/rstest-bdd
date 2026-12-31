@@ -16,10 +16,16 @@
 //! only the annotation bytes and leaves every other byte in place.
 //!
 //! The fence rule follows the pinned `gherkin` grammar: an opening fence is
-//! `"""` or ```` ``` ```` at the start of the trimmed line, the rest of that
-//! line is the opening suffix, the body runs to the next line that begins with
-//! the matching fence, and a same-line DocString (`"""json"""`) is body
-//! content with no annotation.
+//! `"""` or ```` ``` ```` at the start of the trimmed line, and the rest of
+//! that line is the opening suffix. The raw body starts immediately after the
+//! opening fence and ends at the first occurrence of the same fence family
+//! after it, even when that fence follows body text on a line. The fence
+//! closes the block only when the rest of its line is spaces or tabs,
+//! optionally followed by a `#` comment, and then a line ending or the end of
+//! the source; otherwise the pinned parser rejects the DocString and
+//! [`DocStringScanError::InvalidClosingFence`] is reported. A same-line
+//! DocString (`"""json"""`) has its content on the opener line and no
+//! annotation.
 
 use std::ops::Range;
 
@@ -51,6 +57,16 @@ pub enum DocStringScanError {
         /// The fence family that was opened.
         fence: Fence,
     },
+    /// The first matching fence after the opener is followed on its line by
+    /// text that the pinned parser would not accept as a DocString close
+    /// (anything other than spaces, tabs, an optional `#` comment and a line
+    /// ending).
+    InvalidClosingFence {
+        /// Byte offset where the offending closing fence run starts.
+        offset: usize,
+        /// The fence family that was opened and matched.
+        fence: Fence,
+    },
     /// A caller-supplied scan range was inverted or outside the source.
     InvalidRange {
         /// Start offset supplied by the caller.
@@ -72,6 +88,12 @@ impl std::fmt::Display for DocStringScanError {
                 "DocString opened with {} at byte {opener} has no closing fence in its range",
                 fence.as_str()
             ),
+            Self::InvalidClosingFence { offset, fence } => write!(
+                formatter,
+                "DocString closing fence {} at byte {offset} is not followed by a line ending, \
+                 trailing whitespace or a comment",
+                fence.as_str()
+            ),
             Self::InvalidRange { start, end } => {
                 write!(formatter, "invalid DocString scan range {start}..{end}")
             }
@@ -86,21 +108,26 @@ impl std::error::Error for DocStringScanError {}
 /// Every range is half-open and lies inside the caller's scan range.
 /// `block` covers the opening fence line through the end of the closing
 /// fence line's body (excluding its line ending), which is the diagnostic
-/// coverage the language server reports. `content` covers only the bytes
-/// between the opening and closing fence runs.
+/// coverage the language server reports. `content` is the raw body: exactly
+/// the bytes between the opening and closing fence runs, which is the slice
+/// the pinned `gherkin` parser passes to `textwrap::dedent`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LocatedDocString {
     /// The delimiter family.
     pub fence: Fence,
     /// The opening fence run (`"""` or ```` ``` ````), without indentation.
     pub opener: Range<usize>,
-    /// The closing fence run, without indentation.
+    /// The closing fence run.
     pub closer: Range<usize>,
-    /// The bytes between the fence runs, including any newlines.
+    /// The raw body: the bytes between the opening and closing fence runs,
+    /// including the opening suffix, any newlines and the closing line's
+    /// indentation. The pinned parser dedents exactly this slice.
     pub content: Range<usize>,
-    /// The same-line form (`"""json"""`), whose body starts on the opener line.
+    /// Whether the closing fence lies on the opener line (`"""json"""`).
     pub is_same_line: bool,
-    /// The opening fence line through the closing fence line body.
+    /// The opening fence line through the end of the closing line's body,
+    /// excluding its line ending. A trailing comment or spaces after the
+    /// closing fence are part of the closing line's body and of this range.
     pub block: Range<usize>,
     /// The indentation before the opening fence on its line.
     pub indent: Range<usize>,

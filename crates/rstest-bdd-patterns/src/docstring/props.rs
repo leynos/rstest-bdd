@@ -50,94 +50,80 @@ fn prefix() -> impl Strategy<Value = String> {
 }
 
 /// A body fragment with no delimiter, comment, line break or leading space.
-pub(super) fn body_line() -> impl Strategy<Value = String> { "[A-Za-z0-9éüß漢字_.,:-]{0,16}" }
+///
+/// Astral characters are included so UTF-8 and UTF-16 offsets differ inside
+/// a block whose ranges must still be byte offsets into the original source.
+pub(super) fn body_line() -> impl Strategy<Value = String> {
+    (
+        prop::sample::select(vec!["", "😀", "🚀é", "𐐷x"]),
+        "[A-Za-z0-9éüß漢字_.,:-]{0,16}",
+    )
+        .prop_map(|(astral, text)| format!("{astral}{text}"))
+}
+
+/// How the closing fence is laid out in a generated block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CloseShape {
+    /// A line holding only the indented fence.
+    OwnLine,
+    /// The fence directly after the body text on its line.
+    AfterBody,
+    /// A line holding the fence followed by spaces and a `#` comment.
+    Comment,
+    /// A line holding the fence followed by trailing spaces.
+    Spaces,
+}
+
+/// The closing layout of a generated block.
+fn close_shape() -> impl Strategy<Value = CloseShape> {
+    prop::sample::select(vec![
+        CloseShape::OwnLine,
+        CloseShape::AfterBody,
+        CloseShape::Comment,
+        CloseShape::Spaces,
+    ])
+}
 
 /// The generated parts of one valid DocString block.
 #[derive(Clone, Debug)]
-struct Block {
-    fence: &'static str,
-    family: Fence,
-    annotation: String,
-    ending: &'static str,
-    prefix: String,
-    body: String,
+pub(super) struct Block {
+    pub(super) fence: &'static str,
+    pub(super) family: Fence,
+    pub(super) annotation: String,
+    pub(super) ending: &'static str,
+    pub(super) prefix: String,
+    pub(super) body: String,
+    pub(super) close: CloseShape,
 }
 
 /// A strategy producing one valid block.
-fn block() -> impl Strategy<Value = Block> {
-    (fence(), annotation(), line_ending(), prefix(), body_line()).prop_map(
-        |((fence, family), annotation, ending, prefix, body)| Block {
-            fence,
-            family,
-            annotation,
-            ending,
-            prefix,
-            body,
-        },
+pub(super) fn block() -> impl Strategy<Value = Block> {
+    (
+        fence(),
+        annotation(),
+        line_ending(),
+        prefix(),
+        body_line(),
+        close_shape(),
     )
+        .prop_map(
+            |((fence, family), annotation, ending, prefix, body, close)| Block {
+                fence,
+                family,
+                annotation,
+                ending,
+                prefix,
+                body,
+                close,
+            },
+        )
 }
 
-/// One generated block with the exact ranges its source must report.
-struct Fixture {
-    source: String,
-    marker: String,
-    family: Fence,
-    opener: Range<usize>,
-    closer: Range<usize>,
-    content: Range<usize>,
-    suffix: Range<usize>,
-    annotation: Option<Range<usize>>,
-}
+mod backgrounds;
+mod builder;
+mod closing;
 
-/// Build the fixture for a generated block, replacing the opener suffix with
-/// `marker` so each range can be found by layout.
-fn build(block: &Block) -> Fixture {
-    let indent = "      ";
-    let mut source = format!(
-        "Feature: f{0}  Scenario: s{0}    Given a step{0}",
-        block.ending
-    );
-    if !block.prefix.is_empty() {
-        source.push_str(&block.prefix);
-        source.push_str(block.ending);
-    }
-    let opener_line_start = source.len();
-    let opener_start = opener_line_start + indent.len();
-    source.push_str(indent);
-    source.push_str(block.fence);
-    let suffix_start = source.len();
-    source.push_str(&block.annotation);
-    let suffix = block.annotation.clone();
-    source.push_str(block.ending);
-    let body_start = source.len();
-    source.push_str(indent);
-    source.push_str(&block.body);
-    source.push_str(block.ending);
-    let closer_start = source.len() + indent.len();
-    source.push_str(indent);
-    source.push_str(block.fence);
-    let closer_end = source.len();
-    source.push_str(block.ending);
-    let trimmed = suffix.trim();
-    let annotation = if trimmed.is_empty() {
-        None
-    } else {
-        let offset = suffix
-            .find(trimmed)
-            .expect("the trimmed annotation is a substring of the suffix");
-        Some(suffix_start + offset..suffix_start + offset + trimmed.len())
-    };
-    Fixture {
-        source,
-        marker: format!("{}{}", block.fence, suffix),
-        family: block.family,
-        opener: opener_start..suffix_start,
-        closer: closer_start..closer_end,
-        content: body_start..closer_start - indent.len(),
-        suffix: suffix_start..suffix_start + suffix.len(),
-        annotation,
-    }
-}
+use builder::build;
 
 /// The search range for the fixture's single step, derived from the AST.
 fn step_range(source: &str) -> Range<usize> {
@@ -145,6 +131,60 @@ fn step_range(source: &str) -> Range<usize> {
     let scenario = feature.scenarios.first().expect("the scenario is present");
     let step = scenario.steps.first().expect("the step is present");
     step_search(source.len(), step, None, scenario.span.end)
+}
+
+/// The DocString text the pinned parser attaches to the fixture's step.
+fn parsed_docstring(source: &str) -> Option<String> {
+    let feature = Feature::parse(source, GherkinEnv::default()).ok()?;
+    let scenario = feature.scenarios.first()?;
+    let step = scenario.steps.first()?;
+    step.docstring.clone()
+}
+
+/// Independent test oracle for `textwrap` 0.16's `dedent`.
+///
+/// This mirrors the pinned dependency's algorithm so the property can assert
+/// that the locator's `content` slice is exactly the text the parser dedents,
+/// without calling the dependency from the test.
+fn reference_dedent(text: &str) -> String {
+    let mut prefix = "";
+    let mut lines = text.lines();
+    for line in &mut lines {
+        let whitespace_idx = line
+            .char_indices()
+            .find(|(_, ch)| !ch.is_whitespace())
+            .map_or(line.len(), |(idx, _)| idx);
+        if whitespace_idx < line.len() {
+            prefix = line.get(..whitespace_idx).unwrap_or("");
+            break;
+        }
+    }
+    for line in &mut lines {
+        let mut whitespace_idx = line.len();
+        for ((idx, a), b) in line.char_indices().zip(prefix.chars()) {
+            if a != b {
+                whitespace_idx = idx;
+                break;
+            }
+        }
+        if whitespace_idx < line.len() && whitespace_idx < prefix.len() {
+            prefix = line.get(..whitespace_idx).unwrap_or(prefix);
+        }
+    }
+    let mut result = String::new();
+    for line in text.lines() {
+        if line.starts_with(prefix)
+            && line.chars().any(|ch| !ch.is_whitespace())
+            && let Some(tail) = line.get(prefix.len()..)
+        {
+            result.push_str(tail);
+        }
+        result.push('\n');
+    }
+    if result.ends_with('\n') && !text.ends_with('\n') {
+        result.pop();
+    }
+    result
 }
 
 proptest! {
@@ -164,10 +204,22 @@ proptest! {
         prop_assert_eq!(location.closer.clone(), fixture.closer.clone());
         prop_assert_eq!(location.annotation.clone(), fixture.annotation.clone());
         prop_assert_eq!(location.content.clone(), fixture.content.clone());
+        prop_assert_eq!(location.block.clone(), fixture.block.clone());
         prop_assert!(location.opener.start >= search.start);
         prop_assert!(location.closer.end <= search.end);
         prop_assert_eq!(location.block.start, fixture.opener.start - location.indent.len());
-        prop_assert_eq!(location.block.end, fixture.closer.end);
+        let content_text = fixture
+            .source
+            .get(location.content.clone())
+            .expect("the content range is in bounds");
+        let parsed = parsed_docstring(&fixture.source)
+            .expect("the generated feature parses to a DocString");
+        let expected_dedent = reference_dedent(content_text);
+        prop_assert_eq!(
+            parsed.as_str(),
+            expected_dedent.as_str(),
+            "the raw content slice dedents to the parser's DocString text"
+        );
         let trimmed = block.annotation.trim();
         let expected_text = if trimmed.is_empty() { None } else { Some(trimmed) };
         prop_assert_eq!(location.annotation_text(&fixture.source), expected_text);
@@ -307,5 +359,3 @@ proptest! {
         }
     }
 }
-
-mod backgrounds;

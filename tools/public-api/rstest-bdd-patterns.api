@@ -1,6 +1,9 @@
 pub mod rstest_bdd_patterns
 pub mod rstest_bdd_patterns::docstring
 pub enum rstest_bdd_patterns::docstring::DocStringScanError
+pub rstest_bdd_patterns::docstring::DocStringScanError::InvalidClosingFence
+pub rstest_bdd_patterns::docstring::DocStringScanError::InvalidClosingFence::fence: rstest_bdd_patterns::docstring::Fence
+pub rstest_bdd_patterns::docstring::DocStringScanError::InvalidClosingFence::offset: usize
 pub rstest_bdd_patterns::docstring::DocStringScanError::InvalidRange
 pub rstest_bdd_patterns::docstring::DocStringScanError::InvalidRange::end: usize
 pub rstest_bdd_patterns::docstring::DocStringScanError::InvalidRange::start: usize

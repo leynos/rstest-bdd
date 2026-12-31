@@ -5,7 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: COMPLETE
+Status: IN PROGRESS (assessment follow-up: closing-fence parity and content contract)
 
 Branch:
 `issue-1139-share-step-bounded-docstring-location-and-avoid-reparsing-unchanged-feature-sources`
@@ -56,9 +56,11 @@ rather than spanned across steps.
   `Rule` and `Feature` expose `span` and `position`. `Table` exposes `span`.
   `Feature::parse` accepts source with or without a final newline.
 - `gherkin` 0.16's `docstring` rule accepts triple quotes or triple
-  backticks, with the rest of the opening line as text, and closes only on the
-  same delimiter with `nl_eof()`; `textwrap::dedent` is applied to the enclosed
-  slice.
+  backticks, with the rest of the opening line as text, and closes at the first
+  occurrence of the same delimiter after the opener (even after body text on a
+  line, or on the opener line) followed by `nl_eof()`: spaces or tabs, an
+  optional `#` comment and a line ending or the source end. `textwrap::dedent`
+  is applied to the raw slice between the two fence runs.
 - Macro owner today:
   `crates/rstest-bdd-macros/src/parsing/feature/docstring.rs`
   (`strip_media_type_from_source`, private to `parsing::feature`), called only
@@ -142,7 +144,10 @@ Add `pub mod docstring` to `rstest-bdd-patterns` with:
   that returns opener/body/closing/content/annotation ranges and indentation;
 - `rewrite_annotation(source, location) -> Option<RewrittenSource>` that
   removes only verified annotation bytes and never touches other bytes;
-- `dedent(text)` matching `textwrap` 0.16 exactly.
+- `dedent(text)` matching `textwrap` 0.16 exactly. (Superseded by D4: the
+  pinned parser applies `textwrap::dedent` itself, so the utility exposes the
+  raw `content` slice the parser dedents and a test-only independent oracle
+  mirrors that algorithm.)
 
 Acceptance: `cargo test -p rstest-bdd-patterns` passes; `make public-api`
 reports the new module and the recording in
@@ -341,6 +346,57 @@ exact commands, and the draft PR is pushed.
       `Verus proofs`, `CodeScene Code Health Review (main)` success), and the
       `#1134` evidence comment posted.
 
+- [x] Assessment follow-up (2026-12-31, after three CodeRabbit assessments
+      returned not-clear/qualified). Implemented:
+      - **Fallibility in the macro loader.** `StripError` names a parse error,
+        a bounded-scan error (`Locate`), an AST/source mismatch
+        (`LocateMismatch`) and a refused splice (`SpliceFailed`);
+        `rewrite_source_if_needed` returns `Result<Option<String>, StripError>`
+        and `parse_and_load_feature` reports it through `docstring_diagnostic`
+        naming the feature path. Three loader mismatch tests pin the boundary.
+      - **Parser-faithful closing fence.** `find_closing` now mirrors
+        `gherkin` 0.16's `nl()`/`nl_eof()` rule: the first matching fence after
+        the opener closes the block even after body text (`body"""`) or on the
+        opener line, and only when the rest of its line is spaces/tabs, an
+        optional `#` comment and a line ending (or the source end). A fence in
+        a blank/comment line is body text. A first fence with other trailing
+        text reports the new `DocStringScanError::InvalidClosingFence` instead
+        of searching for a later fence. `Fence::closes` and the separate
+        same-line path are removed.
+      - **Content contract.** `LocatedDocString.content` is the raw slice
+        between the fence runs (`opener.end..closer.start`), the exact input to
+        `textwrap::dedent`; `block` still covers the opening line through the
+        closing line body (including trailing comment) excluding its ending.
+        Pinned by a test-only independent dedent oracle against the real parser.
+      - **Tests.** `tests/closing.rs` (both fence families × after-body,
+        comment closer, same-line comment, EOF without newline, invalid closer,
+        comment-line fence, CRLF) and `props/closing.rs` (parser-differential
+        invalid-closer property); macro parser-differential closing-shape cases
+        and loader alias/cache tests; server closing-shape, missing-span error
+        mapping, invalid-closer and save-refreshes-snapshot tests; the protocol
+        property now computes independent UTF-16 positions with astral
+        characters and all closing forms; `props/builder.rs` computes expected
+        ranges for every closing shape and astral body.
+      - **Benchmark.** `tests/loader_bench.rs` (split out of `tests/loader.rs`
+        to keep both under 400 lines) holds
+        `annotated_large_and_cached_features_parse_at_comparable_cost`: 1-step
+        and 60-step annotated/ordinary loads and a warm-cache load with zero
+        parser calls.
+      - **Proof scope.** `kernel.rs` docs now state that the postconditions do
+        not prove caller source bounds or UTF-8 boundaries; `splice_removals`
+        keeps those checks. `witnesses.rs` adds negative witnesses (inverted
+        range, overlapping pair), written with inline literal sequences because
+        `by (compute)` over a local `seq!` binding recursed past the maximum
+        depth on `removed_prefix`. `make verus
+        VERUS_PROOF_FILES=verus/docstring_location/main.rs` reports 19
+        verified, 0 errors (the two new witnesses added to the previous 17).
+        Developers' guide and repository layout name the second proof root,
+        its controls, and the bridge's limits; the language-server design and
+        user guide mention the closing-fence rule.
+      - **Plan changes.** M1 `dedent` export superseded by D4; stale
+        `Scenario::span` and mid-directive `locate` notes corrected; `#1138`
+        and scanner-proof non-claims recorded as outstanding claims.
+
 ## Surprises & discoveries
 
 - PR `#931` ("Strip docstring media types before dedenting") is still open
@@ -354,12 +410,13 @@ exact commands, and the draft PR is pushed.
   (`d:docstring()? t:table()?`) and permits comments/blank lines between the
   step line and the opener.
 - `Scenario::span` is produced after `description()?`, `steps()?` and
-  `examples()*`; it stops at the last step directive, so a scenario's DocString
-  lies *after* `scenario.span.end`. The only AST-derived outer bound for a
-  scenario's last step is therefore the next step anywhere in the feature or
-  the source length. `Background::span` does include its last step's DocString
-  (verified in the gherkin parser rule), so the next scenario/rule/background
-  start bounds backgrounds.
+  `examples()*`, so it ends *after* the last step's DocString and table.
+  `Background::span` likewise includes its last step's DocString. Both spans
+  therefore bound their own last step; the earlier note that
+  `Scenario::span` stops at the directive was wrong and is corrected here.
+  The parser's `nl_eof() _` tail can still consume the next line's indentation,
+  so a container span may end a few whitespace bytes past the next element's
+  line start; it never reaches the next element's keyword.
 - The pinned `gherkin` parser's `nl_eof() _` tail can consume the next
   line's indentation, so a container span may end a few whitespace bytes past
   the next element's line start. It never reaches the next element's keyword,
@@ -370,13 +427,20 @@ exact commands, and the draft PR is pushed.
 - `rstest_bdd_patterns::docstring::locate` now resumes at the first line start
   after an interior `search.start` (guided by the preceding byte), so callers
   may pass `step.span.end` directly.
-- Previously `locate` started scanning at the first
-  non-blank, non-comment line inside the supplied range. The range handed to it
-  may therefore start at `step.span.end` (inside the directive line); the
-  window's first line is then a non-trivia statement and `locate` rejects it
-  with `UnexpectedStatement`. Callers derive the range start by moving from
-  `step.span.end` to the next line (the tail of the directive line has only
-  optional spaces/tabs after the value, per `step()` in the parser).
+- The earlier note that `locate` rejects a range starting inside the
+  directive line is superseded: `locate` resumes at the first line start after
+  an interior `search.start` (guided by the preceding byte), so callers pass
+  `step.span.end` directly. `resume_line_start` is pinned by the mid-directive
+  edge test.
+- The pinned `gherkin` 0.16 closing-fence rule was probed directly (a scratch
+  crate against the pinned dependency) and is not line-anchored: the first
+  matching fence after the opener closes the block even after body text
+  (`body"""`), provided the rest of its line is spaces/tabs, an optional `#`
+  comment and a line ending or EOF. A fence inside a blank or comment line is
+  consumed by `nl()` as body text. A fence followed by other text makes the
+  parser reject the DocString, and a later fence is never recovered. The
+  scanner now mirrors this rule and reports `InvalidClosingFence` for the first
+  invalid candidate.
 
 ## Decision log
 
@@ -392,6 +456,21 @@ exact commands, and the draft PR is pushed.
   the parsed AST, shared by canonical and requested aliases, so cache hits
   reuse the same snapshot. `#1138` can extend the entry type without changing
   the call sites.
+- D4: Do not export a `dedent` function (the M1 plan requested one). The
+  pinned `gherkin` 0.16 parser applies `textwrap::dedent` to the raw slice
+  between the fence runs itself; exporting a copy would be a second production
+  owner of the same decision. The utility instead exposes `content` as exactly
+  that raw slice (`opener.end..closer.start`) and tests assert it dedents to the
+  parser's value through a test-only independent oracle.
+- D5: `LocatedDocString.content` means the raw body between fence runs (the
+  `textwrap::dedent` input), not the opener-line-end to closing-line-start
+  span; `block` still covers the opening line through the closing line body
+  excluding its ending. Both are pinned by parser-differential tests for the
+  own-line, after-body and commented closing forms.
+- D6: The scanner mirrors the pinned parser's `nl()`/`nl_eof()` closing rule
+  and reports `DocStringScanError::InvalidClosingFence { offset, fence }` for a
+  first closing candidate with non-comment trailing text. The adapter maps the
+  new variant through the same diagnostic boundary.
 
 ## Outcomes & retrospective
 
@@ -449,6 +528,26 @@ Outstanding claims:
   `Verus proofs` and `published-gpui` on this head; the generated public-API
   recording was verified equal with `compare_surfaces`. Follow-up: none; CI is
   the repository's own gate for these.
+- `#1138` shared-snapshot integration. Obstacle: `#1138` ("Bound feature reads
+  and retain one source snapshot for parsing, indexing and spans") is still
+  open and its shared API is not on this branch; the macro loader retains its
+  own `Arc<FeatureEntry>` (source snapshot plus `Arc<Feature>`) so a hit reuses
+  both, and the server indexes each saved document's own normalized buffer.
+  Compensating evidence: cache-alias tests prove canonical and relative
+  spellings share one entry, AST and snapshot without re-reading or re-parsing;
+  server save tests prove a replacement document refreshes the snapshot and its
+  spans. Follow-up: adopt the `#1138` snapshot contract in the loader and
+  server when it lands; this ExecPlan does not claim `#1138` delivered.
+- Scanner progress, delimiter-family agreement and byte preservation are not
+  Verus-proved (the Verus root covers only the pure arithmetic kernel). Obstacle:
+  the scanner is a string loop over `&str` with no small integer kernel;
+  proving it would need a byte-slice model and a proof of the parser's `nl()`
+  rule. Compensating evidence: `proptest` suites over both fence families,
+  closing shapes, CRLF/LF, annotations and astral text; parser-differential unit
+  tests for every closing shape; byte-preservation assertions on rewrite and
+  splice; the 14 compiled manual mutations and the four seeded Verus negative
+  controls. Follow-up: extract a byte-index kernel if a proof is later
+  required.
 
 ## Conformance basis
 
@@ -488,3 +587,16 @@ Run, sequentially and logged under `/tmp`:
   `docs/developers-guide.md` (the span ends at the end of the step line, before
   its line ending) and removed a duplicated sentence from the developers'
   guide. No implementation change.
+
+- 2026-12-31 (assessment follow-up): Reopened for the three CodeRabbit
+  assessment findings. Corrected `Scenario::span` (it includes its last
+  DocString) and the stale mid-directive `locate` note in
+  `Surprises & discoveries`; superseded the M1 `dedent` export with D4; added
+  D5 and D6 for the content contract and closing-fence rule; implemented
+  typed `StripError` fallibility, the parser-faithful closing-fence scanner
+  with `InvalidClosingFence`, and the raw `content` contract; added the
+  closing-shape, parser-differential, independent UTF-16, cache-alias and
+  snapshot-refresh tests and the expanded benchmark; corrected the kernel and
+  proof scope documentation and added the negative witnesses; updated the
+  patterns public-API recording with the three new items; recorded `#1138` and
+  scanner-proof non-claims as outstanding claims.

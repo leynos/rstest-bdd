@@ -4,10 +4,24 @@
 //! independence of adjacent steps' blocks, so a span cannot reach a later
 //! step's closing fence.
 
+use gherkin::{GherkinEnv, Step};
 use rstest::rstest;
 use tempfile::TempDir;
 
-use crate::indexing::{FeatureFileIndex, index_feature_source};
+use super::{FeatureSource, index_steps_for_container};
+use crate::{
+    config::ServerConfig,
+    discovery::WorkspaceInfo,
+    handlers::handle_did_save_text_document,
+    indexing::{
+        FeatureFileIndex,
+        FeatureIndexError,
+        index_feature_source,
+        index_feature_source_owned,
+    },
+    lsp::{DidSaveTextDocumentParams, TextDocumentIdentifier, Url},
+    server::ServerState,
+};
 
 /// Index a feature source for the span assertions.
 fn index_feature(path: &std::path::Path, source: &str) -> FeatureFileIndex {
@@ -79,5 +93,212 @@ fn adjacent_docstrings_are_located_independently() {
     assert!(
         second_span.start >= second_directive,
         "the second block must start at or after its own directive: {second_span:?}"
+    );
+}
+
+#[rstest]
+#[case::after_body("      \"\"\"\n      body\"\"\"\n")]
+#[case::commented_closer("      \"\"\"\n      body\n      \"\"\" # end\n")]
+#[case::same_line_comment("      \"\"\"json\"\"\" # note\n")]
+fn server_reports_blocks_for_parser_accepted_closing_shapes(#[case] docstring: &str) {
+    let dir = TempDir::new().expect("temp dir");
+    let path = dir.path().join("closing.feature");
+    let feature = format!("Feature: demo\n  Scenario: s\n    Given a message\n{docstring}");
+    let index = index_feature(&path, &feature);
+    let step = index.steps.first().expect("expected the given step");
+    let doc = step.docstring.as_ref().expect("doc string present");
+    let block_start = feature.find("      \"\"\"").expect("opener line");
+    let block_end = feature.trim_end_matches('\n').len();
+    assert_eq!(
+        (doc.span.start, doc.span.end),
+        (block_start, block_end),
+        "the block spans the opener line through the closing line's body, including a trailing comment"
+    );
+}
+
+#[test]
+fn a_docstring_outside_its_step_range_is_not_recovered() {
+    let source = concat!(
+        "Feature: f\n",
+        "  Scenario: s\n",
+        "    Given first\n",
+        "      \"\"\"\n",
+        "      body\n",
+        "      \"\"\"\n",
+        "    And second\n",
+    );
+    let feature = gherkin::Feature::parse(source, GherkinEnv::default()).expect("fixture parses");
+    let scenario = feature.scenarios.first().expect("scenario present");
+    let mut steps: Vec<Step> = scenario.steps.clone();
+    let Some(second) = steps.get_mut(1) else {
+        panic!("the second step must exist");
+    };
+    second.docstring = Some("body".to_owned());
+    let second_span = second.span;
+    let mut last_primary = None;
+    let error = index_steps_for_container(
+        FeatureSource::new(source),
+        &steps,
+        scenario.span.end,
+        &mut last_primary,
+    )
+    .expect_err("the second step has no opener in its own range");
+    assert!(
+        matches!(error, FeatureIndexError::DocstringSpanNotFound(span) if span == second_span),
+        "the missing opener is reported against the second step: {error:?}"
+    );
+}
+
+#[test]
+fn an_invalid_closing_fence_is_not_skipped_for_a_later_fence() {
+    let source = concat!(
+        "Feature: f\n",
+        "  Scenario: s\n",
+        "    Given a step\n",
+        "      \"\"\"\n",
+        "      body\"\"\" trailing\n",
+        "      \"\"\"\n",
+    );
+    assert!(
+        gherkin::Feature::parse(source, GherkinEnv::default()).is_err(),
+        "precondition: the parser rejects trailing text after the first fence"
+    );
+    let feature = gherkin::Feature::parse(
+        "Feature: f\n  Scenario: s\n    Given a step\n      \"\"\"\n      body\n      \"\"\"\n",
+        GherkinEnv::default(),
+    )
+    .expect("parse the shape probe");
+    let steps = feature
+        .scenarios
+        .first()
+        .map(|scenario| scenario.steps.clone())
+        .expect("the probe scenario is present");
+    let mut last_primary = None;
+    let error = index_steps_for_container(
+        FeatureSource::new(source),
+        &steps,
+        source.len(),
+        &mut last_primary,
+    )
+    .expect_err("the first fence candidate is invalid and must not be skipped");
+    assert!(
+        matches!(error, FeatureIndexError::DocstringSpanNotFound(_)),
+        "the server reports a span failure rather than locating the later fence: {error:?}"
+    );
+}
+
+#[test]
+fn saved_document_text_supersedes_the_previous_snapshot() {
+    let dir = TempDir::new().expect("temp dir");
+    let path = dir.path().join("editor.feature");
+    let before = concat!(
+        "Feature: demo\n",
+        "  Scenario: s\n",
+        "    Given a message\n",
+        "      \"\"\"\n",
+        "      one\n",
+        "      \"\"\"\n",
+    );
+    let after = concat!(
+        "Feature: demo\n",
+        "  Scenario: s\n",
+        "    Given a message\n",
+        "      \"\"\"json\n",
+        "      one\n",
+        "      two\"\"\"\n",
+    );
+    let mut state = ServerState::new(ServerConfig::default());
+    state
+        .set_workspace_info(WorkspaceInfo {
+            root: dir.path().to_path_buf(),
+            packages: Vec::new(),
+        })
+        .expect("configure the workspace root");
+    let uri = Url::from_file_path(&path).expect("feature URI");
+    handle_did_save_text_document(
+        &mut state,
+        DidSaveTextDocumentParams {
+            text_document: TextDocumentIdentifier { uri: uri.clone() },
+            text: Some(before.to_owned()),
+        },
+    );
+    let (first_source, first_text) = {
+        let first_index = state.feature_index(&path).expect("first index");
+        let first_span = first_index
+            .steps
+            .first()
+            .and_then(|step| step.docstring.as_ref())
+            .map(|doc| doc.span)
+            .expect("first docstring span");
+        let first_text = first_index
+            .source()
+            .get(first_span.start..first_span.end)
+            .expect("the first span is in bounds")
+            .to_owned();
+        (first_index.source().to_owned(), first_text)
+    };
+    assert_eq!(
+        first_text, "      \"\"\"\n      one\n      \"\"\"",
+        "the first snapshot's span covers the bare block"
+    );
+    handle_did_save_text_document(
+        &mut state,
+        DidSaveTextDocumentParams {
+            text_document: TextDocumentIdentifier { uri },
+            text: Some(after.to_owned()),
+        },
+    );
+    let second_index = state.feature_index(&path).expect("second index");
+    let second_span = second_index
+        .steps
+        .first()
+        .and_then(|step| step.docstring.as_ref())
+        .map(|doc| doc.span)
+        .expect("second docstring span");
+    assert_eq!(
+        second_index.source(),
+        after,
+        "the replacement snapshot is the saved document text"
+    );
+    assert_eq!(
+        second_index
+            .source()
+            .get(second_span.start..second_span.end),
+        Some("      \"\"\"json\n      one\n      two\"\"\""),
+        "the refreshed span covers the new block through the fence after body text"
+    );
+    assert_ne!(
+        first_source,
+        second_index.source(),
+        "the refreshed index carries the replaced snapshot"
+    );
+    assert_ne!(
+        first_text,
+        second_index
+            .source()
+            .get(second_span.start..second_span.end)
+            .expect("the second span is in bounds"),
+        "the refreshed span covers the new block, not the stale one"
+    );
+}
+
+#[test]
+fn owned_indexing_keeps_the_snapshot_it_parsed() {
+    let path = std::path::PathBuf::from("owned.feature");
+    let source =
+        "Feature: demo\n  Scenario: s\n    Given a step\n      \"\"\"\n      body\n      \"\"\"";
+    let index = index_feature_source_owned(path, source.to_owned())
+        .expect("the source without a final newline indexes");
+    assert_eq!(
+        index.source(),
+        format!("{source}\n"),
+        "the snapshot is the normalized owned buffer the spans refer to"
+    );
+    let step = index.steps.first().expect("the step is indexed");
+    let doc = step.docstring.as_ref().expect("the docstring is indexed");
+    assert_eq!(
+        index.source().get(doc.span.start..doc.span.end),
+        Some("      \"\"\"\n      body\n      \"\"\""),
+        "the span addresses the same snapshot the index owns"
     );
 }

@@ -9,7 +9,7 @@
 //! canonical cache key is unique and no test ever clears the process-wide
 //! feature cache under a concurrently running test.
 
-use super::super::{rewrite_source_if_needed, strip_media_type_from_source};
+use super::super::{StripError, rewrite_source_if_needed, strip_media_type_from_source};
 
 #[test]
 fn unparsable_source_reports_the_parser_error() {
@@ -139,6 +139,93 @@ fn a_missing_closer_is_not_recovered_from_a_later_step() {
     );
 }
 
+/// A fixture whose AST describes another source must surface the disagreement
+/// rather than be treated as an annotation-free feature.
+#[test]
+fn a_step_span_beyond_the_source_is_reported_as_a_mismatch() {
+    let source = concat!(
+        "Feature: f\n",
+        "  Scenario: s\n",
+        "    Given a step\n",
+        "      \"\"\"json\n",
+        "      body\n",
+        "      \"\"\"\n",
+    );
+    let feature = gherkin::Feature::parse(source, gherkin::GherkinEnv::default())
+        .expect("the fixture parses");
+    let truncated = source
+        .split("\"\"\"json")
+        .next()
+        .expect("the fixture has an annotated opener");
+    let error = rewrite_source_if_needed(truncated, &feature)
+        .expect_err("spans from another source must not be trusted silently");
+    assert!(
+        matches!(&error, StripError::LocateMismatch { .. }),
+        "a span past the source end must report LocateMismatch, got {error:?}"
+    );
+}
+
+/// A step whose AST reports a DocString, but whose bounded range is empty,
+/// must report the disagreement instead of an empty result.
+#[test]
+fn an_ast_docstring_without_a_source_opener_is_reported_as_a_mismatch() {
+    let source = concat!(
+        "Feature: f\n",
+        "  Scenario: s\n",
+        "    Given a step\n",
+        "      \"\"\"json\n",
+        "      body\n",
+        "      \"\"\"\n",
+    );
+    let mut feature = gherkin::Feature::parse(source, gherkin::GherkinEnv::default())
+        .expect("the fixture parses");
+    let step_end = feature
+        .scenarios
+        .first()
+        .and_then(|scenario| scenario.steps.first())
+        .map(|step| step.span.end)
+        .expect("the fixture step must be present");
+    let Some(scenario) = feature.scenarios.first_mut() else {
+        panic!("the fixture scenario must be present");
+    };
+    scenario.span.end = step_end;
+    let error = rewrite_source_if_needed(source, &feature)
+        .expect_err("an AST DocString with no source opener is a mismatch");
+    assert!(
+        matches!(&error, StripError::LocateMismatch { .. }),
+        "a missing opener must report LocateMismatch, got {error:?}"
+    );
+}
+
+/// The loader's error-token boundary names the feature path and the reason.
+#[test]
+fn a_docstring_mismatch_reaches_the_diagnostic_boundary() {
+    let source = concat!(
+        "Feature: f\n",
+        "  Scenario: s\n",
+        "    Given a step\n",
+        "      \"\"\"json\n",
+        "      body\n",
+        "      \"\"\"\n",
+    );
+    let feature = gherkin::Feature::parse(source, gherkin::GherkinEnv::default())
+        .expect("the fixture parses");
+    let truncated = source
+        .split("\"\"\"json")
+        .next()
+        .expect("the fixture has an annotated opener");
+    let error =
+        rewrite_source_if_needed(truncated, &feature).expect_err("the mismatched span must fail");
+    let path = std::path::Path::new("mismatch.feature");
+    let diagnostic = crate::parsing::feature::io::docstring_diagnostic(path, &error);
+    let rendered = diagnostic.to_string();
+    assert!(
+        rendered.contains("failed to normalize DocString annotations")
+            && rendered.contains("mismatch.feature"),
+        "the diagnostic must name the path and the failure kind: {rendered}"
+    );
+}
+
 /// Time one parse-and-rewrite of a feature `repeats` times, returning the
 /// median of three runs in microseconds.
 fn median_rewrite_micros(source: &str, repeats: usize) -> u128 {
@@ -151,7 +238,9 @@ fn median_rewrite_micros(source: &str, repeats: usize) -> u128 {
                 // buffer only when an annotation was removed.
                 let feature = gherkin::Feature::parse(source, gherkin::GherkinEnv::default())
                     .expect("the benchmark fixture parses");
-                if let Some(rewritten) = rewrite_source_if_needed(source, &feature) {
+                if let Some(rewritten) = rewrite_source_if_needed(source, &feature)
+                    .expect("the benchmark fixture's spans match its source")
+                {
                     let _ = gherkin::Feature::parse(&rewritten, gherkin::GherkinEnv::default())
                         .expect("the rewritten fixture parses");
                 }
@@ -194,12 +283,14 @@ fn annotated_and_ordinary_features_parse_at_comparable_cost() {
         ordinary,
         &gherkin::Feature::parse(ordinary, gherkin::GherkinEnv::default())
             .expect("the ordinary fixture parses"),
-    );
+    )
+    .expect("the ordinary fixture's spans match its source");
     let annotated_rewritten = rewrite_source_if_needed(
         annotated,
         &gherkin::Feature::parse(annotated, gherkin::GherkinEnv::default())
             .expect("the annotated fixture parses"),
-    );
+    )
+    .expect("the annotated fixture's spans match its source");
     assert_eq!(
         ordinary_rewritten, None,
         "an ordinary feature allocates no rewritten buffer"
@@ -221,3 +312,57 @@ fn annotated_and_ordinary_features_parse_at_comparable_cost() {
          annotated={annotated_micros} us"
     );
 }
+
+/// Two spellings of the same path share one cache entry, so a cache hit
+/// reuses the exact snapshot and AST without reading or parsing again.
+#[test]
+fn cache_aliases_share_one_snapshot_and_ast() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let nested = dir.path().join("nested");
+    std::fs::create_dir(&nested).expect("nested directory");
+    let path = dir.path().join("aliased.feature");
+    std::fs::write(
+        &path,
+        concat!(
+            "Feature: f\n",
+            "  Scenario: s\n",
+            "    Given a step\n",
+            "      \"\"\"json\n",
+            "      body\n",
+            "      \"\"\"\n",
+        ),
+    )
+    .expect("write feature");
+    let alias = nested.join("..").join("aliased.feature");
+    let (first, first_calls) = crate::parsing::feature::count_parser_calls(|| {
+        crate::parsing::feature::parse_and_load_feature(&path).expect("the original path loads")
+    });
+    assert_eq!(
+        first_calls, 2,
+        "the first load parses once, rewrites, and parses the rewritten text once"
+    );
+    let (second, second_calls) = crate::parsing::feature::count_parser_calls(|| {
+        crate::parsing::feature::parse_and_load_feature(&alias).expect("the alias path loads")
+    });
+    assert_eq!(
+        second_calls, 0,
+        "an alias of a cached path must not read or parse again"
+    );
+    assert!(
+        std::sync::Arc::ptr_eq(&first, &second),
+        "both aliases must share one snapshot and AST entry"
+    );
+    assert_eq!(
+        first.source(),
+        second.source(),
+        "the shared entry carries one snapshot"
+    );
+    assert!(
+        first.source().contains("\"\"\"\n") && !first.source().contains("\"\"\"json"),
+        "the shared snapshot is the rewritten text the AST spans refer to: {:?}",
+        first.source()
+    );
+}
+
+#[path = "loader_bench.rs"]
+mod bench;

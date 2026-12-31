@@ -5,15 +5,7 @@ use std::ops::Range;
 use super::{
     DocStringScanError,
     LocatedDocString,
-    scan::{
-        ClosingLine,
-        OpeningLine,
-        find_closing,
-        first_statement_line,
-        parse_opening,
-        range_within,
-        without_line_ending,
-    },
+    scan::{OpeningLine, find_closing, first_statement_line, parse_opening, range_within},
 };
 
 /// Locate the DocString in `source` that starts inside `search`.
@@ -31,12 +23,24 @@ use super::{
 /// before `search.start` is the byte immediately preceding it, to tell
 /// whether `search.start` already begins a line.
 ///
+/// `content` is the raw body between the opening and closing fence runs, the
+/// exact slice `gherkin` passes to `textwrap::dedent`, so it includes the
+/// opening line's suffix, the newline after the opener and the closing line's
+/// indentation. `block` runs from the opening line's start to the end of the
+/// closing line's body, excluding its line ending. The closing fence line may
+/// carry trailing spaces or tabs, or a `#` comment before its line ending or
+/// the source end; the closing line's body (fence, trailing spaces and comment)
+/// is included in `block`.
+///
 /// # Errors
 ///
 /// Returns [`DocStringScanError::InvalidRange`] when `search` is inverted or
 /// outside `source`, [`DocStringScanError::UnexpectedStatement`] when a line
-/// that is not blank, comment or opener precedes the DocString, and
-/// [`DocStringScanError::MissingClosingFence`] when the range ends first.
+/// that is not blank, comment or opener precedes the DocString,
+/// [`DocStringScanError::MissingClosingFence`] when the range ends first, and
+/// [`DocStringScanError::InvalidClosingFence`] for the first matching closing
+/// fence when the rest of its line is not spaces, tabs, an optional `#`
+/// comment and a line ending.
 ///
 /// # Examples
 ///
@@ -146,71 +150,28 @@ fn scan_after_opener(
     let indent =
         range_within(source, search, opening.line_start, opening.fence_start).ok_or(unexpected)?;
     let suffix_text = source.get(suffix.clone()).ok_or(unexpected)?;
-
-    if let Some((content, closer)) = same_line_closing(source, search, opening, suffix_text) {
-        let block = range_within(source, search, opening.line_start, opening.line_body_end)
-            .ok_or(unexpected)?;
-        return Ok(LocatedDocString {
-            fence: opening.fence,
-            opener,
-            closer,
-            content,
-            is_same_line: true,
-            block,
-            indent,
-            suffix,
-            annotation: None,
-        });
-    }
-
     let closing = find_closing(source, opening, search)?;
+    let is_same_line = closing.fence.start < opening.line_end;
     let content =
-        range_within(source, search, opening.line_end, closing.line_start).ok_or(unexpected)?;
-    let block_end = closing_block_end(source, &closing).ok_or(unexpected)?;
-    let block = range_within(source, search, opening.line_start, block_end).ok_or(unexpected)?;
-    let annotation = annotation_in_suffix(source, search, suffix_text, suffix.start);
+        range_within(source, search, opener_end, closing.fence.start).ok_or(unexpected)?;
+    let block = range_within(source, search, opening.line_start, closing.line_body_end)
+        .ok_or(unexpected)?;
+    let annotation = if is_same_line {
+        None
+    } else {
+        annotation_in_suffix(source, search, suffix_text, suffix.start)
+    };
     Ok(LocatedDocString {
         fence: opening.fence,
         opener,
         closer: closing.fence,
         content,
-        is_same_line: false,
+        is_same_line,
         block,
         indent,
         suffix,
         annotation,
     })
-}
-
-/// End of a closing fence line's body: the fence line without its ending.
-fn closing_block_end(source: &str, closing: &ClosingLine) -> Option<usize> {
-    let raw = source.get(closing.line_start..closing.line_body_end)?;
-    Some(closing.line_start + without_line_ending(raw).len())
-}
-
-/// Detect a same-line close such as `"""json"""`.
-///
-/// Mirrors `gherkin`'s rule: the body runs until the first occurrence of the
-/// matching fence, which must be followed only by optional spaces or tabs to
-/// the end of the line.
-fn same_line_closing(
-    source: &str,
-    search: &Range<usize>,
-    opening: &OpeningLine,
-    suffix_text: &str,
-) -> Option<(Range<usize>, Range<usize>)> {
-    let fence = opening.fence.as_str();
-    let opener_end = opening.fence_start + fence.len();
-    let index = suffix_text.find(fence)?;
-    let closer_start = opener_end + index;
-    let closer_end = closer_start + fence.len();
-    let after = suffix_text.get(index + fence.len()..)?;
-    if !after.trim_matches([' ', '\t']).is_empty() {
-        return None;
-    }
-    let closer = range_within(source, search, closer_start, closer_end)?;
-    let content = range_within(source, search, opener_end, closer.start)?;
-    Some((content, closer))
 }
 
 /// Recognize the annotation grammar in a multiline opening suffix.

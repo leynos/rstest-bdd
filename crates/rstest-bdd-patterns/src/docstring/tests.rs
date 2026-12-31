@@ -12,7 +12,7 @@ use rstest::rstest;
 use super::{DocStringScanError, Fence, LocatedDocString, locate};
 
 /// Byte offset of the line after the fixture's step directive line.
-fn step_line_end(source: &str) -> Option<usize> {
+pub(super) fn step_line_end(source: &str) -> Option<usize> {
     let step = source.find("Given ")?;
     source.get(step..)?.find('\n').map(|index| step + index + 1)
 }
@@ -61,8 +61,8 @@ fn locates_multiline_quoted_block_and_annotation() {
     );
     assert_eq!(
         slice(FEATURE, &location.content),
-        Some("      body\n"),
-        "the content runs from the end of the opener line to the start of the closing line"
+        Some("json\n      body\n      "),
+        "the content is the raw body between the fence runs, including the suffix and closing indent"
     );
     assert_eq!(
         slice(FEATURE, &location.indent),
@@ -303,4 +303,5 @@ fn crlf_rewrite_preserves_line_endings() {
     );
 }
 
+mod closing;
 mod edges;
