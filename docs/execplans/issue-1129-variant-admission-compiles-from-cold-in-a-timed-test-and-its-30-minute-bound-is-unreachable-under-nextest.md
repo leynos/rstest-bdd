@@ -13,8 +13,7 @@ Branch:
 issue-1129-variant-admission-compiles-from-cold-in-a-timed-test-and-its-30-minute-bound-is-unreachable-under-nextest
 ```
 
-Roadmap item: none. This work closes
-[issue 1129](https://github.com/leynos/rstest-bdd/issues/1129).
+Roadmap item: none. This work closes [issue 1129][^issue].
 
 ## Purpose / big picture
 
@@ -467,10 +466,9 @@ No Terms of Reference or technical design revision exists for this issue. The
 governing artefacts are `AGENTS.md` (cold compilation prohibition, offline
 Cargo in tests, 400-line files, module documentation, en-GB-oxendict prose,
 custom assert diagnostics, injection over process-wide environment mutation),
-the issue [1129](https://github.com/leynos/rstest-bdd/issues/1129) and its
-CodeRabbit Coding Plan (Design Choices 1 and 2; Tasks 1-3), ADR-0030 for the
-setup-script prefetch and `offline-proof` lane (unchanged), and the #1127 commit
-`bc5310a53` as the pattern precedent.
+the issue [1129][^issue] and its CodeRabbit Coding Plan (Design Choices 1 and
+2; Tasks 1-3), ADR-0030 for the setup-script prefetch and `offline-proof` lane
+(unchanged), and the #1127 commit `bc5310a53` as the pattern precedent.
 
 Named requirements derived from the issue:
 
@@ -805,3 +803,5 @@ not recorded in `tools/public-api/rstest-bdd-harness.api`, or a stand-in
   its original constraints and tolerances unchanged. Remaining work is the full
   `make test` gate, the pull request, and CodeRabbit review; the plan status
   will move to `COMPLETE` once those pass.
+
+[^issue]: <https://github.com/leynos/rstest-bdd/issues/1129>

@@ -34,6 +34,32 @@ def write_reports(target_dir: Path, reports: list[step.CommandReport]) -> None:
         handle.write(judge.reports_text(reports))
 
 
+def passing_lines(names: tuple[str, ...]) -> str:
+    """Return nextest-style passing lines for *names*."""
+    width = max(len(str(len(names))), 2)
+    return "".join(
+        f"        PASS [   0.005s] ({str(index).rjust(width)}/{len(names)}) "
+        f"rstest-bdd-harness::variant_admission {name}\n"
+        for index, name in enumerate(names, start=1)
+    )
+
+
+def a_passing_preparation() -> list[step.CommandReport]:
+    """Return the six fixture builds, one clean and both compiling rebuilds."""
+    return [
+        step.CommandReport("prepare-None", "build", 3),
+        step.CommandReport('prepare-Some("variant-b")', "build", 2),
+        step.CommandReport("first-rebuild", "build", 1),
+        step.CommandReport("prepare-None", "build", 4),
+        step.CommandReport("control-clean", "clean", 0),
+        step.CommandReport("control-rebuild", "build", 2),
+        step.CommandReport("prepare-None", "build", 1),
+    ]
+
+
+PREPARATION_PASSED = passing_lines((step.PREPARATION_CASE,))
+
+
 def test_the_report_parser_reads_only_the_written_grammar() -> None:
     """A malformed line is skipped rather than counted as a fixture command."""
     text = (
@@ -89,23 +115,25 @@ def test_preparation_requires_both_deliberate_rebuilds_and_the_clean(
     tmp_path: Path,
 ) -> None:
     """The preparation must run builds, one clean, and both compiling rebuilds."""
-    write_reports(
-        tmp_path,
-        [
-            step.CommandReport("prepare-None", "build", 3),
-            step.CommandReport('prepare-Some("variant-b")', "build", 2),
-            step.CommandReport("first-rebuild", "build", 1),
-            step.CommandReport("prepare-None", "build", 4),
-            step.CommandReport("control-clean", "clean", 0),
-            step.CommandReport("control-rebuild", "build", 2),
-        ],
-    )
+    write_reports(tmp_path, a_passing_preparation())
     final = judge.expect_preparation_commands(
-        a_result(),
+        a_result(stdout=PREPARATION_PASSED),
         target_dir=tmp_path,
         reports_before=0,
     )
-    assert final == 6, f"all six commands must be counted, got {final}"
+    assert final == 7, f"all seven commands must be counted, got {final}"
+
+
+def test_preparation_requires_its_case_to_report_passing(tmp_path: Path) -> None:
+    """A zero exit without the preparation case's passing line must fail."""
+    write_reports(tmp_path, a_passing_preparation())
+    with pytest.raises(StepFailureError) as captured:
+        judge.expect_preparation_commands(
+            a_result(),
+            target_dir=tmp_path,
+            reports_before=0,
+        )
+    assert "no passing line" in str(captured.value), str(captured.value)
 
 
 @pytest.mark.parametrize(
@@ -114,20 +142,23 @@ def test_preparation_requires_both_deliberate_rebuilds_and_the_clean(
         pytest.param(
             [
                 step.CommandReport("prepare-None", "build", 3),
-                step.CommandReport("first-rebuild", "build", 0),
-                step.CommandReport("control-rebuild", "build", 2),
+                step.CommandReport('prepare-Some("variant-b")', "build", 2),
+                step.CommandReport("first-rebuild", "build", 1),
+                step.CommandReport("prepare-None", "build", 4),
                 step.CommandReport("control-clean", "clean", 0),
+                step.CommandReport("control-rebuild", "build", 2),
             ],
-            "at least five",
+            "at least six",
             id="too-few-builds",
         ),
         pytest.param(
             [
                 step.CommandReport("prepare-None", "build", 3),
-                step.CommandReport("prepare-None", "build", 3),
+                step.CommandReport('prepare-Some("variant-b")', "build", 2),
                 step.CommandReport("first-rebuild", "build", 1),
                 step.CommandReport("prepare-None", "build", 4),
                 step.CommandReport("control-rebuild", "build", 1),
+                step.CommandReport("prepare-None", "build", 1),
             ],
             "exactly one",
             id="no-clean",
@@ -135,11 +166,12 @@ def test_preparation_requires_both_deliberate_rebuilds_and_the_clean(
         pytest.param(
             [
                 step.CommandReport("prepare-None", "build", 3),
-                step.CommandReport("prepare-None", "build", 3),
+                step.CommandReport('prepare-Some("variant-b")', "build", 2),
                 step.CommandReport("first-rebuild", "build", 0),
                 step.CommandReport("prepare-None", "build", 3),
                 step.CommandReport("control-clean", "clean", 0),
                 step.CommandReport("control-rebuild", "build", 2),
+                step.CommandReport("prepare-None", "build", 1),
             ],
             "evicted variant",
             id="rebuild-uncompiled",
@@ -147,11 +179,12 @@ def test_preparation_requires_both_deliberate_rebuilds_and_the_clean(
         pytest.param(
             [
                 step.CommandReport("prepare-None", "build", 3),
-                step.CommandReport("prepare-None", "build", 3),
+                step.CommandReport('prepare-Some("variant-b")', "build", 2),
                 step.CommandReport("first-rebuild", "build", 1),
                 step.CommandReport("prepare-None", "build", 3),
                 step.CommandReport("control-clean", "clean", 0),
                 step.CommandReport("control-rebuild", "build", 0),
+                step.CommandReport("prepare-None", "build", 1),
             ],
             "clean control",
             id="clean-rebuild-uncompiled",
@@ -167,7 +200,7 @@ def test_preparation_rejects_missing_or_uncompiled_commands(
     write_reports(tmp_path, reports)
     with pytest.raises(StepFailureError) as captured:
         judge.expect_preparation_commands(
-            a_result(),
+            a_result(stdout=PREPARATION_PASSED),
             target_dir=tmp_path,
             reports_before=0,
         )
@@ -206,6 +239,51 @@ def test_assertion_failure_is_reported_even_with_no_commands(tmp_path: Path) -> 
     assert "assertion-only run failed" in str(captured.value), str(captured.value)
 
 
+def test_assertion_pass_requires_every_expected_case_in_the_output(
+    tmp_path: Path,
+) -> None:
+    """A zero exit must report each expected case passing, not just one."""
+    names = step.ASSERTION_CASES
+    judge.expect_assertion_pass_without_commands(
+        a_result(stdout=passing_lines(names)),
+        target_dir=tmp_path,
+        reports_before=0,
+        expected_passes=names,
+    )
+    only_first = passing_lines(names[:1])
+    # The second case's line is cut off before its name, as a truncated
+    # stream would leave it.
+    incomplete = only_first + f"        PASS [   0.005s] ( 2/2) {names[1]}"
+    incomplete = incomplete.replace(f" {names[1]}", " rst")
+    with pytest.raises(StepFailureError) as captured:
+        judge.expect_assertion_pass_without_commands(
+            a_result(stdout=incomplete),
+            target_dir=tmp_path,
+            reports_before=0,
+            expected_passes=names,
+        )
+    assert "no passing line" in str(captured.value), str(captured.value)
+    extended = passing_lines(tuple(f"{name}_extra" for name in names))
+    with pytest.raises(StepFailureError) as captured:
+        judge.expect_assertion_pass_without_commands(
+            a_result(stdout=extended),
+            target_dir=tmp_path,
+            reports_before=0,
+            expected_passes=names,
+        )
+    assert "no passing line" in str(captured.value), str(captured.value)
+
+
+def test_the_selection_and_its_expectation_share_one_source() -> None:
+    """Both selections name the same cases the judgement requires."""
+    for name in step.ASSERTION_CASES:
+        assert f"test(={name})" in step.ASSERTION_EXPR, name
+        assert name in step.plain_cargo_argv(), name
+    assert step.PREPARATION_CASE not in step.plain_cargo_argv(), (
+        "the plain Cargo selection must not select the preparation case"
+    )
+
+
 def test_the_driver_runs_every_route_and_requires_clean_refusals(
     tmp_path: Path,
 ) -> None:
@@ -228,18 +306,10 @@ def test_the_driver_runs_every_route_and_requires_clean_refusals(
             del env_overrides
             seen.append(argv)
             if argv == step.preparation_argv() and seen.count(argv) == 1:
-                write_reports(
-                    tmp_path,
-                    [
-                        step.CommandReport("prepare-None", "build", 3),
-                        step.CommandReport('prepare-Some("variant-b")', "build", 2),
-                        step.CommandReport("first-rebuild", "build", 1),
-                        step.CommandReport("prepare-None", "build", 4),
-                        step.CommandReport("control-clean", "clean", 0),
-                        step.CommandReport("control-rebuild", "build", 2),
-                    ],
-                )
-                return a_result()
+                write_reports(tmp_path, a_passing_preparation())
+                return a_result(stdout=PREPARATION_PASSED)
+            if argv == step.preparation_argv():
+                return a_result(stdout=PREPARATION_PASSED)
             if argv in (
                 step.nextest_run_argv(),
                 step.default_nextest_argv(),
@@ -254,7 +324,7 @@ def test_the_driver_runs_every_route_and_requires_clean_refusals(
                     return a_result(
                         returncode=101, stderr=f"run `{step.FOCUSED_REMEDY}`"
                     )
-                return a_result()
+                return a_result(stdout=passing_lines(step.ASSERTION_CASES))
             return a_result()
 
         def reports(self) -> list[step.CommandReport]:

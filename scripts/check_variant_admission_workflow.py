@@ -16,14 +16,17 @@ the outer test binary:
    --test variant_admission'`` and require the real builds, the ``cargo clean
    -p`` and both forced recompiles to occur there.
 4. Run the assertion-only selection under ``make nextest-run`` again and require
-   a pass with zero fixture commands.
-5. Run it under the default nextest profile and require a pass with zero
-   fixture commands.
+   a pass, with a passing line for every case in
+   ``variant_admission_workflow_step.ASSERTION_CASES`` and zero fixture
+   commands.
+5. Run the same selection under the default nextest profile and require a pass
+   with every assertion case reported and zero fixture commands.
 6. Run it under plain ``cargo test --locked --offline -p rstest-bdd-harness
-   --test variant_admission -- --skip nested_fixture_preparation`` with the
-   same effective environment and require a pass with zero fixture commands.
-7. Repeat the focused preparation and require it to reuse the record with zero
-   fixture commands.
+   --test variant_admission -- --exact <case> --exact <case>`` (one per case in
+   ``ASSERTION_CASES``) with the same effective environment and require a pass
+   with every assertion case reported and zero fixture commands.
+7. Repeat the focused preparation and require it to reuse the record: the
+   preparation case reports passing, with zero fixture commands.
 8. Corrupt the record and require the assertion-only selection to refuse,
    then delete the record and require refusal again before restoring the
    original bytes. This proves the record is load-bearing, not merely present.
@@ -53,6 +56,7 @@ from variant_admission_workflow_judgements import (
     expect_refusal,
 )
 from variant_admission_workflow_step import (
+    ASSERTION_CASES,
     FOCUSED_REMEDY,
     STEP_TIMEOUT_SECONDS,
     CommandReport,
@@ -219,6 +223,7 @@ def run_workflow(runner: Runner) -> None:
         runner.step(nextest_run_argv()),
         target_dir=runner.target_dir,
         reports_before=before,
+        expected_passes=ASSERTION_CASES,
     )
 
     runner.note("step 5/8: default nextest assertion-only must pass with zero commands")
@@ -226,6 +231,7 @@ def run_workflow(runner: Runner) -> None:
         runner.step(default_nextest_argv(), env_overrides=pinned_build_env()),
         target_dir=runner.target_dir,
         reports_before=before,
+        expected_passes=ASSERTION_CASES,
     )
 
     runner.note("step 6/8: plain cargo assertion-only must pass with zero commands")
@@ -233,6 +239,7 @@ def run_workflow(runner: Runner) -> None:
         runner.step(plain_cargo_argv(), env_overrides=pinned_build_env()),
         target_dir=runner.target_dir,
         reports_before=before,
+        expected_passes=ASSERTION_CASES,
     )
 
     runner.note("step 7/8: a second preparation must reuse the record")
@@ -298,7 +305,7 @@ def main(argv: list[str] | None = None) -> int:
     keep = args.keep
     try:
         run_workflow(Runner(target_dir))
-    except StepFailureError as error:
+    except (StepFailureError, RuntimeError) as error:
         report(sys.stderr, f"FAILED: {error}")
         return 1
     except subprocess.TimeoutExpired as error:

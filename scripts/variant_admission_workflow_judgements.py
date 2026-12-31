@@ -12,6 +12,7 @@ fixture command helper writes to the report, so a count of report lines says
 what the fixture helper did and nothing about the outer build.
 """
 
+import re
 import typing as typ
 
 from prepared_fixture_step import (
@@ -20,6 +21,7 @@ from prepared_fixture_step import (
 )
 from variant_admission_workflow_step import (
     FOCUSED_REMEDY,
+    PREPARATION_CASE,
     CommandReport,
     fixture_builds,
     fixture_cleans,
@@ -156,11 +158,19 @@ def expect_preparation_commands(
     Raises
     ------
     StepFailureError
-        If preparation failed or did not run the expected fixture commands.
+        If the preparation failed, did not run the expected fixture commands,
+        or did not report its preparation case passing.
     """
     combined = f"{result.stdout}\n{result.stderr}"
     if result.returncode != 0:
         msg = f"the preparation step failed:\n{combined}"
+        raise StepFailureError(msg)
+    unreported = _unreported_cases(combined, (PREPARATION_CASE,))
+    if unreported:
+        msg = (
+            f"the preparation step exited zero but reported no passing line "
+            f"for {PREPARATION_CASE}. Output:\n{combined}"
+        )
         raise StepFailureError(msg)
     added, _ = _reports_since(target_dir, reports_before)
     _require_preparation_shape(added)
@@ -170,11 +180,11 @@ def expect_preparation_commands(
 def _require_preparation_shape(added: list[CommandReport]) -> None:
     """Require *added* reports to hold the preparation's fixture commands.
 
-    The shared-profile experiment contributes preparation builds and a direct
-    ``first-rebuild``; the clean control contributes a preparation build, one
-    ``cargo clean -p`` and a direct ``control-rebuild``; the stamp refresh adds
-    one more preparation build. Both deliberate rebuilds must report compiling
-    units.
+    The shared-profile experiment contributes two preparation builds and a
+    direct ``first-rebuild``; the clean control contributes an eviction
+    preparation build, one ``cargo clean -p`` and a direct ``control-rebuild``;
+    the stamp refresh after invalidation adds one more preparation build, six
+    builds in all. Both deliberate rebuilds must report compiling units.
 
     Raises
     ------
@@ -210,12 +220,22 @@ def _require_preparation_shape(added: list[CommandReport]) -> None:
 def _require_minimum_builds(
     builds: list[CommandReport], added: list[CommandReport]
 ) -> None:
-    """Require at least five fixture builds among *added* reports."""
-    minimum_builds = 5
+    """Require at least six fixture builds among *added* reports.
+
+    Five builds would be satisfied by a preparation that skipped the stamp
+    refresh after invalidation, which is one of the six documented fixture
+    builds.
+
+    Raises
+    ------
+    StepFailureError
+        If fewer than six fixture builds were recorded.
+    """
+    minimum_builds = 6
     if len(builds) < minimum_builds:
         msg = (
             f"the preparation ran only {len(builds)} fixture build commands, "
-            f"expected at least five: {added}"
+            f"expected at least six: {added}"
         )
         raise StepFailureError(msg)
 
@@ -232,11 +252,35 @@ def _require_single_clean(
         raise StepFailureError(msg)
 
 
+def _unreported_cases(combined: str, expected_cases: tuple[str, ...]) -> list[str]:
+    """Return the cases in *expected_cases* with no passing line in *combined*.
+
+    Nextest prints ``PASS [   0.1s] ( 1/2) binary_id case``; each pattern
+    anchors the case name to the end of the line so a longer name cannot
+    satisfy a shorter case's check, and only a passing line counts.
+
+    Returns
+    -------
+    list[str]
+        The cases with no passing line, in the order given.
+    """
+    patterns = (
+        re.compile(rf"\bPASS\b[^\n]*\s{re.escape(name)}\s*$", re.MULTILINE)
+        for name in expected_cases
+    )
+    return [
+        name
+        for name, pattern in zip(expected_cases, patterns, strict=True)
+        if pattern.search(combined) is None
+    ]
+
+
 def expect_assertion_pass_without_commands(
     result: subprocess.CompletedProcess[str],
     *,
     target_dir: Path,
     reports_before: int,
+    expected_passes: tuple[str, ...] | None = None,
 ) -> None:
     """Require an assertion-only run to pass without fixture commands.
 
@@ -248,11 +292,17 @@ def expect_assertion_pass_without_commands(
         The isolated target root holding the report.
     reports_before : int
         How many report lines existed before the run.
+    expected_passes : tuple[str, ...] | None
+        Cases that must have a passing line in the output. A zero exit only
+        shows that some selected test ran, so an assertion route passes this
+        tuple and a preparation reuse step, whose output has no passing
+        assertion lines, leaves it as None.
 
     Raises
     ------
     StepFailureError
-        If the run failed, or appended any fixture build or clean command.
+        If the run failed, appended any fixture build or clean command, or
+        produced no passing line for an expected case.
     """
     combined = f"{result.stdout}\n{result.stderr}"
     if result.returncode != 0:
@@ -265,6 +315,15 @@ def expect_assertion_pass_without_commands(
             f"cleans, but recorded {added}"
         )
         raise StepFailureError(msg)
+    if expected_passes is not None:
+        missing = _unreported_cases(combined, expected_passes)
+        if missing:
+            msg = (
+                f"the run passed but reported no passing line for {missing}, "
+                f"so a missing or renamed assertion case went unnoticed. "
+                f"Output:\n{combined}"
+            )
+            raise StepFailureError(msg)
 
 
 def reports_text(reports: list[CommandReport]) -> str:

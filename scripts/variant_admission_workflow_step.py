@@ -41,6 +41,20 @@ FOCUSED_REMEDY = (
 #: The package and binary selected by the focused preparation.
 PREPARE_FLAGS = "-p rstest-bdd-harness --test variant_admission"
 
+#: The case that compiles the scratch fixtures; every other case only reads.
+PREPARATION_CASE = "nested_fixture_preparation"
+
+#: The assertion cases the direct-run selection must execute and pass.
+#:
+#: The nextest expression below and the plain ``cargo test`` filter are both
+#: derived from this tuple, and the judgement that requires these names in the
+#: runner output reads the same tuple, so the selection and its expectation
+#: cannot drift apart.
+ASSERTION_CASES = (
+    "an_unchanged_request_reproduces_its_recorded_paths",
+    "two_feature_variants_in_one_profile_admit_only_the_recorded_request",
+)
+
 #: The nextest expression selecting only the assertion cases.
 #:
 #: ``not test(=nested_fixture_preparation)`` is spelled with the exact-name
@@ -50,7 +64,9 @@ PREPARE_FLAGS = "-p rstest-bdd-harness --test variant_admission"
 #: operator needs neither.
 ASSERTION_EXPR = (
     "binary_id(rstest-bdd-harness::variant_admission) & "
-    "not test(=nested_fixture_preparation)"
+    f"not test(={PREPARATION_CASE}) & ("
+    + " | ".join(f"test(={name})" for name in ASSERTION_CASES)
+    + ")"
 )
 
 #: Bound each step so a hung nested build fails the gate instead of the job.
@@ -226,11 +242,18 @@ def default_nextest_argv() -> list[str]:
 def plain_cargo_argv() -> list[str]:
     """Return the assertion selection under plain ``cargo test``.
 
+    ``cargo test`` has no selection expression, so the cases are selected by
+    name with ``--exact``: each ``--exact`` applies to the filter that follows
+    it, so the assertion cases are named individually and the preparation
+    case is never selected even if a new case is added. Names come from
+    ``ASSERTION_CASES``, the same source as ``ASSERTION_EXPR``.
+
     Returns
     -------
     list[str]
         The ``cargo test`` argv selecting the assertion cases.
     """
+    selection = [arg for name in ASSERTION_CASES for arg in ("--exact", name)]
     return [
         "cargo",
         "test",
@@ -241,8 +264,7 @@ def plain_cargo_argv() -> list[str]:
         "--test",
         "variant_admission",
         "--",
-        "--skip",
-        "nested_fixture_preparation",
+        *selection,
     ]
 
 
@@ -252,15 +274,38 @@ def pinned_build_env() -> dict[str, str]:
     The preparation stamp and the record key both fingerprint ``RUSTFLAGS``;
     a route that does not go through the Makefile inherits an unset value from
     an ordinary shell and would refuse the preparation the Makefile just ran.
-    The value mirrors ``setup-rust``'s ``rustflags`` input in ``ci.yml`` and
-    the Makefile's ``STANDARD_RUSTFLAGS`` on Linux.
+    The value is read from the Makefile itself so overrides to ``RUST_FLAGS``
+    or ``STANDARD_THREADS_FLAG`` and platforms without the mold linker are
+    honoured; the Makefile owns the one definition.
 
     Returns
     -------
     dict[str, str]
         The environment overrides a bare Cargo route must set.
+
+    Raises
+    ------
+    RuntimeError
+        If the Makefile cannot be queried for its effective flags.
     """
-    return {"RUSTFLAGS": "-D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold"}
+    result = subprocess.run(
+        [  # ruff: ignore[start-process-with-partial-path] - `make` is resolved from PATH like the step runners.
+            "make",
+            "--no-print-directory",
+            "--eval",
+            'print-variant-flags: ; @echo "$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)"',
+            "print-variant-flags",
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        msg = f"could not read the Makefile's effective RUSTFLAGS: {result.stderr}"
+        raise RuntimeError(msg)
+    flags = result.stdout.strip()
+    return {"RUSTFLAGS": flags}
 
 
 def run_step(
