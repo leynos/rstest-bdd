@@ -727,6 +727,25 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
       additions. `git diff --check` is clean, `make check-fmt` and
       `make markdownlint` pass, and `scripts/check_doc_examples.py` passes on
       the rebased tree.
+- [x] 2026-12-31: rounds 31–35 assessments. `canonical_path_requiring_directory`
+      now reads the `wants_directory` flag after the whole link chain has been
+      walked (`Resolver::resolve_with_requirement`), because following a final
+      link target that ends in a separator sets it; the Unix regression
+      `a_trailing_separator_on_a_final_link_target_is_reported` failed against
+      the previous implementation. The Windows comparisons in
+      `stamp/windows_dir_tests.rs` were repaired to read the link that stores
+      the directory spelling for the separator's raw text (appended by text,
+      since `join("\\")` on Windows replaces the path after the drive prefix),
+      to assert the stored target names its fixture entry, to record that the
+      replacement hook ran and left a regular file, and to cover three cases:
+      a direct absolute stamp target, a chain through `alias` to `stamp-link`
+      storing `stamp\`, and a stamp link storing `alias\` behind one absolute
+      hop with the intermediate links plain. Hosted CI run 52937397464 passed
+      on head `6bb47bcda`, and its Windows default-features job log lists all
+      three `windows_dir_tests` cases as `... ok`; locally, the accepted
+      `cargo nextest run -p rstest-bdd-harness --lib --all-features --profile
+      local` passed 428 tests, `make check-fmt`, the Windows cross-target check
+      and `cs delta 4ba7d0610 9b44bcc98` were clean.
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries
