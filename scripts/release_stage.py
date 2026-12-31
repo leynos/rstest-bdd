@@ -56,10 +56,8 @@ def package_train(
     """
     patch_args: list[str] = []
     for name in sorted(targets):
-        patch_args.extend([
-            "--config",
-            f"patch.crates-io.{name}.path={json.dumps(str(targets[name]))}",
-        ])
+        quoted = json.dumps(str(targets[name]), ensure_ascii=False)
+        patch_args.extend(["--config", f"patch.crates-io.{name}.path={quoted}"])
     selected: list[str] = []
     for name in packages:
         selected.extend(["-p", name])
@@ -104,18 +102,22 @@ def source_revision(repository: Path) -> str:
 
 
 def worktree_is_clean(repository: Path) -> bool:
-    """Return whether tracked files of *repository* have no local changes.
+    """Return whether *repository* has no tracked or untracked package inputs.
 
-    Untracked files are ignored: only modifications to tracked sources can
-    make a packaged candidate differ from its recorded revision.
+    Ignored files (build output such as ``target/``) stay exempt: Cargo's
+    default packaged file set excludes them, so they cannot make an archive
+    differ from its recorded revision. A non-ignored untracked file, however,
+    would be packaged into an archive stamped with a commit that does not
+    contain it.
 
     Returns
     -------
     bool
-        Whether ``git status --porcelain`` reports no tracked change.
+        Whether ``git status --porcelain`` reports no tracked change or
+        untracked non-ignored file.
     """
     outcome = run_command(
-        ["git", "status", "--porcelain", "--untracked-files=no"],
+        ["git", "status", "--porcelain"],
         cwd=repository,
         timeout=60,
     )
@@ -129,12 +131,14 @@ def ensure_clean_tree(repository: Path) -> None:
     Raises
     ------
     ReleaseGateError
-        If any tracked file differs from the recorded revision.
+        If any tracked file differs from the recorded revision or an
+        untracked, non-ignored file would enter the packaged archives.
     """
     if not worktree_is_clean(repository):
         message = (
-            "working tree has uncommitted changes; commit them before packaging "
-            "a release candidate so the archives match the recorded revision"
+            "working tree has uncommitted or untracked files; commit them "
+            "before packaging a release candidate so the archives match the "
+            "recorded revision"
         )
         raise ReleaseGateError(message)
 

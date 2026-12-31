@@ -54,9 +54,8 @@ DEFAULT_CANDIDATE_DIR = REPOSITORY_ROOT / "target" / "release-candidate"
 def default_scratch() -> Path:
     """Return the default consumer scratch directory, outside the checkout.
 
-    The directory lives under the user cache so Cargo does not read the
-    checkout's ``.cargo/config.toml`` (nightly-only flags) for stable floor
-    toolchains.
+    It lives under the user cache so Cargo does not read the checkout's
+    ``.cargo/config.toml`` (nightly-only flags) for stable floor toolchains.
 
     Returns
     -------
@@ -64,14 +63,14 @@ def default_scratch() -> Path:
         ``$XDG_CACHE_HOME/rstest-bdd-release-qualification`` or the
         equivalent under ``$HOME/.cache``.
     """
-    base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
-    return base / "rstest-bdd-release-qualification"
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    return cache / "rstest-bdd-release-qualification"
 
 
 DEFAULT_SCRATCH_DIR = default_scratch()
 #: Cargo target directory packaging writes ``package/`` archives into.
 CONTAINING_PACKAGE_TARGET = "release-package-target"
-#: Commands whose workflow hand-off is documented in the release guide.
+#: Commands documented in the release guide.
 PUBLISH_SUBCOMMANDS = ("inspect", "qualify", "admit", "publish", "verify-registry")
 
 
@@ -111,11 +110,11 @@ class _CliOptions:
     candidate_dir: typ.Annotated[
         Path, Parameter(help="Directory of retained candidate archives")
     ] = DEFAULT_CANDIDATE_DIR
-    report: typ.Annotated[Path, Parameter(help="Qualification report path")] = (
+    report: typ.Annotated[Path, Parameter(help="Report path")] = (
         DEFAULT_CANDIDATE_DIR / "report.json"
     )
     scratch: typ.Annotated[
-        Path, Parameter(help="Scratch directory for consumer workspaces")
+        Path, Parameter(help="Directory for consumer workspaces")
     ] = DEFAULT_SCRATCH_DIR
     case: typ.Annotated[
         list[str] | None, Parameter(help="Cases to run; default is all")
@@ -208,11 +207,12 @@ def _qualify(
     from release_stage import read_stamp, worktree_is_clean
 
     revision = source_revision(options.root)
-    stale_stamp = read_stamp(options.candidate_dir) != revision
-    reusable = read_stamp(options.candidate_dir) == revision
-    if reusable and worktree_is_clean(options.root):
-        reusable = bool(sorted(options.candidate_dir.glob("*.crate")))
-    if reusable and not stale_stamp:
+    reusable = (
+        read_stamp(options.candidate_dir) == revision
+        and worktree_is_clean(options.root)
+        and bool(sorted(options.candidate_dir.glob("*.crate")))
+    )
+    if reusable:
         candidate = inspect_package_dir(options.root, options.candidate_dir)
     else:
         candidate = _retain(options)

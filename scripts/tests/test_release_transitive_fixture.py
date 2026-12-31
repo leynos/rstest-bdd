@@ -91,7 +91,7 @@ def _workspace(
         "[source.crates-io]\n"
         'replace-with = "vendored-sources"\n'
         "[source.vendored-sources]\n"
-        f"directory = {json.dumps(str(vendor))}\n",
+        f"directory = {json.dumps(str(vendor), ensure_ascii=False)}\n",
         encoding="utf-8",
     )
 

@@ -456,7 +456,7 @@ RELEASE_REPORT := $(RELEASE_INVENTORY_DIR)/report.json
 # Consumers build outside the checkout so Cargo never reads the repository's
 # `.cargo/config.toml` (nightly-only -Z flags) for a stable floor toolchain.
 RELEASE_SCRATCH_DIR := $(or $(XDG_CACHE_HOME),$(HOME)/.cache)/rstest-bdd-release-qualification
-RELEASE_TRAIN_FLAGS = --candidate-dir $(RELEASE_INVENTORY_DIR) --report $(RELEASE_REPORT) --scratch $(RELEASE_SCRATCH_DIR)
+RELEASE_TRAIN_FLAGS = --candidate-dir $(RELEASE_INVENTORY_DIR) --report $(RELEASE_REPORT) --scratch '$(RELEASE_SCRATCH_DIR)'
 
 release-qualify: build-python ## Package and qualify the retained v0.7.0 candidate
 	$(PROJECT_PYTHON) $(RELEASE_TRAIN) qualify $(RELEASE_TRAIN_FLAGS)
@@ -468,7 +468,7 @@ release-publish: build-python ## Upload only an admitted candidate in lading ord
 	$(PROJECT_PYTHON) $(RELEASE_TRAIN) publish --candidate-dir $(RELEASE_INVENTORY_DIR) --report $(RELEASE_REPORT)
 
 release-qualify-registry: build-python ## Verify published crates at their floors from crates.io
-	$(PROJECT_PYTHON) $(RELEASE_TRAIN) verify-registry --report $(RELEASE_REPORT) --scratch $(RELEASE_SCRATCH_DIR)
+	$(PROJECT_PYTHON) $(RELEASE_TRAIN) verify-registry --report $(RELEASE_REPORT) --scratch '$(RELEASE_SCRATCH_DIR)'
 
 test-workflow-contracts: ## Validate the mutation-testing caller contract
 	$(CV005_CONTRACTS) check --repository .

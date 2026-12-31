@@ -530,11 +530,11 @@ cargo update -p cargo-platform --precise 0.3.2
 cargo update -p uuid --precise 1.26.1
 ```
 
-If your own manifest requires the newer release directly, that requirement
-cannot be satisfied at Rust 1.88: either raise your declared floor or relax
-your direct requirement. The bounds are attached to a target that is never
-active so they affect resolution without adding a dependency; they do not
-change what Cargo compiles.
+If the consuming manifest requires the newer release directly, that requirement
+cannot be satisfied at Rust 1.88: either raise the declared floor or relax the
+direct requirement. The bounds are attached to a target that is never active so
+they affect resolution without adding a dependency; they do not change what
+Cargo compiles.
 
 ## A public prelude for integration tests
 

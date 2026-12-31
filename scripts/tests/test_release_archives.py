@@ -242,12 +242,26 @@ def test_retain_candidate_replaces_stale_stamped_archives(tmp_path: Path) -> Non
         repository, paths, destination, source_revision="newrev"
     )
     assert retained.source_revision == "newrev", retained.source_revision
+    original = {path.name: path.read_bytes() for path in destination.glob("*.crate")}
 
+    # Change the packaged bytes so an implementation that only refreshed the
+    # stamp would leave stale archives and pass the assertion below.
+    changed = min(archives.glob("*.crate"))
+    write_crate(
+        archives,
+        ManifestSpec("rstest-bdd-patterns"),
+        options=CrateOptions(extra='description = "changed"\n'),
+    )
     replaced = retain_candidate(
         repository, paths, destination, source_revision="newerrev"
     )
 
     assert replaced.source_revision == "newerrev", replaced.source_revision
+    current = {path.name: path.read_bytes() for path in destination.glob("*.crate")}
+    assert current[changed.name] == changed.read_bytes(), (
+        "the retained bytes changed with the replacement archive"
+    )
+    assert current != original, "replacement archives replaced the stale bytes"
 
 
 def test_retain_candidate_refuses_dirty_tracked_tree(tmp_path: Path) -> None:
@@ -258,7 +272,27 @@ def test_retain_candidate_refuses_dirty_tracked_tree(tmp_path: Path) -> None:
     _git_repository(repository)
     (repository / "lading.toml").write_text("# changed\n", encoding="utf-8")
 
-    with pytest.raises(ReleaseGateError, match="uncommitted changes"):
+    with pytest.raises(ReleaseGateError, match="uncommitted or untracked"):
+        retain_candidate(
+            repository,
+            sorted(package_dir.glob("*.crate")),
+            tmp_path / "candidate",
+            source_revision="newrev",
+        )
+
+
+def test_retain_candidate_refuses_untracked_package_input(tmp_path: Path) -> None:
+    """A non-ignored untracked file would be packaged without being committed."""
+    repository = tmp_path / "repo"
+    archives = tmp_path / "packaged"
+    package_dir = release_candidate_dir(repository, archives)
+    _git_repository(repository)
+    (repository / "crates" / "rstest-bdd" / "src").mkdir(parents=True)
+    (repository / "crates" / "rstest-bdd" / "src" / "probe.rs").write_text(
+        "//! untracked\n", encoding="utf-8"
+    )
+
+    with pytest.raises(ReleaseGateError, match="uncommitted or untracked"):
         retain_candidate(
             repository,
             sorted(package_dir.glob("*.crate")),

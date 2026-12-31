@@ -29,16 +29,20 @@ from release_manifest import (
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
-#: Package fields forwarded into the crates.io publish envelope.
+#: Package fields forwarded into the crates.io publish envelope. Cargo 1.88
+#: manifests spell ``license_file`` as ``license-file``; a normalized manifest
+#: may use either, so both lookups feed the single ``license_file`` metadata
+#: key.
 _PUBLISH_FIELDS = (
     "description",
     "documentation",
     "homepage",
     "repository",
     "license",
-    "license_file",
     "links",
 )
+#: Manifest spellings of the license-file field, checked in order.
+_LICENSE_FILE_KEYS = ("license-file", "license_file")
 #: List-valued package fields forwarded into the publish envelope.
 _LIST_FIELDS = ("authors", "keywords", "categories")
 
@@ -182,6 +186,15 @@ def _metadata_fields(package: cabc.Mapping[str, object]) -> dict[str, object]:
     for name in _PUBLISH_FIELDS:
         value = package.get(name)
         metadata[name] = str(value) if isinstance(value, str) else None
+    license_file = next(
+        (
+            package[key]
+            for key in _LICENSE_FILE_KEYS
+            if isinstance(package.get(key), str)
+        ),
+        None,
+    )
+    metadata["license_file"] = str(license_file) if license_file is not None else None
     for name in _LIST_FIELDS:
         value = package.get(name)
         metadata[name] = (

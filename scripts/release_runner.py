@@ -12,7 +12,6 @@ import typing as typ
 from pathlib import Path
 
 from release_cargo import BUILD_TIMEOUT_SECONDS, RUN_TIMEOUT_SECONDS
-from release_cases import case_test_features
 from release_command import ReleaseGateError, run_command
 from release_consumer import AS_CONSUMER, CONTROL, Substitution, write_consumer
 from release_metadata import exact_toolchain, too_new_active
@@ -135,7 +134,7 @@ def _build(run: CanaryRun, graph: CargoGraph, evidence: Evidence) -> RunResult:
         )
     if _HAS_SCENARIO.search(case.canary):
         tests = run.cargo(
-            (*_TEST_ARGS, *case_test_features(case)),
+            _TEST_ARGS,
             run.directory,
             timeout=RUN_TIMEOUT_SECONDS,
         )

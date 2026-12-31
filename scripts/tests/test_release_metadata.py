@@ -117,6 +117,25 @@ def test_metadata_forwards_features_and_publication_fields(tmp_path: Path) -> No
     assert {dep["name"] for dep in deps} == {"serde", "real-alpha"}, deps
 
 
+def test_license_file_is_read_from_the_hyphenated_manifest_key(
+    tmp_path: Path,
+) -> None:
+    """Cargo 1.88 manifests spell ``license-file``; the envelope key is mapped."""
+    package_dir = tmp_path / "package"
+    write_crate(
+        package_dir,
+        ManifestSpec("rstest-bdd"),
+        options=CrateOptions(
+            extra='license-file = "LICENSE"\n',
+            files={"LICENSE": "ISC License\n"},
+        ),
+    )
+
+    metadata = metadata_for(inspect_archive(package_dir / "rstest-bdd-0.7.0.crate"))
+
+    assert metadata["license_file"] == "LICENSE", metadata
+
+
 def test_upload_refuses_archive_changed_after_admission(tmp_path: Path) -> None:
     """Bytes differing from the admitted digest never reach the transport."""
     candidate = _candidate(tmp_path)

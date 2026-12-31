@@ -61,9 +61,20 @@ def parse_metadata(output: str, root_name: str | None = None) -> CargoGraph:
     return CargoGraph(root=root, packages=packages, nodes=nodes)
 
 
-def _dependencies(entry: Json) -> dict[str, DependencySpec]:
-    """Read a package's dependency declarations keyed by manifest key."""
-    declarations: dict[str, DependencySpec] = {}
+def _dependencies(entry: Json) -> dict[str, tuple[DependencySpec, ...]]:
+    """Read a package's dependency declarations grouped by manifest key.
+
+    Cargo allows one key to name several declarations, such as a required
+    dependency and an optional never-active target requirement with the same
+    key. Keeping every declaration means a required edge is never hidden by a
+    later optional declaration for the same key.
+
+    Returns
+    -------
+    dict[str, tuple[DependencySpec, ...]]
+        Declarations grouped by manifest key, in manifest order.
+    """
+    grouped: dict[str, list[DependencySpec]] = {}
     for dep in entry.get("dependencies", []):
         if not isinstance(dep, dict) or not isinstance(dep.get("name"), str):
             continue
@@ -73,8 +84,8 @@ def _dependencies(entry: Json) -> dict[str, DependencySpec]:
             rename=str(rename) if isinstance(rename, str) else None,
             optional=bool(dep.get("optional", False)),
         )
-        declarations[declaration.key] = declaration
-    return declarations
+        grouped.setdefault(declaration.key, []).append(declaration)
+    return {key: tuple(specs) for key, specs in grouped.items()}
 
 
 def _features(entry: Json) -> dict[str, tuple[str, ...]]:

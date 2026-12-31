@@ -202,37 +202,6 @@ def case_features(case: Case) -> list[str]:
     ]
 
 
-def case_test_features(case: Case) -> list[str]:
-    """Return Cargo feature arguments enabling ``case_fixtures``.
-
-    ``#[scenario]`` tests are only generated under the library's test
-    features, so a case with a Gherkin fixture enables the scenario and
-    diagnostics features of its own roots; enabling them does not pull the
-    CLI or ``ortho_config`` into the graph.
-
-    Parameters
-    ----------
-    case:
-        The matrix case.
-
-    Returns
-    -------
-    list[str]
-        ``--features`` arguments for the consumer's own package.
-    """
-    if not case.fixtures:
-        return []
-    features: list[str] = []
-    for name, _, explicit, _ in case.roots:
-        if name == "rstest-bdd":
-            features.extend(["scenario", "diagnostics"])
-            features.extend(explicit)
-    if not features:
-        return []
-    unique = list(dict.fromkeys(features))
-    return ["--features", ",".join(unique)]
-
-
 def case_fixture_files(case: Case) -> dict[str, str]:
     """Return the feature files each canary reads, keyed by path.
 

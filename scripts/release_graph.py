@@ -55,7 +55,8 @@ class ResolvedPackage:
     manifest_path:
         Where the manifest was read from.
     dependencies:
-        Dependency declarations keyed by their dependency key.
+        Every dependency declaration grouped by its manifest key; a key can
+        name more than one declaration.
     features:
         Feature definitions from the package's manifest.
     """
@@ -66,7 +67,9 @@ class ResolvedPackage:
     rust_version: str | None
     source: str | None
     manifest_path: Path | None
-    dependencies: cabc.Mapping[str, DependencySpec] = dc.field(default_factory=dict)
+    dependencies: cabc.Mapping[str, tuple[DependencySpec, ...]] = dc.field(
+        default_factory=dict
+    )
     features: cabc.Mapping[str, tuple[str, ...]] = dc.field(default_factory=dict)
 
 
@@ -116,10 +119,13 @@ class ResolvedEdge:
         """
         if not self.is_active:
             return False
-        declaration = _declaration_for(self, package, packages)
-        if declaration is None or not declaration.optional:
+        declarations = _declarations_for(self, package, packages)
+        if not declarations or any(not d.optional for d in declarations):
             return True
-        return optional_dependency_active(package.features, declaration.key, features)
+        return any(
+            optional_dependency_active(package.features, d.key, features)
+            for d in declarations
+        )
 
     @property
     def is_active(self) -> bool:
@@ -134,30 +140,39 @@ class ResolvedEdge:
         )
 
 
-def _declaration_for(
+def _declarations_for(
     edge: ResolvedEdge,
     package: ResolvedPackage,
     packages: cabc.Mapping[str, ResolvedPackage] | None,
-) -> DependencySpec | None:
-    """Return the dependency declaration *edge* was resolved from, if optional.
+) -> tuple[DependencySpec, ...]:
+    """Return every dependency declaration *edge* could have been resolved from.
 
-    A renamed edge is named by its key in the resolve node but the declaration
-    is keyed by the same key; the check is by key first and then by the real
-    package name of the target.
+    A renamed dependency is named in the resolve node by its manifest key with
+    ``-`` replaced by ``_`` for hyphenated names, while the package's feature
+    items keep the manifest spelling. Lookups therefore try the edge name,
+    then the hyphen-normalized key, and finally every declaration naming the
+    resolved target package.
 
     Returns
     -------
-    DependencySpec | None
-        The optional declaration, or ``None`` when the edge is a plain
-        required dependency.
+    tuple[DependencySpec, ...]
+        Matching declarations; empty when the edge is a plain required
+        dependency with no matching key.
     """
-    if edge.name in package.dependencies:
-        return package.dependencies[edge.name]
-    if packages is not None and (target := packages.get(edge.target)) is not None:
-        for declaration in package.dependencies.values():
-            if declaration.name == target.name:
-                return declaration
-    return None
+    edge_norm = edge.name.replace("-", "_")
+    target_name = (
+        packages[edge.target].name
+        if packages is not None and edge.target in packages
+        else None
+    )
+    matches: list[DependencySpec] = []
+    for key, declarations in package.dependencies.items():
+        if key.replace("-", "_") != edge_norm:
+            continue
+        matches.extend(
+            d for d in declarations if target_name is None or d.name == target_name
+        )
+    return tuple(matches)
 
 
 @dc.dataclass(frozen=True, slots=True)
