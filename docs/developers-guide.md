@@ -4396,34 +4396,48 @@ line ending.
 
 `gherkin` 0.16 keeps a media type written after the opening docstring delimiter
 (`"""json`, ```` ```application/json ````) as the first content line, at column
-zero, so its dedent usually removes little or nothing.
-`parsing::feature::docstring::strip_media_type_from_source` parses the original
-source once to locate the docstring openers, then rewrites the source before
-the loader's own `Feature::parse`, removing the annotation from the delimiter
-line. The final parse sees the same input as a bare docstring and applies its
-own dedent to the original body whitespace, so an annotated docstring is
-byte-identical to the same docstring with a bare delimiter. The rewrite cannot
-repair invalid Gherkin: a rejection during the leading parse is returned
-unchanged, before any line is rewritten.
+zero, so its dedent usually removes little or nothing. The loader calls
+`parsing::feature::docstring::rewrite_source_if_needed` with the feature it has
+already parsed: the shared `rstest_bdd_patterns::docstring` locator finds the
+annotation range within each step's AST-derived search range, and
+`docstring::splice_removals` removes only those bytes from one buffer. An
+ordinary feature with no annotation keeps the first parse and allocates no
+rewritten buffer; an annotated feature parses once more. The rewritten source
+goes to the loader's own `Feature::parse`, and the final parse sees the same
+input as a bare docstring and applies its own dedent to the original body
+whitespace, so an annotated docstring is byte-identical to the same docstring
+with a bare delimiter. The rewrite cannot repair invalid Gherkin: the leading
+parse rejects the original source before any line is rewritten. The
+`strip_media_type_from_source` helper parses and rewrites in one call for
+tests; it is compiled only under `cfg(test)`. The final parse sees the same
+input as a bare docstring and applies its own dedent to the original body
+whitespace, so an annotated docstring is byte-identical to the same docstring
+with a bare delimiter. The rewrite cannot repair invalid Gherkin: a rejection
+during the leading parse is returned unchanged, before any line is rewritten.
 
-- **Ownership:** `strip_media_type_from_source` and its private helpers live in
-  `crates/rstest-bdd-macros/src/parsing/feature/docstring.rs`. The module is
-  private to `parsing::feature`.
+- **Ownership:** the loader-side adapter lives in
+  `crates/rstest-bdd-macros/src/parsing/feature/docstring.rs`; fence
+  recognition, annotation grammar, bounded location and splicing are owned by
+  `crates/rstest-bdd-patterns/src/docstring/`. The adapter module is private to
+  `parsing::feature`.
 - **Permitted call-sites:** only `parse_and_load_feature` in
   `crates/rstest-bdd-macros/src/parsing/feature/mod.rs` calls the rewrite, once
-  per feature source before parsing. Every consumer of `ParsedStep::docstring`
-  therefore sees the parser's bare-delimiter result; do not re-normalize parsed
-  docstrings in codegen or validation modules.
+  per feature source before deciding whether to parse again. The cache entry
+  `FeatureEntry` stores the parsed source snapshot and `Arc<Feature>` together,
+  so a cache hit reuses both without parsing or rereading; a source that was
+  rewritten stores the rewritten snapshot its spans refer to. Every consumer of
+  `ParsedStep::docstring` therefore sees the parser's bare-delimiter result; do
+  not re-normalize parsed docstrings in codegen or validation modules.
 - **Composition rules:** normalize the source, not the parsed value. The
   parser has already emptied whitespace-only lines whose content influenced its
   dedent prefix, so a second dedent cannot recover them. Only a multiline
   opener is rewritten; a same-line docstring such as `"""json"""` is content
   and is left unchanged.
-- **Fallibility:** the rewrite returns
-  `Result<String, gherkin::ParseError>`; the leading parse is not hidden behind
-  a string-returning transform. `parse_and_load_feature` is the only consumer.
-  It maps the error to the feature-path diagnostic after giving the Examples
-  validator the original source when the `compile-time-validation` feature is
+- **Fallibility:** `rewrite_source_if_needed` returns `Option<String>`: `None`
+  means nothing to rewrite, and the caller keeps its first parse. The leading
+  parse's `gherkin::ParseError` and the second parse's error are both mapped by
+  `parse_and_load_feature` to the feature-path diagnostic after giving the
+  Examples validator the original source when `compile-time-validation` is
   enabled, so the more specific diagnostic still wins; without that feature the
   parser error is reported directly.
 - **Removal condition:** delete the module and its call site once the pinned

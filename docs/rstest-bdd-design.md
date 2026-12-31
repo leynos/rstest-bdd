@@ -4145,21 +4145,20 @@ attached table's `span.start` and the enclosing container's `span.end` bound
 the following block. The arithmetic kernel (`range_bounds`, `ranges_disjoint`,
 `spliced_len`) is verified by Verus in `verus/docstring_location/`.
 
-In the macro loader,
-`parsing::feature::docstring::strip_media_type_from_source` parses the original
-source once to locate the annotated openers, so invalid original Gherkin fails
-there, before any rewrite, and the rewrite cannot repair it. It then removes
-the annotation from a docstring delimiter line when the text after the
-delimiter is a single media-type token (starting with an ASCII alphanumeric,
-then ASCII alphanumerics plus `.+-_/`, optionally followed by `;` parameters;
-everything after the first `;` is removed without validating the parameters).
-`gherkin` then parses the same input it would see for a bare delimiter and
-applies its own dedent to the original body whitespace, so the result is
-byte-identical, including whitespace-only lines whose content influenced that
-dedent. Only the delimiter line of a multiline docstring is rewritten: a token
-on its own body line remains content, and a same-line docstring such as
-`"""json"""` is content as well (`json`), matching `gherkin`'s parse of the
-same-line form.
+In the macro loader, `parse_and_load_feature` parses the original source once
+to locate the annotated openers, so invalid original Gherkin fails there,
+before any rewrite, and the rewrite cannot repair it. Through
+`parsing::feature::docstring::rewrite_source_if_needed` it then removes the
+annotation from a docstring delimiter line when the text after the delimiter is
+a single media-type token (starting with an ASCII alphanumeric, then ASCII
+alphanumerics plus `.+-_/`, optionally followed by `;` parameters; everything
+after the first `;` is removed without validating the parameters). `gherkin`
+then parses the same input it would see for a bare delimiter and applies its
+own dedent to the original body whitespace, so the result is byte-identical,
+including whitespace-only lines whose content influenced that dedent. Only the
+delimiter line of a multiline docstring is rewritten: a token on its own body
+line remains content, and a same-line docstring such as `"""json"""` is content
+as well (`json`), matching `gherkin`'s parse of the same-line form.
 
 Normalizing the already-parsed value is not equivalent: `gherkin` has already
 emptied whitespace-only lines, so a second dedent cannot reproduce the prefix
