@@ -226,7 +226,11 @@ The ExecPlan for the prerequisite block-local work is
 - [x] (2026-12-31) Test-only match-build counter and 500-row outline test
       prove one match list per template; large-outline (40x6 and 400x12)
       expansion test pins completion and per-row rendering.
-- [ ] `cargo-mutants` evidence.
+- [x] (2026-12-31) `cargo-mutants` evidence over the three production files
+      (35 mutants): four survivors exposed missing refusal tests and were
+      closed by commit `b81e3bda9`; the re-run caught all six re-tested
+      mutants. Dispositions are recorded in Outcomes. Three `Default::default()`
+      mutants that cannot be constructed remain unviable (no `Default` impl).
 - [ ] Documentation updates and full gates.
 - [ ] Push, assessments, review, merge.
 
@@ -249,6 +253,15 @@ The ExecPlan for the prerequisite block-local work is
   located error in the named region, so each Verus negative control copies the
   kernel with a single seeded fault rather than reusing one kernel for both
   controls.
+- The first `cargo-mutants` pass ran under the crate's `-D warnings` flags, so
+  19 of 35 mutants were "unviable" only because the replacement left an unused
+  binding. Re-running those with `--cap-lints true` and `--in-place` turned
+  them into real tests and exposed four genuine survivors (`context` with both
+  replacement values, `diagnostic`, and `accept_row` returning `Ok(())`).
+  Because the plan's width gate already accepts every row that reaches the
+  kernel, only a directly-registered reversed reference reaches
+  `emitted_length`'s refusal; the test-only `push_active_for_test` helper
+  supplies that fixture.
 
 ## Decision log
 
@@ -260,6 +273,10 @@ The ExecPlan for the prerequisite block-local work is
 - Decision: keep the `rstest-bdd-patterns` matcher unchanged. Rationale: #1015's
   literal-markup semantics are fixed and issue #1141 reuses the matcher rather
   than reopening it. Date: 2026-12-31.
+- Decision: accept the three `Default::default()` mutants for `for_block`,
+  `for_headers`, and `register` as unviable. Rationale: none of the three
+  targets implements `Default`, so the mutant does not compile and is not a
+  behaviour claim. Date: 2026-12-31.
 
 ## Verification plan
 
@@ -311,8 +328,8 @@ implementations removed: the old `substitute_text` / `substitute_table_placehold
 
 Verification evidence (all on this branch):
 
-- `cargo test -p rstest-bdd-macros --lib outline_substitution`: 13 passed
-  (unit + property tests).
+- `cargo test -p rstest-bdd-macros --lib outline_substitution`: 17 passed
+  (unit + property tests, after commit `b81e3bda9`).
 - `cargo test -p rstest-bdd-macros --lib bulk_renders_outline` and
   `filtered_outline_ties_title`: passed.
 - `cargo test -p rstest-bdd-server --test diagnostics_scenario_outline surplus_policy`:
@@ -322,6 +339,19 @@ Verification evidence (all on this branch):
 - `make verus` (43 + 31 verified, 0 errors), `make verus-negative` (8 controls
   matched), `make verus-trust-audit` (10 roots, 0 trusted items).
 - Python bridge/contract tests: 37 passed.
+- `cargo-mutants` (27.1.0) over
+  `parsing/outline_substitution.rs`, `outline_substitution/kernel.rs`, and
+  `outline_substitution/kernel/fill.rs`, `--lib outline_substitution`:
+  35 mutants. First pass (crate's `-D warnings`): 14 caught, 19 unviable,
+  1 timeout, 1 missed (the `#[cfg(verus_keep_ghost)]` ghost `new_output`).
+  The 19 unviable were re-run with `--cap-lints true`: 12 caught, 4 missed
+  (`context` ×2, `diagnostic`, `accept_row -> Ok(())`), 3 still unviable
+  (`Default::default()` on types without `Default`). Commit `b81e3bda9`
+  added tests for the four, and the re-run caught all 6 covered mutants
+  (including both `accept_row` operators). The single remaining timeout
+  (`index += 1` -> `*= 1`, an infinite loop that fails nine tests) is
+  non-equivalent and detected. Dispositions: 1 equivalent ghost,
+  3 non-compiling (no `Default`), 1 detected-timeout, and the rest caught.
 
 Recorded assumptions and bounds:
 
@@ -343,8 +373,19 @@ Recorded assumptions and bounds:
 - The large-outline time bound (60 s) is deliberately generous to tolerate a
   contended host; the test's purpose is completion and per-row correctness,
   not a precise timing gate.
-- `cargo-mutants` survivors (if any) are recorded in the PR/issue #1134
-  results with equivalence or out-of-scope dispositions.
+- `cargo-mutants` was run in-place against the workspace target tree on a
+  contended host; the three production files were backed up and
+  checksum-compared before and after each pass, and no other gate ran during
+  a mutation pass.
+- Kani was not wired in; the Verus proof and mutant evidence carry the
+  counter/boundary obligations.
 
 Evidence is linked under #1134 by the authorised owner; any open claim records
 its obstacle, compensating evidence, and follow-up.
+
+## Revision note
+
+2026-12-31: recorded the `cargo-mutants` evidence, the four survivors it
+exposed, the commit that closed them, and the dispositions of the equivalent
+ghost mutant and the three non-compiling `Default::default()` mutants. This
+was the last item before documentation/gates and PR delivery.
