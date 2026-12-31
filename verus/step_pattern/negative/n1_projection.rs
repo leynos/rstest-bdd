@@ -1,8 +1,8 @@
 //! Seeded negative control N1: the projection drops a duplicate occurrence.
 //!
-//! Copies the real projection twin and seeds one fault: a placeholder whose
-//! index already appears in the result is skipped. Removing the
-//! `&& !indices.contains(&index)` fault restores the verified projection.
+//! Copies the real projection twin and seeds one fault: once one placeholder
+//! has been recorded, every later placeholder is skipped. Removing the
+//! `&& indices.is_empty()` fault restores the verified projection.
 
 use vstd::prelude::{SpecAdd, SpecEq, SpecOrd, SpecSub, int, proof, verus, verus_spec};
 use vstd::view::View;
@@ -23,7 +23,7 @@ pub fn placeholder_indices(flags: &[bool]) -> (result: Vec<usize>)
         decreases flags.len() - index,
     )]
     while index < flags.len() {
-        if flags[index] && !indices.contains(&index) {
+        if flags[index] && indices.is_empty() {
             proof! {
                 assert(flags@[index as int]);
                 crate::kernel_lemmas::lemma_indices_ref_step(flags@, index as int);

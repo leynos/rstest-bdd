@@ -32,7 +32,7 @@ pub struct PlaceholderOccurrence {
     pub hint: Option<String>,
     /// Byte offset of the opening `{` in the original pattern.
     pub start: usize,
-    /// Byte offset of the closing `}` in the original pattern.
+    /// Exclusive byte offset after the closing `}` in the original pattern.
     pub end: usize,
 }
 
@@ -105,6 +105,15 @@ impl CompiledPattern {
     /// Returns [`PatternError`] if the pattern contains invalid placeholder
     /// syntax, unbalanced braces, or a regular expression that fails to
     /// compile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rstest_bdd_patterns::CompiledPattern;
+    ///
+    /// let compiled = CompiledPattern::compile("Given {n:u32}").expect("pattern should compile");
+    /// assert_eq!(compiled.occurrence_count(), 1);
+    /// ```
     pub fn compile(pattern: &str) -> Result<Self, PatternError> {
         let tokens = lex_pattern(pattern)?;
         let specificity = SpecificityScore::from_tokens(&tokens);
@@ -120,23 +129,75 @@ impl CompiledPattern {
     }
 
     /// Return the placeholder occurrences in source order.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rstest_bdd_patterns::CompiledPattern;
+    ///
+    /// let compiled = CompiledPattern::compile("{x} and {x}").expect("pattern compiles");
+    /// let occurrences = compiled.occurrences();
+    /// assert_eq!(occurrences.len(), 2);
+    /// assert_eq!(occurrences[0].name, "x");
+    /// ```
     #[must_use]
     pub fn occurrences(&self) -> &[PlaceholderOccurrence] { &self.occurrences }
 
     /// Return the number of placeholder occurrences.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rstest_bdd_patterns::CompiledPattern;
+    ///
+    /// let compiled = CompiledPattern::compile("{x} then {x}").expect("pattern compiles");
+    /// assert_eq!(compiled.occurrence_count(), 2);
+    /// ```
     #[must_use]
     pub fn occurrence_count(&self) -> usize { self.occurrences.len() }
 
     /// Return the distinct placeholder names in first-seen order.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rstest_bdd_patterns::CompiledPattern;
+    ///
+    /// let compiled = CompiledPattern::compile("{x} then {x} then {y}").expect("pattern compiles");
+    /// assert_eq!(
+    ///     compiled.distinct_names().collect::<Vec<_>>(),
+    ///     vec!["x", "y"]
+    /// );
+    /// ```
     pub fn distinct_names(&self) -> impl Iterator<Item = &str> {
         self.distinct.iter().map(String::as_str)
     }
 
     /// Return the compiled regular expression.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rstest_bdd_patterns::CompiledPattern;
+    ///
+    /// let compiled = CompiledPattern::compile("Given {n:u32}").expect("pattern compiles");
+    /// assert!(compiled.regex().is_match("Given 42"));
+    /// ```
     #[must_use]
     pub fn regex(&self) -> &Regex { &self.regex }
 
     /// Return the specificity score for this pattern.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rstest_bdd_patterns::CompiledPattern;
+    ///
+    /// let compiled = CompiledPattern::compile("I have {count:u32} apples").expect("pattern compiles");
+    /// let score = compiled.specificity();
+    /// assert_eq!(score.literal_chars, 14);
+    /// assert_eq!(score.placeholder_count, 1);
+    /// ```
     #[must_use]
     pub fn specificity(&self) -> SpecificityScore { self.specificity }
 }
@@ -151,10 +212,15 @@ mod tests {
     fn preserves_occurrence_order_and_multiplicity() {
         let compiled = CompiledPattern::compile("{x} then {y:string} then {x:u32}")
             .expect("pattern should compile");
-        assert_eq!(compiled.occurrence_count(), 3);
+        assert_eq!(
+            compiled.occurrence_count(),
+            3,
+            "every occurrence keeps its own place in source order"
+        );
         assert_eq!(
             compiled.distinct_names().collect::<Vec<_>>(),
-            vec!["x", "y"]
+            vec!["x", "y"],
+            "distinct names keep first-seen order"
         );
         let occurrences = compiled.occurrences();
         assert_eq!(
@@ -162,7 +228,8 @@ mod tests {
                 .iter()
                 .map(|occurrence| (occurrence.name.as_str(), occurrence.hint.as_deref()))
                 .collect::<Vec<_>>(),
-            vec![("x", None), ("y", Some("string")), ("x", Some("u32"))]
+            vec![("x", None), ("y", Some("string")), ("x", Some("u32"))],
+            "duplicate names are preserved with their hints in source order"
         );
     }
 
@@ -172,16 +239,31 @@ mod tests {
         let twice = CompiledPattern::compile("{x} {y} {x}").expect("pattern compiles");
         assert_eq!(
             once.distinct_names().collect::<Vec<_>>(),
-            twice.distinct_names().collect::<Vec<_>>()
+            twice.distinct_names().collect::<Vec<_>>(),
+            "both patterns have the same distinct name set"
         );
-        assert_eq!(once.occurrence_count(), 2);
-        assert_eq!(twice.occurrence_count(), 3);
+        assert_eq!(
+            once.occurrence_count(),
+            2,
+            "the first pattern has two occurrences"
+        );
+        assert_eq!(
+            twice.occurrence_count(),
+            3,
+            "the second pattern has three occurrences"
+        );
     }
 
     #[test]
     fn rejects_unmatched_braces() {
-        assert!(CompiledPattern::compile("broken}").is_err());
-        assert!(CompiledPattern::compile("broken {").is_err());
+        assert!(
+            CompiledPattern::compile("broken}").is_err(),
+            "an unmatched closing brace is rejected"
+        );
+        assert!(
+            CompiledPattern::compile("broken {").is_err(),
+            "an unmatched opening brace is rejected"
+        );
     }
 
     #[test]
@@ -190,7 +272,15 @@ mod tests {
             CompiledPattern::compile("I have {count:u32} apples").expect("pattern should compile");
         let score =
             SpecificityScore::calculate("I have {count:u32} apples").expect("pattern should score");
-        assert_eq!(compiled.specificity(), score);
-        assert_ne!(score, SpecificityScore::default());
+        assert_eq!(
+            compiled.specificity(),
+            score,
+            "the compiled score matches the standalone calculation"
+        );
+        assert_ne!(
+            score,
+            SpecificityScore::default(),
+            "a non-empty pattern has a non-default score"
+        );
     }
 }

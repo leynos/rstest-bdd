@@ -102,7 +102,9 @@ impl StepPattern {
     ///
     /// # Errors
     ///
-    /// Returns [`StepPatternError`] if the pattern contains invalid syntax.
+    /// Returns [`StepPatternError`] if the pattern contains invalid syntax or
+    /// the generated regular expression fails to compile. Requesting the score
+    /// initializes the complete shared compiled pattern, including its regex.
     ///
     /// # Notes
     ///

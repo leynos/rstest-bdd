@@ -73,6 +73,66 @@ def _require_proof_root(proof_root: Path) -> None:
         raise BridgeError(msg)
 
 
+def _trailing_space_start(active: str, cursor: int) -> int:
+    """Return the index just past the last non-space character before `cursor`."""
+    while cursor > 0 and active[cursor - 1].isspace():
+        cursor -= 1
+    return cursor
+
+
+def _attribute_opening(active: str, end: int) -> int:
+    """Return the index of the `#` opening the `#[...]` group closed at `end`.
+
+    Returns
+    -------
+    int
+        The index of the opening `#`, or `-1` when no complete bracket group
+        ends at `end`.
+    """
+    depth = 0
+    index = end
+    while index >= 0:
+        match active[index]:
+            case "]":
+                depth += 1
+            case "[":
+                depth -= 1
+                if depth == 0:
+                    break
+        index -= 1
+    if index <= 0 or active[index - 1] != "#":
+        return -1
+    return index - 1
+
+
+def _attached_attributes(active: str, start: int) -> list[str]:
+    """Return the outer attributes attached to the item at `start`.
+
+    Characters before `start` are walked backwards over whitespace and
+    complete `#[...]` attribute groups only, so an earlier declaration's
+    attribute or a path-looking string in another item is never read as this
+    item's attribute.
+
+    Returns
+    -------
+    list[str]
+        The attribute groups in source order, each including `#[` and `]`.
+    """
+    attributes: list[str] = []
+    cursor = start
+    while True:
+        cursor = _trailing_space_start(active, cursor)
+        if cursor <= 1 or active[cursor - 1] != "]":
+            break
+        opening = _attribute_opening(active, cursor - 1)
+        if opening < 0:
+            break
+        attributes.append(active[opening:cursor])
+        cursor = opening
+    attributes.reverse()
+    return attributes
+
+
 def _single_kernel_declaration(active: str, proof_root: Path) -> str:
     """Return the `#[path]` of the proof root's single kernel import."""
     matches = list(re.finditer(r"\bmod\s+kernel\s*;", active))
@@ -84,19 +144,22 @@ def _single_kernel_declaration(active: str, proof_root: Path) -> str:
     if depth != 0:
         msg = f"{PROOF_ROOT} imports kernel inside a nested scope"
         raise BridgeError(msg)
-    prefix = active[: match.start()]
-    attributes = re.findall(r'#\[\s*path\s*=\s*"([^"]+)"\s*\]', prefix)
-    conditional = re.findall(r"#\[\s*cfg(?:_attr)?\s*\(", prefix)
-    if conditional:
+    attached = _attached_attributes(active, match.start())
+    if any(re.match(r"#\[\s*cfg(?:_attr)?\s*\(", attr) for attr in attached):
         msg = (
             f"{PROOF_ROOT} imports kernel conditionally; "
             "the proof build import must be unconditional"
         )
         raise BridgeError(msg)
-    if not attributes:
+    paths = [
+        m.group(1)
+        for attr in attached
+        if (m := re.match(r'#\[\s*path\s*=\s*"([^"]+)"\s*\]', attr))
+    ]
+    if not paths:
         msg = f"{PROOF_ROOT} does not import a module named kernel by #[path]"
         raise BridgeError(msg)
-    return attributes[-1]
+    return paths[-1]
 
 
 def _kernel_path(root: Path) -> Path:

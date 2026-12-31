@@ -6,8 +6,8 @@
 use vstd::prelude::{int, verus, SpecAdd, SpecEq, SpecOrd, SpecSub};
 use vstd::seq::{Seq, seq};
 
-use crate::kernel::PlaceholderScan;
-use crate::spec::{balanced_contract, indices_contract, scan_contract};
+use crate::kernel::{HintScan, PlaceholderScan};
+use crate::spec::{balanced_contract, hint_contract, indices_contract, scan_contract};
 
 verus! {
 
@@ -87,6 +87,17 @@ pub proof fn witness_projection_keeps_duplicates() {
         }
     }
     assert(indices_contract(flags, result));
+}
+
+/// A hint that ends at `}` cannot be reported as unterminated, and a hint
+/// that starts with `{` cannot be reported as closed past it.
+pub proof fn witness_hint_terminators() {
+    let typed = seq![b'{', b'n', b':', b'u', b'}'];
+    assert(!hint_contract(typed, 2, HintScan::Unterminated));
+    assert(hint_contract(typed, 2, HintScan::Closed { start: 3usize, close: 4usize })) by (compute);
+    let braced = seq![b'{', b'n', b':', b'{', b'u', b'}', b'}'];
+    assert(!hint_contract(braced, 2, HintScan::Closed { start: 3usize, close: 6usize }));
+    assert(hint_contract(braced, 2, HintScan::Invalid { at: 3usize })) by (compute);
 }
 
 /// Equal distinct-name sets with different multiplicities differ in count:

@@ -348,6 +348,35 @@ def test_conditional_kernel_import_is_refused(tmp_path: Path) -> None:
         check_bridge(tmp_path)
 
 
+def test_unrelated_earlier_conditional_is_not_attached(tmp_path: Path) -> None:
+    """An earlier conditional item does not make the kernel import conditional."""
+    kernel_path = write_tree(tmp_path)
+    proof_root = tmp_path / PROOF_ROOT
+    relative = kernel_path.relative_to(proof_root.parent, walk_up=True).as_posix()
+    proof_root.write_text(
+        "#[cfg(any())]\nconst UNUSED: usize = 0;\n\n"
+        f'#[path = "{relative}"]\nmod kernel;\n\nfn main() {{}}\n',
+        encoding="utf-8",
+    )
+
+    check_bridge(tmp_path)
+
+
+def test_path_text_in_earlier_item_is_not_attached(tmp_path: Path) -> None:
+    """A path-looking string in another item is not the kernel's attribute."""
+    kernel_path = write_tree(tmp_path)
+    proof_root = tmp_path / PROOF_ROOT
+    relative = kernel_path.relative_to(proof_root.parent, walk_up=True).as_posix()
+    proof_root.write_text(
+        f'const DECOY: &str = r#"#[path = "{relative}"]"#;\n'
+        "mod kernel;\n\nfn main() {}\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(BridgeError, match="by \\#\\[path\\]"):
+        check_bridge(tmp_path)
+
+
 def test_renamed_path_is_refused(tmp_path: Path) -> None:
     """A proof root pointing at a copied kernel is refused."""
     kernel_path = write_tree(tmp_path)

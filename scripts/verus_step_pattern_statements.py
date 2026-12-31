@@ -15,6 +15,7 @@ import dataclasses as dc
 import re
 
 from verus_kernel_bridge_declarations import BridgeError, strip_comments
+from verus_step_pattern_masking import scan_code
 
 PROOF_FUNCTIONS = (
     "is_name_byte",
@@ -146,13 +147,38 @@ def _is_proof_line(line: str) -> bool:
     return _PROOF_LINE.match(line) is not None
 
 
-def _is_empty_else_close(line: str, kept: list[str]) -> bool:
-    """Return whether `line` closes an `else` whose body held only proof lines."""
-    return line == "}" and bool(kept) and kept[-1] == "} else {"
+def _collapses_empty_else(line: str, kept: list[str]) -> bool:
+    """Return whether `line` closes an `else` whose body held only proof lines.
+
+    Folding the pair back to the plain `}` keeps an `else` that only carried
+    proof blocks equivalent to the shipped `if` with no `else`, while an
+    `else` with executable statements stays distinct.
+
+    Returns
+    -------
+    bool
+        Whether `line` was folded into the preceding `} else {` line.
+    """
+    if line != "}" or not kept:
+        return False
+    if kept[-1] != "} else {":
+        return False
+    kept[-1] = "}"
+    return True
 
 
 def _statements(body: str) -> tuple[str, ...]:
-    """Split a function body into normalized executable statement lines."""
+    """Split a function body into normalized executable statement lines.
+
+    Executable braces are kept so a statement cannot silently move into or
+    out of a block; only proof-only lines are dropped, and an `else` whose
+    body held only proof lines is folded back onto its `if`.
+
+    Returns
+    -------
+    tuple[str, ...]
+        The normalized executable lines in source order.
+    """
     kept: list[str] = []
     for raw in body.splitlines():
         line = _normalize(raw)
@@ -160,10 +186,7 @@ def _statements(body: str) -> tuple[str, ...]:
             continue
         if _is_proof_line(line):
             continue
-        if _is_empty_else_close(line, kept):
-            kept.pop()
-            continue
-        if line in {"{", "}"}:
+        if _collapses_empty_else(line, kept):
             continue
         kept.append(line)
     return tuple(kept)
@@ -202,17 +225,29 @@ def _executable_text(text: str) -> str:
 
 
 def parse_functions(text: str) -> dict[str, FunctionBody]:
-    """Parse the named functions of one kernel text."""
+    """Parse the named functions of one kernel text.
+
+    Parameters
+    ----------
+    text : str
+        Kernel source, with or without Verus proof syntax.
+
+    Returns
+    -------
+    dict[str, FunctionBody]
+        Parameter list and executable statements keyed by function name.
+    """
     active = _executable_text(text)
     # Verus contracts sit between a function's signature and its body; drop
     # them before brace matching so they cannot confuse the body search.
     active = _drop_function_contracts(active)
+    masked = scan_code(active)
     bodies: dict[str, FunctionBody] = {}
-    for match in _FUNCTION.finditer(active):
-        open_index = active.find("{", match.end())
+    for match in _FUNCTION.finditer(masked):
+        open_index = masked.find("{", match.end())
         if open_index < 0:
             continue
-        close_index = _matching_brace(active, open_index)
+        close_index = _matching_brace(masked, open_index)
         bodies[match.group("name")] = FunctionBody(
             " ".join(match.group("params").split()),
             _statements(active[open_index + 1 : close_index]),
@@ -221,7 +256,25 @@ def parse_functions(text: str) -> dict[str, FunctionBody]:
 
 
 def parse_enum(text: str, name: str) -> tuple[str, ...]:
-    """Return the token sequence of the named enum declaration's body."""
+    """Return the token sequence of the named enum declaration's body.
+
+    Parameters
+    ----------
+    text : str
+        Kernel source containing an `enum <name> { .. }` declaration.
+    name : str
+        Enum name to locate.
+
+    Returns
+    -------
+    tuple[str, ...]
+        Lexical tokens of the enum body.
+
+    Raises
+    ------
+    BridgeError
+        If the named enum is absent.
+    """
     active = strip_comments(text)
     for match in _ENUM.finditer(active):
         if match.group("name") != name:
@@ -240,7 +293,25 @@ def check_statement_match(
     *,
     names: tuple[str, ...],
 ) -> None:
-    """Compare named functions of the shipped and twin kernel texts."""
+    """Compare named functions of the shipped and twin kernel texts.
+
+    Parameters
+    ----------
+    shipped : str
+        Production kernel source.
+    twin : str
+        Verus-twin kernel source.
+    labels : PairLabels
+        File labels used in mismatch messages.
+    names : tuple[str, ...]
+        Function names that must exist and agree.
+
+    Raises
+    ------
+    BridgeError
+        If a function is missing, its parameters differ, or its executable
+        statements differ between the two texts.
+    """
     shipped_functions = parse_functions(shipped)
     twin_functions = parse_functions(twin)
     for name in names:
@@ -272,7 +343,24 @@ def check_enum_pair(
     name: str,
     labels: PairLabels,
 ) -> None:
-    """Compare one enum's body between the shipped and twin kernel texts."""
+    """Compare one enum's body between the shipped and twin kernel texts.
+
+    Parameters
+    ----------
+    shipped : str
+        Production kernel source.
+    twin : str
+        Verus-twin kernel source.
+    name : str
+        Enum name to compare.
+    labels : PairLabels
+        File labels used in mismatch messages.
+
+    Raises
+    ------
+    BridgeError
+        If the enum is missing from either text or its tokens differ.
+    """
     left = parse_enum(shipped, name)
     right = parse_enum(twin, name)
     if left != right:

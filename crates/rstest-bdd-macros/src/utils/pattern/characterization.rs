@@ -17,210 +17,34 @@ use rstest_bdd_patterns::{
     compile_regex_from_pattern,
     pattern::lexer::{Token, lex_pattern},
 };
-use syn::Result;
 
 use super::placeholder_names;
 
-/// Information about a single placeholder extracted from a pattern.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct LegacyPlaceholderInfo {
-    /// The placeholder name (e.g., `args` from `{args:string}`).
-    pub name: String,
-    /// The optional type hint (e.g., `string` from `{args:string}`).
-    pub hint: Option<String>,
-}
+#[path = "characterization/legacy.rs"]
+mod legacy;
 
-/// Ordered and deduplicated placeholder information extracted from a pattern.
-struct LegacyPlaceholderSummary {
-    /// Placeholder info in textual order (duplicates preserved).
-    pub ordered: Vec<LegacyPlaceholderInfo>,
-    /// Unique placeholder names used for parameter classification.
-    pub unique: HashSet<String>,
-}
-
-/// Extract placeholder identifiers from a pattern string.
-///
-/// The function scans the pattern for segments of the form `{name}` or
-/// `{name:type}` and returns the set of placeholder names. Escaped braces and
-/// doubled braces are treated as literals.
-///
-/// # Errors
-/// Returns a [`syn::Error`] when the pattern contains unbalanced or stray
-/// braces.
-fn legacy_placeholder_names(pattern: &str) -> Result<LegacyPlaceholderSummary> {
-    let bytes = pattern.as_bytes();
-    let mut names = HashSet::new();
-    let mut ordered = Vec::new();
-    let mut i = 0;
-
-    while let Some(&b) = bytes.get(i) {
-        match b {
-            b'\\' => i = i.saturating_add(2),
-            b'{' => {
-                if bytes.get(i + 1) == Some(&b'{') {
-                    i += 2;
-                    continue;
-                }
-
-                let (info, next) = legacy_parse_placeholder(bytes, i)?;
-                let _ = names.insert(info.name.clone());
-                ordered.push(info);
-                i = next;
-            }
-            b'}' => {
-                if bytes.get(i + 1) == Some(&b'}') {
-                    i += 2;
-                    continue;
-                }
-                return Err(syn::Error::new(
-                    proc_macro2::Span::call_site(),
-                    "unmatched '}' in step pattern",
-                ));
-            }
-            _ => i += 1,
-        }
-    }
-
-    Ok(LegacyPlaceholderSummary {
-        ordered,
-        unique: names,
-    })
-}
-
-/// Parse a placeholder starting at `start`, returning the info and the index of
-/// the next character after the closing brace.
-fn legacy_parse_placeholder(bytes: &[u8], start: usize) -> Result<(LegacyPlaceholderInfo, usize)> {
-    let mut j = start + 1;
-    j = legacy_parse_placeholder_name(bytes, j)?;
-    let name = legacy_extract_placeholder_name(bytes, start + 1, j)?;
-    let (hint, j) = legacy_extract_type_hint_if_present(bytes, j)?;
-    legacy_validate_closing_brace(bytes, j)?;
-    Ok((
-        LegacyPlaceholderInfo {
-            name: name.to_owned(),
-            hint,
-        },
-        j + 1,
-    ))
-}
-
-/// Parse the identifier portion of a placeholder, returning the index after the
-/// name.
-fn legacy_parse_placeholder_name(bytes: &[u8], mut j: usize) -> Result<usize> {
-    let first = *bytes.get(j).ok_or_else(|| {
-        syn::Error::new(
-            proc_macro2::Span::call_site(),
-            "unmatched '{' in step pattern",
-        )
-    })?;
-    if !legacy_is_valid_name_start(first) {
-        return Err(syn::Error::new(
-            proc_macro2::Span::call_site(),
-            "invalid placeholder name start (expected ASCII letter or '_')",
-        ));
-    }
-    j += 1;
-    while let Some(&b) = bytes.get(j) {
-        if legacy_is_valid_name_char(b) {
-            j += 1;
-        } else {
-            break;
-        }
-    }
-    Ok(j)
-}
-
-/// Extract the placeholder name slice and ensure it is valid UTF-8.
-fn legacy_extract_placeholder_name(bytes: &[u8], start: usize, end: usize) -> Result<&str> {
-    let slice = bytes.get(start..end).ok_or_else(|| {
-        syn::Error::new(proc_macro2::Span::call_site(), "invalid placeholder range")
-    })?;
-    let name = std::str::from_utf8(slice).map_err(|_| {
-        syn::Error::new(
-            proc_macro2::Span::call_site(),
-            "placeholder name must be valid UTF-8",
-        )
-    })?;
-    Ok(name)
-}
-
-/// Extract an optional `:type` hint, returning the hint value and the index of
-/// the closing brace or the character that should be the closing brace.
-fn legacy_extract_type_hint_if_present(
-    bytes: &[u8],
-    mut j: usize,
-) -> Result<(Option<String>, usize)> {
-    if bytes.get(j) != Some(&b':') {
-        return Ok((None, j));
-    }
-
-    let hint_start = j + 1;
-    j = hint_start;
-
-    while let Some(&b) = bytes.get(j) {
-        if b == b'}' {
-            break;
-        }
-        if b == b'{' {
-            return Err(syn::Error::new(
-                proc_macro2::Span::call_site(),
-                "unmatched '{' in type hint",
-            ));
-        }
-        j += 1;
-    }
-
-    let hint_slice = bytes.get(hint_start..j).ok_or_else(|| {
-        syn::Error::new(proc_macro2::Span::call_site(), "invalid type hint range")
-    })?;
-    let hint = std::str::from_utf8(hint_slice)
-        .map_err(|_| {
-            syn::Error::new(
-                proc_macro2::Span::call_site(),
-                "type hint must be valid UTF-8",
-            )
-        })?
-        .to_owned();
-
-    // Return None for empty hints (just a trailing colon with no content)
-    let hint = if hint.is_empty() { None } else { Some(hint) };
-    Ok((hint, j))
-}
-
-/// Ensure the placeholder ends with a closing brace.
-fn legacy_validate_closing_brace(bytes: &[u8], j: usize) -> Result<()> {
-    if bytes.get(j) != Some(&b'}') {
-        return Err(syn::Error::new(
-            proc_macro2::Span::call_site(),
-            "unbalanced braces in step pattern",
-        ));
-    }
-    Ok(())
-}
-
-/// Determine whether `b` may start an identifier.
-fn legacy_is_valid_name_start(b: u8) -> bool {
-    // ASCII-only: start must be a letter or underscore.
-    b.is_ascii_alphabetic() || b == b'_'
-}
-
-/// Determine whether `b` may appear after the first character of an identifier.
-fn legacy_is_valid_name_char(b: u8) -> bool {
-    // Subsequent identifier characters may also include digits.
-    b.is_ascii_alphanumeric() || b == b'_'
-}
+use legacy::legacy_placeholder_names;
 
 /// Outcome of the legacy macro parser.
 #[derive(Debug)]
 enum MacroOutcome {
-    Ok(Vec<(String, Option<String>)>, usize),
+    /// The legacy scanner accepted the pattern, with its ordered placeholders
+    /// and the count of unique names.
+    Ok {
+        /// Ordered `(name, hint)` pairs, duplicates preserved.
+        entries: Vec<(String, Option<String>)>,
+        /// Number of distinct placeholder names.
+        unique: usize,
+    },
+    /// The legacy scanner rejected the pattern with this message.
     Err(String),
 }
 
 impl MacroOutcome {
+    /// Render the outcome as a single line for diagnostics and assertions.
     fn render(&self) -> String {
         match self {
-            Self::Ok(entries, unique) => format!("Ok {entries:?} unique={unique}"),
+            Self::Ok { entries, unique } => format!("Ok {entries:?} unique={unique}"),
             Self::Err(err) => format!("Err({err})"),
         }
     }
@@ -229,15 +53,21 @@ impl MacroOutcome {
 /// Outcome of the shared lexer/compiler pipeline.
 #[derive(Debug)]
 enum SharedOutcome {
+    /// The shared pipeline accepted the pattern.
     Ok {
+        /// Ordered `(name, hint)` pairs, duplicates preserved.
         placeholders: Vec<(String, Option<String>)>,
+        /// Emitted anchored regex source.
         regex: String,
     },
+    /// Lexing rejected the pattern.
     LexErr(String),
+    /// Lexing succeeded but regex compilation rejected the pattern.
     CompileErr(String),
 }
 
 impl SharedOutcome {
+    /// Render the outcome as a single line for diagnostics and assertions.
     fn render(&self) -> String {
         match self {
             Self::Ok {
@@ -250,6 +80,7 @@ impl SharedOutcome {
     }
 }
 
+/// Run the legacy reference scanner on `pattern` and classify its outcome.
 fn macro_outcome(pattern: &str) -> MacroOutcome {
     match legacy_placeholder_names(pattern) {
         Ok(summary) => {
@@ -258,12 +89,16 @@ fn macro_outcome(pattern: &str) -> MacroOutcome {
                 .into_iter()
                 .map(|info| (info.name, info.hint))
                 .collect();
-            MacroOutcome::Ok(entries, summary.unique.len())
+            MacroOutcome::Ok {
+                entries,
+                unique: summary.unique.len(),
+            }
         }
         Err(err) => MacroOutcome::Err(err.to_string()),
     }
 }
 
+/// Run the shared lexer and compiler on `pattern` and classify the outcome.
 fn shared_outcome(pattern: &str) -> SharedOutcome {
     let tokens = match lex_pattern(pattern) {
         Ok(tokens) => tokens,
@@ -333,28 +168,51 @@ fn macro_adapter_agrees_with_shared_projection(#[case] pattern: &str) {
     );
 }
 
-/// Record the legacy scanner's outcome where the two implementations differ,
-/// so changes to either grammar are visible.
+/// Record and assert the legacy scanner's outcome where the two
+/// implementations differ, so changes to either grammar fail this test.
+///
+/// `shared_marker` is a substring the shared outcome must contain; the
+/// assertion also requires the legacy and shared outcomes to differ, so a
+/// change that made either side accept or reject everything cannot pass.
 #[rstest]
-#[case::unmatched_closing_brace("broken}")]
-#[case::unmatched_opening_brace("broken {")]
-#[case::placeholder_missing_close("{value")]
-#[case::nested_braces("before {outer {inner}} after")]
-#[case::hint_with_nested_brace("{n:{u32}}")]
-#[case::hint_with_space("{n: u32}")]
-#[case::space_before_colon("{n :u32}")]
-#[case::space_before_close("{n }")]
-#[case::empty_hint("{n:}")]
-#[case::invalid_name_start("{ 1x}")]
-#[case::stray_open_brace("{ literal }")]
-#[case::mixed_unbalanced_closers("a} b {n} c}")]
-#[case::multiple_unbalanced_openers("a { b { c {n}")]
-fn legacy_scanner_divergence_is_characterized(#[case] pattern: &str) {
+#[case::unmatched_closing_brace("broken}", "unmatched closing brace '}' in step pattern at byte 6")]
+#[case::unmatched_opening_brace("broken {", "unbalanced braces in step pattern at byte 8")]
+#[case::placeholder_missing_close("{value", "missing closing '}' for placeholder")]
+#[case::nested_braces(
+    "before {outer {inner}} after",
+    "Ok [(\"outer\", None)] regex=^before (.+?) after$"
+)]
+#[case::hint_with_nested_brace("{n:{u32}}", "invalid placeholder in step pattern")]
+#[case::hint_with_space("{n: u32}", "invalid placeholder in step pattern")]
+#[case::space_before_colon("{n :u32}", "invalid placeholder in step pattern")]
+#[case::space_before_close("{n }", "invalid placeholder in step pattern")]
+#[case::empty_hint("{n:}", "invalid placeholder in step pattern")]
+#[case::invalid_name_start("{ 1x}", "Ok [] regex=^\\{ 1x\\}$")]
+#[case::stray_open_brace("{ literal }", "Ok [] regex=^\\{ literal \\}$")]
+#[case::mixed_unbalanced_closers(
+    "a} b {n} c}",
+    "unmatched closing brace '}' in step pattern at byte 1"
+)]
+#[case::multiple_unbalanced_openers(
+    "a { b { c {n}",
+    "unbalanced braces in step pattern at byte 13"
+)]
+fn legacy_scanner_divergence_is_characterized(#[case] pattern: &str, #[case] shared_marker: &str) {
     let legacy = macro_outcome(pattern);
     let shared = shared_outcome(pattern);
     eprintln!(
         "PATTERN {pattern:?}\n  legacy: {}\n  shared: {}",
         legacy.render(),
+        shared.render()
+    );
+    assert_ne!(
+        legacy.render(),
+        shared.render(),
+        "case {pattern:?} is listed as divergent but both parsers agree"
+    );
+    assert!(
+        shared.render().contains(shared_marker),
+        "shared outcome for {pattern:?} should contain {shared_marker:?}, got {}",
         shared.render()
     );
 }
