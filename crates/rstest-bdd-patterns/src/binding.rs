@@ -172,12 +172,15 @@ pub enum ArityCheck {
 /// let pattern = pattern_binding("I compare {x} with {x}").expect("valid");
 /// let facts = derive_bindings(&pattern, &[parameter("x", ParameterRole::NamedCapture)]);
 /// assert_eq!(arity_check(&facts), ArityCheck::Satisfied);
-
+///
 /// let short = pattern_binding("I have {count} {colour}").expect("valid");
 /// let facts = derive_bindings(&short, &[parameter("count", ParameterRole::NamedCapture)]);
 /// assert!(matches!(
 ///     arity_check(&facts),
-///     ArityCheck::Mismatch { claimed_parameters: 1, .. }
+///     ArityCheck::Mismatch {
+///         claimed_parameters: 1,
+///         ..
+///     }
 /// ));
 /// ```
 #[must_use]
@@ -337,7 +340,7 @@ fn allocate_named(
         return Allocation::Unbound;
     };
     let name = entry.key.clone();
-    if claimed.iter().any(|claimed_key| *claimed_key == name) {
+    if claimed.contains(&name) {
         return Allocation::Duplicate(name);
     }
     claimed.push(name.clone());
