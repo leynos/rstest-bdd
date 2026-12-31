@@ -114,14 +114,14 @@ fn server_outcome(state: &ServerState, feature_path: &Path, text: &str) -> Outco
         })
         .collect();
 
-    let outcome = expected_by_phrase
-        .get(text)
-        .cloned()
-        .unwrap_or_else(|| panic!("phrase {text} is not in the fixture feature"));
+    let Some(outcome) = expected_by_phrase.get(text).cloned() else {
+        panic!("phrase {text} is not in the fixture feature");
+    };
     assert_unimplemented_matches(&outcome, text, &unordered);
     if let Outcome::Tied(expected) = &outcome {
-        let diag = ambiguous_diagnostic(&table)
-            .unwrap_or_else(|| panic!("tied phrase must be flagged as ambiguous: {text}"));
+        let Some(diag) = ambiguous_diagnostic(&table) else {
+            panic!("tied phrase must be flagged as ambiguous: {text}");
+        };
         let reported = tied_definitions_from_message(&diag.message);
         assert_eq!(
             &reported, expected,
