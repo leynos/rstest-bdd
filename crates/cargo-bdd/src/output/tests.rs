@@ -247,11 +247,14 @@ proptest! {
         let expect_tags = include_tags && !scenario.tags.is_empty();
         prop_assert_eq!(line.contains(" [tags: "), expect_tags);
 
+        // A suppressed line renders the bare path, which a path that happens
+        // to carry a numeric `/N.feature` stem also contains, so the suffix
+        // check must look for the `path:line` spelling rather than the path.
         let expect_line_suffix = include_line && scenario.line.is_some();
-        let location_with_line = match scenario.line {
-            Some(line) => format!("{}:{}", scenario.feature_path, line),
-            None => scenario.feature_path.clone(),
-        };
+        let location_with_line = scenario.line.map_or_else(
+            || format!("{}:", scenario.feature_path),
+            |line| format!("{}:{}", scenario.feature_path, line),
+        );
         prop_assert_eq!(
             line.contains(&location_with_line),
             expect_line_suffix
