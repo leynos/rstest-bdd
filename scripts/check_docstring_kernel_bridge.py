@@ -36,6 +36,7 @@ import typing as typ
 from pathlib import Path
 
 from cyclopts import App, Parameter
+from rust_source_blanking import code_only
 from verus_kernel_bridge_declarations import (
     BridgeError,
     attached_attributes,
@@ -116,7 +117,7 @@ def _declared_kernel_path(root: Path) -> Path:
     if not matches:
         msg = f"{PROOF_ROOT} does not import a module named kernel by #[path]"
         raise BridgeError(msg)
-    depth = brace_depths(active)[matches[0].start()]
+    depth = brace_depths(code_only(active))[matches[0].start()]
     if depth != 0:
         msg = f"{PROOF_ROOT} imports kernel inside a nested scope"
         raise BridgeError(msg)
@@ -168,7 +169,10 @@ def _function_attributes(active: str, name: str) -> list[str]:
     if len(matches) > 1:
         msg = f"{KERNEL_PATH} defines {name} more than once"
         raise BridgeError(msg)
-    depth = brace_depths(active)[matches[0].start()]
+    # Blank literals before counting braces so a `{` inside a string or
+    # character literal does not read as an open scope; `code_only` keeps
+    # offsets, so the match start still indexes the depth list.
+    depth = brace_depths(code_only(active))[matches[0].start()]
     if depth != 0:
         msg = f"{KERNEL_PATH} defines {name} inside a nested scope"
         raise BridgeError(msg)

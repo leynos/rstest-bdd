@@ -300,6 +300,13 @@ exact commands, and the draft PR is pushed.
       Refuted: the claim that the `.expect(...)` calls in `props.rs` fail
       `expect_used` outside test bodies; `allow-expect-in-tests = true` is
       honoured for `proptest` blocks as well, and Clippy passes on the crate.
+      Second pass: the bridge checker counted braces inside string and
+      character literals, so a valid top-level kernel containing `"{` would
+      have been refused as nested; it now counts braces over
+      `rust_source_blanking.code_only` (comments and literals blanked with
+      offsets preserved) and a regression test covers `"{"`, `"{}"`,
+      `'{'`, raw strings and lifetimes (13 bridge tests pass; reverting to
+      the raw text fails the new test).
 - [ ] M4 docs publication and PR.
 
 ## Surprises & discoveries

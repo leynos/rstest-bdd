@@ -206,6 +206,20 @@ def test_kernel_function_in_nested_module_is_refused(tmp_path: Path) -> None:
         check_bridge(tmp_path)
 
 
+def test_braces_in_literals_do_not_count_as_a_nested_scope(tmp_path: Path) -> None:
+    """Unmatched braces inside string or character literals are not scopes."""
+    literal_prefix = (
+        'const LABEL: &str = "{";\n'
+        'const GROUP: &str = "{}";\n'
+        "const OPEN: char = '{';\n"
+        'const RAW: &str = r#"}"#;\n'
+        "fn borrowed<'a>(text: &'a str) -> &'a str { text }\n"
+    )
+    write_tree(tmp_path, kernel=literal_prefix + KERNEL_BODY)
+
+    check_bridge(tmp_path)
+
+
 def test_missing_contract_attribute_is_refused(tmp_path: Path) -> None:
     """A kernel function without its verified contract is refused."""
     body = KERNEL_BODY.replace(
