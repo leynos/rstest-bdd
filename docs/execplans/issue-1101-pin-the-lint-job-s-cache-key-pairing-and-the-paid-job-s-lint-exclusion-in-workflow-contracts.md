@@ -93,3 +93,7 @@ make check-fmt
   `make 'lint'`, and retained negative cases for quoted diagnostics. Quote
   neutralization moved into `lint_command_substitutions.py` to keep
   `lint_command_support.py` below the 400-line module limit.
+- Third assessment follow-up: preserved nested double-quoted substitutions
+  during initial scanning (so a quoted `#` inside a substitution argument does
+  not become a comment), and retained adjacent quoted word fragments so mixed
+  quotes such as `make li'nt'` and `'ma'ke lint` resolve to `make lint`.

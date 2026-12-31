@@ -148,9 +148,29 @@ def neutralize_text(
             index += 1
             continue
         end = _quote_end(text, index)
-        out.append(_neutralize_span(text[index + 1 : end], char, neutralize, targets))
+        adjacent = _is_adjacent(text, index, end)
+        span = _QuoteSpan(
+            value=text[index + 1 : end],
+            quote=char,
+            neutralize=neutralize,
+            targets=targets,
+            adjacent=adjacent,
+        )
+        out.append(_neutralize_span(span))
         index = min(end + 1, len(text))
     return "".join(out)
+
+
+def _is_adjacent(text: str, start: int, end: int) -> bool:
+    """Report whether the quote at *start* forms part of a shell word."""
+    before = text[start - 1] if start > 0 else ""
+    after = text[end + 1] if end + 1 < len(text) else ""
+    return _word_char(before) or _word_char(after)
+
+
+def _word_char(char: str) -> bool:
+    """Report whether *char* can continue a shell word next to a quote."""
+    return bool(char) and char not in " \t\n;&|()<>="
 
 
 def _quote_end(text: str, index: int) -> int:
@@ -161,16 +181,24 @@ def _quote_end(text: str, index: int) -> int:
     return len(text) if end == -1 else end
 
 
-def _neutralize_span(
-    value: str,
-    quote: str,
-    neutralize: cabc.Callable[[str], str],
-    targets: frozenset[str],
-) -> str:
+class _QuoteSpan(typ.NamedTuple):
+    """Parameters describing one quoted shell span."""
+
+    value: str
+    quote: str
+    neutralize: cabc.Callable[[str], str]
+    targets: frozenset[str]
+    adjacent: bool
+
+
+def _neutralize_span(span: _QuoteSpan) -> str:
     """Keep executable command words while blanking quoted data."""
-    if value in targets:
-        return value
-    if quote == '"':
-        forms = substitution_forms(value, neutralize)
-        return "_" + (f" {forms}" if forms else "")
+    if span.value in span.targets:
+        return span.value
+    if span.quote == '"':
+        forms = substitution_forms(span.value, span.neutralize)
+        if forms:
+            return "_" + f" {forms}"
+    if span.adjacent:
+        return span.value
     return "_"

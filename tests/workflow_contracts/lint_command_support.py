@@ -12,6 +12,7 @@ import re
 
 from lint_command_substitutions import (
     backtick_end,
+    matching_paren,
     neutralize_text,
     substitution_forms,
 )
@@ -216,6 +217,8 @@ class _Scanner:
 
     def _consume_quoted(self) -> None:
         """Consume one character inside a single or double quote."""
+        if self._quote == '"' and self._consume_quoted_substitution():
+            return
         char = self._script[self._index]
         self._index += 1
         if self._is_quoted_escape(char):
@@ -225,6 +228,29 @@ class _Scanner:
         if char == self._quote:
             self._quote = ""
         self._at_start = self._word_start = False
+
+    def _consume_quoted_substitution(self) -> bool:
+        """Consume a substitution inside double quotes as one unit."""
+        char = self._script[self._index]
+        end = self._quoted_substitution_end(char)
+        if end is None:
+            return False
+        self._out.append(self._script[self._index : end])
+        self._index = end
+        self._at_start = self._word_start = False
+        return True
+
+    def _quoted_substitution_end(self, char: str) -> int | None:
+        """Return the end index of a double-quoted substitution, if any."""
+        if char == "$" and self._script.startswith("$(", self._index):
+            if self._script.startswith("$((", self._index):
+                return None
+            captured = matching_paren(self._script, self._index + 2)
+            return captured[1] if captured is not None else None
+        if char == "`":
+            end = backtick_end(self._script, self._index + 1)
+            return end + 1 if end != -1 else None
+        return None
 
     def _is_quoted_escape(self, char: str) -> bool:
         """Report whether *char* escapes the next double-quoted character."""
