@@ -7,7 +7,6 @@
 //! includes the same definitions with `#[path]`. The two copies are compared by
 //! `crates/rstest-bdd-server/tests/step_pattern_pairing.rs`.
 
-#[allow(unused_imports)]
 use rstest_bdd_macros::{StepArgs, given, then, when};
 
 #[given]
@@ -45,9 +44,14 @@ fn explicit_from_binding(#[from(count)] amount: u32) {
 }
 
 #[given("the {colour} apple")]
+#[expect(
+    clippy::used_underscore_binding,
+    reason = "the assertion reads the underscore-prefixed binding the fixture exists to test"
+)]
 fn underscore_parameter(_colour: String) {
     assert_eq!(
-        _colour, "red",
+        _colour.as_str(),
+        "red",
         "one leading underscore compares equal to `colour`"
     );
 }
