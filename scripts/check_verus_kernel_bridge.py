@@ -52,6 +52,15 @@ KERNEL_PATH = Path(
     "crates/rstest-bdd-macros/src/codegen/wrapper/args/harness_borrow/kernel.rs"
 )
 
+FOLD_PROOF_ROOT = Path("verus/scenario_fold/main.rs")
+FOLD_KERNEL_PATH = Path("crates/rstest-bdd/src/runner/engine/fold_kernel.rs")
+FOLD_CONTRACTS: dict[str, str] = {
+    "terminal_of": "terminal_contract",
+    "first_terminal_index": "first_terminal_contract",
+    "resolve_skip_policy": "policy_contract",
+    "fold_harness_result": "fold_contract",
+}
+
 
 def _kernel_declaration_path(
     active: str, declaration: re.Match[str], depths: list[int]
@@ -88,7 +97,7 @@ def _kernel_declaration_path(
     return None
 
 
-def _require_proof_root(proof_root: Path) -> None:
+def _require_proof_root(proof_root: Path, display: Path = PROOF_ROOT) -> None:
     """
     Check that the proof root file exists.
 
@@ -96,6 +105,8 @@ def _require_proof_root(proof_root: Path) -> None:
     ----------
     proof_root : Path
         Candidate proof root.
+    display : Path
+        Repository-relative path to name in the error.
 
     Raises
     ------
@@ -103,7 +114,7 @@ def _require_proof_root(proof_root: Path) -> None:
         Raised when the proof root file is absent.
     """
     if not proof_root.is_file():
-        msg = f"proof root does not exist: {PROOF_ROOT}"
+        msg = f"proof root does not exist: {display}"
         raise BridgeError(msg)
 
 
@@ -316,6 +327,64 @@ def _require_kernel_contract(text: str) -> None:
     _require_contract_attributes(attributes)
 
 
+def _require_fold_contracts(text: str) -> None:
+    """Check each fold kernel function carries its verified contract.
+
+    Every function named in ``FOLD_CONTRACTS`` must be defined once and carry
+    a ``cfg_attr(verus_keep_ghost, verus_spec(..ensures crate::spec::<name>..))``
+    attribute attached directly to it.
+    """
+    active = strip_comments(text)
+    for function, contract in FOLD_CONTRACTS.items():
+        pattern = re.compile(
+            r"\bpub(?:\s*\([^)]*\))?\s+(?:const\s+)?fn\s+" + re.escape(function) + r"\b"
+        )
+        matches = list(pattern.finditer(active))
+        if len(matches) != 1:
+            msg = (
+                f"{FOLD_KERNEL_PATH} must define {function} exactly once for the "
+                f"proof root {FOLD_PROOF_ROOT}"
+            )
+            raise BridgeError(msg)
+        attributes = attached_attributes(active[: matches[0].start()])
+        body_pattern = re.compile(
+            r"#\[\s*cfg_attr\s*\(\s*verus_keep_ghost\s*,\s*verus_spec\s*\(.*?"
+            r"crate::spec::" + re.escape(contract) + r"\b.*\)\s*\)\s*\]",
+            flags=re.DOTALL,
+        )
+        if not any(body_pattern.fullmatch(attribute) for attribute in attributes):
+            msg = (
+                f"{FOLD_KERNEL_PATH} does not attach the verified {contract} "
+                f"(verus_spec) to {function}"
+            )
+            raise BridgeError(msg)
+
+
+def _require_fold_import(root: Path) -> Path:
+    """Return the fold kernel the scenario-fold proof root imports, after checking it."""
+    proof_root = root / FOLD_PROOF_ROOT
+    _require_proof_root(proof_root, FOLD_PROOF_ROOT)
+    active = strip_comments(proof_root.read_text(encoding="utf-8"))
+    matches = list(re.finditer(r"\bmod\s+kernel\s*;", active))
+    if len(matches) != 1:
+        msg = f"{FOLD_PROOF_ROOT} does not import a module named kernel by #[path]"
+        raise BridgeError(msg)
+    depths = brace_depths(active)
+    declared_path = _kernel_declaration_path(active, matches[0], depths)
+    if declared_path is None:
+        msg = f"{FOLD_PROOF_ROOT} does not import a module named kernel by #[path]"
+        raise BridgeError(msg)
+    imported = (proof_root.parent / declared_path).resolve()
+    expected = (root / FOLD_KERNEL_PATH).resolve()
+    if imported != expected:
+        msg = f"{FOLD_PROOF_ROOT} imports {imported}, expected {expected}"
+        raise BridgeError(msg)
+    if not imported.is_file():
+        msg = f"imported kernel file does not exist: {imported}"
+        raise BridgeError(msg)
+    return imported
+
+
 def check_bridge(root: Path) -> None:
     """
     Run every bridge and declaration check.
@@ -334,6 +403,8 @@ def check_bridge(root: Path) -> None:
     declarations: DeclarationSet = parse_declarations(text)
     for name in ("HarnessAccess", "BorrowConflict"):
         check_declaration_pair(declarations, name)
+    fold_kernel = _require_fold_import(root)
+    _require_fold_contracts(fold_kernel.read_text(encoding="utf-8"))
 
 
 #: The command-line application, following the scripting standards' Cyclopts

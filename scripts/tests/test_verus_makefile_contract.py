@@ -31,6 +31,7 @@ WORKFLOW = REPO_ROOT / ".github/workflows/proofs.yml"
 PROOF_ROOTS = (
     "verus/harness_borrow/main.rs",
     "verus/reporting/main.rs",
+    "verus/scenario_fold/main.rs",
 )
 
 

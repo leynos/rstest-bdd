@@ -182,10 +182,36 @@ retained for this item; the survey below sets initial budgets.
   migration cookbook, fallible, result-fixture, runner-wire, step-return,
   parser-neutral, sequence-props and error suites all pass; bridge unit tests
   8/8 including pass-recorder and empty-plan rejection.
-- [ ] `EP-M3` Differential fixtures, independent oracle, property tests and
-  mutation evidence.
-- [ ] `EP-M4` Verus proof of the production outcome fold with negative controls
-  and CI wiring.
+- [x] (2026-12-31) `EP-M3` differential fixtures, independent oracle, property
+  tests and multi-poll cleanup. Committed `b456bfd6c`: `runner_sequence_props`
+  gains `oracle.rs`/`oracle_steps.rs`/`oracle_check.rs`/`oracle_text.rs` and
+  `runner_oracle.rs` (`both_drivers_agree_with_the_reference_interpreter` plus
+  a corrupted-run negative control), `macro_differential.rs` with the
+  vocabulary and policy features compares callable `#[scenario]` bindings,
+  `scenarios!` suites (full and `@fast` filtered), an outline with per-row
+  tags, and blocking, awaiting and refusing custom harnesses against the
+  oracle. `runner_multi_poll.rs` and `rstest-bdd-harness-tokio`'s
+  `multi_poll_cleanup.rs` pin multi-poll resumption and one cleanup with a
+  single-poll failure control. The `cargo-mutants` run over
+  `crates/rstest-bdd/src/runner/engine/` (46 mutants, scoped, in-place) is
+  pending re-run after the ep-M4 kernel extraction (the first attempt was
+  invalidated mid-flight by the kernel edit).
+- [x] (2026-12-31) `EP-M4` Verus proof of the production outcome fold.
+  `crates/rstest-bdd/src/runner/engine/fold_kernel.rs` holds the single
+  definitions of `terminal_of`, `first_terminal_index`, `resolve_skip_policy`
+  and `fold_harness_result`, called by `policy.rs::SkipPolicy::resolve` /
+  `forced_failure`, the debug first-terminal check in `policy::assemble`, and
+  `ScenarioOutcome::into_harness_result`. `verus/scenario_fold/main.rs`
+  imports the kernel by `#[path]`; `spec.rs` states the contracts and the
+  inductive driver model `driver_statuses`; `model_lemmas.rs` proves the
+  first-terminal, bypassed-prefix and fold-precedence theorems; `witnesses.rs`
+  shows the classes are reachable. `make verus` -> 43 + 37 verified, 0 errors;
+  `make verus-negative` -> all 12 controls (6 per root) matched; `make
+  verus-trust-audit` -> 0 trusted items. `Makefile` registers both roots
+  (`VERUS_PROOF_FILES`), the fold controls, and the audit over both;
+  `proofs.yml` filters the fold kernel; `check_verus_kernel_bridge.py` checks
+  the fold root's import and the four verified contracts (25 bridge tests, 11
+  Makefile contract tests pass).
 - [ ] `EP-M5` Documentation, roadmap tick, PR, CodeRabbit, merge.
 
 ## Surprises & discoveries

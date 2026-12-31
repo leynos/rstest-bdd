@@ -8,6 +8,7 @@ from check_verus_kernel_bridge import BridgeError, check_bridge
 KERNEL = Path(
     "crates/rstest-bdd-macros/src/codegen/wrapper/args/harness_borrow/kernel.rs"
 )
+FOLD_KERNEL = Path("crates/rstest-bdd/src/runner/engine/fold_kernel.rs")
 
 GATED_TYPES = """\
 #[cfg(verus_keep_ghost)]
@@ -58,6 +59,80 @@ pub fn first_harness_conflict(
 """
 
 
+FOLD_CONTRACTS_BODY = """\
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    result => ensures
+        crate::spec::terminal_contract(status, result),
+))]
+pub(crate) const fn terminal_of(status: StepStatus) -> Option<TerminalKind> {
+    None
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    result => ensures
+        crate::spec::first_terminal_contract(statuses@, result),
+))]
+pub(crate) fn first_terminal_index(statuses: &[StepStatus]) -> Option<usize> {
+    let _ = statuses;
+    None
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    result => ensures
+        crate::spec::policy_contract(plan_allows_skipping, fail_on_skipped, result),
+))]
+pub(crate) const fn resolve_skip_policy(
+    plan_allows_skipping: bool,
+    fail_on_skipped: bool,
+) -> (bool, bool) {
+    (plan_allows_skipping, fail_on_skipped)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    result => ensures
+        crate::spec::fold_contract(explicit_failure, step_count, forced, result),
+))]
+pub(crate) fn fold_harness_result(
+    explicit_failure: bool,
+    step_count: usize,
+    forced: bool,
+) -> FoldVerdict {
+    let _ = (explicit_failure, step_count, forced);
+    FoldVerdict::Pass
+}
+"""
+
+
+def write_fold_tree(tmp_path: Path, kernel: str | None = None) -> Path:
+    """Write the scenario-fold proof root and a minimal kernel fixture.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Scratch repository root.
+    kernel : str | None
+        Kernel body to write instead of the default fixture.
+
+    Returns
+    -------
+    Path
+        The fold kernel path.
+    """
+    kernel_path = tmp_path / FOLD_KERNEL
+    kernel_path.parent.mkdir(parents=True)
+    kernel_path.write_text(
+        FOLD_CONTRACTS_BODY if kernel is None else kernel, encoding="utf-8"
+    )
+    proof_root = tmp_path / "verus/scenario_fold/main.rs"
+    proof_root.parent.mkdir(parents=True)
+    relative = kernel_path.relative_to(proof_root.parent, walk_up=True).as_posix()
+    proof_root.write_text(
+        f'#[path = "{relative}"]\nmod kernel;\n\nfn main() {{}}\n',
+        encoding="utf-8",
+    )
+    return kernel_path
+
+
 def write_tree(
     root: Path, *, preamble: str | None = None, kernel: str | None = None
 ) -> Path:
@@ -74,6 +149,8 @@ def write_tree(
         f'#[path = "{relative}"]\nmod kernel;\n\nfn main() {{}}\n',
         encoding="utf-8",
     )
+    if not (root / "verus/scenario_fold/main.rs").exists():
+        write_fold_tree(root)
     return kernel_path
 
 
@@ -380,4 +457,68 @@ def test_record_variant_drift_after_nested_braces_is_refused(tmp_path: Path) -> 
     write_tree(tmp_path, preamble=gated + "\n" + shipped)
 
     with pytest.raises(BridgeError, match="HarnessAccess declarations disagree"):
+        check_bridge(tmp_path)
+
+
+def _write_fold_proof_root(tmp_path: Path, kernel: str | None = None) -> Path:
+    """Write the harness tree and the fold root; return the fold kernel path."""
+    write_tree(tmp_path)
+    kernel_path = tmp_path / FOLD_KERNEL
+    kernel_path.parent.mkdir(parents=True, exist_ok=True)
+    kernel_path.write_text(
+        FOLD_CONTRACTS_BODY if kernel is None else kernel, encoding="utf-8"
+    )
+    return kernel_path
+
+
+def test_fold_matching_tree_passes(tmp_path: Path) -> None:
+    """A fold proof root importing the production kernel is accepted."""
+    _write_fold_proof_root(tmp_path)
+    check_bridge(tmp_path)
+
+
+def test_fold_renamed_path_is_refused(tmp_path: Path) -> None:
+    """A fold proof root importing a copy is refused."""
+    kernel_path = _write_fold_proof_root(tmp_path)
+    copy = tmp_path / "elsewhere/fold_kernel.rs"
+    copy.parent.mkdir()
+    copy.write_text(kernel_path.read_text(encoding="utf-8"), encoding="utf-8")
+    proof_root = tmp_path / "verus/scenario_fold/main.rs"
+    copied = copy.relative_to(proof_root.parent, walk_up=True).as_posix()
+    proof_root.write_text(
+        f'#[path = "{copied}"]\nmod kernel;\n\nfn main() {{}}\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(BridgeError, match="expected"):
+        check_bridge(tmp_path)
+
+
+def test_fold_missing_contract_is_refused(tmp_path: Path) -> None:
+    """A fold kernel function without its contract attribute is refused."""
+    body = FOLD_CONTRACTS_BODY.replace(
+        "crate::spec::fold_contract(explicit_failure, step_count, forced, result),",
+        "true,",
+    )
+    # Remove only this occurrence of the attribute line so the pattern fails.
+    body = body.replace(
+        "#[cfg_attr(verus_keep_ghost, verus_spec(\n"
+        "    result => ensures\n"
+        "        true,\n"
+        "))]\n"
+        "pub(crate) fn fold_harness_result",
+        "pub(crate) fn fold_harness_result",
+    )
+    _write_fold_proof_root(tmp_path, kernel=body)
+
+    with pytest.raises(BridgeError, match="verified fold_contract"):
+        check_bridge(tmp_path)
+
+
+def test_fold_missing_function_is_refused(tmp_path: Path) -> None:
+    """A fold kernel missing one verified function is refused."""
+    body = FOLD_CONTRACTS_BODY.replace("terminal_of", "terminal_renamed")
+    _write_fold_proof_root(tmp_path, kernel=body)
+
+    with pytest.raises(BridgeError, match="must define terminal_of exactly once"):
         check_bridge(tmp_path)
