@@ -167,11 +167,35 @@ def _surface_outcome(root: Path, order: list[str]) -> list[tuple[str, str]]:
         root,
         {
             "crates/alpha/src/lib.rs": "pub mod api;\n",
-            "crates/alpha/src/api.rs": "pub fn reserved() {}\npub fn other() {}\n",
+            "crates/alpha/src/api.rs": (
+                "pub fn reserved() {}\npub fn other() {}\npub fn chosen() {}\n"
+            ),
+            "crates/beta/src/lib.rs": "pub mod api;\n",
+            "crates/beta/src/api.rs": "pub fn chosen() {}\n",
             "crates/demo/src/lib.rs": "\n".join(order) + "\n",
         },
     )
-    return sorted((item.name, item.path.name) for item in public_api_functions(root))
+    return sorted(
+        (item.name, item.path.relative_to(root).as_posix())
+        for item in public_api_functions(root)
+    )
+
+
+def _chosen_statements(kind: str) -> list[str]:
+    """Return the explicit and glob statements for *kind*.
+
+    For the explicit case the glob also exposes `chosen` via alpha, so the
+    explicit re-export must beat that competing definition. For the glob case
+    only the glob exposes `other` alongside `chosen`.
+
+    Returns
+    -------
+    list[str]
+        The `pub use` statements that compete for `chosen`.
+    """
+    if kind == "explicit_reexport":
+        return ["pub use beta::api::chosen;", "pub use alpha::api::*;"]
+    return ["pub use alpha::api::*;", "pub use alpha::api::other;"]
 
 
 def _shadow_statement(kind: str) -> str:
@@ -184,11 +208,17 @@ def _shadow_statement(kind: str) -> str:
     }[kind]
 
 
+EXPECTED_CHOSEN = {
+    "explicit_reexport": "crates/beta/src/api.rs",
+    "glob_reexport": "crates/alpha/src/api.rs",
+}
+
+
 @given(data=st.data())
 @settings(deadline=None)
 def test_glob_never_displaces_a_reserved_name(data: st.DataObject) -> None:
-    """Re-export order never changes which names the surface exports."""
-    kind = data.draw(
+    """Re-export order never changes the full identities the surface exports."""
+    shadow_kind = data.draw(
         st.sampled_from([
             "hidden_reexport",
             "hidden_local",
@@ -196,11 +226,8 @@ def test_glob_never_displaces_a_reserved_name(data: st.DataObject) -> None:
             "unresolved_reexport",
         ])
     )
-    statements = [
-        "pub use alpha::api::*;",
-        "pub use alpha::api::other;",
-        _shadow_statement(kind),
-    ]
+    chosen_kind = data.draw(st.sampled_from(sorted(EXPECTED_CHOSEN)))
+    statements = [*_chosen_statements(chosen_kind), _shadow_statement(shadow_kind)]
     first = data.draw(st.permutations(statements))
     second = data.draw(st.permutations(statements))
 
@@ -209,47 +236,63 @@ def test_glob_never_displaces_a_reserved_name(data: st.DataObject) -> None:
     with tempfile.TemporaryDirectory() as scratch:
         other_outcome = _surface_outcome(Path(scratch), second)
 
-    names = [name for name, _ in outcome]
-    assert names == [name for name, _ in other_outcome], (
-        "re-export order changed the surface: "
-        f"{names} vs {[name for name, _ in other_outcome]}"
+    assert outcome == other_outcome, (
+        f"re-export order changed the surface: {outcome} vs {other_outcome}"
     )
-    assert "other" in names, f"the glob re-export was lost: {names}"
-    if kind == "visible_local":
-        owners = [path for name, path in outcome if name == "reserved"]
-        assert owners == ["lib.rs"], (
-            f"the local definition must win over the glob: {owners}"
+    identities = dict(outcome)
+    assert identities.get("chosen") == EXPECTED_CHOSEN[chosen_kind], (
+        f"{chosen_kind} supplied the wrong identity: {identities.get('chosen')}"
+    )
+    assert "other" in identities, f"the glob re-export was lost: {outcome}"
+    if shadow_kind == "visible_local":
+        assert identities.get("reserved") == "crates/demo/src/lib.rs", (
+            f"the local definition must win over the glob: {identities.get('reserved')}"
         )
     else:
-        assert "reserved" not in names, (
-            f"a hidden reservation was displaced by the glob: {names}"
+        assert "reserved" not in identities, (
+            f"a hidden or unresolved reservation was displaced: {identities}"
         )
 
 
-@given(
-    prefix=st.text(
-        alphabet=st.characters(
-            blacklist_characters="\"\\'/[]\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
-        ),
-        max_size=12,
-    ),
-    inner=st.text(
-        alphabet=st.characters(
-            blacklist_characters="\"\\'/[]\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
-        ),
-        min_size=1,
-        max_size=12,
-    ),
-    attrs=st.lists(
-        st.from_regex(r"#\[(?:inline|must_use)\]", fullmatch=True), max_size=3
-    ),
-)
+@st.composite
+def _doc_attributes(draw: st.DrawFn) -> tuple[list[str], list[str]]:
+    """Build one attribute's source lines and the docs it must produce."""
+    kind = draw(st.sampled_from(["raw", "concat", "bracket"]))
+    if kind == "raw":
+        prefix = draw(st.from_regex(r"[A-Za-z ]{0,8}", fullmatch=True))
+        inner = draw(st.from_regex(r"[A-Za-z ]{1,8}", fullmatch=True))
+        return [
+            f'#[doc = r" {prefix}',
+            f'{inner}"]',
+        ], [f" {prefix}", inner]
+    if kind == "concat":
+        first = draw(st.from_regex(r"[A-Za-z ]{0,6}", fullmatch=True))
+        second = draw(st.from_regex(r"[A-Za-z ]{1,6}", fullmatch=True))
+        return [
+            "#[doc = concat!(",
+            f'    "{first}\n",',
+            f'    "{second}"',
+            ")]",
+        ], [first, second]
+    word = draw(st.from_regex(r"[A-Za-z ]{1,6}", fullmatch=True))
+    return [
+        f'#[doc = concat!(stringify!([header]), " {word}")]',
+    ], [f" {word}"]
+
+
+@given(data=st.data())
+@settings(deadline=None)
 def test_attribute_spans_keep_masked_and_original_lines_aligned(
-    prefix: str, inner: str, attrs: list[str]
+    data: st.DataObject,
 ) -> None:
-    """A multi-line attribute recovers its docs and keeps line counts equal."""
-    attribute = f'#[doc = r" {prefix}\n{inner}"]'
-    text = " ".join([*attrs, attribute]) + "\n/// Doc.\npub fn f() {}\n"
+    """Every supported attribute form recovers its docs and aligned spans."""
+    attribute_lines, expected = data.draw(_doc_attributes())
+    offset = data.draw(st.integers(min_value=0, max_value=2))
+    attrs = data.draw(
+        st.lists(st.from_regex(r"#\[(?:inline|must_use)\]", fullmatch=True), max_size=2)
+    )
+    lines = [f" {' ' * offset}{line}" for line in attribute_lines]
+    text = "\n".join([*attrs, *lines, "/// Doc.", "pub fn f() {}"]) + "\n"
 
     scanner = SourceScanner(Path("demo.rs"), text)
     functions, _ = scanner.scan()
@@ -260,29 +303,40 @@ def test_attribute_spans_keep_masked_and_original_lines_aligned(
     assert "Doc." in "\n".join(functions[0].docs), (
         f"the doc comment was not attached: {functions[0].docs!r}"
     )
-    assert inner in functions[0].docs, (
-        f"the attribute's continuation line was lost: {functions[0].docs!r}"
-    )
+    for fragment in expected:
+        assert any(fragment in line for line in functions[0].docs), (
+            f"documentation fragment {fragment!r} was lost: {functions[0].docs!r}"
+        )
     assert len(scanner.masked) == len(scanner.lines), (
         "masked and original line counts diverged: "
         f"{len(scanner.masked)} != {len(scanner.lines)}"
     )
+    assert all(
+        len(masked) == len(original)
+        for masked, original in zip(scanner.masked, scanner.lines, strict=True)
+    ), "masked and original line offsets diverged"
+
+
+BRACE_TEXT = st.text(alphabet=st.characters(blacklist_characters='"\\\n\r'), max_size=8)
 
 
 @given(
     name=IDENTIFIERS,
-    body=st.text(alphabet=st.characters(blacklist_characters='"\n\r'), max_size=20),
+    doc_body=st.text(alphabet=st.characters(blacklist_characters='"\n\r'), max_size=12),
+    literal=BRACE_TEXT,
+    comment=BRACE_TEXT,
 )
+@settings(deadline=None)
 def test_brace_depth_tracks_a_block_opened_by_an_inline_item(
-    name: str, body: str
+    name: str, doc_body: str, literal: str, comment: str
 ) -> None:
     """A block opened on an attributed line hides its contents and then closes."""
-    # The body's string literal and comment carry closing braces. Counting raw
-    # text would close the function early and expose `hidden`.
+    # The generated string literal and comment carry arbitrary brace mixes.
+    # Counting raw text would close the function early and expose nested items.
     text = (
-        f'#[doc = r" {body}"] pub fn {name}() {{ let _ = "}}";\n'
-        "pub fn hidden() {}\n"
-        "} // }}\n"
+        f'#[doc = r" {doc_body}"] pub fn {name}() {{ let _ = "{literal}";\n'
+        "pub fn nested() {}\n"
+        f"}} // {comment}\n"
         "pub fn after() {}\n"
     )
 

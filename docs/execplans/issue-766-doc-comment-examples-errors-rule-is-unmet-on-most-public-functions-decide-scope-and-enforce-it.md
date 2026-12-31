@@ -296,15 +296,26 @@ onto `origin/main` at `5e0e93ae` and its pinned nightly toolchain.
 - Non-vacuity: the checker fails on a new undocumented public API function and
   on a stale allowlist entry, both covered by tests; the lint is denied, not
   merely warned.
+- Error-lint negative control (`EP-M3`): on 2026-12-31 the `# Errors` section
+  of `install_localization_loader` in
+  `crates/rstest-bdd-harness/src/localization.rs` was removed and
+  `cargo clippy -p rstest-bdd-harness --all-targets --all-features -- -D warnings`
+  failed with
+  `error: docs for function returning Result missing # Errors section`
+  (`missing_errors_doc`, exit 101). Restoring the section restored the source.
+  This discharges the approved plan's throwaway-removal control that had not
+  been recorded on the 2026-12-08 revision.
 
 ## Outcomes & retrospective
 
 The issue asked for a decided scope and deterministic enforcement. The
 delivered change does both. The examples rule is now defined for the curated
 public surface, the error-contract rule is denied by Clippy, and a bespoke
-checker with a shrinking allowlist enforces examples. The allowlist records 15
-remaining public functions that predate the rule; it cannot grow silently
-because a stale entry fails the gate.
+checker with a shrinking allowlist enforces examples. The allowlist records 17
+remaining public functions that predate the rule. The integrity pass rejects
+stale entries so the list is forced to shrink when a gap closes; it does not
+reject a new exemption, so reviewers must refuse to accept new entries, as
+ADR-0042 states.
 
 The audit's headline counts were broader than the lint's reachable surface.
 Measuring the exact `pub fn` population changed the remediation from roughly 57
