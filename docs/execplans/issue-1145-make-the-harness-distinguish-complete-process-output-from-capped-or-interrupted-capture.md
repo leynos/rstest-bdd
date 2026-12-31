@@ -387,6 +387,20 @@ Timestamps are dates where the exact time was not recorded at write time.
       nested_cargo::preparation::toolchain::tests::incomplete_stdout` passed 2/2
       (`/tmp/test-1145-incomplete.out`), and the collector, capture, kernel
       assertion messages were reaudited.
+- [x] (2026-12-31) Full `make lint` passed at revision `f1189ebc4`
+      (`/tmp/lint-1145b.out`, exit 0), covering Clippy over the workspace, rustdoc
+      with `--cfg docsrs -D warnings`, the Whitaker Dylint suite, the Python
+      linters, and the script checks including both Verus bridge checkers. Along
+      the way the lint teams surfaced and were fixed: an unqualified rustdoc link
+      in `bounded.rs`, a clustered-complexity bump in `collector::publish` split
+      into `is_timely`/`publish_error`, a panicking `unwrap_or_else` in two
+      migrated tests replaced by `match`, missing inner docs on two new test
+      modules, an ambient `std::fs` read in the overflow witness replaced by a
+      `cap_std` capability, and a large inline-literal assertion in the new
+      Verus Makefile contract test hoisted into `EXPECTED_PROOF_ARGS`.
+- [x] (2026-12-31) Full `make typecheck` passed at revision `f1189ebc4`
+      (`/tmp/typecheck-1145.out`, exit 0): `cargo check` over the workspace with
+      all targets and features, then `ty check` over the Python targets.
 - [ ] `EP-M4` Focused mutation run, full gates, evidence recorded under issue
       1134, handoff note to issue 1147. `make public-api` was attempted once and
       timed out after 900 s for each of the three recorded crates while
@@ -1429,12 +1443,14 @@ EP-M4 mutation: `cargo mutants -p rstest-bdd-harness --file
                 (`todo-cli` nested build timed out at 300 s behind the shared
                 queue; logs /tmp/mutants-1145.out and /tmp/mutants-1145b.out);
                 no mutant verdicts yet; retry when the host is quiet.
-EP-M4 gates:    `make check-fmt` -> exit 0 (/tmp/check-fmt-1145c.out);
+EP-M4 gates:    `make lint` -> exit 0 at f1189ebc4 (/tmp/lint-1145b.out);
+                `make typecheck` -> exit 0 at f1189ebc4
+                (/tmp/typecheck-1145.out); `make check-fmt` -> exit 0 at
+                997aa20c7 (/tmp/check-fmt-1145c.out);
                 `make public-api` -> timed out at 900 s per crate while
                 diffing published 0.6.0 (/tmp/public-api-1145.out);
                 Clippy over the five affected packages -> exit 0
-                (/tmp/clippy-1145e.out); `make lint`, `make typecheck`, and
-                `make test` still pending.
+                (/tmp/clippy-1145e.out); `make test` still pending.
 ```
 
 ## Interfaces and dependencies
