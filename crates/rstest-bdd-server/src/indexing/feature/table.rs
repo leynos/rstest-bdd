@@ -47,7 +47,7 @@ pub(super) fn extract_header_cell_spans(
     Some(split_table_header_cells(
         header_row,
         header_line_start,
-        source,
+        source.as_str(),
         expected_pipes,
     ))
 }
