@@ -72,3 +72,9 @@ make check-fmt
 - Third CodeRabbit pass addressed quoted heredoc bodies containing backslash
   newlines and multiple heredocs attached to one command; both are covered by
   regression cases and the manual mutation matrix.
+- Subsequent CodeRabbit passes hardened the shell scanner for empty, escaped,
+  hyphenated, and multiline-quoted delimiters; arithmetic shifts and arithmetic
+  command substitutions; escaped separators and quotes; and word-state
+  retention across continuations. The matcher now lives in
+  `tests/workflow_contracts/lint_command_support.py` so the test module stays
+  below 400 lines.
