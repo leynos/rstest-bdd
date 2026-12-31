@@ -253,10 +253,11 @@ External assumptions: `regex` crate matching and compilation semantics;
   `make lint`, `make verus-step-pattern`, and a bounded Kani harness
   `crates/rstest-bdd-patterns/tests/kani/step_pattern.rs`. Evidence on this
   revision: `make verus-step-pattern` reports 68 verified, 0 errors;
-  `make verus-negative` matches all twelve controls (N0-N3 at `n0_probe.rs:17`,
-  `n1_projection.rs:35`, `n2_scan.rs:188`, `n3_scan.rs:126`);
-  `make verus-trust-audit` reports 0 trusted items; the Kani harness binds
-  unwind 9 (scan) and 7 (four-flag projection) and all four harnesses pass.
+  `make verus-negative` matches all ten controls: six harness-borrow and four
+  step-pattern (N0-N3 at `n0_probe.rs:17`, `n1_projection.rs:35`,
+  `n2_scan.rs:188`, `n3_scan.rs:126`); `make verus-trust-audit` reports 0
+  trusted items; the Kani harness binds unwind 9 (scan) and 7 (four-flag
+  projection) and all four harnesses pass.
 - [ ] EP-M6: MUTATION AND EVIDENCE. Run focused `cargo-mutants`, record
   survivors, link results under #1134. Progress at 2026-12-31 17:30 on this
   revision:
@@ -288,7 +289,7 @@ External assumptions: `regex` crate matching and compilation semantics;
   exits 0;
   `cargo test -p rstest-bdd-patterns --lib --test pattern_props --test patterns`
   reports 92 + 4 + 18 passed; `make verus-step-pattern`, `make verus-negative`,
-  `make verus-trust-audit` exit 0 (68 verified, 12 control matches, 0 trusted
+  `make verus-trust-audit` exit 0 (68 verified, 10 control matches, 0 trusted
   items). The compile-pass trybuild fixture `step_pattern_shared_compiler.rs`
   passed under a filtered `step_macros_compile` run; that run's only failure
   was the post-trybuild

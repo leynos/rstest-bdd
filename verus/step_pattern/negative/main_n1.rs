@@ -18,8 +18,4 @@ mod projection_lemmas;
 #[path = "../spec.rs"]
 mod spec;
 
-use crate::projection_twin::placeholder_indices;
-
-fn main() {
-    let _ = placeholder_indices;
-}
+fn main() {}

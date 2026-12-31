@@ -10,7 +10,7 @@ use vstd::seq::Seq;
 
 use crate::kernel::PlaceholderScan;
 use crate::spec::{
-    braces_absent, escaped_brace_at, hint_can_advance, hint_closes_at, hint_invalid_first,
+    braces_absent, escaped_brace_at, hint_closes_at, hint_invalid_first,
     hint_prefix_clean, hint_step_ok, hint_unterminated, is_hint_byte, is_whitespace,
     name_prefix_fold, names_unfold, scan_name_contract, scan_name_prefix,
     skip_whitespace_contract, skip_ws_prefix,
@@ -211,7 +211,7 @@ pub proof fn hint_unfold_step(bytes: Seq<u8>, hint_start: int, at: int)
         hint_prefix_clean(bytes, hint_start, at),
     ensures
         hint_prefix_clean(bytes, hint_start, at - 1),
-        hint_can_advance(bytes, at - 1),
+        hint_step_ok(bytes, at - 1),
 {
 }
 
@@ -220,7 +220,7 @@ pub proof fn hint_split_step(bytes: Seq<u8>, hint_start: int, cursor: int)
     requires
         0 <= hint_start <= cursor < bytes.len() as int,
         hint_prefix_clean(bytes, hint_start, cursor),
-        hint_can_advance(bytes, cursor),
+        hint_step_ok(bytes, cursor),
     ensures
         hint_prefix_clean(bytes, hint_start, cursor + 1),
 {

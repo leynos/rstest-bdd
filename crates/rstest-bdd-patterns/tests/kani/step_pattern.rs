@@ -4,8 +4,10 @@
 //! projection contracts for unbounded byte sequences. This harness is the
 //! bounded cross-check: it explores every input of at most four bytes for
 //! `scan_name`, `skip_whitespace` and `scan_placeholder`, and every flag slice
-//! of at most six entries for `placeholder_indices`, asserting the same
+//! of at most four entries for `placeholder_indices`, asserting the same
 //! boundary, progress, order and multiplicity properties the proof states.
+//! The flag bound is four rather than six so the symbolic `Vec` allocation
+//! stays inside CBMC's budget.
 //!
 //! Run from the repository root with:
 //!
@@ -116,8 +118,50 @@ fn scan_placeholder_boundaries() {
                 start < len,
                 "unterminated scan still had a valid opening position"
             );
+            // An independent reference scan: the scan may only report
+            // Unterminated when no closing terminator exists at or after
+            // `start`. A placeholder whose body contains `}` or whose hint
+            // closes must not reach this arm.
+            let reference = reference_unterminated(&bytes[..len], start);
+            assert!(
+                reference,
+                "unterminated result requires an independent scan to agree"
+            );
         }
     }
+}
+
+/// Independent linear scan for a closing terminator at or after `start`.
+///
+/// This does not share code with the production kernel: a placeholder is
+/// unterminated only when no `}` closes it, either as the first `}` of a
+/// hint or as the zero-balance `}` of a nested body.
+fn reference_unterminated(bytes: &[u8], start: usize) -> bool {
+    let mut depth = 0usize;
+    let mut index = start + 1;
+    while index < bytes.len() {
+        if bytes[index] == b'}' {
+            if depth == 0 {
+                return false;
+            }
+            depth = depth.saturating_sub(1);
+        } else if bytes[index] == b'{' {
+            depth = depth.saturating_add(1);
+        }
+        index += 1;
+    }
+    true
+}
+
+/// A closed control: `{x}` must not be reported unterminated.
+#[kani::proof]
+fn closed_placeholder_is_not_unterminated() {
+    let bytes = [b'{', b'x', b'}'];
+    let result = scan_placeholder(&bytes, 0);
+    assert!(
+        matches!(result, PlaceholderScan::Closed { close: 2, .. }),
+        "a closed placeholder reports its closing brace"
+    );
 }
 
 /// The projection keeps every `true` flag exactly once, in source order, with

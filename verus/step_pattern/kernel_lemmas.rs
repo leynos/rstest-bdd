@@ -50,7 +50,7 @@ pub proof fn lemma_hint_prefix_clean_step(bytes: Seq<u8>, hint_start: int, curso
     ensures
         hint_prefix_clean(bytes, hint_start, cursor + 1),
 {
-    assert(crate::spec::hint_can_advance(bytes, cursor));
+    crate::spec::lemma_step_ok_from_checks(bytes, cursor);
     crate::spec::hint_split_step(bytes, hint_start, cursor);
 }
 

@@ -210,17 +210,8 @@ pub open spec fn hint_prefix_clean(bytes: Seq<u8>, hint_start: int, cursor: int)
     if cursor <= hint_start {
         true
     } else {
-        hint_prefix_clean(bytes, hint_start, cursor - 1) && hint_can_advance(bytes, cursor - 1)
+        hint_prefix_clean(bytes, hint_start, cursor - 1) && hint_step_ok(bytes, cursor - 1)
     }
-}
-
-/// The scan never advances past a backslash whose next byte is a brace; every
-/// other byte may be stepped over.
-pub open spec fn hint_can_advance(bytes: Seq<u8>, k: int) -> bool {
-    0 <= k < bytes.len() as int
-        && (bytes[k] != b'\\'
-            || k + 1 >= bytes.len() as int
-            || (bytes[k + 1] != b'{' && bytes[k + 1] != b'}'))
 }
 
 /// The hint scan that starts at `hint_start` closes at `close`: every earlier

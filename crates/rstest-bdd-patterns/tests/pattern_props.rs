@@ -182,101 +182,101 @@ struct Oracle {
     error: Option<&'static str>,
 }
 
+/// Apply one brace to the stray-brace depth, recording the first error.
+///
+/// The compiler tracks stray brace depth across the whole pattern: a `}` at
+/// depth zero is an error, and `{` raises it.
+fn apply_brace(out: &mut Oracle, brace: char) {
+    if brace == '}' {
+        if out.stray_depth == 0 {
+            if out.error.is_none() {
+                out.error = Some("unmatched closing brace");
+            }
+        } else {
+            out.stray_depth -= 1;
+        }
+    } else {
+        out.stray_depth += 1;
+    }
+}
+
+/// Append literal text to the source, regex and literal list.
+fn push_literal(out: &mut Oracle, text: &str) {
+    out.source.push_str(text);
+    record_literal(out, text);
+}
+
+/// Record literal text in the regex and literal list only.
+fn record_literal(out: &mut Oracle, text: &str) {
+    out.regex.push_str(&regex::escape(text));
+    out.literals.push(text.to_owned());
+}
+
+/// Interpret one placeholder: source, capture group and occurrence record.
+fn apply_placeholder(out: &mut Oracle, name: &str, hint: Option<&str>) {
+    out.source.push('{');
+    out.source.push_str(name);
+    if let Some(hint) = hint {
+        out.source.push(':');
+        out.source.push_str(hint);
+    }
+    out.source.push('}');
+    out.regex.push('(');
+    out.regex.push_str(get_type_pattern(hint));
+    out.regex.push(')');
+    out.placeholders
+        .push((name.to_owned(), hint.map(str::to_owned)));
+}
+
+/// Interpret one segment of the generated tree.
+fn apply_segment(out: &mut Oracle, segment: &Segment) {
+    match segment {
+        Segment::Literal(text) => push_literal(out, text),
+        Segment::Placeholder { name, hint } => apply_placeholder(out, name, hint.as_deref()),
+        Segment::Escape(Some(ch)) => {
+            out.source.push('\\');
+            out.source.push(*ch);
+            record_literal(out, &ch.to_string());
+        }
+        Segment::Escape(None) => push_literal(out, "\\"),
+        Segment::DoubledBrace(ch) => {
+            out.source.push(*ch);
+            out.source.push(*ch);
+            record_literal(out, &ch.to_string());
+        }
+        Segment::StrayRegion { open, text } => {
+            let (first, last) = if *open { ('{', '}') } else { ('}', '{') };
+            out.source.push(first);
+            out.source.push_str(text);
+            out.source.push(last);
+            record_literal(out, &first.to_string());
+            record_literal(out, text);
+            record_literal(out, &last.to_string());
+            apply_brace(out, first);
+            apply_brace(out, last);
+        }
+        Segment::UnmatchedBrace(ch) => {
+            out.source.push(*ch);
+            out.regex.push_str(&regex::escape(&ch.to_string()));
+            apply_brace(out, *ch);
+        }
+    }
+}
+
 /// Interpret a segment tree into the expected pattern facts.
 ///
 /// This deliberately walks the tree rather than re-scanning the rendered
 /// string, so it is independent of the production byte scan.
 fn evaluate(tree: &[Segment]) -> Oracle {
     let mut out = Oracle::default();
-    let mut regex = String::from("^");
-    for seg in tree {
-        match seg {
-            Segment::Literal(text) => {
-                out.source.push_str(text);
-                regex.push_str(&regex::escape(text));
-                out.literals.push(text.clone());
-            }
-            Segment::Placeholder { name, hint } => {
-                out.source.push('{');
-                out.source.push_str(name);
-                if let Some(hint) = hint {
-                    out.source.push(':');
-                    out.source.push_str(hint);
-                }
-                out.source.push('}');
-                regex.push('(');
-                regex.push_str(get_type_pattern(hint.as_deref()));
-                regex.push(')');
-                out.placeholders.push((name.clone(), hint.clone()));
-            }
-            Segment::Escape(Some(ch)) => {
-                out.source.push('\\');
-                out.source.push(*ch);
-                let text = ch.to_string();
-                regex.push_str(&regex::escape(&text));
-                out.literals.push(text);
-            }
-            Segment::Escape(None) => {
-                out.source.push('\\');
-                regex.push_str(&regex::escape("\\"));
-                out.literals.push("\\".to_owned());
-            }
-            Segment::DoubledBrace(ch) => {
-                out.source.push(*ch);
-                out.source.push(*ch);
-                let text = ch.to_string();
-                regex.push_str(&regex::escape(&text));
-                out.literals.push(text);
-            }
-            Segment::StrayRegion { open, text } => {
-                let (first, last) = if *open { ('{', '}') } else { ('}', '{') };
-                out.source.push(first);
-                out.source.push_str(text);
-                out.source.push(last);
-                regex.push_str(&regex::escape(&first.to_string()));
-                regex.push_str(&regex::escape(text));
-                regex.push_str(&regex::escape(&last.to_string()));
-                out.literals.push(first.to_string());
-                out.literals.push(text.clone());
-                out.literals.push(last.to_string());
-                // The compiler tracks stray brace depth across the whole
-                // pattern: a `}` at depth zero is an error, and `{` raises it.
-                for brace in [first, last] {
-                    if brace == '}' {
-                        if out.stray_depth == 0 {
-                            if out.error.is_none() {
-                                out.error = Some("unmatched closing brace");
-                            }
-                        } else {
-                            out.stray_depth -= 1;
-                        }
-                    } else {
-                        out.stray_depth += 1;
-                    }
-                }
-            }
-            Segment::UnmatchedBrace(ch) => {
-                out.source.push(*ch);
-                regex.push_str(&regex::escape(&ch.to_string()));
-                if *ch == '}' {
-                    if out.stray_depth == 0 {
-                        if out.error.is_none() {
-                            out.error = Some("unmatched closing brace");
-                        }
-                    } else {
-                        out.stray_depth -= 1;
-                    }
-                } else {
-                    out.stray_depth += 1;
-                }
-            }
-        }
+    out.regex.push('^');
+    for segment in tree {
+        apply_segment(&mut out, segment);
     }
     if out.error.is_none() && out.stray_depth != 0 {
         out.error = Some("unbalanced braces");
     }
-    regex.push('$');
-    out.regex = regex;
+    out.regex.push('$');
     out
 }
 
