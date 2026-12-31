@@ -212,9 +212,21 @@ The ExecPlan for the prerequisite block-local work is
       verifies the production kernel and its child module (31 verified, 0
       errors): model `spec.rs`, lemmas `lemmas.rs`, non-vacuity witnesses
       `witnesses.rs`.
-- [ ] Negative controls and multi-root proof registration.
-- [ ] `proptest` oracle coverage across fields and block permutations.
-- [ ] `cargo-mutants` evidence and compile-time/allocation measurements.
+- [x] (2026-12-31) Registered `verus/outline_substitution/main.rs` as a second
+      proof root (`VERUS_PROOF_FILES`, repeated `--proof-file`,
+      `scripts/check_verus_kernel_bridge.py` outline checks, Makefile contract
+      tests, `proofs.yml` paths) with two seeded negative controls
+      (`negative/main_missing_cell.rs`, `negative/main_double_substitution.rs`);
+      `make verus` (43 + 31 verified), `make verus-negative` (8 controls),
+      `make verus-trust-audit` and the 37 Python bridge/contract tests pass.
+- [x] (2026-12-31) `proptest` oracle extended with block-local header
+      permutations, extra unused columns, XML-like markup, and an explicit
+      emitted-byte-count check; both macro entry points and the LSP
+      surplus-policy test pin reference-looking values and row association.
+- [x] (2026-12-31) Test-only match-build counter and 500-row outline test
+      prove one match list per template; large-outline (40x6 and 400x12)
+      expansion test pins completion and per-row rendering.
+- [ ] `cargo-mutants` evidence.
 - [ ] Documentation updates and full gates.
 - [ ] Push, assessments, review, merge.
 
@@ -230,6 +242,13 @@ The ExecPlan for the prerequisite block-local work is
   net change to the passing list was empty, so the rebase conflict reduced to
   dropping a duplicate function and keeping the five new compile-fail fixtures
   in `run_failing_macro_tests`.
+- The host compile-admission pool is heavily contended (request queues of
+  100+), so focused `cargo test` invocations take 1–3 minutes of queueing;
+  gate work proceeds in resumable stages.
+- `prover-tools verus analyse-log --expect-failure` requires exactly one
+  located error in the named region, so each Verus negative control copies the
+  kernel with a single seeded fault rather than reusing one kernel for both
+  controls.
 
 ## Decision log
 

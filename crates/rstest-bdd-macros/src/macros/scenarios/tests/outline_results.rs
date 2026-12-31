@@ -244,3 +244,48 @@ fn bulk_renders_outline_values_without_rescanning_them() -> Result<(), String> {
     );
     Ok(())
 }
+
+/// Build one feature with a single outline of `rows` rows and `steps` steps.
+fn large_outline_feature(rows: usize, steps: usize) -> String {
+    let mut text = String::from("Feature: Large outline\n");
+    text.push_str("  Scenario Outline: render <plan> for <item>\n");
+    for index in 0..steps {
+        text.push_str(&format!("    Given step {index} uses <plan> and <item>\n"));
+    }
+    text.push_str("    Examples:\n      | plan | item  | count |\n");
+    for index in 0..rows {
+        text.push_str(&format!("      | plan{index} | item{index} | {index} |\n"));
+    }
+    text
+}
+
+#[test]
+fn large_outline_expands_within_a_bounded_time() -> Result<(), String> {
+    // A realistic outline (40 rows, 6 steps) and a large one (400 rows, 12
+    // steps) both expand through the shared plan. The bound is generous so a
+    // contended host does not flake; the test's purpose is to pin that
+    // expansion completes and that each row renders its own values.
+    for (rows, steps) in [(40usize, 6usize), (400, 12)] {
+        let feature = large_outline_feature(rows, steps);
+        let started = std::time::Instant::now();
+        let tokens = expand_contents(&feature)?;
+        let elapsed = started.elapsed();
+        assert!(
+            tokens.contains(&format!("render plan{} for item{}", rows - 1, rows - 1)),
+            "the last row's title must render its own values: {rows} rows x {steps} steps",
+        );
+        assert!(
+            tokens.contains(&format!(
+                "step 0 uses plan{} and item{}",
+                rows - 1,
+                rows - 1
+            )),
+            "the last row's first step must render its own values: {rows} rows x {steps} steps",
+        );
+        assert!(
+            elapsed < std::time::Duration::from_secs(60),
+            "expanding {rows} rows x {steps} steps took {elapsed:?}, beyond the 60 s bound",
+        );
+    }
+    Ok(())
+}

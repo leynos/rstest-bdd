@@ -4583,29 +4583,31 @@ belongs in one of these helpers rather than in a shape function.
 - **Ownership.** `step_to_tokens` and `ProcessedStepTokens` live in
   `crates/rstest-bdd-macros/src/codegen/scenario/helpers/steps.rs` and are
   module-private. `ProcessedStepTokens` is the return type of `process_steps`
-  and `process_steps_substituted`; its `keyword_tokens`, `values`,
-  `docstrings`, and `tables` fields feed the executor, while `step_sources`
-  holds one `(authored keyword, executed text)` pair per step for failure
-  diagnostics. `scenario_metadata` and `emit_scenario_test` live in
+  and `process_outline_steps`; its `keyword_tokens`, `values`, `docstrings`,
+  and `tables` fields feed the executor, while `step_sources` holds one
+  `(authored keyword, executed text)` pair per step for failure diagnostics.
+  `scenario_metadata` and `emit_scenario_test` live in
   `crates/rstest-bdd-macros/src/codegen/scenario/emit.rs` and are `pub(super)`.
   All three are scoped to the scenario codegen layer; none is part of a public
   or crate-wide API.
 - **Permitted call-sites.** `step_to_tokens` may be called only from
-  `process_steps_with_context`, which serves both `process_steps` and
-  `process_steps_substituted`. `scenario_metadata` and `emit_scenario_test` may
-  be called only from `generate_scenario_code`; the shape-specific
-  `assemble_regular_scenario` and `assemble_outline_scenario` functions return a
-  `ScenarioItem` and must not emit the item themselves. New callers must
-  delegate to these helpers rather than reimplement the literals or the
-  `quote!` block.
-- **Composition rules.** `step_to_tokens` takes `None` for a regular scenario,
-  which uses the parsed step verbatim, and `Some(&SubstitutionContext)` for an
-  outline row, which substitutes declared Examples references first. It returns
-  the step's executor token set and its `(authored keyword, executed text)`
-  source pair; `process_steps` and `process_steps_substituted` return the
-  corresponding `ProcessedStepTokens` with `step_sources` populated. The two
-  assembly paths differ only in their step processing, their case attributes,
-  and whether the signature gains the hidden
+  `process_steps_plain`, which serves `process_steps`; `process_outline_steps`
+  renders each field through `render_field`, which registers and renders the
+  template on the `SubstitutionPlan`. `scenario_metadata` and
+  `emit_scenario_test` may be called only from `generate_scenario_code`; the
+  shape-specific `assemble_regular_scenario` and `assemble_outline_scenario`
+  functions return a `ScenarioItem` and must not emit the item themselves. New
+  callers must delegate to these helpers rather than reimplement the literals
+  or the `quote!` block.
+- **Composition rules.** `step_to_tokens` uses the parsed step verbatim for a
+  regular scenario; `process_outline_steps` renders each step's text,
+  DocString, and table cells through the one `SubstitutionPlan`, so the title,
+  step text, DocString, and cells share the declared-header matcher, the
+  pre-render width check, and the ordered splice. It returns the step's
+  executor token set and its `(authored keyword, executed text)` source pair;
+  both processors return `ProcessedStepTokens` with `step_sources` populated.
+  The two assembly paths differ only in their step processing, their case
+  attributes, and whether the signature gains the hidden
   `#[case] __rstest_bdd_case_idx: usize` parameter; the item envelope and its
   attribute order are fixed by `emit_scenario_test`.
 
@@ -4621,14 +4623,14 @@ Naming policy is private to the macro crate and separate from token emission,
 so a row's label and its `#[case::<label>(...)]` rendering can change
 independently. These seams are internal; the crate stores them as `pub(crate)`.
 
-- **Ownership.** `OutlineRow` in
-  `crates/rstest-bdd-macros/src/parsing/examples.rs` owns one data row: its
-  `cells`, its merged `tags`, and its `case_name` (an `Option<String>`, `None`
-  only for an all-empty row). `new` builds it, `tags()` exposes the inherited
-  tags, and `as_case()` yields `(label, cells)` for a retained row and `None`
-  otherwise. A row's cells, tags, and label must stay together in one record so
-  tag filtering cannot separate a row from its name.
-  `ExampleTable::retain_rows_by_tags` lives beside it and keeps whole records.
+- **Ownership.** `BlockRow` in
+  `crates/rstest-bdd-macros/src/parsing/examples/model.rs` owns one data row:
+  its `cells`, its allocated `case_name` (an `Option<String>`, `None` only for
+  an all-empty row), its rendered `display_name`, and its within-block
+  `ordinal`. `ExampleBlock` carries the block's own `headers`, `tags`, and
+  `rows`, so a row's cells, tags, label, and rendered title stay together in one
+  record and tag filtering cannot separate a row from its name.
+  `ExampleTable::retain_rows_by_tags` keeps whole records.
 - **Label allocation.** `CaseNamer` and `is_rust_keyword` live in
   `crates/rstest-bdd-macros/src/parsing/case_names.rs` and
   `crates/rstest-bdd-macros/src/utils/ident.rs`. `CaseNamer` joins the
