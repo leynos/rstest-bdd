@@ -242,18 +242,19 @@ def default_nextest_argv() -> list[str]:
 def plain_cargo_argv() -> list[str]:
     """Return the assertion selection under plain ``cargo test``.
 
-    ``cargo test`` has no selection expression, so the cases are selected by
-    name with ``--exact``: each ``--exact`` applies to the filter that follows
-    it, so the assertion cases are named individually and the preparation
-    case is never selected even if a new case is added. Names come from
-    ``ASSERTION_CASES``, the same source as ``ASSERTION_EXPR``.
+    ``cargo test`` has no selection expression, so the cases are named as
+    positional filters after a single ``--exact``. Libtest parses ``--exact``
+    once, applies it to every positional filter, and rejects a second
+    occurrence with ``Option 'exact' given more than once`` before running
+    anything; a single flag with names from ``ASSERTION_CASES`` therefore
+    selects exactly those cases and never the preparation case, which is the
+    same source as ``ASSERTION_EXPR``.
 
     Returns
     -------
     list[str]
         The ``cargo test`` argv selecting the assertion cases.
     """
-    selection = [arg for name in ASSERTION_CASES for arg in ("--exact", name)]
     return [
         "cargo",
         "test",
@@ -264,7 +265,8 @@ def plain_cargo_argv() -> list[str]:
         "--test",
         "variant_admission",
         "--",
-        *selection,
+        "--exact",
+        *ASSERTION_CASES,
     ]
 
 

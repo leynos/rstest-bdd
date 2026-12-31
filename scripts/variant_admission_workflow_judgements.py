@@ -252,26 +252,44 @@ def _require_single_clean(
         raise StepFailureError(msg)
 
 
+def _passing_line_formats(name: str) -> tuple[re.Pattern[str], ...]:
+    """Return the nextest and libtest passing-line patterns for *name*.
+
+    Nextest prints ``PASS [   0.1s] ( 1/2) binary_id case``; libtest prints
+    ``test case ... ok``. Each pattern anchors the case name and the outcome
+    to the end of the line, so a longer or suffixed name cannot satisfy a
+    shorter case's check and a ``FAILED`` line never counts.
+
+    Returns
+    -------
+    tuple[re.Pattern[str], ...]
+        The nextest pattern followed by the libtest pattern.
+    """
+    escaped = re.escape(name)
+    return (
+        re.compile(rf"\bPASS\b[^\n]*\s{escaped}\s*$", re.MULTILINE),
+        re.compile(rf"^test {escaped} \.\.\. ok\s*$", re.MULTILINE),
+    )
+
+
 def _unreported_cases(combined: str, expected_cases: tuple[str, ...]) -> list[str]:
     """Return the cases in *expected_cases* with no passing line in *combined*.
 
-    Nextest prints ``PASS [   0.1s] ( 1/2) binary_id case``; each pattern
-    anchors the case name to the end of the line so a longer name cannot
-    satisfy a shorter case's check, and only a passing line counts.
+    A case counts as passed when *combined* holds either a nextest ``PASS``
+    line or a libtest ``... ok`` line for exactly that name.
 
     Returns
     -------
     list[str]
         The cases with no passing line, in the order given.
     """
-    patterns = (
-        re.compile(rf"\bPASS\b[^\n]*\s{re.escape(name)}\s*$", re.MULTILINE)
-        for name in expected_cases
-    )
     return [
         name
-        for name, pattern in zip(expected_cases, patterns, strict=True)
-        if pattern.search(combined) is None
+        for name in expected_cases
+        if not any(
+            pattern.search(combined) is not None
+            for pattern in _passing_line_formats(name)
+        )
     ]
 
 

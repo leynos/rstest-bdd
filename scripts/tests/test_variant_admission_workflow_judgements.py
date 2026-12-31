@@ -7,9 +7,13 @@ deterministic and fast while still checking both directions of every rule.
 
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - constructs results only.
 import sys
+import typing as typ
 from pathlib import Path
 
 import pytest
+
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -42,6 +46,11 @@ def passing_lines(names: tuple[str, ...]) -> str:
         f"rstest-bdd-harness::variant_admission {name}\n"
         for index, name in enumerate(names, start=1)
     )
+
+
+def cargo_passing_lines(names: tuple[str, ...]) -> str:
+    """Return libtest-style passing lines for *names*."""
+    return "".join(f"test {name} ... ok\n" for name in names)
 
 
 def a_passing_preparation() -> list[step.CommandReport]:
@@ -239,31 +248,36 @@ def test_assertion_failure_is_reported_even_with_no_commands(tmp_path: Path) -> 
     assert "assertion-only run failed" in str(captured.value), str(captured.value)
 
 
+@pytest.mark.parametrize(
+    "render",
+    [
+        pytest.param(passing_lines, id="nextest"),
+        pytest.param(cargo_passing_lines, id="libtest"),
+    ],
+)
 def test_assertion_pass_requires_every_expected_case_in_the_output(
     tmp_path: Path,
+    render: cabc.Callable[[tuple[str, ...]], str],
 ) -> None:
     """A zero exit must report each expected case passing, not just one."""
     names = step.ASSERTION_CASES
     judge.expect_assertion_pass_without_commands(
-        a_result(stdout=passing_lines(names)),
+        a_result(stdout=render(names)),
         target_dir=tmp_path,
         reports_before=0,
         expected_passes=names,
     )
-    only_first = passing_lines(names[:1])
-    # The second case's line is cut off before its name, as a truncated
-    # stream would leave it.
-    incomplete = only_first + f"        PASS [   0.005s] ( 2/2) {names[1]}"
-    incomplete = incomplete.replace(f" {names[1]}", " rst")
+    # Only the first case is reported passing, as a run that dropped the
+    # second case would leave the output.
     with pytest.raises(StepFailureError) as captured:
         judge.expect_assertion_pass_without_commands(
-            a_result(stdout=incomplete),
+            a_result(stdout=render(names[:1])),
             target_dir=tmp_path,
             reports_before=0,
             expected_passes=names,
         )
     assert "no passing line" in str(captured.value), str(captured.value)
-    extended = passing_lines(tuple(f"{name}_extra" for name in names))
+    extended = render(tuple(f"{name}_extra" for name in names))
     with pytest.raises(StepFailureError) as captured:
         judge.expect_assertion_pass_without_commands(
             a_result(stdout=extended),
@@ -272,13 +286,41 @@ def test_assertion_pass_requires_every_expected_case_in_the_output(
             expected_passes=names,
         )
     assert "no passing line" in str(captured.value), str(captured.value)
+    failed = render(names).replace(" ok\n", " FAILED\n").replace("PASS [", "FAIL [")
+    with pytest.raises(StepFailureError) as captured:
+        judge.expect_assertion_pass_without_commands(
+            a_result(stdout=failed),
+            target_dir=tmp_path,
+            reports_before=0,
+            expected_passes=names,
+        )
+    assert "no passing line" in str(captured.value), str(captured.value)
+
+
+#: The exact libtest selection: one ``--exact`` flag ahead of every case name,
+#: because libtest rejects a repeated flag before running any test.
+EXPECTED_PLAIN_CARGO_ARGV = [
+    "cargo",
+    "test",
+    "--locked",
+    "--offline",
+    "-p",
+    "rstest-bdd-harness",
+    "--test",
+    "variant_admission",
+    "--",
+    "--exact",
+    *step.ASSERTION_CASES,
+]
 
 
 def test_the_selection_and_its_expectation_share_one_source() -> None:
-    """Both selections name the same cases the judgement requires."""
+    """Both selections name exactly the cases the judgement requires."""
     for name in step.ASSERTION_CASES:
         assert f"test(={name})" in step.ASSERTION_EXPR, name
-        assert name in step.plain_cargo_argv(), name
+    assert step.plain_cargo_argv() == EXPECTED_PLAIN_CARGO_ARGV, (
+        f"unexpected plain Cargo selection: {step.plain_cargo_argv()}"
+    )
     assert step.PREPARATION_CASE not in step.plain_cargo_argv(), (
         "the plain Cargo selection must not select the preparation case"
     )
