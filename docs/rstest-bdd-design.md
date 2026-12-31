@@ -4140,10 +4140,11 @@ optional annotation range, all in original-source byte coordinates. The scan
 never leaves the range, so a missing closer is reported rather than recovered
 from a later step, scenario, rule or table. `step_search` and `step_searches`
 derive each step's range from the pinned `gherkin` spans: `Step::span` covers
-the directive to its line ending, while the next step's `span.start`, an
-attached table's `span.start` and the enclosing container's `span.end` bound
-the following block. The arithmetic kernel (`range_bounds`, `ranges_disjoint`,
-`spliced_len`) is verified by Verus in `verus/docstring_location/`.
+the directive through the end of the step line, excluding its line ending,
+while the next step's `span.start`, an attached table's `span.start` and the
+enclosing container's `span.end` bound the following block. The arithmetic
+kernel (`range_bounds`, `ranges_disjoint`, `spliced_len`) is verified by Verus
+in `verus/docstring_location/`.
 
 In the macro loader, `parse_and_load_feature` parses the original source once
 to locate the annotated openers, so invalid original Gherkin fails there,

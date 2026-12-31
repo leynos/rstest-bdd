@@ -4361,9 +4361,10 @@ position from the parsed AST. The shared utility owns that decision once:
 
 - `step_search`, `step_search_in_sequence` and `step_searches` derive each
   step's half-open search range from the pinned `gherkin` spans: the range
-  starts at `step.span.end` (inside the directive line) and ends at the first
-  of the next step's `span.start` in the same sequence, the attached table's
-  `span.start`, the owning container's `span.end`, or the source length.
+  starts at `step.span.end` (at the end of the step line, before its line
+  ending) and ends at the first of the next step's `span.start` in the same
+  sequence, the attached table's `span.start`, the owning container's
+  `span.end`, or the source length.
 - `locate(source, search)` resumes at the first line start after an interior
   `search.start`, skips only blank and `#` comment lines, requires the first
   other line to open a DocString (`"""` or ```` ``` ````), and looks for the
@@ -4416,14 +4417,10 @@ rewritten buffer; an annotated feature parses once more. The rewritten source
 goes to the loader's own `Feature::parse`, and the final parse sees the same
 input as a bare docstring and applies its own dedent to the original body
 whitespace, so an annotated docstring is byte-identical to the same docstring
-with a bare delimiter. The rewrite cannot repair invalid Gherkin: the leading
-parse rejects the original source before any line is rewritten. The
-`strip_media_type_from_source` helper parses and rewrites in one call for
-tests; it is compiled only under `cfg(test)`. The final parse sees the same
-input as a bare docstring and applies its own dedent to the original body
-whitespace, so an annotated docstring is byte-identical to the same docstring
 with a bare delimiter. The rewrite cannot repair invalid Gherkin: a rejection
 during the leading parse is returned unchanged, before any line is rewritten.
+The `strip_media_type_from_source` helper parses and rewrites in one call for
+tests; it is compiled only under `cfg(test)`.
 
 - **Ownership:** the loader-side adapter lives in
   `crates/rstest-bdd-macros/src/parsing/feature/docstring.rs`; fence

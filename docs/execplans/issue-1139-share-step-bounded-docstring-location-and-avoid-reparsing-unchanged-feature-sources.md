@@ -420,6 +420,36 @@ error `Display` messages) was closed. Hosted CI supplied the full workspace
 impractical locally. Attributed bindings, handler signatures and caller-owned
 decoding remain with `#1017` and ADR-0032.
 
+Verification boundary and assumptions. The Verus claims range over the pure
+kernel only: arbitrary `usize` inputs to `clamp_to`, `range_bounds`,
+`ranges_disjoint` and `spliced_len`, with `usize` cast to mathematical `int` so
+arithmetic cannot overflow. Scanner progress within the supplied range,
+delimiter-family agreement and byte preservation outside the chosen annotation
+are established by the `proptest` suites, the edge and unit tests, and the 14
+compiled manual mutations rather than by a Verus proof of the scanner loop. The
+AST offsets are assumed to describe the source snapshot handed to `locate`
+(they come from `gherkin::Feature::parse` of that same text, or from a
+fixture); a mismatched pair is reported as `InvalidRange` or
+`UnexpectedStatement` by the existing range checks.
+
+Outstanding claims:
+
+- Full scoped `cargo-mutants` sweep (220 mutants). Obstacle: each mutant
+  rebuilds the package behind the shared compile-admission queue (146 s build
+  plus 2 s test for one mutant on this host). Compensating evidence: the 14
+  compiled manual mutations, the four seeded Verus negative controls, and the
+  property suites. Follow-up: rerun `cargo-mutants 27.1.0 -f` over
+  `crates/rstest-bdd-patterns/src/docstring/{mod,locate,scan,fence,ast,splice}.rs`
+  on an uncontended host.
+- Local workspace `make test`, the Whitaker Dylint suite and `make public-api`.
+  Obstacle: the same shared queue made a full workspace nextest run impractical
+  in this session, and the sandbox's Whitaker installer flipped between the
+  released and experimental suites. Compensating evidence: hosted CI runs
+  `build-test` (Linux and both Windows lanes), `lint` including Dylint,
+  `Verus proofs` and `published-gpui` on this head; the generated public-API
+  recording was verified equal with `compare_surfaces`. Follow-up: none; CI is
+  the repository's own gate for these.
+
 ## Conformance basis
 
 - Issue `#1139` acceptance criteria and coding plan; programmer trackers
@@ -450,3 +480,11 @@ Run, sequentially and logged under `/tmp`:
   mutation evidence, and the hostile-host limitations. No remaining work:
   attributed bindings, handler signatures and caller-owned decoding stay with
   `#1017` and ADR-0032.
+
+- 2026-12-31 (later): Recorded the verification boundary, the AST-source
+  assumption and the two outstanding claims with their obstacle, compensating
+  evidence and follow-up in `Outcomes & retrospective`; corrected the
+  `Step::span` description in `docs/rstest-bdd-design.md` and
+  `docs/developers-guide.md` (the span ends at the end of the step line, before
+  its line ending) and removed a duplicated sentence from the developers'
+  guide. No implementation change.
