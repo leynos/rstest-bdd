@@ -287,10 +287,12 @@ impl Oracle {
                 );
             }
             (RecordStatus::Failed(cause), ScenarioStatus::Failed(details)) => {
+                let Some(kind) = self.failure_kind() else {
+                    panic!("missing kind for {cause:?}");
+                };
                 assert_eq!(
                     details.kind(),
-                    self.failure_kind()
-                        .unwrap_or_else(|| panic!("missing kind for {cause:?}")),
+                    kind,
                     "failure kind must match the oracle for {cause:?}",
                 );
                 assert_eq!(

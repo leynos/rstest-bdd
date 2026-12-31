@@ -135,32 +135,48 @@ fn parse_testcase_children<'a>(iter: &mut impl Iterator<Item = Token<'a>>, case:
                 name: "skipped",
                 attributes,
                 self_closing,
-            }) => {
-                let message = parse_attributes(attributes)
-                    .into_iter()
-                    .find(|(key, _)| key == "message")
-                    .map(|(_, value)| unescape(&value));
-                if !self_closing {
-                    expect_close(iter, "skipped");
-                }
-                case.skipped = Some(Skipped { message });
-            }
+            }) => record_skipped(iter, attributes, self_closing, case),
             Some(Token::Tag {
                 name: "failure",
                 attributes,
                 self_closing,
-            }) => {
-                let kind = unescape(attribute(&parse_attributes(attributes), "type"));
-                let text = if self_closing {
-                    String::new()
-                } else {
-                    unescape(read_text(iter, "failure"))
-                };
-                case.failure = Some(Failure { kind, text });
-            }
+            }) => record_failure(iter, attributes, self_closing, case),
             other => panic!("unexpected token inside testcase: {other:?}"),
         }
     }
+}
+
+/// Record one `<skipped>` child on `case`.
+fn record_skipped<'a>(
+    iter: &mut impl Iterator<Item = Token<'a>>,
+    attributes: &str,
+    self_closing: bool,
+    case: &mut Case,
+) {
+    let message = parse_attributes(attributes)
+        .into_iter()
+        .find(|(key, _)| key == "message")
+        .map(|(_, value)| unescape(&value));
+    if !self_closing {
+        expect_close(iter, "skipped");
+    }
+    case.skipped = Some(Skipped { message });
+}
+
+/// Record one `<failure>` child on `case`.
+fn record_failure<'a>(
+    iter: &mut impl Iterator<Item = Token<'a>>,
+    attributes: &str,
+    self_closing: bool,
+    case: &mut Case,
+) {
+    let kind = unescape(attribute(&parse_attributes(attributes), "type"));
+    let text = if self_closing {
+        String::new()
+    } else {
+        unescape(read_text(iter, "failure"))
+    };
+    case.failure = Some(Failure { kind, text });
 }
 
 /// Read character data up to the given closing tag.
@@ -190,49 +206,59 @@ fn tokenize(document: &str) -> Vec<Token<'_>> {
     let mut tokens = Vec::new();
     let mut rest = document.trim_start();
     if let Some(after) = rest.strip_prefix("<?xml") {
-        let end = after
-            .find("?>")
-            .unwrap_or_else(|| panic!("unterminated XML declaration"));
-        rest = after
-            .get(end + 2..)
-            .unwrap_or_else(|| panic!("XML declaration ends past the document"))
-            .trim_start();
+        let Some(end) = after.find("?>") else {
+            panic!("unterminated XML declaration");
+        };
+        let Some(remaining) = after.get(end + 2..) else {
+            panic!("XML declaration ends past the document");
+        };
+        rest = remaining.trim_start();
     }
     while !rest.is_empty() {
         if let Some(after) = rest.strip_prefix('<') {
-            let end = after
-                .find('>')
-                .unwrap_or_else(|| panic!("unterminated tag: {rest:?}"));
-            let body = after
-                .get(..end)
-                .unwrap_or_else(|| panic!("tag ends past the document: {rest:?}"));
-            let self_closing = body.ends_with('/');
-            let body = body.strip_suffix('/').unwrap_or(body).trim_end();
-            let (name, attributes) = match body.split_once(char::is_whitespace) {
-                Some((name, rest)) => (name, rest.trim()),
-                None => (body, ""),
+            let Some(end) = after.find('>') else {
+                panic!("unterminated tag: {rest:?}");
             };
-            tokens.push(Token::Tag {
-                name,
-                attributes,
-                self_closing,
-            });
-            rest = after
-                .get(end + 1..)
-                .unwrap_or_else(|| panic!("tag ends past the document: {rest:?}"))
-                .trim_start();
+            let Some(body) = after.get(..end) else {
+                panic!("tag ends past the document: {rest:?}");
+            };
+            tokens.push(tag_token(body));
+            let Some(remaining) = after.get(end + 1..) else {
+                panic!("tag ends past the document: {rest:?}");
+            };
+            rest = remaining.trim_start();
         } else {
             let end = rest.find('<').unwrap_or(rest.len());
-            let text = rest
-                .get(..end)
-                .unwrap_or_else(|| panic!("text ends past the document: {rest:?}"));
+            let Some(text) = rest.get(..end) else {
+                panic!("text ends past the document: {rest:?}");
+            };
             tokens.push(Token::Text(text));
-            rest = rest
-                .get(end..)
-                .unwrap_or_else(|| panic!("text ends past the document: {rest:?}"));
+            let Some(remaining) = rest.get(end..) else {
+                panic!("text ends past the document: {rest:?}");
+            };
+            rest = remaining;
         }
     }
     tokens
+}
+
+/// Build the tag token for the body between `<` and `>`.
+fn tag_token(body: &str) -> Token<'_> {
+    let self_closing = body.ends_with('/');
+    let body = match body.strip_suffix('/') {
+        Some(stripped) => stripped,
+        None => body,
+    }
+    .trim_end();
+    let (name, attributes) = match body.split_once(char::is_whitespace) {
+        Some((name, rest)) => (name, rest.trim()),
+        None => (body, ""),
+    };
+    Token::Tag {
+        name,
+        attributes,
+        self_closing,
+    }
 }
 
 /// Parse `key="value"` pairs out of a tag's attribute text.
@@ -243,9 +269,9 @@ fn parse_attributes(text: &str) -> Vec<(String, String)> {
         let Some(equals) = rest.find('=') else {
             panic!("malformed attribute list: {text:?}");
         };
-        let (key, after_equals) = rest
-            .split_at_checked(equals)
-            .unwrap_or_else(|| panic!("attribute split is valid: {text:?}"));
+        let Some((key, after_equals)) = rest.split_at_checked(equals) else {
+            panic!("attribute split is valid: {text:?}");
+        };
         let key = key.trim().to_owned();
         let after = after_equals.get(1..).unwrap_or_default().trim_start();
         let Some(quote) = after.chars().next() else {
@@ -258,12 +284,12 @@ fn parse_attributes(text: &str) -> Vec<(String, String)> {
         let Some(value_and_rest) = after.get(1..) else {
             panic!("attribute {key} is unterminated: {text:?}");
         };
-        let value_end = value_and_rest
-            .find(quote)
-            .unwrap_or_else(|| panic!("attribute {key} is unterminated: {text:?}"));
-        let (value, after_value) = value_and_rest
-            .split_at_checked(value_end)
-            .unwrap_or_else(|| panic!("attribute value split is valid: {text:?}"));
+        let Some(value_end) = value_and_rest.find(quote) else {
+            panic!("attribute {key} is unterminated: {text:?}");
+        };
+        let Some((value, after_value)) = value_and_rest.split_at_checked(value_end) else {
+            panic!("attribute value split is valid: {text:?}");
+        };
         attributes.push((key, value.to_owned()));
         rest = after_value.get(1..).unwrap_or_default().trim_start();
     }
@@ -281,8 +307,10 @@ fn attribute<'a>(attributes: &'a [(String, String)], key: &str) -> &'a str {
 /// Parse a count attribute.
 fn count_attribute(attributes: &[(String, String)], key: &str) -> usize {
     let raw = attribute(attributes, key);
-    raw.parse::<usize>()
-        .unwrap_or_else(|error| panic!("attribute {key}={raw:?} is not a count: {error}"))
+    match raw.parse::<usize>() {
+        Ok(count) => count,
+        Err(error) => panic!("attribute {key}={raw:?} is not a count: {error}"),
+    }
 }
 
 /// Read the three suite totals.
@@ -307,17 +335,17 @@ fn unescape(value: &str) -> String {
     let mut output = String::with_capacity(value.len());
     let mut rest = value;
     while let Some(start) = rest.find('&') {
-        let (before, from_entity) = rest
-            .split_at_checked(start)
-            .unwrap_or_else(|| panic!("entity split is valid: {value:?}"));
+        let Some((before, from_entity)) = rest.split_at_checked(start) else {
+            panic!("entity split is valid: {value:?}");
+        };
         output.push_str(before);
         let after = from_entity.get(1..).unwrap_or_default();
         let Some(end) = after.find(';') else {
             panic!("unterminated entity in {value:?}");
         };
-        let (entity, tail) = after
-            .split_at_checked(end)
-            .unwrap_or_else(|| panic!("entity split is valid: {value:?}"));
+        let Some((entity, tail)) = after.split_at_checked(end) else {
+            panic!("entity split is valid: {value:?}");
+        };
         output.push(match entity {
             "amp" => '&',
             "lt" => '<',

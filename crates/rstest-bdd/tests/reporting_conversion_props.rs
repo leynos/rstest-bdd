@@ -161,8 +161,10 @@ fn empty_plans_never_convert_to_passes() {
             check_case(&spec, policy);
             let plan = spec.build();
             let outcome = run(&spec, &plan, policy);
-            let record = record_from(&plan, &outcome)
-                .unwrap_or_else(|error| panic!("an empty plan still has a record: {error:?}"));
+            let record = match record_from(&plan, &outcome) {
+                Ok(record) => record,
+                Err(error) => panic!("an empty plan still has a record: {error:?}"),
+            };
             proptest::prop_assert_ne!(
                 record.status().label(),
                 "passed",
@@ -295,8 +297,9 @@ fn junit_suite_totals_sum_per_record_counts() {
                 records.push(record);
             }
             let mut output = String::new();
-            junit::write(&mut output, &records)
-                .unwrap_or_else(|error| panic!("JUnit write failed: {error}"));
+            if let Err(error) = junit::write(&mut output, &records) {
+                panic!("JUnit write failed: {error}");
+            }
             let suite = parse_junit(&output);
             proptest::prop_assert_eq!(
                 (suite.tests, suite.failures, suite.skipped),
@@ -329,10 +332,14 @@ fn json_report_matches_the_oracle_for_a_suite() {
                 records.push(record);
                 oracles.push(Oracle::of(spec, policy));
             }
-            let text = json::to_string(&records)
-                .unwrap_or_else(|error| panic!("JSON write failed: {error}"));
-            let parsed: serde_json::Value = serde_json::from_str(&text)
-                .unwrap_or_else(|error| panic!("JSON report must parse: {error}: {text}"));
+            let text = match json::to_string(&records) {
+                Ok(text) => text,
+                Err(error) => panic!("JSON write failed: {error}"),
+            };
+            let parsed: serde_json::Value = match serde_json::from_str(&text) {
+                Ok(parsed) => parsed,
+                Err(error) => panic!("JSON report must parse: {error}: {text}"),
+            };
             let Some(scenarios) = parsed
                 .get("scenarios")
                 .and_then(serde_json::Value::as_array)
