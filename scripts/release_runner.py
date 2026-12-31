@@ -9,6 +9,7 @@ for diagnosis and never changes it. The CLI case lives in :mod:`release_cli`.
 
 import re
 import typing as typ
+from pathlib import Path
 
 from release_cargo import BUILD_TIMEOUT_SECONDS, RUN_TIMEOUT_SECONDS
 from release_cases import case_test_features
@@ -58,14 +59,14 @@ _TEST_ARGS = ("test", "--locked", "--offline")
 def gpui_native_prerequisites() -> list[str]:
     """Return the missing Ubuntu native build prerequisites for GPUI.
 
-    The Linux branches of the gpui 0.2.2 graph link or probe native libraries
-    through ``pkg-config`` (``xkbcommon-x11``, ``xcb-render``, ``xcb-shape``
-    and ``xcb-xfixes`` are probed directly; ``x11`` is pulled in transitively
-    by ``libxcb-render0-dev`` and the others). Fontconfig and Wayland are
-    loaded with ``dlopen``, and FreeType falls back to its vendored C source.
-    A host without these packages cannot compile the GPUI case, so the
-    operator runs it on a runner that provides them (CI or an Ubuntu 24.04
-    container).
+    The Linux branches of the gpui 0.2.2 graph probe ``pkg-config`` for
+    ``xkbcommon-x11``, ``xcb-render``, ``xcb-shape`` and ``xcb-xfixes`` (via
+    ``x11``'s ``xlib`` and ``xcb``'s extension features), link ``X11-xcb``
+    directly for ``xcb``'s ``xlib_xcb`` feature, and link ``xkbcommon`` and
+    ``xkbcommon-x11``. Fontconfig and Wayland are loaded with ``dlopen`` and
+    FreeType falls back to its vendored source. On Debian and Ubuntu, the
+    extension packages pull ``libx11-dev`` and ``libx11-xcb-dev`` in
+    transitively, so probing the four modules tests the whole chain.
 
     Returns
     -------
@@ -77,13 +78,27 @@ def gpui_native_prerequisites() -> list[str]:
     if shutil.which("pkg-config") is None:
         return ["pkg-config"]
     modules = GPUI_PKG_CONFIG_MODULES
-    if run_command(["pkg-config", "--exists", *modules], timeout=60).is_success:
+    all_modules_present = run_command(
+        ["pkg-config", "--exists", *modules], timeout=60
+    ).is_success
+    if all_modules_present and _gpui_x11_headers_present():
         return []
-    return [
+    missing = [
         module
         for module in modules
         if not run_command(["pkg-config", "--exists", module], timeout=60).is_success
     ]
+    if not _gpui_x11_headers_present():
+        missing.append("X11 headers (libx11-dev, libx11-xcb-dev)")
+    return missing
+
+
+def _gpui_x11_headers_present() -> bool:
+    """Return whether the X11 C headers the xcb ``xlib_xcb`` feature links exist."""
+    return (
+        Path("/usr/include/X11/Xlib.h").is_file()
+        and Path("/usr/include/X11/Xlib-xcb.h").is_file()
+    )
 
 
 def _build(run: CanaryRun, graph: CargoGraph, evidence: Evidence) -> RunResult:

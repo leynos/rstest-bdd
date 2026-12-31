@@ -37,7 +37,7 @@ class _Recorder:
     """A registry stand-in that records every request it receives."""
 
     def __init__(self) -> None:
-        """Initialise an empty request log."""
+        """Start with an empty request log."""
         self.requests: list[tuple[str, str]] = []
 
     def transport(

@@ -22,6 +22,8 @@ from release_consumer import (
 if typ.TYPE_CHECKING:
     from pathlib import Path
 
+    import pytest
+
 
 def _case(*, source: str = "candidate") -> Case:
     """Return a small case with one default and one no-default root."""
@@ -102,3 +104,50 @@ def test_write_cli_workspace_copies_member_and_patches_siblings(tmp_path: Path) 
     assert (directory / "cargo-bdd-0.7.0" / "Cargo.toml").is_file(), (
         "the member is copied beside the workspace manifest"
     )
+
+
+def test_gpui_prerequisites_report_missing_x11_headers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A host with the pkg-config modules but no X11 headers is refused."""
+    import shutil as shutil_module
+
+    import release_runner
+
+    class _OkOutcome:
+        """A successful command outcome for prerequisite probes."""
+
+        is_success = True
+
+    monkeypatch.setattr(release_runner, "_gpui_x11_headers_present", lambda: False)
+    monkeypatch.setattr(
+        release_runner, "run_command", lambda args, timeout: _OkOutcome()
+    )
+    monkeypatch.setattr(shutil_module, "which", lambda name: "/bin/pkg-config")
+
+    missing = release_runner.gpui_native_prerequisites()
+
+    assert any("X11 headers" in item for item in missing), missing
+
+
+def test_gpui_prerequisites_accept_probed_modules_with_headers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The probed modules plus X11 headers satisfy the prerequisite check."""
+    import shutil as shutil_module
+
+    import release_runner
+
+    class _OkOutcome:
+        """A successful command outcome for prerequisite probes."""
+
+        is_success = True
+
+    monkeypatch.setattr(release_runner, "_gpui_x11_headers_present", lambda: True)
+    monkeypatch.setattr(
+        release_runner, "run_command", lambda args, timeout: _OkOutcome()
+    )
+    monkeypatch.setattr(shutil_module, "which", lambda name: "/bin/pkg-config")
+
+    missing = release_runner.gpui_native_prerequisites()
+    assert missing == [], f"a complete host reports no missing prerequisites: {missing}"
