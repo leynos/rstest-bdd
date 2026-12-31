@@ -5,6 +5,11 @@
 //! recognises. The plan must agree with that interpreter on every field, must
 //! allocate exactly the emitted byte length, and must leave inserted material
 //! un-scanned.
+//!
+//! A second property covers block-local header permutations and extra unused
+//! columns: each Examples block renders against its own header order, while a
+//! block that adds a column no template references still resolves every
+//! reference to the right cell.
 
 use proptest::prelude::*;
 
@@ -28,6 +33,8 @@ fn template_strategy() -> impl Strategy<Value = String> {
             Just("é".to_owned()),
             Just("<undeclared>".to_owned()),
             Just("<a>>".to_owned()),
+            Just("<a><b></a></b>".to_owned()),
+            Just("<item><a></item>".to_owned()),
         ],
         0..8,
     )
@@ -45,6 +52,7 @@ fn cell_strategy() -> impl Strategy<Value = String> {
             Just("λ".to_owned()),
             Just("".to_owned()),
             Just("word".to_owned()),
+            Just("<item>".to_owned()),
         ],
         0..4,
     )
@@ -85,6 +93,16 @@ fn naive_render(template: &str, headers: &[String], cells: &[String]) -> String 
     output
 }
 
+/// Row of cell values whose width equals the block's header count.
+fn aligned_row(cells: &[String], width: usize) -> Vec<String> {
+    cells
+        .iter()
+        .cycle()
+        .take(width)
+        .cloned()
+        .collect::<Vec<_>>()
+}
+
 proptest! {
     /// The plan agrees with the independent interpreter on every value and
     /// allocates exactly the emitted byte length.
@@ -111,10 +129,7 @@ proptest! {
             .collect();
         let slots: Vec<_> = specs.iter().map(|spec| plan.register(spec)).collect();
         for (row_index, raw_cells) in rows.iter().enumerate() {
-            let mut cells: Vec<String> = Vec::with_capacity(unique_headers.len());
-            for cell in raw_cells.iter().cycle().take(unique_headers.len()) {
-                cells.push(cell.clone());
-            }
+            let cells = aligned_row(raw_cells, unique_headers.len());
             for (spec, slot) in specs.iter().zip(&slots) {
                 let rendered = plan
                     .render(*slot, spec, &cells, row_index + 2)
@@ -126,6 +141,80 @@ proptest! {
                     "plan must match the independent interpreter for template {:?}",
                     spec.template,
                 );
+                prop_assert_eq!(
+                    rendered.len(),
+                    expected.len(),
+                    "the accepted byte length must equal the emitted byte count",
+                );
+            }
+        }
+    }
+
+    /// Blocks with reordered headers and extra unused columns each render
+    /// against their own header binding, and a column no template references
+    /// does not change any substitution.
+    #[test]
+    fn block_local_permutations_and_unused_columns_match_oracle(
+        headers in proptest::collection::vec(
+            proptest::collection::vec(header_strategy(), 1..4),
+            1..4,
+        ),
+        templates in proptest::collection::vec(template_strategy(), 1..4),
+        rows in proptest::collection::vec(
+            prop::collection::vec(cell_strategy(), 1..4),
+            1..4,
+        ),
+    ) {
+        let base_headers: Vec<String> = {
+            let mut unique = Vec::new();
+            for group in &headers {
+                for header in group {
+                    if !unique.contains(header) {
+                        unique.push(header.clone());
+                    }
+                }
+            }
+            unique
+        };
+        let specs: Vec<TemplateSpec<'_>> = templates
+            .iter()
+            .map(|template| TemplateSpec::new(template, "field"))
+            .collect();
+        // Every block reorders the shared headers and may add one unused column.
+        // Its rows are aligned to its own width, so each block's render must
+        // match the oracle for that block's header order.
+        for (block_index, group) in headers.iter().enumerate() {
+            let mut block_headers: Vec<String> = group.clone();
+            for header in &base_headers {
+                if !block_headers.contains(header) {
+                    block_headers.push(header.clone());
+                }
+            }
+            if block_index % 2 == 0 {
+                block_headers.push("unused".to_owned());
+            }
+            let mut plan = SubstitutionPlan::for_headers(&block_headers, block_index, 1);
+            let slots: Vec<_> = specs.iter().map(|spec| plan.register(spec)).collect();
+            for (row_index, raw_cells) in rows.iter().enumerate() {
+                let cells = aligned_row(raw_cells, block_headers.len());
+                for (spec, slot) in specs.iter().zip(&slots) {
+                    let rendered = plan
+                        .render(*slot, spec, &cells, row_index + 2)
+                        .map_err(|failure| TestCaseError::fail(failure.message().to_owned()))?;
+                    let expected = naive_render(spec.template, &block_headers, &cells);
+                    prop_assert_eq!(
+                        rendered.as_str(),
+                        expected.as_str(),
+                        "block {} must resolve references against its own header order",
+                        block_index,
+                    );
+                    prop_assert_eq!(
+                        rendered.len(),
+                        expected.len(),
+                        "block {} byte count must equal the emitted bytes",
+                        block_index,
+                    );
+                }
             }
         }
     }

@@ -140,3 +140,70 @@ fn shared_slot_renders_many_rows_with_one_match_list() {
         "every row of a block renders against the same plan slot",
     );
 }
+
+#[test]
+fn rendered_buffer_reserves_exactly_the_accepted_length_once() {
+    let header_storage = headers(&["a", "bb", "c"]);
+    let mut plan = SubstitutionPlan::for_headers(&header_storage, 0, 1);
+    let spec = TemplateSpec::new("x <a> y <bb> z", "step text");
+    let slot = plan.register(&spec);
+    let row = cells(&["1", "22", ""]);
+    let rendered = match plan.render(slot, &spec, &row, 2) {
+        Ok(rendered) => rendered,
+        Err(failure) => panic!("rendering must succeed: {}", failure.message()),
+    };
+    let expected = "x 1 y 22 z";
+    let accepted = expected.len();
+    assert_eq!(
+        rendered, expected,
+        "the ordered splice must emit gaps and cells in source order",
+    );
+    assert_eq!(
+        rendered.len(),
+        accepted,
+        "the accepted checked length must equal the emitted byte count",
+    );
+    assert_eq!(
+        rendered.capacity(),
+        accepted,
+        "the buffer must be reserved once at the accepted length with no growth",
+    );
+}
+
+#[test]
+fn kernel_rejects_a_reversed_reference_range() {
+    let template = "abc";
+    let references = [OutlinePlaceholder {
+        range: 2..1,
+        header_index: 0,
+    }];
+    let row = cells(&["x"]);
+    let error = match super::kernel::render_active(template, &references, &row, 1) {
+        Ok(_) => panic!("a reversed reference range must not render"),
+        Err(error) => error,
+    };
+    assert_eq!(
+        super::kernel::describe(&error),
+        "reference range is reversed",
+        "the kernel must name the malformed reference",
+    );
+}
+
+#[test]
+fn kernel_describes_each_refusal() {
+    let width = super::kernel::RenderError::RowWidth {
+        supplied: 1,
+        expected: 2,
+    };
+    assert_eq!(
+        super::kernel::describe(&width),
+        "row has 1 columns, expected 2",
+        "the width refusal must name both widths",
+    );
+    let overflow = super::kernel::RenderError::LengthOverflow;
+    assert_eq!(
+        super::kernel::describe(&overflow),
+        "rendered outline text exceeds the addressable byte length",
+        "the overflow refusal must describe the checked-length failure",
+    );
+}

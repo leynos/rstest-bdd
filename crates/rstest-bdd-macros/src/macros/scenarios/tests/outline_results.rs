@@ -218,3 +218,29 @@ fn empty_result_check_reports_only_when_other_output_is_absent() {
         "tag filter diagnostic should take precedence: {message}",
     );
 }
+
+#[test]
+fn bulk_renders_outline_values_without_rescanning_them() -> Result<(), String> {
+    // The `second` column's value looks like the `first` reference, so a
+    // double-substitution defect would emit `x` instead of `<first>` in the
+    // generated step text. Both the title and the step must carry the value
+    // verbatim.
+    let tokens = expand_contents(concat!(
+        "Feature: Reference-looking values\n",
+        "  Scenario Outline: echo <first> then <second>\n",
+        "    Given the pair <first> / <second>\n",
+        "    Examples:\n",
+        "      | first | second |\n",
+        "      | x     | <first> |\n",
+    ))?;
+
+    assert!(
+        tokens.contains("echo x then <first>"),
+        "the rendered title must keep a reference-looking value verbatim: {tokens}",
+    );
+    assert!(
+        tokens.contains("the pair x / <first>"),
+        "the rendered step must keep a reference-looking value verbatim: {tokens}",
+    );
+    Ok(())
+}

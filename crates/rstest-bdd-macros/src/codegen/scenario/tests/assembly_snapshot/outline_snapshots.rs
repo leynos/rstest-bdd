@@ -211,3 +211,77 @@ fn assert_dense_case_tokens(tokens: &str) {
         "the removed block must not leak into any generated token: {tokens}",
     );
 }
+
+#[test]
+fn filtered_outline_ties_title_and_steps_to_the_surviving_row() {
+    // The surviving row's `second` value looks like the `first` reference, so
+    // a double-substitution defect would change the emitted title or step.
+    // After the `@drop` block is pruned, the title, step, and case label must
+    // all describe the `@keep` row.
+    let feature = Feature::parse(
+        concat!(
+            "Feature: association\n",
+            "  Scenario Outline: echo <first> then <second>\n",
+            "    Given the pair <first> / <second>\n",
+            "    @drop\n",
+            "    Examples: dropped\n",
+            "      | first | second |\n",
+            "      | gone  | gone   |\n",
+            "    @keep\n",
+            "    Examples: kept\n",
+            "      | first | second |\n",
+            "      | x     | <first> |\n",
+        ),
+        GherkinEnv::default(),
+    )
+    .expect("fixture feature should parse");
+    let mut data =
+        extract_scenario_steps(&feature, Some(0)).expect("scenario extraction should succeed");
+    let expression = TagExpression::parse("@keep").expect("tag expression should parse");
+    assert!(
+        data.filter_by_tags(&expression),
+        "the kept block should survive the filter",
+    );
+
+    let ScenarioData {
+        name,
+        rule_name: _,
+        steps,
+        step_lines,
+        examples,
+        tags,
+        line,
+    } = data;
+    let attrs = Vec::new();
+    let vis: syn::Visibility = syn::parse_quote!();
+    let sig: syn::Signature = syn::parse_quote!(fn associated_outline(#[case] first: &'static str, #[case] second: &'static str));
+    let block: syn::Block = syn::parse_quote!({});
+    let config = SnapshotScenario {
+        attrs: &attrs,
+        vis: &vis,
+        sig: &sig,
+        block: &block,
+        feature_path: "tests/features/association.feature",
+        scenario_name: &name,
+        step_lines,
+        steps,
+        examples,
+        line,
+        tags: &tags,
+    }
+    .config();
+
+    let tokens = render(&config);
+    assert!(
+        tokens.contains("echo x then <first>"),
+        "the surviving row's title must keep the reference-looking value verbatim: {tokens}",
+    );
+    assert!(
+        tokens.contains("the pair x / <first>"),
+        "the surviving row's step must keep the reference-looking value verbatim: {tokens}",
+    );
+    assert!(
+        !tokens.contains("gone"),
+        "the dropped block's values must not appear in the generated tokens: {tokens}",
+    );
+}

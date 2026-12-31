@@ -140,3 +140,37 @@ fn undeclared_background_placeholder_is_literal(
         "{assertion_message} should produce no diagnostics: {diagnostics:?}"
     );
 }
+
+#[rstest]
+fn surplus_policy_is_distinct_from_the_value_emitted(scenario_builder: ScenarioBuilder) {
+    // The title references `<title>` but the server only inspects step content,
+    // so the declared `title` column is surplus there. The row also carries a
+    // value that looks like a reference (`<count>`): that is a data value, not
+    // a surplus column or an undeclared reference, so it adds no diagnostic.
+    let diagnostics = setup_and_compute_diagnostics(
+        scenario_builder,
+        concat!(
+            "Feature: test\n",
+            "  Scenario Outline: outline <title>\n",
+            "    Given I have <count> items\n",
+            "    When I note <note>\n",
+            "    Examples:\n",
+            "      | count | note     | title |\n",
+            "      | 5     | <count>  | hi    |\n",
+        ),
+    );
+    assert_eq!(
+        diagnostics.len(),
+        1,
+        "only the surplus `title` column should be reported: {diagnostics:?}"
+    );
+    assert!(
+        diagnostics[0].message.contains("title"),
+        "the surplus column must be named: {:?}",
+        diagnostics[0].message
+    );
+    assert!(
+        !diagnostics[0].message.contains("note"),
+        "a reference-looking value must not be reported as surplus or undeclared"
+    );
+}

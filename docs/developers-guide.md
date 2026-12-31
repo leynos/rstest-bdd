@@ -4666,13 +4666,22 @@ outline content only: Rust step-definition captures use the `{name}` grammar in
 the same crate and have a different contract, so do not route step-pattern
 parsing through this matcher.
 
-The macro renderer in
-`crates/rstest-bdd-macros/src/codegen/scenario/helpers/steps.rs` copies the
-source spans between matches and appends the matched row values once. Never
-rescan rendered output: a value such as `<second>` must reach the step
-verbatim. The language server's `scenario_outline` diagnostics call the same
-matcher to decide which declared headers are surplus, which keeps editor
-warnings and macro behaviour aligned.
+The single production owner for turning a template and an Examples row into
+rendered text is `SubstitutionPlan` in
+`crates/rstest-bdd-macros/src/parsing/outline_substitution.rs`, executing the
+verified ordered-splice kernel in `outline_substitution/kernel.rs` and its
+child `kernel/fill.rs`. Titles, step text, DocStrings, and data-table cells
+all render through it: it calls `find_outline_placeholders` once per template,
+enforces the row width before rendering, computes the emitted byte length with
+checked arithmetic before reserving the output buffer, and copies each
+original gap exactly once and each reference's owning cell once. Never rescan
+rendered output: a value such as `<second>` must reach the step verbatim. The
+language server's `scenario_outline` diagnostics call the same matcher to
+decide which declared headers are surplus, which keeps editor warnings and
+macro behaviour aligned. Surplus-column reporting is deliberately separate
+from choosing a value to emit: the server inspects step content only, so a
+column referenced solely by a template the server does not read is still
+reported surplus there.
 
 ## Canonical macro-argument parsing: `set_once_arg` and `combined_conflict_error`
 
