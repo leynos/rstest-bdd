@@ -264,8 +264,8 @@ The shared spelling API:
 - `rstest_bdd_patterns::step_pattern::{infer_step_pattern, compare_key, keys_match}`:
   `infer_step_pattern(ident: &str) -> String` removes one leading `r#` and
   replaces every underscore with a space; `compare_key(name: &str) -> &str`
-  removes at most one leading underscore; `keys_match(left: &str, right: &str) -> bool`
-  compares the keys.
+  removes at most one leading underscore;
+  `keys_match(left: &str, right: &str) -> bool` compares the keys.
 
 Acceptance for M1: `cargo test -p rstest-bdd-patterns -p rstest-bdd-macros -p
 rstest-bdd-server`, `make check-fmt`, `make lint`, and `make typecheck` pass;
@@ -292,6 +292,45 @@ baseline until M3.
   names through `compare_key`, so `{_param}` and `_param` match while
   `{param}` and `__param` do not.
 
+- 2026-12-31: public-API recording refreshed. `make update-public-api` added 596
+      items to `tools/public-api/rstest-bdd-patterns.api` (the `binding` module
+      and `step_pattern::Spelling`), with no removals; the `rstest-bdd` and
+      harness recordings were unchanged. Committed as `dc21fe392`.
+- 2026-12-31: focused `cargo-mutants` over the shared binding module
+      (`crates/rstest-bdd-patterns/src/binding*`, package `rstest-bdd-patterns`,
+      lib tests, in-place): first run 35 mutants, 21 caught, 7 missed, 7
+      unviable. The 7 misses were all missing assertions, not code defects:
+      `has_duplicate_claims` (both boolean replacements), `has_bundle_conflicts`
+      (both), `bound_parameter_count` (0 and 1), and `arity_check`'s `||`
+      replacement. Added property assertions in `binding/oracle_props.rs`
+      covering all four predicates, the independent `arity_check` expectation
+      (with the oracle's duplicate unbound names deduplicated to match the
+      distinct-name contract), and a `requested_placeholder` property with
+      excluded and absent-key cases. Re-run: 35 mutants, 28 caught, 7 unviable,
+      0 missed (`/tmp/mutants-binding-1136-r2.out`). The unviable survivors are
+      signature replacements on `BindingFacts::allocations`, `allocation`,
+      `parameter_count`, `unbound_placeholders`, `all_placeholders_claimed`,
+      `has_bundle`, `requested_placeholder` return variants, `allocate`,
+      `allocate_named`, `derive_bindings`, `pattern_binding`, and equal
+      replacements that the type system rejects (published API returns
+      `impl Iterator`, `Option<&Allocation>`, `&[String]`, `usize`, `bool`,
+      `Option<String>`, `ArityCheck`, `Allocation`, `BindingFacts`). Recorded
+      in `/tmp/mutants-binding-1136.out` and `-r2.out`.
+- 2026-12-31: focused `cargo-mutants` over the macro terminal classifier
+      (`crates/rstest-bdd-macros/src/codegen/wrapper/args/classify/fixture_or_step.rs`,
+      lib tests filtered to `classify`): 16 mutants, 11 caught, 4 unviable, 1
+      missed. The miss weakened `if from_attr_err.is_none() && !duplicate` to
+      `||` in `parse_from_attribute`, which lets a duplicate followed by a
+      malformed `#[from]` surface the malformed-attribute error instead of the
+      duplicate error. Added the `duplicate_before_malformed` table row in
+      `classify/tests/validation.rs` (195 classify tests pass) and committed as
+      `afa82f2c9`. The existing duplicate cases (`#[from(a)] #[from(b)]`,
+      `#[from] #[from]`) and malformed name-value case pass both guards because
+      the second attribute is well-formed in the duplicate cases; the new row is
+      the discriminating case. Pre-existing code outside this issue's diff
+      (`parse_from_attribute` is unchanged from #1135) still accounts for the
+      mutation's origin, but the test is cheap and guards the behaviour.
+
 ## Decision log
 
 - D1: `rstest-bdd-patterns` is the production owner of both the spelling
@@ -315,13 +354,16 @@ baseline until M3.
 - `docs/testing-strategy.md`: property tests and `cargo-mutants` negative
   controls.
 
-## Execution log: M4 alignment and README rationale
+## Execution log: M4 alignment
 
-- `docs/execplans/issue-1136-constraint-marker` notes:
-
-  1. The branch was rebased onto the rewritten #1135 tip `e897468c0` (dropping the superseded `0efb4aa5c`) with `git rebase --onto origin/issue-1135 0efb4aa5c`; only `docs/CHANGELOG.md` conflicted and both entries were kept. The force-with-lease push moved the remote branch to `7fc64c258`.
-  2. `make update-public-api` was then run to record the new `binding` module in `tools/public-api/rstest-bdd-patterns.api`.
-  3. Focused `cargo-mutants` is pending until the shared build queue admits the targeted package tests.
+1. The branch was rebased onto the rewritten #1135 tip `e897468c0` (dropping
+   the superseded `0efb4aa5c`) with `git rebase --onto origin/issue-1135
+   0efb4aa5c`. Only `docs/CHANGELOG.md` conflicted, both entries were kept, and
+   the force-with-lease push moved the remote branch to `7fc64c258`.
+2. `make update-public-api` recorded the new `binding` module in
+   `tools/public-api/rstest-bdd-patterns.api` (`dc21fe392`).
+3. Focused `cargo-mutants` over the shared `binding` module and the macro
+   terminal classifier decided all survivors (`9ca04d6a7`, `afa82f2c9`).
 
 ## Verification plan
 
