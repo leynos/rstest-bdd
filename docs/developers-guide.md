@@ -2840,6 +2840,12 @@ tests for the table checker live in
 
 ## Hosted lint job (`make lint` and `make typecheck`)
 
+`make lint` first runs `make yamllint` over every tracked YAML file and
+`make actionlint`, so both tools, with ShellCheck, must be on `PATH`. CI
+installs them with the shared `install-yaml-lint` action; locally,
+`uv tool install yamllint` and the upstream actionlint and ShellCheck releases
+provide them.
+
 `make lint` and `make typecheck` run in the `lint` job of
 `.github/workflows/ci.yml`, not in the paid `build-test` lanes. It is a
 GitHub-hosted `ubuntu-24.04` job that needs only the config-only classifier, so
