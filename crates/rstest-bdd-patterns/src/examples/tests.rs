@@ -16,7 +16,7 @@
 use gherkin::{Feature, GherkinEnv};
 use proptest::prelude::*;
 
-use super::{Bounds, is_cell_padding, is_escape, logical_width, scan_row};
+use super::{is_cell_padding, is_escape, logical_width, scan_row, Bounds};
 
 /// One logical cell the generator can render.
 #[derive(Debug, Clone)]

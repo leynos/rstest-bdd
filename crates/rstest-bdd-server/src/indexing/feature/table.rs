@@ -6,7 +6,7 @@
 //! offsets onto the indexed source.
 
 use gherkin::Span;
-use rstest_bdd_patterns::examples::{Bounds, scan_row};
+use rstest_bdd_patterns::examples::{scan_row, Bounds};
 
 use super::FeatureSource;
 use crate::indexing::IndexedExamplesTable;

@@ -28,5 +28,5 @@ mod scanner;
 #[cfg(test)]
 mod tests;
 
-pub use bounds::{Bounds, is_padding, trim_padding};
-pub use scanner::{RowScan, is_cell_padding, is_escape, logical_width, scan_row};
+pub use bounds::{is_padding, trim_padding, Bounds};
+pub use scanner::{is_cell_padding, is_escape, logical_width, scan_row, RowScan};

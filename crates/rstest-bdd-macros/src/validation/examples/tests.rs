@@ -4,11 +4,11 @@ use gherkin::{Feature, GherkinEnv};
 use rstest::rstest;
 
 use super::{
-    RowLocation,
     raw::count_row_columns,
     validate_example_table_spans,
     validate_examples_in_feature_text,
     validate_row_width,
+    RowLocation,
 };
 
 fn text_error(source: &str) -> String {

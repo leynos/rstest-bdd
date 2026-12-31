@@ -36,13 +36,13 @@
 //! the crate's `unexpected_cfgs` configuration names that cfg.
 
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::{Seq, SpecAdd, SpecEq, SpecOrd, SpecSub, int, proof, verus, verus_spec};
+use vstd::prelude::{int, proof, verus, verus_spec, Seq, SpecAdd, SpecEq, SpecOrd, SpecSub};
 #[cfg(verus_keep_ghost)]
 use vstd::string::StringSliceAdditionalSpecFns;
 #[cfg(verus_keep_ghost)]
 use vstd::view::View;
 
-use super::bounds::{Bounds, trim_padding};
+use super::bounds::{trim_padding, Bounds};
 
 /// The result of scanning one row for separators.
 #[cfg(not(verus_keep_ghost))]

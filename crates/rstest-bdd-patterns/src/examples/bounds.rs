@@ -78,7 +78,7 @@ pub fn trim_padding(bytes: &[u8], start: usize, end: usize) -> Bounds {
 mod tests {
     //! Unit tests for the byte-range helpers.
 
-    use super::{Bounds, is_padding, trim_padding};
+    use super::{is_padding, trim_padding, Bounds};
 
     #[test]
     fn trims_space_and_tab_only_at_the_edges() {
@@ -109,7 +109,10 @@ mod tests {
         assert!(empty.is_empty(), "a zero-width range is empty");
         assert_eq!(empty.len(), 0, "a zero-width range has zero length");
         let span = Bounds::new(2, 7);
-        assert!(!span.is_empty(), "a forward range with content is not empty");
+        assert!(
+            !span.is_empty(),
+            "a forward range with content is not empty"
+        );
         assert_eq!(span.len(), 5, "a forward range reports its byte length");
     }
 }
