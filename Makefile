@@ -8,7 +8,7 @@ VALE ?= vale
 .PHONY: forbid-async-trait vale update-ui-lints-lock update-published-gpui-0-2-2-lock update-published-gpui-e2e-lock
 .PHONY: update-feature-rebuild-fixtures-lock
 .PHONY: check-fixture-lockfiles update-fixture-lockfiles prefetch-fixture-deps prepare-nested-fixtures nextest-run
-.PHONY: check-prepared-fixture-workflow
+.PHONY: check-prepared-fixture-workflow check-variant-admission-workflow
 .PHONY: test-workflow-contracts public-api update-public-api
 .PHONY: test-skip-abort test-skip-cranelift test-doc-compile-fail
 
@@ -562,6 +562,18 @@ nextest-run: ## Run a filtered nextest selection in the preparation's build envi
 # either target.
 check-prepared-fixture-workflow: ## Prove the filtered preparation workflow end to end
 	$(PROJECT_PYTHON) scripts/check_prepared_fixture_workflow.py
+
+# Prove the variant-admission cold and warm preparation paths end to end.
+#
+# Like its sibling checker, this is deliberately not a leg of `test`: it starts
+# from an empty target root and pays for the outer build and the fixture
+# builds. It counts the fixture commands the variant-admission binary makes at
+# the command boundary — never the outer compilation — so a selected assertion
+# case can be shown to perform zero builds and cleans under nextest and plain
+# Cargo. Run it when changing the variant-admission preparation, the record or
+# the shared preparation policy.
+check-variant-admission-workflow: ## Prove the variant-admission preparation workflow end to end
+	$(PROJECT_PYTHON) scripts/check_variant_admission_workflow.py
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?##' $(MAKEFILE_LIST) | \

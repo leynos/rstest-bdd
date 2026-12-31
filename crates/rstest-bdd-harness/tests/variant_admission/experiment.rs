@@ -1,0 +1,296 @@
+//! The two real Cargo experiments the preparation test runs and records.
+//!
+//! Each experiment compiles a tiny fixture crate in its own disposable target.
+//! The shared-profile experiment prepares two feature variants, evicts only the
+//! first variant's hashed paths, checks the Nextest refusal, and rebuilds the
+//! first request directly. The clean-and-rebuild control prepares one variant,
+//! runs `cargo clean -p`, rebuilds directly, refreshes the stamp and checks the
+//! recorded paths are reproduced. Both run inside one 75-minute `Deadline`,
+//! every spawn capped by the shared 25-minute preparation command bound and by
+//! what is left of that budget.
+
+use std::{collections::BTreeSet, io, path::PathBuf};
+
+use rstest_bdd_harness::nested_cargo::{Admission, Deadline, Preparation, invalidate};
+use serde::{Deserialize, Serialize};
+
+use super::{
+    record::Observed,
+    stamp::{evict_recorded, metadata_hashes, recorded_paths, stamp_bytes},
+    support::{
+        FEATURE,
+        Fixture,
+        admission,
+        cargo_within,
+        clean_package_within,
+        nextest_refusal,
+        prepare_within,
+    },
+};
+
+/// Observations from the shared-profile experiment.
+///
+/// More than three independent yes/no observations are recorded, each
+/// asserted separately by the readers: they are independent facts about
+/// different stages of the experiment, not a state machine.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent observations asserted separately by the readers"
+)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub(super) struct ExperimentA {
+    /// The metadata hash the first family's stamp recorded.
+    pub(super) first_hash: String,
+    /// The new metadata hash the second build added.
+    pub(super) second_hash: String,
+    /// Units the first preparation compiled.
+    pub(super) first_build_units: usize,
+    /// Units the second preparation compiled.
+    pub(super) second_build_units: usize,
+    /// Whether the first family was reusable immediately after its build.
+    pub(super) first_admitted: bool,
+    /// Whether the sibling's preparation left the first stamp byte-identical.
+    pub(super) stamp_unchanged: bool,
+    /// Whether the first family was still reusable after the sibling's build.
+    pub(super) first_admitted_after_sibling: bool,
+    /// Whether the second stamp added exactly one new hash and none leaked into
+    /// the first family's recorded paths.
+    pub(super) second_added_one_hash: bool,
+    /// Whether admission refused the evicted first family.
+    pub(super) evicted_admission_refused: bool,
+    /// The hashed paths missing after selective eviction, in recorded order.
+    pub(super) evicted_missing: Vec<String>,
+    /// The first family's hashed paths that should be missing, in order.
+    pub(super) expected_missing: Vec<String>,
+    /// How many sibling files survived the selective eviction.
+    pub(super) survivor_files: usize,
+    /// The error kind the Nextest gate reported for the evicted stamp.
+    pub(super) nextest_refusal_kind: String,
+    /// Whether the gate's build callback ran during that refusal.
+    pub(super) nextest_refusal_callback_invoked: bool,
+    /// Whether that refusal named the first missing path.
+    pub(super) nextest_refusal_names_missing: bool,
+    /// Units the direct rebuild compiled.
+    pub(super) rebuild_units: usize,
+    /// Whether every originally recorded path exists after the rebuild.
+    pub(super) restored_paths: bool,
+    /// Whether admission was reusable after the rebuild without a new stamp.
+    pub(super) restored_admission: bool,
+}
+
+/// Observations from the clean-and-rebuild control.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub(super) struct ExperimentB {
+    /// Paths the original stamp recorded before cleaning.
+    pub(super) before_paths: Vec<String>,
+    /// Whether the just-prepared family was reusable.
+    pub(super) initial_admission: bool,
+    /// Units the `cargo clean` command reported (`Compiling` lines).
+    pub(super) clean_compiling: usize,
+    /// Units the direct rebuild after cleaning compiled.
+    pub(super) rebuild_units: usize,
+    /// Paths the refreshed stamp recorded after the rebuild.
+    pub(super) after_paths: Vec<String>,
+    /// Units the stamp-refresh preparation compiled.
+    pub(super) refreshed_units: usize,
+    /// Whether admission was reusable after the refresh.
+    pub(super) restored_admission: bool,
+}
+
+impl ExperimentA {
+    #[cfg(test)]
+    pub(super) fn sample() -> Self {
+        Self {
+            first_hash: "1111111111111111".to_owned(),
+            second_hash: "2222222222222222".to_owned(),
+            first_build_units: 1,
+            second_build_units: 1,
+            first_admitted: true,
+            stamp_unchanged: true,
+            first_admitted_after_sibling: true,
+            second_added_one_hash: true,
+            evicted_admission_refused: true,
+            evicted_missing: vec!["build/variant-fixture/1111111111111111/out/lib.rlib".to_owned()],
+            expected_missing: vec![
+                "build/variant-fixture/1111111111111111/out/lib.rlib".to_owned(),
+            ],
+            survivor_files: 1,
+            nextest_refusal_kind: "NotFound".to_owned(),
+            nextest_refusal_callback_invoked: false,
+            nextest_refusal_names_missing: true,
+            rebuild_units: 1,
+            restored_paths: true,
+            restored_admission: true,
+        }
+    }
+}
+
+impl ExperimentB {
+    #[cfg(test)]
+    pub(super) fn sample() -> Self {
+        Self {
+            before_paths: vec!["a".to_owned()],
+            initial_admission: true,
+            clean_compiling: 0,
+            rebuild_units: 2,
+            after_paths: vec!["a".to_owned()],
+            refreshed_units: 1,
+            restored_admission: true,
+        }
+    }
+}
+
+/// Run both experiments under one shared deadline.
+///
+/// A failure propagates as an error; the caller has already discarded any
+/// previous record, so no current record survives a failed or interrupted run.
+pub(super) fn run_both(deadline: Deadline) -> io::Result<Observed> {
+    Ok(Observed {
+        variants: run_variants(deadline)?,
+        rebuild: run_rebuild(deadline)?,
+    })
+}
+
+/// Run the shared-profile experiment and observe what Cargo did.
+fn run_variants(deadline: Deadline) -> io::Result<ExperimentA> {
+    let fixture = Fixture::new()?;
+    let first = fixture.preparation("variant-a", "feature-a")?;
+    let second = fixture.preparation("variant-b", "feature-b")?;
+
+    let first_build_units = prepare_within(&first, None, deadline)?;
+    let first_stamp = stamp_bytes(&first)?;
+    let first_recorded = recorded_paths(&first)?;
+    let first_hashes = metadata_hashes(&first_recorded);
+    let first_hash = single_hash(&first_hashes, &first_recorded)?;
+    let first_admitted = admission(&first)? == Admission::Reusable;
+
+    let second_build_units = prepare_within(&second, Some(FEATURE), deadline)?;
+    let stamp_unchanged = stamp_bytes(&first)? == first_stamp;
+    let first_admitted_after_sibling = admission(&first)? == Admission::Reusable;
+    let second_recorded = recorded_paths(&second)?;
+    let second_hashes = metadata_hashes(&second_recorded);
+    let new_hashes: Vec<String> = second_hashes.difference(&first_hashes).cloned().collect();
+    let [second_hash] = new_hashes.as_slice() else {
+        return Err(io::Error::other(format!(
+            "the second build must add exactly one different metadata hash, got {new_hashes:?}"
+        )));
+    };
+    let leaked = first_recorded
+        .iter()
+        .any(|name| name.contains(second_hash.as_str()));
+    let second_added_one_hash = !leaked;
+
+    let profile = profile_of(&first)?;
+    evict_recorded(&profile, &first_recorded)?;
+    let evicted_admission_refused = admission(&first)? == Admission::NotPrepared;
+    let evicted_missing: Vec<String> = first_recorded
+        .iter()
+        .filter(|name| !profile.join(name).exists())
+        .cloned()
+        .collect();
+    let expected_missing: Vec<String> = first_recorded
+        .iter()
+        .filter(|name| !metadata_hashes(std::slice::from_ref(name)).is_empty())
+        .cloned()
+        .collect();
+    let survivor_files = second_recorded
+        .iter()
+        .filter(|name| name.contains(second_hash.as_str()))
+        .filter(|name| profile.join(name).is_file())
+        .count();
+    let (refusal, nextest_refusal_callback_invoked) = nextest_refusal(&first)?;
+    let nextest_refusal_kind = format!("{:?}", refusal.kind());
+    let nextest_refusal_names_missing = evicted_missing
+        .first()
+        .is_some_and(|name| refusal.to_string().contains(name.as_str()));
+
+    let rebuilt = cargo_within(&first, "first-rebuild", &["build", "--offline"], deadline)?;
+    let rebuild_units =
+        rstest_bdd_harness::nested_cargo::count_compiling(rebuilt.stderr.as_bytes());
+    let restored_paths = first_recorded
+        .iter()
+        .all(|name| profile.join(name).is_file());
+    let restored_admission = admission(&first)? == Admission::Reusable;
+
+    Ok(ExperimentA {
+        first_hash,
+        second_hash: second_hash.clone(),
+        first_build_units,
+        second_build_units,
+        first_admitted,
+        stamp_unchanged,
+        first_admitted_after_sibling,
+        second_added_one_hash,
+        evicted_admission_refused,
+        evicted_missing,
+        expected_missing,
+        survivor_files,
+        nextest_refusal_kind,
+        nextest_refusal_callback_invoked,
+        nextest_refusal_names_missing,
+        rebuild_units,
+        restored_paths,
+        restored_admission,
+    })
+}
+
+/// Run the clean-and-rebuild control and observe what Cargo did.
+fn run_rebuild(deadline: Deadline) -> io::Result<ExperimentB> {
+    let fixture = Fixture::new()?;
+    let family = fixture.preparation("variant-a", "feature-a")?;
+    prepare_within(&family, None, deadline)?;
+    let before_paths = recorded_paths(&family)?;
+    let initial_admission = admission(&family)? == Admission::Reusable;
+
+    let cleaned = clean_package_within(&family, deadline)?;
+    let clean_compiling =
+        rstest_bdd_harness::nested_cargo::count_compiling(cleaned.stderr.as_bytes());
+    let rebuilt = cargo_within(
+        &family,
+        "control-rebuild",
+        &["build", "--offline"],
+        deadline,
+    )?;
+    let rebuild_units =
+        rstest_bdd_harness::nested_cargo::count_compiling(rebuilt.stderr.as_bytes());
+
+    invalidate(&family)?;
+    let refreshed_units = prepare_within(&family, None, deadline)?;
+    let after_paths = recorded_paths(&family)?;
+    let restored_admission = admission(&family)? == Admission::Reusable;
+
+    Ok(ExperimentB {
+        before_paths,
+        initial_admission,
+        clean_compiling,
+        rebuild_units,
+        after_paths,
+        refreshed_units,
+        restored_admission,
+    })
+}
+
+/// The single metadata hash a family's recorded paths carry.
+fn single_hash(hashes: &BTreeSet<String>, recorded: &[String]) -> io::Result<String> {
+    let mut iter = hashes.iter();
+    let Some(hash) = iter.next() else {
+        return Err(io::Error::other(format!(
+            "the first build must record a metadata hash: {recorded:?}"
+        )));
+    };
+    if iter.next().is_some() {
+        return Err(io::Error::other(format!(
+            "the first build must record exactly its own metadata hash: {recorded:?}"
+        )));
+    }
+    Ok(hash.clone())
+}
+
+/// The profile directory a preparation vouches for.
+fn profile_of(preparation: &Preparation) -> io::Result<PathBuf> {
+    preparation
+        .artefacts
+        .first()
+        .cloned()
+        .ok_or_else(|| io::Error::other("the fixture describes the profile its units land in"))
+}

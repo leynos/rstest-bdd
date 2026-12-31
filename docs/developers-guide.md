@@ -1701,7 +1701,12 @@ refusal at the artefact layer over the classic layout, and
 `two_feature_variants_in_one_profile_admit_only_the_recorded_request` fixes the
 same refusal over real Cargo builds while
 `an_unchanged_request_reproduces_its_recorded_paths` fixes the rebuild the rule
-must still admit.
+must still admit. Those last two read a versioned record that the binary's
+`nested_fixture_preparation` test publishes after running both real Cargo
+experiments; they never compile a fixture themselves, and a missing or stale
+record fails with the focused `make prepare-nested-fixtures` command.
+`make check-variant-admission-workflow` proves that split end to end by
+counting fixture commands at the command boundary in an isolated target root.
 
 `.fingerprint` is covered by **both**, which is worth being precise about
 because it is easy to understate. It is checked for being populated, as part of
@@ -1902,6 +1907,24 @@ candidate ref, run
 pull request check and not a required check. Run
 `make check-prepared-fixture-workflow` locally when changing the preparation,
 the stamp or either target.
+
+`make check-variant-admission-workflow` runs
+`scripts/check_variant_admission_workflow.py` for the variant-admission
+binary's own workflow. It starts from an isolated target root and counts the
+fixture build and clean invocations the binary makes at the command boundary,
+so the outer compilation of the test binary is never mistaken for fixture
+compilation. It requires the assertion-only selection to refuse an empty
+preparation with the focused
+`make prepare-nested-fixtures PREPARE_FLAGS='-p rstest-bdd-harness --test
+variant_admission'`
+command under both nextest and plain Cargo; the focused preparation to perform
+the real builds, the `cargo clean -p` and both forced recompiles; the
+assertion-only selection to pass with zero fixture commands under
+`make nextest-run`, the default nextest profile and plain Cargo with the
+Makefile's pinned `RUSTFLAGS`; a second preparation to reuse the record with
+zero commands; and a corrupt or missing record to refuse. It is not a leg of
+`make test` and is not a required check; run it when changing the
+variant-admission preparation, record or shared preparation policy.
 
 The same workflow runs the `stable-cases` job. Users on stable Rust receive
 policy warnings through deprecated items, a route compiled only under
@@ -2290,12 +2313,16 @@ The file sets the timeout policy for the test suite:
   `make prepare-nested-fixtures`. Plain `cargo test` has no per-test limit, so
   a scenario there always runs its experiment itself and reads no record.
 - Another override raises the `slow-timeout` to 600 s for
-  `rstest-bdd-harness::variant_admission`, whose cases prepare two feature
-  variants into one shared profile, evict one selectively, and rebuild the
-  first request in a disposable target. Each nested `cargo` command carries the
-  harness's 30-minute queue-aware bound; the 600 s period is a hang detector
-  for the whole test on CI, whose compile queue is short, not a budget for a
-  cold build.
+  `rstest-bdd-harness::variant_admission`, whose assertion cases read the
+  observations the binary's `nested_fixture_preparation` test recorded. The
+  preparation test builds two feature variants into one shared profile, evicts
+  one selectively, rebuilds the first request directly, and runs the separate
+  `cargo clean -p` control; every spawn is capped by the shared 25-minute
+  `PREPARATION_COMMAND_TIMEOUT` and one 75-minute deadline across both
+  experiments. The preparation override is first in the file, so nextest gives
+  the preparation test its 80 m period and priority instead of this binary's
+  600 s assertion period. The 600 s period is a hang detector for the reads on
+  CI, not a budget for a cold build.
 - All eight overrides also place matching tests, including
   `variant_admission`, in a `cargo-spawning` test group (`max-threads = 1`), so
   nested Cargo builds do not contend with each other. The 140 m
@@ -2315,10 +2342,11 @@ The file sets the timeout policy for the test suite:
   raise can therefore pass the test while leaving the prose stale.
 
   The `variant_admission` override is outside that projection: it is a harness
-  self-test that builds its own disposable target rather than one of the
-  prepared downstream families, so R-6 does not include it. Its 600 s default
-  period is a hang detector, and the `local` profile's 150 m period exists only
-  for the shared development queue.
+  self-test whose fixture builds run in its `nested_fixture_preparation` hook
+  under the first preparation override, so R-6 does not count a separate cold
+  build for it. Its 600 s default period is a hang detector for the assertion
+  cases that read the record, and the `local` profile's 150 m period exists
+  only for the shared development queue.
 
   The `nested_cargo_env` contract joins the same serialized group, but it
   spawns shell stubs rather than a fixture build, so its period is a hang
@@ -2361,14 +2389,15 @@ Windows; use a TOML serializer for any broader configuration-writing need.
   deep queue opt-in below is set. Neither coverage workflow runs those recipes.
   The profile raises the run's `global-timeout` to 360 m and, through its own
   `[[profile.local.overrides]]` entries, the preparation tests' `slow-timeout`
-  to 240 m, the `rstest-bdd-harness::variant_admission` test's to 150 m, and
-  the four compile-test binaries' to 120 m. The variant-admission period covers
-  up to four nested commands, each with the harness's 30-minute queue-aware
-  bound, on a development host whose compile queue is deep. nextest checks a
-  profile's own overrides before `profile.default.overrides`, so those entries
-  win over the default ones for the tests they match; everything else,
-  including the 60 s hang detector, the other per-binary periods and the
-  `cargo-spawning` group, is inherited from the default profile.
+  to 240 m, the `rstest-bdd-harness::variant_admission` assertion cases' to 150
+  m, and the four compile-test binaries' to 120 m. The variant-admission
+  preparation test matches the local preparation override first and runs its
+  fixture builds under the shared 25-minute command cap and 75-minute deadline;
+  the 150 m entry covers only the assertion reads. nextest checks a profile's
+  own overrides before `profile.default.overrides`, so those entries win over
+  the default ones for the tests they match; everything else, including the 60
+  s hang detector, the other per-binary periods and the `cargo-spawning` group,
+  is inherited from the default profile.
 
   The profile exists for development hosts whose shared compile-admission queue
   is hundreds of requests deep. Every nested `rustc` waits there for a slot,

@@ -75,6 +75,17 @@ GATE_SOURCE = "gate"
 #: ``crates/cargo-bdd/tests/cli/preparation/nested_build.rs``.
 TIMED_SOURCE = "timed"
 
+#: The report source the variant-admission fixture's command boundary files.
+#:
+#: Matches the marker in ``crates/rstest-bdd-harness/tests/variant_admission/
+#: command.rs``. The variant-admission check lives in its own module and
+#: driver; these constants are shared so both workflows parse one grammar.
+VARIANT_ADMISSION_MARKER = "variant-admission-command:"
+VARIANT_ADMISSION_LINE = re.compile(
+    rf"{re.escape(VARIANT_ADMISSION_MARKER)}\s+step=(\S+)\s+verb=(\S+)\s+compiling=(\d+)$"
+)
+VARIANT_ADMISSION_REPORT_ENV = "RSTEST_BDD_VARIANT_ADMISSION_CMD_REPORT"
+
 #: The sources a passing reuse run must file, exactly once each.
 #:
 #: A run that files only one of them is not evidence about the other fact. The
