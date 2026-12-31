@@ -50,9 +50,8 @@ pub(crate) fn normalize_target_paths(
     target_dir: Option<OsString>,
     effective_root: Option<&str>,
 ) -> String {
-    let folded = normalize_target_dir(input, target_dir);
-    let folded =
-        normalize_effective_target_root(NormalizerInput::from(folded.as_str()), effective_root);
+    let folded = normalize_effective_target_root(input, effective_root);
+    let folded = normalize_target_dir(NormalizerInput::from(folded.as_str()), target_dir);
     // Trybuild compares diagnostics independently of the host's line endings;
     // compare the normalized text in the same way so CRLF snapshots on Windows
     // match compiler output written with LF.

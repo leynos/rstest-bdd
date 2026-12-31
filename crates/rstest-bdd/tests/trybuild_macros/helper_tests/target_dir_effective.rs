@@ -127,6 +127,21 @@ fn an_effective_target_root_folds_roots_containing_token_text() {
     );
 }
 
+#[test]
+fn the_path_only_normalizer_folds_a_physical_root_containing_the_token() {
+    let root = "/cache/$WORKSPACE/target/foo";
+    let seen = format!("error: feature file not found: {root}/tests/trybuild/rstest-bdd/x.feature");
+    assert_eq!(
+        normalize_target_paths(
+            NormalizerInput::from(seen.as_str()),
+            Some(OsString::from(root)),
+            Some(root),
+        ),
+        "error: feature file not found: $WORKSPACE/target/tests/trybuild/rstest-bdd/x.feature",
+        "the physical root must fold before target-directory spelling collapse",
+    );
+}
+
 #[rstest]
 #[case::drive_root(
     r"C:\cache\target\tests\trybuild\rstest-bdd\x.feature",
@@ -330,68 +345,5 @@ proptest! {
     }
 }
 
-#[cfg(unix)]
-#[test]
-fn a_real_cargo_wrapper_symlink_diagnostic_normalizes_for_the_snapshot() -> std::io::Result<()> {
-    use std::{fs, process::Command};
-
-    use rstest_bdd_harness::nested_cargo;
-
-    let directory = tempfile::tempdir()?;
-    let cache = directory.path().join("cache");
-    let crate_root = cache.join("tests/trybuild/rstest-bdd");
-    fs::create_dir_all(crate_root.join("src"))?;
-    fs::write(crate_root.join("Cargo.toml"), NESTED_CRATE_MANIFEST)?;
-    fs::write(crate_root.join("src/lib.rs"), NESTED_CRATE_LIB)?;
-    let lexical_target = wrapper_target_link(&directory, &crate_root)?;
-    let mut command = Command::new("cargo");
-    command
-        .env("CARGO_NET_OFFLINE", "true")
-        .env("CARGO_TERM_COLOR", "never")
-        .current_dir(&crate_root)
-        .args(["check", "--offline", "--color=never", "--target-dir"])
-        .arg(&lexical_target);
-    let output = nested_cargo::run_bounded_with_timeout(
-        &mut command,
-        nested_cargo::PREPARATION_COMMAND_TIMEOUT,
-    )?;
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let raw = stderr
-        .lines()
-        .find(|line| line.starts_with("error: feature file not found: "))
-        .ok_or_else(|| {
-            std::io::Error::other(format!("cargo emitted no feature diagnostic: {stderr}"))
-        })?;
-    let effective_root = fs::canonicalize(&cache)?;
-    let normalized = normalize_target_paths(
-        NormalizerInput::from(raw),
-        Some(lexical_target.as_os_str().to_os_string()),
-        effective_root.to_str(),
-    );
-    assert_eq!(
-        normalized,
-        "error: feature file not found: $WORKSPACE/target/tests/trybuild/rstest-bdd/tests/features/x.feature",
-        "a real wrapper symlink diagnostic must fold to the snapshot path",
-    );
-    Ok(())
-}
-
-/// Minimal generated crate manifest used by the symlink regression.
-#[cfg(unix)]
-const NESTED_CRATE_MANIFEST: &str = "[package]\nname = \"rstest-bdd-tests\"\nversion = \"0.0.0\"\nedition = \"2021\"\n[workspace]\n";
-
-/// Generated crate source that emits the manifest path, as the macro does.
-#[cfg(unix)]
-const NESTED_CRATE_LIB: &str = "const _: () = compile_error!(concat!(\"feature file not found: \", env!(\"CARGO_MANIFEST_DIR\"), \"/tests/features/x.feature\"));\n";
-
-/// Create the lexical `target` link pointing at the physical nested crate.
-#[cfg(unix)]
-fn wrapper_target_link(
-    directory: &tempfile::TempDir,
-    crate_root: &std::path::Path,
-) -> std::io::Result<std::path::PathBuf> {
-    let lexical_target = directory.path().join("target");
-    std::fs::create_dir_all(lexical_target.join("tests/trybuild"))?;
-    std::os::unix::fs::symlink(crate_root, lexical_target.join("tests/trybuild/rstest-bdd"))?;
-    Ok(lexical_target)
-}
+#[path = "target_dir_effective_unix.rs"]
+mod target_dir_effective_unix;
