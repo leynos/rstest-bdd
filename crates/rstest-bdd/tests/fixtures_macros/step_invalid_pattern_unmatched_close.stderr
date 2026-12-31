@@ -1,0 +1,5 @@
+error: rstest-bdd-macros: invalid step pattern `broken } step`: unmatched closing brace '}' in step pattern at byte 7 (zero-based)
+ --> tests/fixtures_macros/step_invalid_pattern_unmatched_close.rs:8:9
+  |
+8 | #[given("broken } step")]
+  |         ^^^^^^^^^^^^^^^
