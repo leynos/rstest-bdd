@@ -167,7 +167,7 @@ mod tests {
 
         assert!(msg.contains("Ambiguous step definition"));
         assert!(
-            msg.contains("  - alpha: second pattern\n  - zeta: first pattern"),
+            msg.contains("  - alpha: first pattern\n  - zeta: second pattern"),
             "tied candidates must be listed in canonical library order: {msg}"
         );
     }
