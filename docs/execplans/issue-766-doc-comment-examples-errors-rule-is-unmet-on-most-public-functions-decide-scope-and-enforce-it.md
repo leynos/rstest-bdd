@@ -237,9 +237,10 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
   inside the macro crate, which is not part of the examples checker's surface
   and is not a library API. They are covered by `missing_docs` and, where
   Clippy deems them reachable, by `missing_errors_doc`; this plan does not
-  schedule documentation work for them. The one gap the assessment found in a
-  public item, the omitted harness-borrow conflict condition of `extract_args`,
-  is now recorded in its `# Errors` section.
+  schedule documentation work for them, and the deferred pass is tracked in
+  issue [#1154]. The one gap the assessment found in a public item, the omitted
+  harness-borrow conflict condition of `extract_args`, is now recorded in its
+  `# Errors` section.
 - 2026-12-08: Allowlist identity is `<repository-relative path>:<item name>`,
   which survives line moves and does not depend on public aliases.
 - 2026-12-11: the rebase targets `origin/main` at `94d22dbb`, not the original
@@ -371,3 +372,14 @@ also found that `crate_root_of` matched nested module files against the wrong
 ancestor; it now checks the candidate `src` directory's grandparent, covered by
 a nested-module regression test, and the ADR qualifies its private-module
 exclusion to functions not re-exported at a crate root.
+
+2026-12-31: answered the original-issue assessment's follow-up findings: the
+`extract_args` error contract now names the harness-borrow conflict conditions,
+the checker discovers `examples/` crate roots and resolves workspace crates
+across both crate directories, and the decision log records the macro
+documentation pass as deferred to issue [#1154]. Property tests now cover
+re-export precedence under statement permutations, multi-line attribute span
+alignment, and brace depth after a balanced attributed inline item, answering
+the pre-merge warning. The checker suite holds 112 tests.
+
+[#1154]: https://github.com/leynos/rstest-bdd/issues/1154
