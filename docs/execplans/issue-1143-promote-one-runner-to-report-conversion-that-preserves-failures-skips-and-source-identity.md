@@ -210,11 +210,14 @@ canonical fold used by the skip and failure handlers.
 
 ### M3: Validation, proofs and documentation
 
-- [ ] `proptest` decision-table oracle over plans, traces, policy combinations
+- [x] `proptest` decision-table oracle over plans, traces, policy combinations
       and missing coordinates (records, JSON, parsed JUnit, empty plans,
       inconsistent pairs).
-- [ ] Kani `report_policy_matrix` over the production mapping; Verus
-      `verus/reporting/main.rs` sequence totals.
+- [x] Kani harnesses over the finite count kernel (`junit_counts_are_total`,
+      `an_empty_pass_is_not_converted`) and Verus `verus/reporting/main.rs`
+      sequence totals (14 verified, 0 errors). The assembled-outcome policy
+      matrix is measured intractable under CBMC's heap model; its obstacle and
+      compensating evidence are recorded below and in the developers' guide.
 - [ ] `cargo-mutants` over the changed runner/conversion/reporting files with
       survivor dispositions.
 - [ ] Docs: design §2.6.5 reporting, ADR-0043, developers' guide, users' guide,
@@ -268,6 +271,22 @@ canonical fold used by the skip and failure handlers.
   tests (`tests/conversion_integration.rs`) added; the conversion's forced-skip
   failure arm gained the permissive-plan rejection that the new test exposed.
   Library unit tests: 254 passed.
+- 2026-12-31: Kani harnesses verified: `junit_counts_are_total` (1.9 s) and
+  `an_empty_pass_is_not_converted` (1.3 s), both `VERIFICATION:- SUCCESSFUL`.
+  `report_policy_matrix` and the assembled-outcome step harnesses were
+  measured intractable: CBMC unwinds `slice::to_vec`/`drop_glue` on the
+  symbolic-length `Vec<String>`/`Vec<Cow>` heaps that `record_from` and
+  `ScenarioPlan` own, past 300 iterations holding gigabytes, without reaching
+  the property. They were retired; the proptest oracle and unit tests cover
+  that path, and the developers' guide records the obstacle and compensation.
+- 2026-12-31: proptest decision-table oracle committed (`8d2782c14`), 8 tests
+  over real runner traces, policies, missing coordinates, empty plans,
+  precondition skips, inconsistent pairs, JSON and parsed JUnit. Verus reporting
+  root `verus/reporting/main.rs` added: 14 verified, 0 errors under the pinned
+  release's bundled Z3; negative controls N6/N7 fail at their seeded lines.
+  Kani harness module `reporting/conversion/kani.rs` added behind `cfg(kani)`,
+  with `tools/kani/VERSION`, Makefile targets, contract tests and the
+  `kani-smoke`/`kani-nightly` jobs.
 
 ## Decision log
 
@@ -276,4 +295,9 @@ canonical fold used by the skip and failure handlers.
 
 ## Outstanding claims
 
-None yet.
+- **Kani policy matrix over assembled outcomes (measured intractable).** The
+  harness that calls `record_from`/`assemble` on a symbolic-policy plan could
+  not be verified: CBMC's heap model unwinds `String`/`Vec<Cow>` drop and
+  clone loops without a bound. Obstacle, compensating evidence (proptest
+  oracle, unit tests, Verus sequence totals), and the tractable Kani kernels
+  that remain are documented in the developers' guide's harness inventory.

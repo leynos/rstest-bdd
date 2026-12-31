@@ -49,6 +49,7 @@ EXPECTED_WITH = {
         "crates/rstest-bdd/tests/ui_lints/**,"
         "crates/rstest-bdd/tests/ui_macros/**,"
         "crates/rstest-bdd/src/test_support.rs,"
+        "crates/rstest-bdd/src/reporting/conversion/kani.rs,"
         "crates/rstest-bdd-server/src/test_support.rs,"
         "crates/rstest-bdd-harness/src/binary_test_support.rs,"
         "crates/rstest-bdd-harness/src/macrotest_support.rs,"

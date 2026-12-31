@@ -349,3 +349,6 @@ fn validate_failing_step(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(kani)]
+mod kani;

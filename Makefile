@@ -606,7 +606,8 @@ else
 override PROVER_TOOLS := $(UV_ENV) $(UV) tool run --python 3.14 --from "$(PROVER_TOOLS_SOURCE)" prover-tools
 endif
 
-VERUS_PROOF_FILE ?= verus/harness_borrow/main.rs
+VERUS_PROOF_FILES ?= verus/harness_borrow/main.rs verus/reporting/main.rs
+
 VERUS_FLAGS ?=
 VERUS_INSTALL_FLAGS ?=
 # Each entry is `<proof root>:<diagnostic region>`; the region names the file
@@ -617,8 +618,10 @@ VERUS_NEGATIVE_CONTROLS ?= \
 	verus/harness_borrow/negative/main_n2.rs:verus/harness_borrow/negative/n2_kernel.rs:111-117 \
 	verus/harness_borrow/negative/main_n3.rs:verus/harness_borrow/negative/n3_kernel.rs:109-115 \
 	verus/harness_borrow/negative/main_n4.rs:verus/harness_borrow/negative/n4_kernel.rs:82-88 \
-	verus/harness_borrow/negative/main_n5.rs:verus/harness_borrow/negative/../model_lemmas.rs:88-98
-VERUS_TRUST_ROOTS ?= $(VERUS_PROOF_FILE) $(foreach control,$(VERUS_NEGATIVE_CONTROLS),$(firstword $(subst :, ,$(control))))
+	verus/harness_borrow/negative/main_n5.rs:verus/harness_borrow/negative/../model_lemmas.rs:88-98 \
+	verus/reporting/negative/main_n6.rs:verus/reporting/negative/n6_probe.rs:14-16 \
+	verus/reporting/negative/main_n7.rs:verus/reporting/negative/n7_spec.rs:22-24
+VERUS_TRUST_ROOTS ?= $(VERUS_PROOF_FILES) $(foreach control,$(VERUS_NEGATIVE_CONTROLS),$(firstword $(subst :, ,$(control))))
 
 # The prover-tools runner accepts `VERUS_BIN`/`INPUT_VERUS_BIN` as an override
 # of the verifier it runs. An ambient value would let a proof target verify
@@ -632,8 +635,9 @@ install-verus: ## Install the pinned Verus release and Z3
 	$(PROVER_TOOLS) verus install --repo-root . $(VERUS_INSTALL_FLAGS)
 	$(PROVER_TOOLS) z3 install --repo-root .
 
-verus: ## Run the pinned Verus proof root
-	$(PROVER_TOOLS) verus run --repo-root . --z3 pinned --proof-file "$(VERUS_PROOF_FILE)" $(VERUS_FLAGS)
+verus: ## Run every pinned Verus proof root
+	$(PROVER_TOOLS) verus run --repo-root . --z3 pinned \
+		$(foreach proof,$(VERUS_PROOF_FILES),--proof-file "$(proof)") $(VERUS_FLAGS)
 
 verus-negative: ## Reject every seeded negative control and locate its failure
 	@set -e; for entry in $(VERUS_NEGATIVE_CONTROLS); do \
@@ -678,3 +682,41 @@ yamllint: ## Lint every tracked YAML file strictly
 
 actionlint: ## Lint the GitHub Actions workflows, including their shell scripts
 	$(ACTIONLINT)
+
+# ---------------------------------------------------------------------------
+# Kani bounded model checking (roadmap 13.2.1 verification)
+#
+# The reporting-conversion harnesses live in `crates/rstest-bdd/src/reporting/
+# conversion/kani.rs` behind `#[cfg(kani)]`, so the normal build never compiles
+# them. `prover-tools` owns the pinned installation and the version check; the
+# proof itself runs through `$(KANI)` against the exact installed snapshot.
+# These targets are not part of `make test`, `make lint`, or `make all`; CI
+# runs the smoke tier on pull requests and the full tier nightly.
+# ---------------------------------------------------------------------------
+KANI ?= $(CARGO) kani
+KANI_FLAGS ?=
+KANI_PACKAGE_FLAGS ?= -p rstest-bdd
+# Fast pull-request tier: the reporting-conversion harnesses that CBMC
+# verifies in seconds, each over a finite symbolic input domain with no heap
+# collections. The assembled-outcome policy matrix is measured intractable and
+# is documented, with compensating evidence, in docs/developers-guide.md.
+KANI_SMOKE_HARNESSES ?= junit_counts_are_total an_empty_pass_is_not_converted
+
+.PHONY: install-kani kani-check kani kani-full formal-pr formal-nightly
+
+install-kani: ## Install the pinned Kani verifier
+	$(PROVER_TOOLS) kani install --repo-root .
+
+kani-check: ## Fail if the installed Kani does not match tools/kani/VERSION
+	$(PROVER_TOOLS) kani check-version --repo-root . --kani-command "$(KANI)"
+
+kani: kani-check ## Fast smoke tier: the named reporting-conversion harnesses
+	$(KANI) $(KANI_PACKAGE_FLAGS) \
+		$(foreach harness,$(KANI_SMOKE_HARNESSES),--harness "$(harness)") \
+		$(KANI_FLAGS)
+
+kani-full: kani-check ## Every harness in the package; nightly only
+	$(KANI) $(KANI_PACKAGE_FLAGS) $(KANI_FLAGS)
+
+formal-pr: kani ## Pull-request formal gate
+formal-nightly: kani-full ## Scheduled formal gate
