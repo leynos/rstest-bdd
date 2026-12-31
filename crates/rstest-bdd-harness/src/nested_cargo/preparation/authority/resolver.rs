@@ -15,7 +15,7 @@ use cap_std::fs::Dir;
 
 #[cfg(windows)]
 use super::open_parent;
-use super::{MAX_SYMLINK_TRAVERSALS, open_dir};
+use super::{MAX_CANONICALIZE_TRAVERSALS, MAX_SYMLINK_TRAVERSALS, open_dir};
 
 mod paths;
 
@@ -44,15 +44,30 @@ pub(in crate::nested_cargo::preparation) use paths::{
 /// that the final component be a directory, which `Path::components` would
 /// otherwise normalize away.
 ///
+/// This mirrors `std::fs::canonicalize`, whose `realpath` baseline on macOS
+/// permits one more link than the kernel lookup does; use [`lookup_path`] where
+/// the baseline was a direct path lookup such as `std::fs::metadata`.
+///
 /// # Errors
 ///
 /// Returns the read error when a component cannot be examined, and an error
 /// saying too many links were followed when the path traverses more than
-/// [`MAX_SYMLINK_TRAVERSALS`] of them. A missing path is
+/// [`MAX_CANONICALIZE_TRAVERSALS`] of them. A missing path is
 /// [`io::ErrorKind::NotFound`], as [`std::fs::canonicalize`] reports it.
 pub(in crate::nested_cargo::preparation) fn canonical_path(path: &Path) -> io::Result<PathBuf> {
     let mut traversals = 0;
-    canonical_path_counting(path, &mut traversals)
+    canonical_path_counting(path, &mut traversals, MAX_CANONICALIZE_TRAVERSALS)
+}
+
+/// Resolve `path` as the operating system's own path lookup would.
+///
+/// The bound is the kernel's lookup limit rather than `realpath`'s, so a
+/// caller whose baseline was `std::fs::metadata` or `std::fs::read_to_string`
+/// keeps that baseline's link refusal on every platform. Errors are
+/// [`canonical_path`]'s with this bound.
+pub(in crate::nested_cargo::preparation) fn lookup_path(path: &Path) -> io::Result<PathBuf> {
+    let mut traversals = 0;
+    canonical_path_counting(path, &mut traversals, MAX_SYMLINK_TRAVERSALS)
 }
 
 /// The traversal count of a link already read by the caller: the fresh budget
@@ -66,8 +81,12 @@ pub(in crate::nested_cargo::preparation) fn link_traversed() -> usize { 1 }
 /// counts every link in the whole path against one bound; carrying the running
 /// count lets an absolute link target continue from the links already
 /// followed rather than resetting the bound at each component.
-fn canonical_path_counting(path: &Path, traversals: &mut usize) -> io::Result<PathBuf> {
-    Resolver::new(path, traversals)?.resolve()
+fn canonical_path_counting(
+    path: &Path,
+    traversals: &mut usize,
+    limit: usize,
+) -> io::Result<PathBuf> {
+    Resolver::new(path, traversals, limit)?.resolve()
 }
 
 /// Resolve a link target to its canonical location and report whether the
@@ -78,7 +97,7 @@ pub(in crate::nested_cargo::preparation) fn canonical_path_requiring_directory(
     path: &Path,
     traversals: &mut usize,
 ) -> io::Result<(PathBuf, bool)> {
-    let resolver = Resolver::new(path, traversals)?;
+    let resolver = Resolver::new(path, traversals, MAX_CANONICALIZE_TRAVERSALS)?;
     let (canonical, requires_directory) = resolver.resolve_with_requirement()?;
     Ok((canonical, requires_directory))
 }
@@ -104,12 +123,14 @@ struct Resolver<'a> {
     pending: Vec<OsString>,
     /// How many symbolic links have been traversed so far.
     traversals: &'a mut usize,
+    /// The most links this baseline follows before reporting the loop.
+    limit: usize,
     /// Whether the path or a final link target requires a directory.
     wants_directory: bool,
 }
 
 impl<'a> Resolver<'a> {
-    /// Start resolving `path`.
+    /// Start resolving `path` with a link bound of `limit`.
     ///
     /// # Errors
     ///
@@ -117,7 +138,7 @@ impl<'a> Resolver<'a> {
     /// [`std::path::absolute`] would otherwise turn into the process
     /// directory, and the operating system's error when the volume root
     /// cannot be opened.
-    fn new(path: &Path, traversals: &'a mut usize) -> io::Result<Self> {
+    fn new(path: &Path, traversals: &'a mut usize, limit: usize) -> io::Result<Self> {
         if path.as_os_str().is_empty() {
             return Err(io::Error::from(io::ErrorKind::NotFound));
         }
@@ -146,6 +167,7 @@ impl<'a> Resolver<'a> {
             directory,
             pending,
             traversals,
+            limit,
             wants_directory,
         })
     }
@@ -282,11 +304,11 @@ impl<'a> Resolver<'a> {
     /// # Errors
     ///
     /// Returns the read error when the link cannot be read, the loop error
-    /// past [`MAX_SYMLINK_TRAVERSALS`], and the volume error an absolute
-    /// target without a root reports.
+    /// past this walk's link limit, and the volume error an absolute target
+    /// without a root reports.
     fn follow(&mut self, component: &OsStr) -> io::Result<()> {
         *self.traversals = (*self.traversals).saturating_add(1);
-        if *self.traversals > MAX_SYMLINK_TRAVERSALS {
+        if *self.traversals > self.limit {
             return Err(loop_error());
         }
         // `read_link` refuses an absolute target outright; the contents
@@ -351,40 +373,9 @@ impl<'a> Resolver<'a> {
         self.directory = open_dir(&volume)?;
         self.resolved = volume.clone();
         self.volume = volume;
-        self.pending.extend(reversed_below_root(target));
+        self.pending.extend(windows::reversed_below_root(target));
         Ok(())
     }
-}
-
-/// `path`'s components without its root or prefix, reversed for the stack.
-///
-/// A root-relative target's marker names the volume root the walk has already
-/// anchored on; queueing the marker as a component name would ask the
-/// capability for a component that cannot exist below it.
-#[cfg(windows)]
-fn reversed_below_root(path: &Path) -> Vec<OsString> {
-    use std::path::Component;
-
-    path.components()
-        .rev()
-        .filter(|component| !matches!(component, Component::Prefix(_) | Component::RootDir))
-        .map(|part| part.as_os_str().to_os_string())
-        .collect()
-}
-
-/// The root of the volume holding `directory`, read from its open handle.
-///
-/// Windows root-relative symbolic-link targets (`\data\file`) resolve from the
-/// root of the volume containing the link. The root comes from the directory
-/// handle already held, never from a logical path a replacement could occupy.
-///
-/// # Errors
-///
-/// Returns the operating system's error when the handle's path cannot be
-/// queried or has no volume root.
-#[cfg(windows)]
-pub(in crate::nested_cargo::preparation) fn volume_root(directory: &Dir) -> io::Result<PathBuf> {
-    windows::volume_root(directory)
 }
 
 #[cfg(all(test, unix))]
@@ -393,3 +384,5 @@ mod requirement_tests;
 mod windows;
 #[cfg(all(test, windows))]
 mod windows_tests;
+#[cfg(windows)]
+pub(in crate::nested_cargo::preparation) use windows::volume_root;

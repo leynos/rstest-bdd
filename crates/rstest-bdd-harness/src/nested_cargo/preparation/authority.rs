@@ -34,11 +34,13 @@ use cap_std::{
 };
 
 mod identity;
+mod limits;
 mod resolver;
 
 // Re-exported so callers keep naming the boundary module; the resolver and
 // identity query are children so no file crosses the line budget on its own.
 pub(super) use identity::{DirectoryIdentity, directory_identity};
+pub(super) use limits::{MAX_CANONICALIZE_TRAVERSALS, MAX_SYMLINK_TRAVERSALS};
 #[cfg(windows)]
 pub(super) use resolver::canonical_path_requiring_directory;
 #[cfg(windows)]
@@ -47,26 +49,12 @@ pub(super) use resolver::{
     canonical_path,
     exists_error,
     link_traversed,
+    lookup_path,
     loop_error,
     not_a_directory,
     requires_directory,
     split_volume,
 };
-
-/// The number of symbolic links one path may traverse.
-///
-/// The bound is the operating system's own `ELOOP` limit: a link chain longer
-/// than this is a loop rather than a spelling, as the baseline reports it.
-/// Linux allows 40 links in one path; macOS allows 32 (XNU's `MAXSYMLINKS`).
-/// The macOS value follows the XNU source rather than a run on a macOS host,
-/// and other targets keep 40 as a finite bound.
-#[cfg(target_os = "macos")]
-pub(super) const MAX_SYMLINK_TRAVERSALS: usize = 32;
-/// The number of symbolic links one path may traverse.
-///
-/// See the macOS declaration for why each platform value is this limit.
-#[cfg(not(target_os = "macos"))]
-pub(super) const MAX_SYMLINK_TRAVERSALS: usize = 40;
 
 /// Open `path` as a directory capability.
 ///
@@ -138,10 +126,13 @@ pub(super) use create::create_dir_all;
 ///
 /// # Errors
 ///
-/// As [`canonical_path`] for the resolution, and as [`Dir::metadata`] for the
-/// final lookup. A missing path is [`io::ErrorKind::NotFound`].
+/// As [`lookup_path`] for the resolution, and as [`Dir::metadata`] for the
+/// final lookup. A missing path is [`io::ErrorKind::NotFound`]. The baseline
+/// was `std::fs::metadata` and `Path::is_dir`, which use the kernel's lookup
+/// bound, so the resolution uses [`lookup_path`] rather than
+/// `canonical_path`'s `realpath`-derived bound.
 pub(super) fn metadata(path: &Path) -> io::Result<Metadata> {
-    let target = canonical_path(path)?;
+    let target = lookup_path(path)?;
     match open_parent(&target) {
         Ok((parent, name)) => parent.metadata(&name),
         // A filesystem root has no final component, but it is a directory.
@@ -172,13 +163,14 @@ fn is_root_refusal(target: &Path, error: &io::Error) -> bool {
 ///
 /// # Errors
 ///
-/// As [`canonical_path`] for the resolution, and as [`Dir::read_to_string`]
-/// for the final read. A missing path is [`io::ErrorKind::NotFound`]. A path
-/// that canonicalizes to a filesystem root, such as a configuration link to
-/// `/`, is read through the root's own capability, so the refusal is the
-/// operating system's for reading a directory.
+/// As [`lookup_path`] for the resolution, and as [`Dir::read_to_string`]
+/// for the final read. A missing path is [`io::ErrorKind::NotFound`]. The
+/// baseline was `std::fs::read_to_string`, whose lookup uses the kernel's
+/// link bound. A path that resolves to a filesystem root, such as a
+/// configuration link to `/`, is read through the root's own capability, so
+/// the refusal is the operating system's for reading a directory.
 pub(super) fn read_to_string(path: &Path) -> io::Result<String> {
-    let target = canonical_path(path)?;
+    let target = lookup_path(path)?;
     match open_parent(&target) {
         Ok((parent, name)) => parent.read_to_string(&name),
         Err(error) if is_root_refusal(&target, &error) => open_dir(&target)?.read_to_string("."),

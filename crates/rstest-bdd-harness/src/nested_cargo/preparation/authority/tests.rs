@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::{fs, io, path::Path};
 
 #[cfg(unix)]
-use super::{MAX_SYMLINK_TRAVERSALS, metadata, read_to_string};
+use super::{MAX_CANONICALIZE_TRAVERSALS, metadata, read_to_string};
 use super::{canonical_path, open_dir, open_parent};
 
 /// A plain tree canonicalizes to what the operating system reports.
@@ -121,21 +121,23 @@ fn an_absolute_link_target_outside_the_directory_is_resolved() -> io::Result<()>
     Ok(())
 }
 
-/// A chain within the traversal bound resolves.
+/// A chain of exactly the canonicalize bound resolves.
 #[cfg(unix)]
 #[test]
-fn a_chain_shorter_than_the_bound_resolves() -> io::Result<()> {
+fn a_chain_at_the_canonicalize_bound_resolves() -> io::Result<()> {
     let directory = tempfile::tempdir()?;
     // Resolve the temporary root first: a host whose temporary directory sits
     // below a symbolic link would otherwise count that ancestor against the
     // chain's own traversals, and the control would fail for a reason it does
-    // not test. The alias cases above cover linked ancestors. The operating
-    // system allows exactly `MAX_SYMLINK_TRAVERSALS` links in one path.
+    // not test. The alias cases above cover linked ancestors.
+    // `std::fs::canonicalize` follows `MAX_CANONICALIZE_TRAVERSALS` links in
+    // one path, so that many resolve here; the lookup boundary is pinned in
+    // `resolver::requirement_tests`.
     let root = fs::canonicalize(directory.path())?;
     let target = root.join("target");
     fs::write(&target, b"x")?;
     let mut previous = target.clone();
-    for index in 0..MAX_SYMLINK_TRAVERSALS {
+    for index in 0..MAX_CANONICALIZE_TRAVERSALS {
         let link = root.join(format!("link{index}"));
         std::os::unix::fs::symlink(&previous, &link)?;
         previous = link;

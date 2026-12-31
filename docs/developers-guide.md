@@ -3693,18 +3693,21 @@ searchable but unlistable `0111` directory stays a record directory; on Unix
 every rooted target walks from its volume root through the same handle walk, so
 an absolute target keeps the check. Fresh raw-link resolutions count the link
 the caller already read as the first traversal (`authority::link_traversed`),
-so a stamp link followed by one fewer than `MAX_SYMLINK_TRAVERSALS` further
-links resolves and one followed by that many reports the loop; the bound is the
-operating system's own (40 on Linux, 32 on macOS). Stamp-directory creation
-keeps its caller-owned count. A path that canonicalizes to a filesystem root,
-such as a configuration link to `/`, is read through the root's own capability
-and keeps the operating system's refusal. On a case-insensitive macOS volume
-`canonical_path` returns the supplied component spelling where `realpath` would
-return the stored case; ADR 0043 records this as an accepted limitation
-alongside the execute-only parent limitation. New filesystem work in this
-module follows the same rule rather than opening an ambient path directly. The
-compiler probe in `preparation/toolchain.rs` and its `selection.rs` child, and
-the working-directory check in `preparation/lifecycle/staged.rs`, ask whether a
+so a stamp link followed by one fewer than the platform's link limit further
+links resolves and one followed by that many reports the loop. The limit is the
+baseline's own: `authority::lookup_path` uses the kernel lookup bound (40 on
+Linux, 32 on macOS) for `metadata`, `read_to_string` and the input walk's root
+entry, and `authority::canonical_path` uses `canonicalize`'s `realpath` bound
+(40 on Linux, 33 on macOS). Stamp-directory creation keeps its caller-owned
+count. A path that canonicalizes to a filesystem root, such as a configuration
+link to `/`, is read through the root's own capability and keeps the operating
+system's refusal. On a case-insensitive macOS volume `canonical_path` returns
+the supplied component spelling where `realpath` would return the stored case;
+ADR 0043 records this as an accepted limitation alongside the execute-only
+parent limitation. New filesystem work in this module follows the same rule
+rather than opening an ambient path directly. The compiler probe in
+`preparation/toolchain.rs` and its `selection.rs` child, and the
+working-directory check in `preparation/lifecycle/staged.rs`, ask whether a
 path is a file or a directory through `authority::is_dir` and
 `authority::is_file`; both are discovery of the compiler or the directory the
 child will run in, not access to a prepared tree.

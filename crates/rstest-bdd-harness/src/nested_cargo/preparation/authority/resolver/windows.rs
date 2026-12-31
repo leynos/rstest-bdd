@@ -79,7 +79,7 @@ fn normalized_below(parent: &Dir, name: &OsStr) -> Option<PathBuf> {
 /// Returns the last operating system error when no volume name can be
 /// obtained, and [`io::ErrorKind::InvalidData`] when a returned path has no
 /// volume root.
-pub(super) fn volume_root(directory: &Dir) -> io::Result<PathBuf> {
+pub(in crate::nested_cargo::preparation) fn volume_root(directory: &Dir) -> io::Result<PathBuf> {
     let handle = directory.as_raw_handle();
     let attempts = [
         FILE_NAME_NORMALIZED | VOLUME_NAME_DOS,
@@ -159,4 +159,19 @@ fn final_path(handle: RawHandle, flags: u32) -> io::Result<PathBuf> {
 /// The error a path length that does not fit in `usize` reports.
 fn length_overflow() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "final path length overflow")
+}
+
+/// `path`'s components without its root or prefix, reversed for the stack.
+///
+/// A root-relative target's marker names the volume root the walk has already
+/// anchored on; queueing the marker as a component name would ask the
+/// capability for a component that cannot exist below it.
+pub(super) fn reversed_below_root(path: &Path) -> Vec<OsString> {
+    use std::path::Component;
+
+    path.components()
+        .rev()
+        .filter(|component| !matches!(component, Component::Prefix(_) | Component::RootDir))
+        .map(|part| part.as_os_str().to_os_string())
+        .collect()
 }

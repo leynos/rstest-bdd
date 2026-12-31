@@ -193,20 +193,31 @@ are kept without giving every caller ambient access.
   (`layout::record_link_tests::a_dot_spelled_record_target_requires_search_permission`).
 - Fresh raw-link resolutions share one traversal budget that counts the link
   holding the target: callers read that link through their listing capability
-  before resolving its target, so `authority::link_traversed` starts the budget
-  at one and one fewer than `MAX_SYMLINK_TRAVERSALS` further links resolve
-  while that many report the loop, matching `std::fs::canonicalize` on the
-  link. The bound follows the operating system: 40 links on Linux and 32 on
-  macOS (XNU's `MAXSYMLINKS`; the macOS value is taken from the XNU source, as
-  no macOS host is available here). The caller-owned
-  `link_target::resolve_counting` that stamp-directory creation uses is
-  unchanged, so creation does not double-count. The controls are the
-  calling-level
-  `input_hash::link_tests::a_link_chain_counts_the_stamp_link_itself_against_the_bound`
-  and
-  `authority::resolver::requirement_tests::a_chain_past_the_bound_reports_the_operating_system_loop`,
-  both parameterized by `MAX_SYMLINK_TRAVERSALS` and compared with
-  `std::fs::canonicalize`.
+  before resolving their target, so `authority::link_traversed` starts the
+  budget at one and one fewer than the platform's link limit further links
+  resolve while that many report the loop, matching the baseline on the link.
+  The limit follows the baseline the caller replaced, because the two
+  operating-system baselines differ on macOS (`authority::limits` names both):
+  a direct lookup such as `std::fs::metadata` or `std::fs::read_to_string` goes
+  through the kernel, which follows 40 links on Linux and 32 on macOS (XNU's
+  `MAXSYMLINKS`), and that is `MAX_SYMLINK_TRAVERSALS`; `std::fs::canonicalize`
+  calls `realpath`, whose Apple source checks `symlinks++ > MAXSYMLINKS` and so
+  resolves 33 links on macOS, and that is `MAX_CANONICALIZE_TRAVERSALS` (40 on
+  Linux for both). `authority::lookup_path` uses the first bound for `metadata`,
+  `read_to_string` and the input walk's root entry;
+  `authority::canonical_path` uses the second for its callers, which replaced
+  `std::fs::canonicalize`. The macOS values come from the XNU and Apple
+  `realpath` sources, as no macOS host is available here. The caller-owned
+  `link_target::resolve_counting` that stamp-directory creation uses keeps its
+  behaviour and its count, so creation does not double-count. The controls are
+  `input_hash::link_tests::
+  a_link_chain_counts_the_stamp_link_itself_against_the_bound`
+  (compared with `std::fs::metadata`),
+  `authority::resolver::requirement_tests::
+  a_chain_past_the_bound_reports_the_operating_system_loop`
+  (compared with `std::fs::canonicalize`) and, in the same module,
+  `a_lookup_chain_past_the_bound_reports_the_operating_system_loop` (compared
+  with `std::fs::metadata`), each parameterized by its own bound constant.
 - `authority::read_to_string` handles a path that canonicalizes to a
   filesystem root, such as a Cargo configuration link to `/`: a canonical path
   with no final component is read through the root's own capability, so the
@@ -397,16 +408,19 @@ answer could differ from the baseline:
   absolute `locked/.` on a `0444` directory is excluded as the baseline
   excluded it.
 - A fresh raw-link resolution counts the link the caller already read as the
-  first traversal, so one fewer than `MAX_SYMLINK_TRAVERSALS` further links
-  resolve and that many report the loop as `std::fs::canonicalize` does on the
-  link; stamp-directory creation keeps its caller-owned count. The positive
-  control asserts `input_hash` succeeds as well as the baseline
-  `std::fs::canonicalize`, so the refusal one link later is proved to come from
-  the bound. The bound is 40 on Linux and 32 on macOS, the operating system's
-  `MAXSYMLINKS`; the macOS bound was found by plan assessment
-  (rstest-bdd-946-plan-39) and is taken from the XNU source, so it is
-  unverified on a macOS host and the bound tests compare both sides against the
-  baseline on the running platform.
+  first traversal, so one fewer than the platform's link limit further links
+  resolve and that many report the loop as the baseline does on the link;
+  stamp-directory creation keeps its caller-owned count. The positive control
+  asserts `input_hash` succeeds as well as the baseline, so the refusal one
+  link later is proved to come from the bound. The bounds are per platform and
+  per baseline: the kernel lookup follows 40 links on Linux and 32 on macOS
+  (XNU's `MAXSYMLINKS`) and is used by `authority::lookup_path`, while
+  `std::fs::canonicalize`'s `realpath` baseline resolves 33 on macOS and 40 on
+  Linux and is used by `authority::canonical_path`. The macOS values were found
+  by plan assessment (rstest-bdd-946-plan-39 and -40) and are taken from the
+  XNU and Apple `realpath` sources, so they are unverified on a macOS host;
+  each bound test compares both sides against its own baseline on the running
+  platform.
 - `authority::read_to_string` reads a path that canonicalizes to a filesystem
   root through the root's own capability, keeping the operating system's
   refusal for a configuration link to `/`.

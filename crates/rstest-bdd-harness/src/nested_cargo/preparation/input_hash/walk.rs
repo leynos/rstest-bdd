@@ -6,9 +6,8 @@
 //! symbolic link out of the directory holding it through the shared
 //! [`link_target`](super::super::link_target) resolver: a relative target is
 //! bound to the listing capability, a Windows root-relative target to the
-//! volume root read from that handle, and an absolute target goes through
-//! [`authority::canonical_path`](super::super::authority::canonical_path), whose
-//! documentation states why that expansion is deliberate.
+//! volume root read from that handle, and an absolute target through the
+//! authority boundary on Windows and the same handle walk on Unix.
 
 use std::{
     collections::hash_map::DefaultHasher,
@@ -123,7 +122,9 @@ fn open_entry(path: &Path) -> io::Result<(Dir, OsString)> {
     if path.file_name().is_some() && !authority::requires_directory(path) {
         return authority::open_parent(path);
     }
-    let resolved = authority::canonical_path(path)?;
+    // The baseline looked this path up with `std::fs::symlink_metadata` and
+    // `std::fs::read_dir`, so the resolution keeps the kernel's link bound.
+    let resolved = authority::lookup_path(path)?;
     Ok((authority::open_dir(&resolved)?, OsString::from(".")))
 }
 
@@ -191,8 +192,9 @@ fn hash_entry<H: Hasher>(entry: &Entry<'_>, walk: &mut Walk<'_, H>) -> io::Resul
 /// The link is resolved from the capability that listed it by the shared
 /// [`link_target`](super::super::link_target) resolver — a relative target
 /// from that handle, a Windows root-relative target from the volume root that
-/// handle reports, and an absolute target through [`authority::canonical_path`]
-/// — and its target is then walked as the directory or file Cargo would read.
+/// handle reports, and an absolute target through the authority boundary on
+/// Windows and the handle walk on Unix — and its target is then walked as the
+/// directory or file Cargo would read.
 /// Walking it calls back into [`hash_directory`], which cuts a descent that
 /// re-enters a directory already on the stack: a link can point at an ancestor,
 /// and following that without a bound would never terminate. A dangling link is

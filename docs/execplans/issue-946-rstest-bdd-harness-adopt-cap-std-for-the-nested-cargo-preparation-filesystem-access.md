@@ -813,6 +813,35 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
   macOS host. Locally `cargo test -p rstest-bdd-harness --lib --all-features`
   passed 436 tests.
 
+- [x] 2026-12-31: round 41 (assessment of head `c35b9d8a7`). Both replies
+  corrected the round-40 reading: XNU's path lookup follows
+  `MAX_SYMLINK_TRAVERSALS` links (Linux 40, macOS 32), but Apple's `realpath`,
+  which Rust's `std::fs::canonicalize` calls, checks `symlinks++ > MAXSYMLINKS`
+  and so resolves 33 links on macOS; one fixed bound could not match both
+  baselines. `authority::limits` now names both bounds
+  (`MAX_SYMLINK_TRAVERSALS` 40/32 and `MAX_CANONICALIZE_TRAVERSALS` 40/33).
+  `authority::lookup_path` resolves with the kernel bound for the baselines
+  that looked the path up directly (`authority::metadata`,
+  `authority::read_to_string`, the input walk's `open_entry`), while
+  `authority::canonical_path` keeps the `realpath` bound for its callers that
+  replaced `std::fs::canonicalize` (`profiles`, `input_hash::config`,
+  `link_target/parts`). `Resolver` carries the limit as a field, and the
+  inlined Windows helpers moved to `authority/resolver/windows.rs` to keep
+  `resolver.rs` within the line budget.
+  `authority::resolver::requirement_tests` pins both bounds against their own
+  baselines (`a_chain_past_the_bound_reports_the_operating_system_loop` with
+  `std::fs::canonicalize`,
+  `a_lookup_chain_past_the_bound_reports_the_operating_system_loop` with
+  `std::fs::metadata`); `input_hash::link_tests` compares the stamp chain with
+  `std::fs::metadata`;
+  `authority::tests::a_chain_at_the_canonicalize_bound_resolves` uses the
+  `canonicalize` bound. ADR 0043 and the developers' guide name both bounds and
+  the macOS sources they come from; the macOS values remain unverified on a
+  macOS host. Locally `cargo test -p rstest-bdd-harness --lib --all-features`
+  passed 437 tests and
+  `cargo clippy -p rstest-bdd-harness --all-targets --all-features -- -D warnings`
+  was clean.
+
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries

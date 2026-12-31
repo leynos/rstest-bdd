@@ -14,7 +14,7 @@ use std::{
 };
 
 use super::{
-    super::{MAX_SYMLINK_TRAVERSALS, canonical_path},
+    super::{MAX_CANONICALIZE_TRAVERSALS, MAX_SYMLINK_TRAVERSALS, canonical_path, lookup_path},
     canonical_path_requiring_directory,
 };
 
@@ -35,14 +35,14 @@ fn link_chain(root: &Path, target: &Path, further: usize) -> io::Result<Vec<Path
     Ok(links)
 }
 
-/// A chain of exactly the traversal bound resolves, and one link more is a
-/// loop, as the operating system reports it.
+/// A chain of exactly the `canonicalize` bound resolves, and one link more is
+/// a loop, as `std::fs::canonicalize` reports it.
 ///
-/// The operating system follows at most `MAX_SYMLINK_TRAVERSALS` links in one
-/// path (Linux 40, macOS 32) and reports `ELOOP` at the next one. The
-/// resolver's bound is the same number: a chain of exactly that many links
-/// resolves, and one more link is refused with the operating system's loop
-/// code and message.
+/// `std::fs::canonicalize` follows `MAX_CANONICALIZE_TRAVERSALS` links in one
+/// path (Linux 40, and 33 on macOS where `realpath` permits one more than the
+/// kernel lookup) and reports `ELOOP` at the next one. The resolver's
+/// canonicalizing entry point uses the same bound, so the two agree on both
+/// sides of the boundary.
 #[test]
 fn a_chain_past_the_bound_reports_the_operating_system_loop() -> io::Result<()> {
     let directory = tempfile::tempdir()?;
@@ -51,20 +51,20 @@ fn a_chain_past_the_bound_reports_the_operating_system_loop() -> io::Result<()> 
     fs::create_dir(&within)?;
     let within_target = within.join("target");
     fs::write(&within_target, b"x")?;
-    let within_links = link_chain(&within, &within_target, MAX_SYMLINK_TRAVERSALS)?;
+    let within_links = link_chain(&within, &within_target, MAX_CANONICALIZE_TRAVERSALS)?;
     let within_outer = within_links.last().expect("the chain is not empty");
 
     assert_eq!(
         canonical_path(within_outer)?,
         within_target,
-        "a chain of exactly the traversal bound must resolve to its final target"
+        "a chain of exactly the canonicalize bound must resolve to its final target"
     );
 
     let beyond = root.join("beyond");
     fs::create_dir(&beyond)?;
     let beyond_target = beyond.join("target");
     fs::write(&beyond_target, b"x")?;
-    let beyond_links = link_chain(&beyond, &beyond_target, MAX_SYMLINK_TRAVERSALS + 1)?;
+    let beyond_links = link_chain(&beyond, &beyond_target, MAX_CANONICALIZE_TRAVERSALS + 1)?;
     let beyond_outer = beyond_links.last().expect("the chain is not empty");
     let baseline = fs::canonicalize(beyond_outer)
         .expect_err("the operating system reports one link past the bound as a loop");
@@ -85,6 +85,56 @@ fn a_chain_past_the_bound_reports_the_operating_system_loop() -> io::Result<()> 
         error.to_string(),
         baseline.to_string(),
         "a chain past the bound must carry the baseline's loop message: {error}"
+    );
+    Ok(())
+}
+
+/// A chain of exactly the lookup bound resolves, and one link more is a loop,
+/// as `std::fs::metadata` reports it.
+///
+/// The input hash and the stamp read resolve paths the baseline looked up
+/// directly, so their bound is the kernel lookup's `MAX_SYMLINK_TRAVERSALS`
+/// (Linux 40, macOS 32) rather than `realpath`'s. This pins both sides of that
+/// boundary against `std::fs::metadata`, including the one-link difference on a
+/// platform where the two bounds differ.
+#[test]
+fn a_lookup_chain_past_the_bound_reports_the_operating_system_loop() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let root = fs::canonicalize(directory.path())?;
+    let within = root.join("within");
+    fs::create_dir(&within)?;
+    let within_target = within.join("target");
+    fs::write(&within_target, b"x")?;
+    let within_links = link_chain(&within, &within_target, MAX_SYMLINK_TRAVERSALS)?;
+    let within_outer = within_links.last().expect("the chain is not empty");
+
+    assert_eq!(
+        lookup_path(within_outer)?,
+        within_target,
+        "a chain of exactly the lookup bound must resolve to its final target"
+    );
+    fs::metadata(within_outer).expect("std::fs::metadata resolves the lookup-bound chain");
+
+    let beyond = root.join("beyond");
+    fs::create_dir(&beyond)?;
+    let beyond_target = beyond.join("target");
+    fs::write(&beyond_target, b"x")?;
+    let beyond_links = link_chain(&beyond, &beyond_target, MAX_SYMLINK_TRAVERSALS + 1)?;
+    let beyond_outer = beyond_links.last().expect("the chain is not empty");
+    let baseline = fs::metadata(beyond_outer)
+        .expect_err("std::fs::metadata reports one link past the lookup bound as a loop");
+    let error = lookup_path(beyond_outer)
+        .expect_err("the resolver must refuse one link past the lookup bound as a loop");
+
+    assert_eq!(
+        error.raw_os_error(),
+        baseline.raw_os_error(),
+        "a lookup chain past the bound must keep the operating system's loop code: {error}"
+    );
+    assert_eq!(
+        error.kind(),
+        baseline.kind(),
+        "a lookup chain past the bound must be classified as a loop: {error}"
     );
     Ok(())
 }

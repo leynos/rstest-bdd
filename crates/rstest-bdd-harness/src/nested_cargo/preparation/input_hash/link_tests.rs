@@ -193,14 +193,15 @@ fn a_relative_link_loop_is_reported() -> io::Result<()> {
     Ok(())
 }
 
-/// A stamp link to a chain of further links resolves up to the traversal bound.
+/// A stamp link to a chain of further links resolves up to the lookup bound.
 ///
-/// The operating system counts the stamp link itself as the first link of the
-/// path, so one fewer than `MAX_SYMLINK_TRAVERSALS` further links resolve and
-/// that many report the loop. The control at the resolving length proves the
-/// refusal comes from the bound and not from the fixture, and the baseline
-/// `std::fs::canonicalize` on the stamp link pins the boundary on the running
-/// platform (Linux 40 links, macOS 32).
+/// The baseline read a stamp link with `std::fs::metadata`, which resolves the
+/// whole path in one kernel lookup: `MAX_SYMLINK_TRAVERSALS` links in total
+/// (40 on Linux, 32 on macOS). The stamp link itself is the first of them, so
+/// one fewer further links resolve and that many report the loop. The control
+/// at the resolving length proves the refusal comes from the bound and not
+/// from the fixture, and the `std::fs::metadata` baseline on the stamp link
+/// pins the boundary on the running platform.
 #[test]
 fn a_link_chain_counts_the_stamp_link_itself_against_the_bound() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
@@ -209,8 +210,8 @@ fn a_link_chain_counts_the_stamp_link_itself_against_the_bound() -> io::Result<(
     let (within_target, within_stamp) = stamp_over_chain(&root, "within", further_resolving)?;
 
     assert_eq!(
-        fs::canonicalize(&within_stamp)?,
-        within_target,
+        fs::metadata(&within_stamp)?.is_file(),
+        within_target.is_file(),
         "the operating system resolves a stamp link followed by {further_resolving} further links"
     );
     input_hash(std::slice::from_ref(&within_stamp)).expect(
@@ -219,7 +220,7 @@ fn a_link_chain_counts_the_stamp_link_itself_against_the_bound() -> io::Result<(
 
     let (_, beyond_stamp) = stamp_over_chain(&root, "beyond", MAX_SYMLINK_TRAVERSALS)?;
 
-    let baseline = fs::canonicalize(&beyond_stamp)
+    let baseline = fs::metadata(&beyond_stamp)
         .expect_err("the operating system reports one link past the bound as a loop");
     let error = input_hash(std::slice::from_ref(&beyond_stamp))
         .expect_err("the resolver must count the stamp link itself against the bound");
