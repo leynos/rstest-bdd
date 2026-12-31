@@ -101,9 +101,15 @@ mod tests {
     }
 
     #[test]
-    fn checked_helpers_cover_empty_ranges() {
-        let bounds = Bounds::new(5, 3);
-        assert!(bounds.is_empty(), "reversed range must report empty");
-        assert_eq!(bounds.len(), 0, "reversed range has zero length");
+    fn checked_helpers_cover_empty_and_non_empty_ranges() {
+        let reversed = Bounds::new(5, 3);
+        assert!(reversed.is_empty(), "reversed range must report empty");
+        assert_eq!(reversed.len(), 0, "reversed range has zero length");
+        let empty = Bounds::new(4, 4);
+        assert!(empty.is_empty(), "a zero-width range is empty");
+        assert_eq!(empty.len(), 0, "a zero-width range has zero length");
+        let span = Bounds::new(2, 7);
+        assert!(!span.is_empty(), "a forward range with content is not empty");
+        assert_eq!(span.len(), 5, "a forward range reports its byte length");
     }
 }
