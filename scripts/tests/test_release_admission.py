@@ -102,6 +102,20 @@ def test_admits_a_complete_fresh_report(tmp_path: Path) -> None:
     assert admission.admitted, admission.problems
 
 
+def test_refuses_graph_only_evidence(tmp_path: Path) -> None:
+    """A graph-only rehearsal cannot certify a compiling release."""
+    candidate = _candidate(tmp_path)
+    report = _report_for(candidate)
+    cases = typ.cast("list[dict[str, object]]", report["cases"])
+    verdict = typ.cast("dict[str, object]", cases[0]["verdict"])
+    verdict["stage"] = "graph-only"
+
+    admission = _admit(report, candidate)
+
+    assert not admission.admitted, "graph-only evidence must refuse"
+    assert any("graph-only" in p for p in admission.problems), admission.problems
+
+
 def test_refuses_missing_required_case(tmp_path: Path) -> None:
     """A required case with no recorded result blocks admission."""
     candidate = _candidate(tmp_path)

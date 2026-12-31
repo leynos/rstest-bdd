@@ -127,6 +127,10 @@ def _check_verdict(name: str, case: cabc.Mapping[str, object], floor: str) -> li
             f"{name}: verdict was not produced by resolver 2 with allow "
             f"(mode={verdict.get('mode')!r}, policy={verdict.get('policy')!r})"
         )
+    if stage == "graph-only":
+        problems.append(
+            f"{name}: graph-only evidence cannot certify a compiling release"
+        )
     control = case.get("control")
     if isinstance(control, dict) and not _is_resolver(control, "3", "fallback"):
         problems.append(

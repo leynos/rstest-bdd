@@ -140,7 +140,7 @@ def _run_cli_mode(run: CliRun) -> RunResult:
     if failure is not None:
         return failure
     if run.control or not context.build:
-        return passed(spec, evidence, stage="graph")
+        return passed(spec, evidence, stage="graph-only")
     return _build_cli(
         CliBuild(
             cargo=run.cargo,

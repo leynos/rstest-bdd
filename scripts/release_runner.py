@@ -214,7 +214,7 @@ def run_canary_mode(run: CanaryRun) -> RunResult:
         if failure is not None:
             return failure
     if run.control or not run.context.build:
-        return passed(spec, evidence, stage="graph")
+        return passed(spec, evidence, stage="graph-only")
     return _build(run, graph, evidence)
 
 

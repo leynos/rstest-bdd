@@ -48,6 +48,10 @@ def commit_candidate_repository(
     str
         ``file:`` URL of the committed candidate repository.
     """
+    if destination.exists():
+        import shutil
+
+        shutil.rmtree(destination)
     destination.mkdir(parents=True)
     roots: list[str] = []
     for record in archives.values():

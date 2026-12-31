@@ -20,7 +20,6 @@ import dataclasses as dc
 import json
 import shutil
 import typing as typ
-from itertools import starmap
 
 from release_command import ReleaseGateError
 
@@ -229,7 +228,10 @@ def write_consumer(
         f'resolver = "{mode.resolver}"',
         "",
         "[dependencies]",
-        *starmap(_dependency_line, case.roots),
+        *(
+            _dependency_line(name, requirement, features, default=default)
+            for name, requirement, features, default in case.roots
+        ),
         *(
             substitution.patch_lines()
             if case.source == "candidate"
