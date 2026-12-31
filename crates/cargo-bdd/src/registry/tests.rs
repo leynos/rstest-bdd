@@ -160,7 +160,7 @@ fn new_registry_dumps_read_failed_status_and_absent_lines() {
     assert_eq!(
         failed.status,
         ScenarioOutcome::Failed,
-        "a failed status must be recognised by the reader"
+        "a failed status must be recognized by the reader"
     );
     assert_eq!(failed.line, None);
     let Some(ok_entry) = parsed.scenarios.get(1) else {

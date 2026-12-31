@@ -92,7 +92,7 @@ After this change:
 - **D1 — Compatibility boundary.** `ScenarioStatus` gains `Failed` and is
   `#[non_exhaustive]` (a breaking change for exhaustive matches). The JSON
   schema keeps `passed` and `skipped` labels and adds `failed`; the record line
-  is `Option<u32>` and serialises as `null` when unknown. Old `cargo-bdd`
+  is `Option<u32>` and serializes as `null` when unknown. Old `cargo-bdd`
   binaries cannot read `failed` or `null` lines from new dumps; producers and
   readers must be upgraded together within a workspace, and the migration guide
   documents the upgrade boundary. `cargo-bdd` reads both old and new dumps. The

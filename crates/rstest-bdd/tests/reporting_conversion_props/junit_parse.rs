@@ -8,7 +8,7 @@
 //! optional `<skipped>` and `<failure>` children — and panics on anything else
 //! so a malformed document fails loudly.
 //!
-//! A hand-written parser avoids adding an XML dependency to the workspace for
+//! A handwritten parser avoids adding an XML dependency to the workspace for
 //! a test-only reader. It tokenizes on `<` and `>`; the writer escapes both
 //! inside text and attributes, so neither character can appear in content and
 //! the tokenizer is exact for this writer's output.
