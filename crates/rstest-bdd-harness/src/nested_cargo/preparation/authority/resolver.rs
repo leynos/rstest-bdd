@@ -73,14 +73,14 @@ fn canonical_path_counting(path: &Path, traversals: &mut usize) -> io::Result<Pa
 /// the path, or a final link target in its chain, ended in a trailing
 /// separator (or, on Unix, a final `.`), so a caller that resolves the
 /// directory to a name below its parent must keep requiring a directory when
-/// it opens that name.
+/// it opens that name. The flag is read after the whole chain has been walked,
+/// because following a final link can set it.
 pub(in crate::nested_cargo::preparation) fn canonical_path_requiring_directory(
     path: &Path,
     traversals: &mut usize,
 ) -> io::Result<(PathBuf, bool)> {
     let resolver = Resolver::new(path, traversals)?;
-    let requires_directory = resolver.wants_directory;
-    let canonical = resolver.resolve()?;
+    let (canonical, requires_directory) = resolver.resolve_with_requirement()?;
     Ok((canonical, requires_directory))
 }
 
@@ -156,7 +156,24 @@ impl<'a> Resolver<'a> {
     /// # Errors
     ///
     /// As [`canonical_path`].
-    fn resolve(mut self) -> io::Result<PathBuf> {
+    fn resolve(self) -> io::Result<PathBuf> {
+        let (canonical, _) = self.resolve_with_requirement()?;
+        Ok(canonical)
+    }
+
+    /// Resolve every remaining component, reporting the directory requirement
+    /// the whole walk established.
+    ///
+    /// The requirement is the one every visited spelling asked for: the
+    /// original path and every final link target followed, so a link whose
+    /// target ends in a separator is reported after its chain is walked. The
+    /// walk sets the flag, and this returns it once every component has been
+    /// visited.
+    ///
+    /// # Errors
+    ///
+    /// As [`canonical_path`].
+    fn resolve_with_requirement(mut self) -> io::Result<(PathBuf, bool)> {
         while let Some(component) = self.pending.pop() {
             self.step(&component)?;
         }
@@ -181,11 +198,11 @@ impl<'a> Resolver<'a> {
                 Ok((parent, _)) => windows::normalized_spelling(&parent, &self.resolved),
                 Err(_) => windows::normalized_spelling(&self.directory, &self.resolved),
             };
-            Ok(spelling)
+            Ok((spelling, self.wants_directory))
         }
         #[cfg(not(windows))]
         {
-            Ok(self.resolved)
+            Ok((self.resolved, self.wants_directory))
         }
     }
 
@@ -371,6 +388,8 @@ pub(in crate::nested_cargo::preparation) fn volume_root(directory: &Dir) -> io::
     windows::volume_root(directory)
 }
 
+#[cfg(all(test, unix))]
+mod requirement_tests;
 #[cfg(windows)]
 mod windows;
 #[cfg(all(test, windows))]
