@@ -4871,6 +4871,52 @@ release and Z3, and `make verus`, which runs the proof root. The pins live in
 `.github/workflows/proofs.yml`; that workflow is not a required check, because
 a path-filtered workflow that does not run reports no status.
 
+### Step-pattern proof tree
+
+`rstest-bdd-patterns` owns the placeholder scan kernel in
+`crates/rstest-bdd-patterns/src/pattern/kernel.rs`. The module is written so
+that the proof build (`cfg(verus_keep_ghost)`) compiles a Verus twin under
+`src/pattern/kernel/verified.rs` and `verified_projection.rs` that carries the
+same executable statements, and the ordinary build compiles the shipped
+definitions. `verus/step_pattern/main.rs` imports the production `kernel.rs`
+with `#[path]`, so the functions verified there are the ones the crate ships.
+
+- `verus/step_pattern/main.rs` is the proof root. `make verus-step-pattern`
+  runs it.
+- `verus/step_pattern/spec.rs` defines the name, whitespace and hint scans:
+  byte classes, progress, and the accepted prefix predicates.
+- `verus/step_pattern/balance_spec.rs` defines brace balance, the balanced-body
+  contract, the full `scan_contract` for `scan_placeholder`, and the
+  `indices_contract` for `placeholder_indices`.
+- `verus/step_pattern/kernel_lemmas.rs` holds the lemmas the scan bodies use.
+- `verus/step_pattern/projection_lemmas.rs` holds the order, multiplicity and
+  completeness lemmas for `placeholder_indices`.
+- `verus/step_pattern/witnesses.rs` instantiates the scan and projection
+  contracts on concrete patterns, including duplicate placeholders.
+- `verus/step_pattern/negative/` holds four committed roots: N0 is a vacuity
+  probe that asserts `false` after using `scan_contract`, N1 drops a duplicate
+  occurrence in the projection, N2 misses the `\}` escape in a hint, and N3
+  reports the hint's closing brace one byte late.
+
+`scripts/check_verus_step_pattern_bridge.py` (run by `make lint`) is the bridge
+check for this tree. It verifies that the proof root imports the production
+kernel, that the kernel's `cfg(verus_keep_ghost)` module declarations and
+re-exports name the verified twins, that the shipped and twin executable
+statements and parameter lists match statement for statement (after removing
+proof attributes and `proof!` blocks), and that `PlaceholderScan` and `HintScan`
+agree between the two configurations. It does not run Verus; use
+`make verus-step-pattern` for that.
+
+The bounded cross-check is a Kani harness at
+`crates/rstest-bdd-patterns/tests/kani/step_pattern.rs`. It exercises
+`scan_name`, `skip_whitespace`, `scan_placeholder` over inputs of at most four
+bytes and `placeholder_indices` over flag slices of at most four entries, with
+explicit `#[kani::unwind]` bounds. It is run manually with
+`kani crates/rstest-bdd-patterns/tests/kani/step_pattern.rs`; it is not a
+required gate. The Verus tree is the unbounded argument; Kani supplies bounded
+exhaustive exploration for the same boundary, order and multiplicity
+properties.
+
 ## Shared policy crate (`rstest-bdd-policy`)
 
 The workspace owns policy type definitions in `rstest-bdd-policy`.[^1] That

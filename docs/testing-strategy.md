@@ -447,6 +447,21 @@ mechanically re-run rather than described. They complement rather than replace
 `cargo-mutants`: the production Rust suite still owes its negative controls to
 a mutation run.
 
+The step-pattern scan kernel in `crates/rstest-bdd-patterns/src/pattern/kernel.rs`
+has its own Verus proof tree under `verus/step_pattern/`, run by
+`make verus-step-pattern` and bridged by
+`scripts/check_verus_step_pattern_bridge.py` (run by `make lint`). Its four
+negative controls under `verus/step_pattern/negative/` follow the same
+committed-root pattern: a vacuity probe, a projection that drops a duplicate
+occurrence, a hint scan that misses an escaped closing brace, and a hint scan
+that reports its closing brace one byte late. `make verus-negative` requires
+each to fail in its named region. The unbounded proof is complemented by
+`proptest` over an independent segment grammar
+(`crates/rstest-bdd-patterns/tests/pattern_props.rs`) and by a bounded Kani
+harness (`crates/rstest-bdd-patterns/tests/kani/step_pattern.rs`) whose exact
+bounds are recorded in the ExecPlan; Kani is a manual harness, not a required
+gate.
+
 ## Negative controls come from `cargo-mutants`, not fault injection
 
 A test that asserts an invariant must be able to fail when the invariant is

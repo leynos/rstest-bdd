@@ -697,34 +697,41 @@ macro has a distinct role in the compile-time orchestration of the BDD tests.
 Macro attribute expansion relies on `rstest-bdd-macros::MacroPattern` to
 compile and cache regular expressions during macro execution. The helper
 delegates to the shared `rstest-bdd-patterns` crate so that compile-time and
-runtime code paths agree on placeholder semantics. The cached `Regex` is
-exposed to the macro via a `OnceLock`, avoiding repeated compilation when the
-same pattern is referenced multiple times within a single expansion.
+runtime code paths agree on placeholder semantics. `MacroPattern` caches the
+shared `CompiledPattern` (ordered placeholder occurrences with hints and spans,
+occurrence count, distinct names, specificity score and the compiled `Regex`)
+via a `OnceLock`, avoiding repeated compilation when the same pattern is
+referenced multiple times within a single expansion. The macro's placeholder
+projection (`utils::pattern::placeholder_names`) reads the ordered and distinct
+views of the same `CompiledPattern` rather than scanning the pattern bytes.
+`CompiledPattern` is the single owner of lexing, brace validation, placeholder
+metadata and regex construction; the macro crate supplies only Rust signature
+conventions, spans and diagnostic rendering.
 
 ```mermaid
 sequenceDiagram
   autonumber
   actor Dev
   participant Macros as rstest-bdd-macros::MacroPattern
-  participant Patterns as rstest-bdd-patterns
+  participant Patterns as rstest-bdd-patterns::CompiledPattern
+  participant Kernel as kernel::scan_placeholder
   participant Regex as regex::Regex
 
   Dev->>Macros: MacroPattern::new("Given {n:i32}")
   Dev->>Macros: MacroPattern::regex(span)
-  Macros->>Patterns: build_regex_from_pattern(text)
-  alt compiled OK
-    Patterns-->>Macros: regex source
-    Macros->>Regex: Regex::new(source)
-    Regex-->>Macros: compiled Regex
-    Macros-->>Dev: &Regex (cached via OnceLock)
-  else compile error
-    Patterns-->>Macros: PatternError
-    Macros->>Dev: proc_macro_error3::abort(span, error)
-  end
+  Macros->>Patterns: compile(text)
+  Patterns->>Kernel: scan_placeholder(bytes, start)
+  Kernel-->>Patterns: PlaceholderScan / hint span
+  Patterns->>Regex: Regex::new(source)
+  Regex-->>Patterns: compiled Regex
+  Patterns-->>Macros: CompiledPattern (occurrences, distinct, specificity, regex)
+  Macros-->>Dev: &Regex (cached via OnceLock)
 ```
 
-Figure: Procedural macros compile patterns through the shared parser and cache
-successful results to avoid redundant work within a single expansion.
+Figure: Procedural macros compile patterns through the shared compiler and
+cache the compiled value to avoid redundant work within a single expansion.
+On failure, `abort_invalid_pattern` reports the shared `PatternError` message
+and byte position at the pattern literal's span.
 
 ### 2.2 The core architectural challenge: Stateless step discovery
 
@@ -922,19 +929,30 @@ sequence of semantic tokens:
 
 - `Token::Literal(String)` — runs of literal text copied verbatim into the
   regex after escaping.
-- `Token::Placeholder { start, name, hint }` — captures placeholder metadata;
-  the `start` index feeds error reporting while the optional `hint` maps to a
-  type-aware sub-pattern.
+- `Token::Placeholder { start, end, name, hint }` — captures placeholder
+  metadata; `start` and the exclusive `end` feed spans and error reporting
+  while the optional `hint` maps to a type-aware sub-pattern.
 - `Token::OpenBrace { index }` / `Token::CloseBrace { index }` — unmatched
   braces preserved in the output so literal braces still require doubling.
 
 Escaped braces (`\{`, `\}`) and doubled braces (`{{`, `}}`) remain purely
-lexical concerns. Nested placeholders are handled by delegating to
-`pattern::placeholder::parse_placeholder`, which understands balanced brace
-pairs within a placeholder body. The compiler module applies
-`build_regex_from_pattern` to iterate over the tokens, escape literal runs,
-replace placeholders with capturing groups, and surface structural mistakes
-such as unbalanced braces.
+lexical concerns. Each placeholder's closing brace is located by
+`pattern::kernel::scan_placeholder`, the pure byte scan that also reports a
+missing closing brace and a hint containing a brace or escaped brace;
+`pattern::placeholder::parse_placeholder` adds the grammar checks (name start,
+whitespace rules, empty hints) and builds the metadata. The compiler module
+iterates over the tokens, escapes literal runs, replaces placeholders with
+capturing groups, and surfaces structural mistakes such as unbalanced braces.
+`CompiledPattern::compile` composes lexing, specificity scoring, the
+`placeholder_indices` occurrence projection and regex construction into one
+validated value, so consumers (specificity, capture order, the language
+server's diagnostics) reuse facts instead of rescanning the pattern.
+
+The scan kernel `pattern::kernel` is the unit a Verus proof tree verifies: the
+proof root `verus/step_pattern/main.rs` imports it with `#[path]`, and the
+`cfg(verus_keep_ghost)` twins in `src/pattern/kernel/verified.rs` carry the
+contracts and loop invariants. `scripts/check_verus_step_pattern_bridge.py`
+checks statement-level agreement between the shipped and twin definitions.
 
 ```mermaid
 sequenceDiagram

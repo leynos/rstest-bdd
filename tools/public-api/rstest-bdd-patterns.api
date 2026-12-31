@@ -8,6 +8,7 @@ pub rstest_bdd_patterns::pattern::lexer::Token::Literal(alloc::string::String)
 pub rstest_bdd_patterns::pattern::lexer::Token::OpenBrace
 pub rstest_bdd_patterns::pattern::lexer::Token::OpenBrace::index: usize
 pub rstest_bdd_patterns::pattern::lexer::Token::Placeholder
+pub rstest_bdd_patterns::pattern::lexer::Token::Placeholder::end: usize
 pub rstest_bdd_patterns::pattern::lexer::Token::Placeholder::hint: core::option::Option<alloc::string::String>
 pub rstest_bdd_patterns::pattern::lexer::Token::Placeholder::name: alloc::string::String
 pub rstest_bdd_patterns::pattern::lexer::Token::Placeholder::start: usize
@@ -49,6 +50,89 @@ pub unsafe fn rstest_bdd_patterns::pattern::lexer::Token::clone_to_uninit(&self,
 impl<T> core::convert::From<T> for rstest_bdd_patterns::pattern::lexer::Token
 pub fn rstest_bdd_patterns::pattern::lexer::Token::from(T) -> T
 pub fn rstest_bdd_patterns::pattern::lexer::lex_pattern(&str) -> core::result::Result<alloc::vec::Vec<rstest_bdd_patterns::pattern::lexer::Token>, rstest_bdd_patterns::PatternError>
+pub struct rstest_bdd_patterns::pattern::CompiledPattern
+impl rstest_bdd_patterns::CompiledPattern
+pub fn rstest_bdd_patterns::CompiledPattern::compile(&str) -> core::result::Result<Self, rstest_bdd_patterns::PatternError>
+pub fn rstest_bdd_patterns::CompiledPattern::distinct_names(&self) -> impl core::iter::traits::iterator::Iterator<Item = &str>
+pub fn rstest_bdd_patterns::CompiledPattern::occurrence_count(&self) -> usize
+pub fn rstest_bdd_patterns::CompiledPattern::occurrences(&self) -> &[rstest_bdd_patterns::PlaceholderOccurrence]
+pub fn rstest_bdd_patterns::CompiledPattern::regex(&self) -> &regex::regex::string::Regex
+pub fn rstest_bdd_patterns::CompiledPattern::specificity(&self) -> rstest_bdd_patterns::SpecificityScore
+impl core::clone::Clone for rstest_bdd_patterns::CompiledPattern
+pub fn rstest_bdd_patterns::CompiledPattern::clone(&self) -> rstest_bdd_patterns::CompiledPattern
+impl core::fmt::Debug for rstest_bdd_patterns::CompiledPattern
+pub fn rstest_bdd_patterns::CompiledPattern::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for rstest_bdd_patterns::CompiledPattern
+impl core::marker::Send for rstest_bdd_patterns::CompiledPattern
+impl core::marker::Sync for rstest_bdd_patterns::CompiledPattern
+impl core::marker::Unpin for rstest_bdd_patterns::CompiledPattern
+impl core::marker::UnsafeUnpin for rstest_bdd_patterns::CompiledPattern
+impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_patterns::CompiledPattern
+impl core::panic::unwind_safe::UnwindSafe for rstest_bdd_patterns::CompiledPattern
+impl<T, U> core::convert::Into<U> for rstest_bdd_patterns::CompiledPattern where U: core::convert::From<T>
+pub fn rstest_bdd_patterns::CompiledPattern::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_patterns::CompiledPattern where U: core::convert::Into<T>
+pub type rstest_bdd_patterns::CompiledPattern::Error = core::convert::Infallible
+pub fn rstest_bdd_patterns::CompiledPattern::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_patterns::CompiledPattern where U: core::convert::TryFrom<T>
+pub type rstest_bdd_patterns::CompiledPattern::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_patterns::CompiledPattern::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd_patterns::CompiledPattern where T: core::clone::Clone
+pub type rstest_bdd_patterns::CompiledPattern::Owned = T
+pub fn rstest_bdd_patterns::CompiledPattern::clone_into(&self, &mut T)
+pub fn rstest_bdd_patterns::CompiledPattern::to_owned(&self) -> T
+impl<T> core::any::Any for rstest_bdd_patterns::CompiledPattern where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_patterns::CompiledPattern::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_patterns::CompiledPattern where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::CompiledPattern::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_patterns::CompiledPattern where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::CompiledPattern::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd_patterns::CompiledPattern where T: core::clone::Clone
+pub unsafe fn rstest_bdd_patterns::CompiledPattern::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd_patterns::CompiledPattern
+pub fn rstest_bdd_patterns::CompiledPattern::from(T) -> T
+pub struct rstest_bdd_patterns::pattern::PlaceholderOccurrence
+pub rstest_bdd_patterns::pattern::PlaceholderOccurrence::end: usize
+pub rstest_bdd_patterns::pattern::PlaceholderOccurrence::hint: core::option::Option<alloc::string::String>
+pub rstest_bdd_patterns::pattern::PlaceholderOccurrence::name: alloc::string::String
+pub rstest_bdd_patterns::pattern::PlaceholderOccurrence::start: usize
+impl core::clone::Clone for rstest_bdd_patterns::PlaceholderOccurrence
+pub fn rstest_bdd_patterns::PlaceholderOccurrence::clone(&self) -> rstest_bdd_patterns::PlaceholderOccurrence
+impl core::cmp::Eq for rstest_bdd_patterns::PlaceholderOccurrence
+impl core::cmp::PartialEq for rstest_bdd_patterns::PlaceholderOccurrence
+pub fn rstest_bdd_patterns::PlaceholderOccurrence::eq(&self, &rstest_bdd_patterns::PlaceholderOccurrence) -> bool
+impl core::fmt::Debug for rstest_bdd_patterns::PlaceholderOccurrence
+pub fn rstest_bdd_patterns::PlaceholderOccurrence::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for rstest_bdd_patterns::PlaceholderOccurrence
+impl core::marker::Freeze for rstest_bdd_patterns::PlaceholderOccurrence
+impl core::marker::Send for rstest_bdd_patterns::PlaceholderOccurrence
+impl core::marker::Sync for rstest_bdd_patterns::PlaceholderOccurrence
+impl core::marker::Unpin for rstest_bdd_patterns::PlaceholderOccurrence
+impl core::marker::UnsafeUnpin for rstest_bdd_patterns::PlaceholderOccurrence
+impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_patterns::PlaceholderOccurrence
+impl core::panic::unwind_safe::UnwindSafe for rstest_bdd_patterns::PlaceholderOccurrence
+impl<T, U> core::convert::Into<U> for rstest_bdd_patterns::PlaceholderOccurrence where U: core::convert::From<T>
+pub fn rstest_bdd_patterns::PlaceholderOccurrence::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_patterns::PlaceholderOccurrence where U: core::convert::Into<T>
+pub type rstest_bdd_patterns::PlaceholderOccurrence::Error = core::convert::Infallible
+pub fn rstest_bdd_patterns::PlaceholderOccurrence::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_patterns::PlaceholderOccurrence where U: core::convert::TryFrom<T>
+pub type rstest_bdd_patterns::PlaceholderOccurrence::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_patterns::PlaceholderOccurrence::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd_patterns::PlaceholderOccurrence where T: core::clone::Clone
+pub type rstest_bdd_patterns::PlaceholderOccurrence::Owned = T
+pub fn rstest_bdd_patterns::PlaceholderOccurrence::clone_into(&self, &mut T)
+pub fn rstest_bdd_patterns::PlaceholderOccurrence::to_owned(&self) -> T
+impl<T> core::any::Any for rstest_bdd_patterns::PlaceholderOccurrence where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_patterns::PlaceholderOccurrence::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_patterns::PlaceholderOccurrence where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::PlaceholderOccurrence::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_patterns::PlaceholderOccurrence where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::PlaceholderOccurrence::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd_patterns::PlaceholderOccurrence where T: core::clone::Clone
+pub unsafe fn rstest_bdd_patterns::PlaceholderOccurrence::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd_patterns::PlaceholderOccurrence
+pub fn rstest_bdd_patterns::PlaceholderOccurrence::from(T) -> T
 pub fn rstest_bdd_patterns::pattern::build_regex_from_pattern(&str) -> core::result::Result<alloc::string::String, rstest_bdd_patterns::PatternError>
 pub enum rstest_bdd_patterns::PatternError
 pub rstest_bdd_patterns::PatternError::Placeholder(rstest_bdd_patterns::PlaceholderErrorInfo)
@@ -145,6 +229,47 @@ impl<T> core::clone::CloneToUninit for rstest_bdd_patterns::StepKeyword where T:
 pub unsafe fn rstest_bdd_patterns::StepKeyword::clone_to_uninit(&self, *mut u8)
 impl<T> core::convert::From<T> for rstest_bdd_patterns::StepKeyword
 pub fn rstest_bdd_patterns::StepKeyword::from(T) -> T
+pub struct rstest_bdd_patterns::CompiledPattern
+impl rstest_bdd_patterns::CompiledPattern
+pub fn rstest_bdd_patterns::CompiledPattern::compile(&str) -> core::result::Result<Self, rstest_bdd_patterns::PatternError>
+pub fn rstest_bdd_patterns::CompiledPattern::distinct_names(&self) -> impl core::iter::traits::iterator::Iterator<Item = &str>
+pub fn rstest_bdd_patterns::CompiledPattern::occurrence_count(&self) -> usize
+pub fn rstest_bdd_patterns::CompiledPattern::occurrences(&self) -> &[rstest_bdd_patterns::PlaceholderOccurrence]
+pub fn rstest_bdd_patterns::CompiledPattern::regex(&self) -> &regex::regex::string::Regex
+pub fn rstest_bdd_patterns::CompiledPattern::specificity(&self) -> rstest_bdd_patterns::SpecificityScore
+impl core::clone::Clone for rstest_bdd_patterns::CompiledPattern
+pub fn rstest_bdd_patterns::CompiledPattern::clone(&self) -> rstest_bdd_patterns::CompiledPattern
+impl core::fmt::Debug for rstest_bdd_patterns::CompiledPattern
+pub fn rstest_bdd_patterns::CompiledPattern::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for rstest_bdd_patterns::CompiledPattern
+impl core::marker::Send for rstest_bdd_patterns::CompiledPattern
+impl core::marker::Sync for rstest_bdd_patterns::CompiledPattern
+impl core::marker::Unpin for rstest_bdd_patterns::CompiledPattern
+impl core::marker::UnsafeUnpin for rstest_bdd_patterns::CompiledPattern
+impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_patterns::CompiledPattern
+impl core::panic::unwind_safe::UnwindSafe for rstest_bdd_patterns::CompiledPattern
+impl<T, U> core::convert::Into<U> for rstest_bdd_patterns::CompiledPattern where U: core::convert::From<T>
+pub fn rstest_bdd_patterns::CompiledPattern::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_patterns::CompiledPattern where U: core::convert::Into<T>
+pub type rstest_bdd_patterns::CompiledPattern::Error = core::convert::Infallible
+pub fn rstest_bdd_patterns::CompiledPattern::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_patterns::CompiledPattern where U: core::convert::TryFrom<T>
+pub type rstest_bdd_patterns::CompiledPattern::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_patterns::CompiledPattern::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd_patterns::CompiledPattern where T: core::clone::Clone
+pub type rstest_bdd_patterns::CompiledPattern::Owned = T
+pub fn rstest_bdd_patterns::CompiledPattern::clone_into(&self, &mut T)
+pub fn rstest_bdd_patterns::CompiledPattern::to_owned(&self) -> T
+impl<T> core::any::Any for rstest_bdd_patterns::CompiledPattern where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_patterns::CompiledPattern::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_patterns::CompiledPattern where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::CompiledPattern::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_patterns::CompiledPattern where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::CompiledPattern::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd_patterns::CompiledPattern where T: core::clone::Clone
+pub unsafe fn rstest_bdd_patterns::CompiledPattern::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd_patterns::CompiledPattern
+pub fn rstest_bdd_patterns::CompiledPattern::from(T) -> T
 pub struct rstest_bdd_patterns::OutlinePlaceholder
 pub rstest_bdd_patterns::OutlinePlaceholder::header_index: usize
 pub rstest_bdd_patterns::OutlinePlaceholder::range: core::ops::range::Range<usize>
@@ -232,6 +357,48 @@ impl<T> core::clone::CloneToUninit for rstest_bdd_patterns::PlaceholderErrorInfo
 pub unsafe fn rstest_bdd_patterns::PlaceholderErrorInfo::clone_to_uninit(&self, *mut u8)
 impl<T> core::convert::From<T> for rstest_bdd_patterns::PlaceholderErrorInfo
 pub fn rstest_bdd_patterns::PlaceholderErrorInfo::from(T) -> T
+pub struct rstest_bdd_patterns::PlaceholderOccurrence
+pub rstest_bdd_patterns::PlaceholderOccurrence::end: usize
+pub rstest_bdd_patterns::PlaceholderOccurrence::hint: core::option::Option<alloc::string::String>
+pub rstest_bdd_patterns::PlaceholderOccurrence::name: alloc::string::String
+pub rstest_bdd_patterns::PlaceholderOccurrence::start: usize
+impl core::clone::Clone for rstest_bdd_patterns::PlaceholderOccurrence
+pub fn rstest_bdd_patterns::PlaceholderOccurrence::clone(&self) -> rstest_bdd_patterns::PlaceholderOccurrence
+impl core::cmp::Eq for rstest_bdd_patterns::PlaceholderOccurrence
+impl core::cmp::PartialEq for rstest_bdd_patterns::PlaceholderOccurrence
+pub fn rstest_bdd_patterns::PlaceholderOccurrence::eq(&self, &rstest_bdd_patterns::PlaceholderOccurrence) -> bool
+impl core::fmt::Debug for rstest_bdd_patterns::PlaceholderOccurrence
+pub fn rstest_bdd_patterns::PlaceholderOccurrence::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for rstest_bdd_patterns::PlaceholderOccurrence
+impl core::marker::Freeze for rstest_bdd_patterns::PlaceholderOccurrence
+impl core::marker::Send for rstest_bdd_patterns::PlaceholderOccurrence
+impl core::marker::Sync for rstest_bdd_patterns::PlaceholderOccurrence
+impl core::marker::Unpin for rstest_bdd_patterns::PlaceholderOccurrence
+impl core::marker::UnsafeUnpin for rstest_bdd_patterns::PlaceholderOccurrence
+impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_patterns::PlaceholderOccurrence
+impl core::panic::unwind_safe::UnwindSafe for rstest_bdd_patterns::PlaceholderOccurrence
+impl<T, U> core::convert::Into<U> for rstest_bdd_patterns::PlaceholderOccurrence where U: core::convert::From<T>
+pub fn rstest_bdd_patterns::PlaceholderOccurrence::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_patterns::PlaceholderOccurrence where U: core::convert::Into<T>
+pub type rstest_bdd_patterns::PlaceholderOccurrence::Error = core::convert::Infallible
+pub fn rstest_bdd_patterns::PlaceholderOccurrence::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_patterns::PlaceholderOccurrence where U: core::convert::TryFrom<T>
+pub type rstest_bdd_patterns::PlaceholderOccurrence::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_patterns::PlaceholderOccurrence::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd_patterns::PlaceholderOccurrence where T: core::clone::Clone
+pub type rstest_bdd_patterns::PlaceholderOccurrence::Owned = T
+pub fn rstest_bdd_patterns::PlaceholderOccurrence::clone_into(&self, &mut T)
+pub fn rstest_bdd_patterns::PlaceholderOccurrence::to_owned(&self) -> T
+impl<T> core::any::Any for rstest_bdd_patterns::PlaceholderOccurrence where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_patterns::PlaceholderOccurrence::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_patterns::PlaceholderOccurrence where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::PlaceholderOccurrence::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_patterns::PlaceholderOccurrence where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::PlaceholderOccurrence::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd_patterns::PlaceholderOccurrence where T: core::clone::Clone
+pub unsafe fn rstest_bdd_patterns::PlaceholderOccurrence::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd_patterns::PlaceholderOccurrence
+pub fn rstest_bdd_patterns::PlaceholderOccurrence::from(T) -> T
 pub struct rstest_bdd_patterns::SpecificityScore
 pub rstest_bdd_patterns::SpecificityScore::literal_chars: usize
 pub rstest_bdd_patterns::SpecificityScore::placeholder_count: usize

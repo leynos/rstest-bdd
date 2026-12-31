@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- `rstest-bdd-patterns` now owns a single validated `CompiledPattern` value for
+  a step pattern: ordered `PlaceholderOccurrence` values with hints and byte
+  spans, the occurrence count, the distinct placeholder names in first-seen
+  order, the specificity score and the compiled regular expression. The macro
+  crate, the runtime `StepPattern` cache and the language server read this
+  projection instead of rescanning or recompiling the pattern. The placeholder
+  scan kernel in `pattern::kernel` is verified by a Verus proof tree
+  (`verus/step_pattern/`), and `Token::Placeholder` now carries an exclusive
+  `end` offset. The recorded `rstest-bdd-patterns` surface under
+  `tools/public-api/rstest-bdd-patterns.api` was refreshed with the new items.
+
 - Generated scenario tests now append a localized source block to deferred
   non-skip step-failure panics. After the existing `ExecutionError` prefix, the
   panic names the failing step's `at <feature path>:<line>`, the owning `rule:`

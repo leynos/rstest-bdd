@@ -23,6 +23,7 @@ pub(super) fn run_passing_macro_tests(t: &trybuild::TestCases) {
         MacroFixtureCase::from("step_macros_unicode.rs"),
         MacroFixtureCase::from("docstring_media_type.rs"),
         MacroFixtureCase::from("step_named_arguments.rs"),
+        MacroFixtureCase::from("step_pattern_shared_compiler.rs"),
         MacroFixtureCase::from("scenario_single_match.rs"),
         MacroFixtureCase::from("scenario_punctuated_tags.rs"),
         MacroFixtureCase::from("scenario_outline_datatable.rs"),
