@@ -149,7 +149,15 @@ impl Run {
     /// would still pass when run alone and disagree only about which invocation
     /// was which.
     pub(crate) fn of(kind: super::Kind) -> (Vec<Step>, Self) {
-        let steps = crate::plan(&[super::Kind::Pass, kind, super::Kind::Pass]);
+        let steps: Vec<super::Step> = [super::Kind::Pass, kind, super::Kind::Pass]
+            .into_iter()
+            .enumerate()
+            .map(|(index, kind)| super::Step {
+                kind,
+                keyword: kind.keyword(),
+                line: u32::try_from(index + 1).unwrap_or(u32::MAX - 1),
+            })
+            .collect();
         let run = run_case(&steps, Arrangement::OneProbe);
         (steps, run)
     }
