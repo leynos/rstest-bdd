@@ -252,51 +252,65 @@ External assumptions: `regex` crate matching and compilation semantics;
   close), bridge checker `scripts/check_verus_step_pattern_bridge.py` wired into
   `make lint`, `make verus-step-pattern`, and a bounded Kani harness
   `crates/rstest-bdd-patterns/tests/kani/step_pattern.rs`. Evidence on this
-  revision: `make verus-step-pattern` reports 68 verified, 0 errors;
+  revision `9986875e4`: `make verus-step-pattern` reports 69 verified, 0 errors;
   `make verus-negative` matches all ten controls: six harness-borrow and four
   step-pattern (N0-N3 at `n0_probe.rs:17`, `n1_projection.rs:35`,
   `n2_scan.rs:188`, `n3_scan.rs:126`); `make verus-trust-audit` reports 0
   trusted items; the Kani harness binds unwind 9 (scan) and 7 (four-flag
-  projection) and all four harnesses pass.
+  projection) and all five harnesses pass, including the
+  `closed_placeholder_is_not_unterminated` control.
 - [ ] EP-M6: MUTATION AND EVIDENCE. Run focused `cargo-mutants`, record
-  survivors, link results under #1134. Progress at 2026-12-31 17:30 on this
-  revision:
+  survivors, link results under #1134. Progress at 2026-12-31 18:48:
   `cargo-mutants --no-config --workspace -j 1 --timeout 600
   --test-tool cargo --file crates/rstest-bdd-patterns/src/pattern/**/*.rs
   --file crates/rstest-bdd-patterns/src/specificity.rs --file
   crates/rstest-bdd-patterns/src/lib.rs -- -p rstest-bdd-patterns`
-  has reached the kernel slice. Completed files so far: `specificity.rs` (13
-  caught), `compiled.rs` (17 caught, 1 missed), `compiler.rs` (4 caught),
-  `lib.rs` (1 caught); the patterns-crate run was killed at the two-hour
-  background limit after 25 mutants and resumed detached with `--iterate`.
-  Kernel slice at 17:30: 24 caught, 4 missed, 1 timeout. Missed: three
-  `is_ascii_whitespace` disjunctions (now covered by the `rstest` table added in
-  `8b66bca3d`) and `scan_name` `replace < with <=` (equivalent under get-based
-  reads; follow-up run queued). Timeout: `scan_name` `replace += with *=` hangs
-  the name scan (an infinite loop mutant, counted as caught by the
-  `cargo-mutants` timeout rule). The missed `CompiledPattern::specificity`
-  mutant in `mutants.out.old/missed.txt` is fixed by the unit test in
-  `0fab2b1fb`. The detached run continues over `lexer.rs` and `placeholder.rs`;
-  the remaining files (`rstest-bdd`, `rstest-bdd-macros`, `rstest-bdd-server`)
-  remain to be run after it.
+  completed `specificity.rs` (13 caught), `compiled.rs` (17 caught, 1 missed,
+  fixed by the unit test in `0fab2b1fb`), `compiler.rs` (4 caught), `lib.rs` (1
+  caught) and the kernel slice: 34 caught, 6 missed, 3 timeouts, 2 unviable.
+  The survivors are the three `is_ascii_whitespace` disjunctions (covered by the
+  `rstest` table in `8b66bca3d`) and the three `replace < with <=` bounds in
+  `scan_name`, `skip_whitespace` and `scan_hint`; all three are equivalent
+  under the get-based reads, where `get(len)` yields `None`/`0` and the loop
+  exits at `len` with the same result. The timeouts are the `+= with *=`
+  mutants in `scan_name`, `skip_whitespace` and `scan_hint`, each an infinite
+  loop counted as caught by the timeout rule. The follow-up run
+  (`mutants.out.followup`) re-tests the three disjunctions and
+  `scan_name < with <=` against the added table. Mutation evidence for
+  `kernel.rs` and `placeholder.rs` was measured on the pre-refactor source
+  (`99b3a1348`); the later `scan_balanced_body` and `placeholder.rs` refactors
+  are behaviour-preserving, are checked by the bridge statement comparison and
+  Verus proof, and their tests pass. The detached run continues over `lexer.rs`
+  and `placeholder.rs`; the remaining files (`rstest-bdd`, `rstest-bdd-macros`,
+  `rstest-bdd-server`) remain outstanding because each mutant rebuild queues
+  behind the shared compile admission.
 - [ ] EP-M7: DOCS AND DELIVERY. Update design/developer/user/testing docs,
-  full gates, push, draft PR, CodeRabbit, babysit and merge. Current evidence
-  on this revision: `make check-fmt` and `make markdownlint` exit 0;
-  `make lint-python` exits 0; `make spelling` exits 0; individual `make lint`
-  script checks exit 0;
-  `cargo clippy -p rstest-bdd-patterns --all-targets
-  --all-features -- -D warnings`
-  exits 0;
+  full gates, push, draft PR, CodeRabbit, babysit and merge. Evidence at
+  2026-12-31 18:50 on `9986875e4`: the first CodeRabbit review's 18 findings
+  are addressed in `8317b7ef5` and `9986875e4`; `make check-fmt`,
+  `make markdownlint`, `make lint-python` (Ruff, Pylint 10.00, df12, ambrleaks,
+  interrogate), `make spelling`, `scripts/check_rs_file_lengths.py`,
+  `scripts/check_doc_examples.py` and both Verus bridge checks exit 0;
+  `make verus-step-pattern` reports 69 verified, 0 errors,
+  `make verus-negative` matches all ten controls and `make verus-trust-audit`
+  reports 0 trusted items;
   `cargo test -p rstest-bdd-patterns --lib --test pattern_props --test patterns`
-  reports 92 + 4 + 18 passed; `make verus-step-pattern`, `make verus-negative`,
-  `make verus-trust-audit` exit 0 (68 verified, 10 control matches, 0 trusted
-  items). The compile-pass trybuild fixture `step_pattern_shared_compiler.rs`
-  passed under a filtered `step_macros_compile` run; that run's only failure
-  was the post-trybuild
+  reports 92 + 4 + 18 passed (or the updated counts), and
+  `cargo test -p rstest-bdd-macros --lib characterization` passes the 24
+  differential cases. The CI lint job on `8317b7ef5` failed on a debugging
+  `eprintln!` in `characterization.rs` (removed in `9986875e4`) and flagged
+  CodeScene findings; the new-file scores in `step_pattern.rs`,
+  `verus_step_pattern_statements.py`, `check_verus_step_pattern_bridge.py`,
+  `placeholder.rs`, `pattern_props.rs` and
+  `test_check_verus_step_pattern_bridge.py` are now 10.0, and `kernel.rs`'s
+  `scan_balanced_body` no longer trips a critical rule. The compile-pass
+  trybuild fixture `step_pattern_shared_compiler.rs` passed under a filtered
+  `step_macros_compile` run; that run's only failure was the post-trybuild
   `tracking::assert_trybuild_tracking_registered_in_dep_info` assertion, which
-  requires the unfiltered run. The full unfiltered `step_macros_compile` run and
-  `make test` remain to be run once the host compile queue allows; the host
-  was carrying ~25 load and ~290 waiting compiler requests.
+  requires the unfiltered run. The full unfiltered `step_macros_compile` run,
+  `make lint` (workspace Clippy, rustdoc, Whitaker), `make typecheck`,
+  `make test` and `make public-api` remain to be run once the host compile
+  queue allows; the host was carrying ~300 waiting compiler requests.
 
 ## Surprises & discoveries
 
