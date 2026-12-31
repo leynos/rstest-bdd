@@ -280,9 +280,12 @@ lines are additions minus deletions.
   milestones) and Testing (Property / Proof) (fixed drain examples only). Both
   are addressed: `drain_tests.rs` now has `proptest` properties over arbitrary
   drain-result sequences for `record_drain` and `wait_loop`, and this plan is
-  refreshed (`fcc49bb31`). A further commit replaces the ordering test's
-  generous deadline with a frozen injectable clock, answering the last
-  substantive reply on the ordering-test thread.
+  refreshed (`fcc49bb31`). A further commit (`579a0016d`) replaces the ordering
+  test's generous deadline with a frozen injectable clock. CodeRabbit then
+  confirmed that clock finding resolved, but asked that the drain/poll ordering
+  test assert the call order rather than equal counts; the ordering test and the
+  `wait_loop` property now record the `D`/`P` event sequence and assert `DP`
+  alternation, which rejects a poll-before-drain mutant.
 - [ ] `EP-M5` Pull request merged.
 
 ## Surprises & discoveries

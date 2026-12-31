@@ -11,7 +11,7 @@
 //! `proptest` properties range over arbitrary drain-result sequences.
 
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     io,
     process::ExitStatus,
     sync::{
@@ -179,23 +179,28 @@ fn a_status_error_is_reported_as_failed() {
 #[test]
 fn the_drain_runs_before_every_poll() {
     // The loop must drain before each poll. Count drain calls and poll calls
-    // with `Cell` counters; the child exits on the third poll, so the drain
-    // must also have run three times. A mutant that dropped the drain from the
-    // loop would leave the drain count zero. The clock is frozen, so the
-    // deadline cannot expire between the three polls whatever the scheduling,
-    // and the test carries no wall-clock dependency.
+    // with `Cell` counters, and record the call order with a `RefCell` event
+    // sequence. Equal counts alone would still pass if the loop polled first
+    // and drained before handling the poll result; the alternating sequence
+    // `D, P, D, P, D, P` rejects that mutant. The child exits on the third
+    // poll. The clock is frozen, so the deadline cannot expire between the
+    // three polls whatever the scheduling, and the test carries no wall-clock
+    // dependency.
     let drains = Cell::new(0_u8);
     let polls = Cell::new(0_u8);
+    let events = RefCell::new(Vec::new());
     let mut child = 0_u8;
     let outcome = wait_loop(
         &mut child,
         SHORT,
         Wait {
             drain: |_child: &mut u8| {
+                events.borrow_mut().push(b'D');
                 drains.set(drains.get() + 1);
                 Ok(())
             },
             poll: |_child: &mut u8| {
+                events.borrow_mut().push(b'P');
                 polls.set(polls.get() + 1);
                 Ok((polls.get() >= 3).then(|| exited_status(0)))
             },
@@ -210,6 +215,11 @@ fn the_drain_runs_before_every_poll() {
         "the drain must run before every poll, so the counts are equal"
     );
     assert_eq!(polls.get(), 3, "the child exited on the third poll");
+    assert_eq!(
+        events.into_inner(),
+        b"DPDPDP".to_vec(),
+        "the drain must run before each poll, alternating D and P through the final poll"
+    );
 }
 
 #[test]
@@ -294,12 +304,14 @@ proptest! {
     ) {
         let drains = Cell::new(0_usize);
         let polls = Cell::new(0_usize);
+        let events = RefCell::new(Vec::new());
         let mut child = 0_u8;
         let outcome = wait_loop(
             &mut child,
             SHORT,
             Wait {
                 drain: |_child: &mut u8| {
+                    events.borrow_mut().push(b'D');
                     let index = drains.get();
                     drains.set(index + 1);
                     match results.get(index) {
@@ -308,6 +320,7 @@ proptest! {
                     }
                 },
                 poll: |_child: &mut u8| {
+                    events.borrow_mut().push(b'P');
                     let count = polls.get() + 1;
                     polls.set(count);
                     Ok((count > exit_at).then(|| exited_status(0)))
@@ -321,6 +334,15 @@ proptest! {
             drains.get(),
             polls.get(),
             "the drain must run before every poll"
+        );
+        let mut expected = Vec::new();
+        for _ in 0..=exit_at {
+            expected.extend_from_slice(b"DP");
+        }
+        prop_assert_eq!(
+            events.into_inner(),
+            expected,
+            "each iteration drains before polling, alternating D and P"
         );
     }
 }
