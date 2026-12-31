@@ -102,8 +102,15 @@ fn classify_docstring_binding_result(
         placeholders.iter().map(|name| (*name).to_owned()).collect();
     let mut arg = pat_type(arg_tokens);
     let pat = ident(pat_name);
-    classify_docstring_binding(&mut extracted, &mut arg, &pat, &placeholders)
-        .map_err(|error| error.to_string())
+    let handled = classify_docstring_binding(&mut extracted, &mut arg, &pat, &placeholders)
+        .map_err(|error| error.to_string())?;
+    if !handled {
+        return Ok(None);
+    }
+    match extracted.args.last() {
+        Some(Arg::DocString { binding, .. }) => Ok(Some(binding.clone())),
+        _ => Err("classification pushed no DocString argument".to_owned()),
+    }
 }
 
 #[rstest]
