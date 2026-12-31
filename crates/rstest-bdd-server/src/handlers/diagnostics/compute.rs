@@ -169,7 +169,7 @@ fn has_matching_feature_step(state: &ServerState, step_def: &Arc<CompiledStepDef
             .steps
             .iter()
             .filter(|step| step.step_type == step_def.keyword)
-            .any(|step| step_def.regex.is_match(&step.text))
+            .any(|step| step_def.pattern == step.text || step_def.regex.is_match(&step.text))
     })
 }
 

@@ -177,10 +177,19 @@ fn resolve_matches(
         CandidateResolution::Missing => Ok(None),
         CandidateResolution::Unique(index) => Ok(matches.get(index).copied()),
         CandidateResolution::Tied(indices) => {
-            let candidates = indices
+            let mut candidates: Vec<&'static Step> = indices
                 .into_iter()
                 .filter_map(|index| matches.get(index).copied())
                 .collect();
+            candidates.sort_by_key(|step| {
+                let library = library_for_step(step);
+                (
+                    library.as_str(),
+                    step.pattern.as_str(),
+                    step.file,
+                    step.line,
+                )
+            });
             Err(StepLookupError {
                 keyword,
                 text: text.to_owned(),

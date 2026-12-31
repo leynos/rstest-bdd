@@ -7,11 +7,10 @@ use rstest_bdd_patterns::{CandidateRank, CandidateResolution, MutexExt, resolve_
 use super::{
     CrateDefs,
     REGISTERED,
-    candidate_rank,
     current_crate_id,
     get_step_span,
     handle_validation_result,
-    registration::RegisteredStep,
+    registration::{RegisteredStep, candidate_rank},
     resolve_keywords,
 };
 use crate::{StepKeyword, parsing::feature::ParsedStep};
@@ -56,7 +55,10 @@ fn validate_scoped_step(
     let eligible: Vec<&RegisteredStep> = defs
         .scoped_patterns(keyword, libraries)
         .into_iter()
-        .filter(|definition| definition.pattern.matches(span, step.text.as_str()))
+        .filter(|definition| {
+            definition.pattern.as_str() == step.text.as_str()
+                || definition.pattern.matches(span, step.text.as_str())
+        })
         .collect();
     let ranks: Vec<CandidateRank> = eligible
         .iter()
