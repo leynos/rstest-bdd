@@ -278,10 +278,19 @@ fn fallback_width_uses_the_shared_escape_aware_scanner(
             panic!("a multi-cell header with a one-cell row must fail to load: {row}");
         };
         let message = tokens.to_string();
-        let diagnostic = format!("row 2 has 1 columns, expected {expected}");
+        #[cfg(feature = "compile-time-validation")]
+        {
+            let diagnostic = format!("row 2 has 1 columns, expected {expected}");
+            assert!(
+                message.contains(&diagnostic),
+                "fallback should count the scanner width {expected}: {message}",
+            );
+        }
+        #[cfg(not(feature = "compile-time-validation"))]
         assert!(
-            message.contains(&diagnostic),
-            "fallback should count the scanner width {expected}: {message}",
+            message.contains("failed to parse feature file")
+                && !message.contains("Malformed Examples table"),
+            "without compile-time-validation the parser error survives: {message}",
         );
     }
     Ok(())
