@@ -81,8 +81,9 @@ pub fn run_bounded(cmd: &mut Command) -> io::Result<Output> {
 /// may be incomplete if a pipe did not reach EOF before the collection
 /// deadline or if a descendant kept a write end open. Use
 /// [`run_bounded_capture`] and [`ProcessCapture::stdout`] /
-/// [`StreamCapture::complete_bytes`] when the bytes must be parsed as a whole
-/// stream. Use [`run_bounded_with_timeout_and_output_limit`] when only a bounded
+/// [`super::capture::StreamCapture::complete_bytes`] when the bytes must be
+/// parsed as a whole stream. Use
+/// [`run_bounded_with_timeout_and_output_limit`] when only a bounded
 /// diagnostic report is needed.
 ///
 /// # Errors
