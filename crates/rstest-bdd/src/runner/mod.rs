@@ -172,7 +172,7 @@ pub async fn run_scenario_async<H>(
 /// predicate has already been evaluated and the plan, scope, and resolved
 /// skip policy are in hand, but no step was executed. The result is the same
 /// [`ScenarioOutcome`] shape a driver produces: `Skipped` with a
-/// precondition-origin [`ScenarioSkip`](crate::runner::ScenarioSkip) and every
+/// precondition-origin [`ScenarioSkip`] and every
 /// planned invocation recorded as bypassed. The skip policy is resolved here
 /// exactly as both drivers resolve it, so a forced precondition skip folds to
 /// [`FailureSite::ForcedPreconditionSkip`](crate::runner::FailureSite).
