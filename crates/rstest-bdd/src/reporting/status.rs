@@ -75,8 +75,7 @@ impl FailedScenario {
     ///
     /// # Examples
     /// ```
-    /// use rstest_bdd::reporting::FailedScenario;
-    /// use rstest_bdd::runner::FailureKind;
+    /// use rstest_bdd::{reporting::FailedScenario, runner::FailureKind};
     ///
     /// let failed = FailedScenario::new(FailureKind::Assertion);
     /// assert_eq!(failed.kind(), FailureKind::Assertion);
@@ -98,11 +97,10 @@ impl FailedScenario {
     ///
     /// # Examples
     /// ```
-    /// use rstest_bdd::reporting::FailedScenario;
-    /// use rstest_bdd::runner::FailureKind;
+    /// use rstest_bdd::{reporting::FailedScenario, runner::FailureKind};
     ///
-    /// let failed = FailedScenario::new(FailureKind::Undefined)
-    ///     .with_scenario("spec/cases.toml", Some(4));
+    /// let failed =
+    ///     FailedScenario::new(FailureKind::Undefined).with_scenario("spec/cases.toml", Some(4));
     /// assert_eq!(failed.scenario_path(), Some("spec/cases.toml"));
     /// assert_eq!(failed.scenario_line(), Some(4));
     /// ```
@@ -117,11 +115,10 @@ impl FailedScenario {
     ///
     /// # Examples
     /// ```
-    /// use rstest_bdd::reporting::FailedScenario;
-    /// use rstest_bdd::runner::FailureKind;
+    /// use rstest_bdd::{reporting::FailedScenario, runner::FailureKind};
     ///
-    /// let failed = FailedScenario::new(FailureKind::Assertion)
-    ///     .with_terminal("spec/cases.toml", 9, Some(3));
+    /// let failed =
+    ///     FailedScenario::new(FailureKind::Assertion).with_terminal("spec/cases.toml", 9, Some(3));
     /// assert_eq!(failed.terminal_path(), Some("spec/cases.toml"));
     /// assert_eq!(failed.terminal_line(), Some(9));
     /// assert_eq!(failed.terminal_column(), Some(3));
@@ -221,8 +218,8 @@ impl SkippedScenario {
     /// ```
     /// use rstest_bdd::reporting::SkippedScenario;
     ///
-    /// let skipped = SkippedScenario::new(None, true, false)
-    ///     .with_terminal("spec/cases.toml", 12, Some(4));
+    /// let skipped =
+    ///     SkippedScenario::new(None, true, false).with_terminal("spec/cases.toml", 12, Some(4));
     /// assert_eq!(skipped.terminal_path(), Some("spec/cases.toml"));
     /// assert_eq!(skipped.terminal_line(), Some(12));
     /// assert_eq!(skipped.terminal_column(), Some(4));
@@ -258,8 +255,8 @@ impl SkippedScenario {
     /// ```
     /// use rstest_bdd::reporting::SkippedScenario;
     ///
-    /// let skipped = SkippedScenario::new(None, true, false)
-    ///     .with_terminal("spec/cases.toml", 12, Some(4));
+    /// let skipped =
+    ///     SkippedScenario::new(None, true, false).with_terminal("spec/cases.toml", 12, Some(4));
     /// assert_eq!(skipped.terminal_column(), Some(4));
     /// ```
     #[must_use]
@@ -356,7 +353,7 @@ impl SkippedScenario {
 
 /// Lowercase wire label for a runner failure classification.
 ///
-/// The JSON report, the JUnit report, and the registry dump all spell a
+/// The JSON report, the `JUnit` report, and the registry dump all spell a
 /// failure kind the same way, so the single mapping lives here rather than
 /// being copied into each writer.
 #[must_use]

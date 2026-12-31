@@ -134,6 +134,26 @@ After this change:
   generated code owns publication timing and harness presentation; JSON, JUnit
   and registry dump own serialization only. `reporting::junit::counts(record)`
   is the single count mapping.
+- **D7 — Skip permission recorded is the plan's, not the ambient one.** The
+  runner's `SkipPolicy` resolves an *effective* permission
+  (`plan_allows_skipping || !fail_on_skipped`) that its drivers and outcome
+  tests rely on (D10 of 13.1.1). The report cannot copy that effective value:
+  it would make a record's `allow_skipped` change with the process
+  `fail_on_skipped` setting rather than with the scenario's `@allow_skipped`
+  decision, and the `skip_policy_matrix` and untagged-skip integration tests
+  require the report to match the tag. Conversion therefore records
+  `plan.allow_skipped()` and `skip.forced_failure()`, rejecting pairs the
+  runner could not produce: a forced skip permitted by either side, or an
+  outcome that denies a permission the plan granted. The plan remains
+  authoritative for permission; the outcome for the forced-failure consequence
+  and the terminal coordinates.
+- **D8 — Precondition bypass diagnostics live at the bridge.** The generated
+  skip handler recorded bypassed steps for both step skips and precondition
+  skips before the conversion moved publication into the runtime. The
+  precondition path now records them in the runtime's
+  `context::precondition_bypassed` helper, called by `finish_precondition`,
+  so the generated code no longer duplicates the diagnostics shape and a
+  hand-built plan passed to the bridge is covered.
 
 ## Plan of work
 
@@ -197,7 +217,7 @@ canonical fold used by the skip and failure handlers.
       `verus/reporting/main.rs` sequence totals.
 - [ ] `cargo-mutants` over the changed runner/conversion/reporting files with
       survivor dispositions.
-- [ ] Docs: design §2.6.5 reporting, ADR-0042, developers' guide, users' guide,
+- [ ] Docs: design §2.6.5 reporting, ADR-0043, developers' guide, users' guide,
       v0.8.0 migration guide, crate changelog, `make update-public-api`.
 - [ ] Post evidence to #1134; `make check-fmt`, `make lint`, `make test`,
       `make markdownlint`, `make nixie`.
@@ -236,6 +256,18 @@ canonical fold used by the skip and failure handlers.
 
 - 2026-12-31: baseline recorded in `/tmp/rsbdd-base` (`cargo test -p rstest-bdd
   --all-features --lib`: 238 passed). M1 code in progress.
+- 2026-12-31: M1/M2 landed in commits `7a781adce`, `5817cbcb3`, `d7ea825aa`,
+  `a6d385106`. Runner unit tests and macro unit tests pass; the skip
+  integration targets (`skip`, `skip_policy_matrix`, `skip_parity`,
+  `skip_without_unwinding`, `skip_without_unwinding_untagged`,
+  `skip_precondition_props`) pass after D7 moved the recorded permission to the
+  plan and D8 restored the precondition bypass record.
+- 2026-12-31: new conversion child tests (`reporting::conversion::tests::policy`
+  and `::failure`), reporter integration tests
+  (`tests/reporting_reporter.rs`), and source-neutral conversion integration
+  tests (`tests/conversion_integration.rs`) added; the conversion's forced-skip
+  failure arm gained the permissive-plan rejection that the new test exposed.
+  Library unit tests: 254 passed.
 
 ## Decision log
 

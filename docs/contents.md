@@ -215,6 +215,10 @@
   preparation][adr-0043] records the `cap_std::fs::Dir` boundary, handle-bound
   relative link targets and cycle identity, and the macOS execute-only-parent
   limitation.
+- [ADR 0044: one runner-to-report conversion and a failure status][adr-0044]
+  records the validated one-way projection, the non-exhaustive `Failed`
+  status, the compatibility boundary, and the plan-authoritative skip
+  permission.
 
 ## Execution plans
 
@@ -258,6 +262,7 @@
 [adr-0041]: adrs/adr-0041-typed-harness-context-extractors.md
 [adr-0042]: adrs/adr-0042-scope-documentation-examples-to-public-api.md
 [adr-0043]: adrs/adr-0043-capability-scoped-preparation-filesystem-access.md
+[adr-0044]: adrs/adr-0044-runner-to-report-conversion.md
 [complexity-guide]: complexity-antipatterns-and-refactoring-strategies.md
 [doc-standard]: developers-guide.md#canonical-documentation-standard-for-public-api
 [cucumber-async]: cucumber-rs-migration-and-async-patterns.md

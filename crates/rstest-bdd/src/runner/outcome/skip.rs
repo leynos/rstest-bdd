@@ -153,7 +153,12 @@ impl ScenarioSkip {
     ///     .build();
     /// let outcome = run_scenario(&plan, ScenarioScope::new(&mut ctx));
     /// // A failure outcome exposes `skip_index` as `None`.
-    /// assert_eq!(outcome.skip().and_then(rstest_bdd::runner::ScenarioSkip::skip_index), None);
+    /// assert_eq!(
+    ///     outcome
+    ///         .skip()
+    ///         .and_then(rstest_bdd::runner::ScenarioSkip::skip_index),
+    ///     None
+    /// );
     /// ```
     #[must_use]
     pub const fn at(&self) -> usize {

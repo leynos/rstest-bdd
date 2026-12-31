@@ -9,7 +9,6 @@
 //! re-exported here.
 
 pub use super::failure_site::FailureSite;
-
 use crate::{
     ExecutionError,
     StepError,

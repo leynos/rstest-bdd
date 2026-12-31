@@ -213,7 +213,9 @@ fn a_folded_empty_plan_names_its_document(
 
     assert_that!(outcome.status(), eq(ScenarioStatus::Failed));
     assert_eq!(
-        outcome.failure().map(rstest_bdd::runner::ScenarioFailure::site),
+        outcome
+            .failure()
+            .map(rstest_bdd::runner::ScenarioFailure::site),
         Some(rstest_bdd::runner::FailureSite::EmptyPlan),
         "an empty plan is a structured empty-plan failure",
     );

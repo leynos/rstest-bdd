@@ -206,9 +206,7 @@ pub(super) fn precondition_skip(
         .collect();
     assemble(
         details,
-        Some(Terminal::PreconditionSkip {
-            message: rejection,
-        }),
+        Some(Terminal::PreconditionSkip { message: rejection }),
         policy,
         ScenarioIdentity::of(plan),
     )

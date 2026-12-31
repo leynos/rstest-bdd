@@ -1703,6 +1703,36 @@ runtime error types are unchanged, and `execution/error/shape_tests.rs` is a
 compile-time tripwire that stops the build if any of them gains a variant or
 field.
 
+#### 2.6.5 Runner-to-report conversion and failure status
+
+ADR 0043 records the one-way projection from a runner outcome to a reporting
+record. `reporting::conversion::record_from(plan, outcome)` is the single
+production conversion: the plan supplies the scenario's name, path, optional
+line, tags, step-library scope and its own `allow_skipped` permission, while
+the outcome supplies the status, the forced-failure consequence, the failure
+kind and the terminal invocation's coordinates. The pair is validated before a
+record is built, so a contradictory or mismatched pair is a typed
+`ConversionError` rather than a false record, and reporting depends on the
+runner without the runner depending on reporting or a frontend.
+
+`reporting::ScenarioStatus` gains a non-exhaustive `Failed(FailedScenario)`
+variant; `FailedScenario` is opaque and carries the failure kind plus optional
+scenario and terminal coordinates. `ScenarioRecord::line()` is `Option<u32>`
+and serializes as `null` when the frontend omitted the line. JSON, JUnit and
+the diagnostics registry dump emit the failure kind and terminal coordinates,
+and the *task* counts in JUnit follow one mapping — pass `(1, 0, 0)`, ordinary
+skip `(1, 1, 0)`, forced skip `(1, 1, 1)`, failure `(1, 0, 1)` — exposed as
+`reporting::junit::counts`. The compatibility boundary and the skip-permission
+rule (the record carries the plan's `@allow_skipped` decision, not the ambient
+effective permission) are recorded in ADR 0043 and the v0.8.0 migration guide.
+
+Generated tests build a `ScenarioPlan` once, route each step result through
+the runner's `absorb` and `step_outcome` in the macro support bridge, assemble
+with the runner's `assemble`, and publish once through `record_from`; the
+`skip_unless` rejection goes through `runner::precondition_skip`. A pass is
+recorded only at the completion boundary, and the guard's `recorded` flag
+prevents a second record after a failure or skip.
+
 ### 2.7 Harness adapters and attribute policy plugins (ADR-0027, ADR-0007)
 
 Framework-specific test harnesses (Tokio, GPUI, Bevy, and others) should not

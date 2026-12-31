@@ -3162,6 +3162,57 @@ the future onto a work-stealing one. Dropping the future cancels the run — no
 outcome is produced, the in-flight step's future is dropped where it stood, and
 synchronous scope cleanup still runs.
 
+### Reporting a runner outcome
+
+`reporting::conversion::record_from` is the one production projection from a
+`ScenarioPlan` and its `ScenarioOutcome` to a `reporting::ScenarioRecord`. A
+record carries the scenario's name, source path, optional declared line (an
+absent line serializes as `null`), tags, step-library scope and status. The
+status is `Passed`, `Skipped(SkippedScenario)` or the opaque
+`Failed(FailedScenario)`, which carries the failure kind and the terminal
+invocation's optional path, line and column. `ScenarioStatus` is
+`#[non_exhaustive]`; match it with a wildcard arm.
+
+```rust,no_run
+use rstest_bdd::{
+    StepContext,
+    reporting::{ScenarioStatus, conversion::record_from},
+    runner::{ScenarioPlanBuilder, ScenarioScope, run_scenario},
+};
+
+let plan = ScenarioPlanBuilder::new("Add two numbers", "notes/arithmetic.md")
+    .at_line(42)
+    .step_at(rstest_bdd::StepKeyword::Given, "a calculator", 43)
+    .build();
+let mut context = StepContext::default();
+let outcome = run_scenario(&plan, ScenarioScope::new(&mut context));
+let record = record_from(&plan, &outcome).expect("a runner outcome converts");
+match record.status() {
+    ScenarioStatus::Passed => {}
+    ScenarioStatus::Skipped(details) => {
+        println!("skipped: {:?} (allowed: {})", details.message(), details.allow_skipped());
+    }
+    ScenarioStatus::Failed(details) => {
+        println!("failed: {:?}", details.kind());
+    }
+    _ => {}
+}
+```
+
+`record_from` validates the pair it is given: a mismatched path, scenario line
+or step count, a forced skip under a plan that permits skipping, and a pass that
+carries a skip or failure are all rejected with a `ConversionError` rather than
+published as a false record. The record's `allow_skipped` is the plan's own
+permission (derived from `@allow_skipped` for a Gherkin frontend), not the
+ambient effective permission, so a report does not change with
+`fail_on_skipped`; `forced_failure` is the suite's policy consequence.
+
+JSON, JUnit and the diagnostics registry dump all emit the failure kind and any
+terminal coordinates. `reporting::junit::counts` is the single count mapping:
+a pass contributes `(1, 0, 0)`, an ordinary skip `(1, 1, 0)`, a forced skip
+`(1, 1, 1)`, and a failure or empty plan `(1, 0, 1)`. Empty plans never report
+as passes.
+
 ## Autodiscovering scenarios
 
 For large suites, it is tedious to bind each scenario manually. The

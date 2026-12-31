@@ -262,7 +262,8 @@ fn dump_scenarios() -> Vec<DumpedScenario> {
                     dumped.terminal_column = details.terminal_column();
                 }
                 ScenarioStatus::Failed(details) => {
-                    dumped.failure_kind = Some(crate::reporting::failure_kind_label(details.kind()));
+                    dumped.failure_kind =
+                        Some(crate::reporting::failure_kind_label(details.kind()));
                     dumped.terminal_path = details.terminal_path().map(str::to_owned);
                     dumped.terminal_line = details.terminal_line();
                     dumped.terminal_column = details.terminal_column();

@@ -7202,3 +7202,44 @@ For a focused run during development:
 ```bash
 cargo nextest run -p rstest-bdd --no-default-features -E 'test(/runner::/)'
 ```
+
+### Reporting a runner outcome
+
+`reporting::conversion::record_from` is the only production projection from a
+`ScenarioPlan` and its `ScenarioOutcome` to a `ScenarioRecord`. It lives in
+`crates/rstest-bdd/src/reporting/conversion.rs` and must keep the dependency
+one-way: reporting depends on the runner, never the reverse, and
+`runner/tests/surface.rs` polices that the runner names no reporting or
+frontend type.
+
+The plan is authoritative for the scenario's name, source path, optional line,
+tags, step-library scope, and its own `allow_skipped` permission. The outcome
+is authoritative for status, the forced-failure consequence, the failure kind,
+and the terminal coordinates. `convert_skipped` therefore records
+`plan.allow_skipped()`, not the outcome's effective permission (which folds in
+`fail_on_skipped`), and rejects a forced skip that is permitted, a skip the
+plan permits but the outcome denies, or a forced-skip failure under a plan that
+permits skipping. `convert_passed` refuses a zero-step pass; `convert_failed`
+validates the failing step index and maps `FailureKind::of`. `ConversionError`
+names each rejection so a caller can act on it rather than receiving a partial
+record.
+
+The generated-test publication seam is
+`crates/rstest-bdd/src/context/outcome_publisher.rs` and its hidden re-exports
+in `context/__macro_support.rs`. Generated code builds
+a plan once with `macro_plan`, records each step through `MacroStepBridge`
+(`absorb` then `step_outcome`, so the runner's decision is single-sourced),
+assembles with `assemble`, and publishes once through `publish_outcome`. The
+`skip_unless` precondition path calls `finish_precondition`, which hands the
+rejection to `runner::precondition_skip` and records every planned step as
+bypassed through `context/precondition_bypassed.rs`. The generated skip handler
+and failure handler publish once and mark the guard recorded before panicking;
+the drop guard records a pass only when the body completed and
+`std::thread::panicking()` is false.
+
+Each reporter owns serialization only. `reporting::junit::counts` is the single
+count mapping for the suite header and its tests; the JSON and registry dump
+writers copy the failure kind label from
+`reporting::status::failure_kind_label`.
+`cargo-bdd`'s registry reader accepts both old dumps (no `line` key) and new
+ones (`line` nullable, `failed` status, optional terminal coordinates).
