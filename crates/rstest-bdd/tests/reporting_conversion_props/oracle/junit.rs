@@ -18,8 +18,9 @@ impl Oracle {
             "the production count table must match the oracle",
         );
         let mut output = String::new();
-        junit::write(&mut output, std::slice::from_ref(record))
-            .unwrap_or_else(|error| panic!("JUnit write failed: {error}"));
+        if let Err(error) = junit::write(&mut output, std::slice::from_ref(record)) {
+            panic!("JUnit write failed: {error}");
+        }
         let suite = parse_junit(&output);
         let (tests, skipped, failures) = self.counts();
         assert_eq!(
@@ -38,16 +39,14 @@ impl Oracle {
                 assert!(case.skipped.is_none(), "a pass has no skipped element");
             }
             RecordStatus::Skipped { forced } => {
-                let skipped = case
-                    .skipped
-                    .as_ref()
-                    .unwrap_or_else(|| panic!("skipped element missing: {output}"));
+                let Some(skipped) = case.skipped.as_ref() else {
+                    panic!("skipped element missing: {output}");
+                };
                 assert_eq!(skipped.message, self.skip_message);
                 if forced {
-                    let failure = case
-                        .failure
-                        .as_ref()
-                        .unwrap_or_else(|| panic!("forced skip failure missing: {output}"));
+                    let Some(failure) = case.failure.as_ref() else {
+                        panic!("forced skip failure missing: {output}");
+                    };
                     assert_eq!(failure.kind, "fail_on_skipped");
                 } else {
                     assert!(
@@ -57,10 +56,9 @@ impl Oracle {
                 }
             }
             RecordStatus::Failed(_) => {
-                let failure = case
-                    .failure
-                    .as_ref()
-                    .unwrap_or_else(|| panic!("failure element missing: {output}"));
+                let Some(failure) = case.failure.as_ref() else {
+                    panic!("failure element missing: {output}");
+                };
                 let Some(kind) = self.failure_kind() else {
                     panic!("missing failure kind");
                 };

@@ -13,10 +13,14 @@ use super::{Oracle, RecordStatus};
 impl Oracle {
     /// Assert the JSON document for one record matches the oracle.
     pub(crate) fn assert_json(&self, record: &ScenarioRecord) {
-        let text = json::to_string(std::slice::from_ref(record))
-            .unwrap_or_else(|error| panic!("JSON write failed: {error}"));
-        let parsed: Value = serde_json::from_str(&text)
-            .unwrap_or_else(|error| panic!("JSON report must parse: {error}: {text}"));
+        let text = match json::to_string(std::slice::from_ref(record)) {
+            Ok(text) => text,
+            Err(error) => panic!("JSON write failed: {error}"),
+        };
+        let parsed: Value = match serde_json::from_str(&text) {
+            Ok(parsed) => parsed,
+            Err(error) => panic!("JSON report must parse: {error}: {text}"),
+        };
         let Some(scenarios) = parsed.get("scenarios").and_then(Value::as_array) else {
             panic!("scenarios array must exist: {text}");
         };
@@ -44,10 +48,9 @@ impl Oracle {
             Some(&expected_line),
             "a missing scenario line must serialize as null",
         );
-        let tags = scenario
-            .get("tags")
-            .and_then(Value::as_array)
-            .unwrap_or_else(|| panic!("tags array missing: {scenario}"));
+        let Some(tags) = scenario.get("tags").and_then(Value::as_array) else {
+            panic!("tags array missing: {scenario}");
+        };
         assert_eq!(
             tags.iter().filter_map(Value::as_str).collect::<Vec<_>>(),
             self.tags.iter().map(String::as_str).collect::<Vec<_>>(),
@@ -73,10 +76,9 @@ impl Oracle {
                 );
             }
             RecordStatus::Skipped { forced } => {
-                let skip = scenario
-                    .get("skip")
-                    .and_then(Value::as_object)
-                    .unwrap_or_else(|| panic!("skip object missing: {scenario}"));
+                let Some(skip) = scenario.get("skip").and_then(Value::as_object) else {
+                    panic!("skip object missing: {scenario}");
+                };
                 assert_eq!(
                     skip.get("message"),
                     Some(&self.skip_message.clone().map_or(Value::Null, Value::String)),
@@ -100,13 +102,13 @@ impl Oracle {
                 }
             }
             RecordStatus::Failed(cause) => {
-                let failure = scenario
-                    .get("failure")
-                    .and_then(Value::as_object)
-                    .unwrap_or_else(|| panic!("failure object missing: {scenario}"));
-                let expected_kind = self
-                    .failure_kind()
-                    .map_or_else(|| panic!("missing kind for {cause:?}"), Self::wire_label);
+                let Some(failure) = scenario.get("failure").and_then(Value::as_object) else {
+                    panic!("failure object missing: {scenario}");
+                };
+                let Some(kind) = self.failure_kind() else {
+                    panic!("missing kind for {cause:?}");
+                };
+                let expected_kind = Self::wire_label(kind);
                 assert_eq!(
                     failure.get("kind").and_then(Value::as_str),
                     Some(expected_kind),

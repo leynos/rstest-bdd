@@ -290,30 +290,10 @@ fn convert_failed(
             detail: "a failed outcome carries no failure record",
         })?;
     let kind = match failure.site() {
-        crate::runner::FailureSite::Step(index) => {
-            let error = failure
-                .error()
-                .ok_or(ConversionError::InconsistentFailure {
-                    detail: "a step failure carries no step error",
-                })?;
-            validate_failing_step(plan, outcome, index)?;
-            FailureKind::of(error)
-        }
+        crate::runner::FailureSite::Step(index) => step_failure_kind(plan, outcome, index)?,
         crate::runner::FailureSite::ForcedSkip(_)
         | crate::runner::FailureSite::ForcedPreconditionSkip => {
-            let skip = failure.skip().ok_or(ConversionError::InconsistentFailure {
-                detail: "a forced skip carries no skip record",
-            })?;
-            if !skip.forced_failure() || skip.allow_skipped() {
-                return Err(ConversionError::PolicyMismatch {
-                    detail: "a forced-skip failure must carry a forced, disallowed skip",
-                });
-            }
-            if plan.allow_skipped() {
-                return Err(ConversionError::PolicyMismatch {
-                    detail: "a plan that permits skipping cannot produce a forced-skip failure",
-                });
-            }
+            validate_forced_skip_failure(plan, failure)?;
             FailureKind::Other
         }
         crate::runner::FailureSite::EmptyPlan => FailureKind::Other,
@@ -324,6 +304,44 @@ fn convert_failed(
         details = details.with_terminal(source.path(), source.line(), source.column());
     }
     Ok(ScenarioStatus::Failed(details))
+}
+
+/// Classify a step failure after checking it names a planned invocation.
+fn step_failure_kind(
+    plan: &ScenarioPlan,
+    outcome: &ScenarioOutcome,
+    index: usize,
+) -> Result<FailureKind, ConversionError> {
+    let error = outcome
+        .failure()
+        .and_then(crate::runner::ScenarioFailure::error)
+        .ok_or(ConversionError::InconsistentFailure {
+            detail: "a step failure carries no step error",
+        })?;
+    validate_failing_step(plan, outcome, index)?;
+    Ok(FailureKind::of(error))
+}
+
+/// Check that a forced-skip failure carries a forced, disallowed skip under a
+/// plan that forbids skipping.
+fn validate_forced_skip_failure(
+    plan: &ScenarioPlan,
+    failure: &crate::runner::ScenarioFailure,
+) -> Result<(), ConversionError> {
+    let skip = failure.skip().ok_or(ConversionError::InconsistentFailure {
+        detail: "a forced skip carries no skip record",
+    })?;
+    if !skip.forced_failure() || skip.allow_skipped() {
+        return Err(ConversionError::PolicyMismatch {
+            detail: "a forced-skip failure must carry a forced, disallowed skip",
+        });
+    }
+    if plan.allow_skipped() {
+        return Err(ConversionError::PolicyMismatch {
+            detail: "a plan that permits skipping cannot produce a forced-skip failure",
+        });
+    }
+    Ok(())
 }
 
 /// Check that the failing step index names an invocation the plan and outcome
