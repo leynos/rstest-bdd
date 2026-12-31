@@ -39,9 +39,10 @@ fn link_chain(root: &Path, target: &Path, further: usize) -> io::Result<Vec<Path
 /// loop, as the operating system reports it.
 ///
 /// The operating system follows at most `MAX_SYMLINK_TRAVERSALS` links in one
-/// path and reports `ELOOP` at the next one. The resolver's bound is the same
-/// number: 40 links resolve, and a 41-link path is refused with the
-/// operating system's loop code and message.
+/// path (Linux 40, macOS 32) and reports `ELOOP` at the next one. The
+/// resolver's bound is the same number: a chain of exactly that many links
+/// resolves, and one more link is refused with the operating system's loop
+/// code and message.
 #[test]
 fn a_chain_past_the_bound_reports_the_operating_system_loop() -> io::Result<()> {
     let directory = tempfile::tempdir()?;

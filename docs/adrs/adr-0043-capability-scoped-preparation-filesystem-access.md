@@ -194,14 +194,19 @@ are kept without giving every caller ambient access.
 - Fresh raw-link resolutions share one traversal budget that counts the link
   holding the target: callers read that link through their listing capability
   before resolving its target, so `authority::link_traversed` starts the budget
-  at one and a chain of 39 further links resolves while one of 40 reports the
-  loop, matching `std::fs::canonicalize` on the link. The caller-owned
+  at one and one fewer than `MAX_SYMLINK_TRAVERSALS` further links resolve
+  while that many report the loop, matching `std::fs::canonicalize` on the
+  link. The bound follows the operating system: 40 links on Linux and 32 on
+  macOS (XNU's `MAXSYMLINKS`; the macOS value is taken from the XNU source, as
+  no macOS host is available here). The caller-owned
   `link_target::resolve_counting` that stamp-directory creation uses is
   unchanged, so creation does not double-count. The controls are the
   calling-level
   `input_hash::link_tests::a_link_chain_counts_the_stamp_link_itself_against_the_bound`
-  (39 and 40 further links) and
-  `authority::resolver::requirement_tests::a_chain_of_exactly_the_bound_reports_the_loop`.
+  and
+  `authority::resolver::requirement_tests::a_chain_past_the_bound_reports_the_operating_system_loop`,
+  both parameterized by `MAX_SYMLINK_TRAVERSALS` and compared with
+  `std::fs::canonicalize`.
 - `authority::read_to_string` handles a path that canonicalizes to a
   filesystem root, such as a Cargo configuration link to `/`: a canonical path
   with no final component is read through the root's own capability, so the
@@ -392,11 +397,16 @@ answer could differ from the baseline:
   absolute `locked/.` on a `0444` directory is excluded as the baseline
   excluded it.
 - A fresh raw-link resolution counts the link the caller already read as the
-  first traversal, so 39 further links resolve and 40 report the loop as
-  `std::fs::canonicalize` does on the link; stamp-directory creation keeps its
-  caller-owned count. The 40-link positive control asserts `input_hash`
-  succeeds as well as the baseline `std::fs::canonicalize`, so the refusal at
-  41 links is proved to come from the bound.
+  first traversal, so one fewer than `MAX_SYMLINK_TRAVERSALS` further links
+  resolve and that many report the loop as `std::fs::canonicalize` does on the
+  link; stamp-directory creation keeps its caller-owned count. The positive
+  control asserts `input_hash` succeeds as well as the baseline
+  `std::fs::canonicalize`, so the refusal one link later is proved to come from
+  the bound. The bound is 40 on Linux and 32 on macOS, the operating system's
+  `MAXSYMLINKS`; the macOS bound was found by plan assessment
+  (rstest-bdd-946-plan-39) and is taken from the XNU source, so it is
+  unverified on a macOS host and the bound tests compare both sides against the
+  baseline on the running platform.
 - `authority::read_to_string` reads a path that canonicalizes to a filesystem
   root through the root's own capability, keeping the operating system's
   refusal for a configuration link to `/`.

@@ -84,7 +84,8 @@ pub(in crate::nested_cargo::preparation) enum Target {
 /// [`authority::MAX_SYMLINK_TRAVERSALS`] links, [`io::ErrorKind::NotFound`]
 /// when the target is missing or empty, and [`io::ErrorKind::NotADirectory`]
 /// when a directory was required. The link holding `target` counts as the
-/// first traversal, so 39 further links resolve and 40 report the loop error.
+/// first traversal, so one fewer than [`authority::MAX_SYMLINK_TRAVERSALS`]
+/// further links resolve and that many report the loop error.
 pub(in crate::nested_cargo::preparation) fn resolve(
     listing: &Dir,
     target: &Path,

@@ -7,10 +7,11 @@
 //!
 //! [`canonical_path`] belongs here for a second reason: the operating system,
 //! not a single directory, defines its behaviour. The shared `link_target`
-//! resolver uses it for a symbolic link target that is rooted or absolute,
-//! whose position is its own rather than relative to the directory holding the
-//! link. A relative link target is resolved through handles by
-//! `link_target`, using [`open_parent_dir`] when it climbs, and a Windows
+//! resolver uses it for a symbolic link target on Windows, where an absolute
+//! target has its own position rather than relative to the directory holding
+//! the link. A relative link target is resolved through handles by
+//! `link_target`, using [`open_parent_dir`] when it climbs; on Unix a rooted
+//! target walks from its volume root through the same handles, and a Windows
 //! root-relative target uses `volume_root` to find the root of the volume
 //! holding the directory handle that listed the link.
 //!
@@ -54,8 +55,17 @@ pub(super) use resolver::{
 
 /// The number of symbolic links one path may traverse.
 ///
-/// The bound is the conventional `ELOOP` limit: a link chain longer than this
-/// is a loop rather than a spelling, and refusing it keeps the resolver finite.
+/// The bound is the operating system's own `ELOOP` limit: a link chain longer
+/// than this is a loop rather than a spelling, as the baseline reports it.
+/// Linux allows 40 links in one path; macOS allows 32 (XNU's `MAXSYMLINKS`).
+/// The macOS value follows the XNU source rather than a run on a macOS host,
+/// and other targets keep 40 as a finite bound.
+#[cfg(target_os = "macos")]
+pub(super) const MAX_SYMLINK_TRAVERSALS: usize = 32;
+/// The number of symbolic links one path may traverse.
+///
+/// See the macOS declaration for why each platform value is this limit.
+#[cfg(not(target_os = "macos"))]
 pub(super) const MAX_SYMLINK_TRAVERSALS: usize = 40;
 
 /// Open `path` as a directory capability.

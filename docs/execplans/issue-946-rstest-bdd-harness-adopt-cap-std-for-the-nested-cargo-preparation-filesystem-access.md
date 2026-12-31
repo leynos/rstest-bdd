@@ -798,6 +798,20 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
   `cargo test -p rstest-bdd-harness --lib --all-features` passed 436 tests and
   `cargo clippy -p rstest-bdd-harness --all-targets --all-features -- -D warnings`
   was clean.
+- [x] 2026-12-31: round 40 (assessment of head `d24c6ccbc`). The traversal
+  bound now follows the platform's `MAXSYMLINKS`: 40 links on Linux and 32 on
+  macOS (XNU's `MAXSYMLINKS`; the macOS value comes from the XNU source because
+  this repository has no macOS host or CI lane). The walk resolves link by
+  link, so a single fixed bound would have accepted a chain of 33–40 links that
+  the baseline `std::fs::canonicalize` refuses on macOS.
+  `input_hash::link_tests::a_link_chain_counts_the_stamp_link_itself_against_the_bound`
+  derives its control from `authority::MAX_SYMLINK_TRAVERSALS` (one fewer
+  further links resolve, that many loop) and compares both sides with the
+  baseline; `authority::resolver::requirement_tests` already uses the constant,
+  and its doc names the macOS value. The resolver comments and ADR 0043 name
+  the platform bound and record that the macOS boundary is unverified on a
+  macOS host. Locally `cargo test -p rstest-bdd-harness --lib --all-features`
+  passed 436 tests.
 
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 

@@ -13,7 +13,7 @@ use std::{collections::hash_map::DefaultHasher, ffi::OsString, fs, hash::Hasher,
 
 use cap_std::{ambient_authority, fs::Dir};
 
-use super::{Walk, hash_names, input_hash};
+use super::{super::authority::MAX_SYMLINK_TRAVERSALS, Walk, hash_names, input_hash};
 
 /// Hash a listing's entry names through `directory` into one digest.
 fn digest_names(directory: &Dir, logical: &Path, names: &[OsString]) -> io::Result<u64> {
@@ -196,28 +196,31 @@ fn a_relative_link_loop_is_reported() -> io::Result<()> {
 /// A stamp link to a chain of further links resolves up to the traversal bound.
 ///
 /// The operating system counts the stamp link itself as the first link of the
-/// path, so 39 further links resolve and 40 report the loop. The control at
-/// 39 links proves the 40-link refusal comes from the bound and not from the
-/// fixture, and the baseline `std::fs::canonicalize` on the stamp link pins
-/// the boundary.
+/// path, so one fewer than `MAX_SYMLINK_TRAVERSALS` further links resolve and
+/// that many report the loop. The control at the resolving length proves the
+/// refusal comes from the bound and not from the fixture, and the baseline
+/// `std::fs::canonicalize` on the stamp link pins the boundary on the running
+/// platform (Linux 40 links, macOS 32).
 #[test]
 fn a_link_chain_counts_the_stamp_link_itself_against_the_bound() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
     let root = fs::canonicalize(temp.path())?;
-    let (within_target, within_stamp) = stamp_over_chain(&root, "within", 39)?;
+    let further_resolving = MAX_SYMLINK_TRAVERSALS - 1;
+    let (within_target, within_stamp) = stamp_over_chain(&root, "within", further_resolving)?;
 
     assert_eq!(
         fs::canonicalize(&within_stamp)?,
         within_target,
-        "the operating system resolves a stamp link followed by 39 further links"
+        "the operating system resolves a stamp link followed by {further_resolving} further links"
     );
-    input_hash(std::slice::from_ref(&within_stamp))
-        .expect("a stamp link followed by 39 further links must hash its target");
+    input_hash(std::slice::from_ref(&within_stamp)).expect(
+        "a stamp link followed by the resolving number of further links must hash its target",
+    );
 
-    let (_, beyond_stamp) = stamp_over_chain(&root, "beyond", 40)?;
+    let (_, beyond_stamp) = stamp_over_chain(&root, "beyond", MAX_SYMLINK_TRAVERSALS)?;
 
     let baseline = fs::canonicalize(&beyond_stamp)
-        .expect_err("the operating system reports 41 links as a loop");
+        .expect_err("the operating system reports one link past the bound as a loop");
     let error = input_hash(std::slice::from_ref(&beyond_stamp))
         .expect_err("the resolver must count the stamp link itself against the bound");
     assert_eq!(

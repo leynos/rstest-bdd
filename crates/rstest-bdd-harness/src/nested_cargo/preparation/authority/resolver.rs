@@ -56,7 +56,8 @@ pub(in crate::nested_cargo::preparation) fn canonical_path(path: &Path) -> io::R
 }
 
 /// The traversal count of a link already read by the caller: the fresh budget
-/// for resolving its target, so that 39 further links resolve and 40 loop.
+/// for resolving its target, so one fewer than [`MAX_SYMLINK_TRAVERSALS`]
+/// further links resolve and that many report the loop.
 pub(in crate::nested_cargo::preparation) fn link_traversed() -> usize { 1 }
 
 /// Resolve `path` starting from `traversals` links already followed.
