@@ -201,11 +201,14 @@ fn resolve_fixture_name(
 ///
 /// An explicit `#[from(name)]` is kept verbatim; an implicit parameter is
 /// normalized through the shared comparison rule when queried.
-fn placeholder_request_facts(pat_name: &str, from_name: Option<&syn::Ident>) -> ParameterFacts {
+fn placeholder_request_facts(
+    pat_name: &syn::Ident,
+    from_name: Option<syn::Ident>,
+) -> ParameterFacts {
+    let facts = parameter(pat_name.to_string(), ParameterRole::NamedCapture);
     match from_name {
-        Some(name) => parameter(pat_name.to_owned(), ParameterRole::NamedCapture)
-            .with_explicit_name(name.to_string()),
-        None => parameter(pat_name.to_owned(), ParameterRole::NamedCapture),
+        Some(from_ident) => facts.with_explicit_name(from_ident.to_string()),
+        None => facts,
     }
 }
 
@@ -224,21 +227,25 @@ fn classify_by_placeholder_match(
     ty: syn::Type,
 ) -> syn::Result<()> {
     let pat_name = pat.to_string();
-    // Implicit name (the fallback) is normalized; an explicit `#[from(...)]`
-    // identifier is taken verbatim. The shared binding rule answers which
-    // placeholder that name requests.
-    let facts = placeholder_request_facts(&pat_name, from_name.as_ref());
+    // The shared binding rule answers which placeholder the parameter
+    // requests: an explicit `#[from(...)]` name is taken verbatim, while an
+    // implicit identifier is normalized through the comparison key.
+    let facts = placeholder_request_facts(&pat, from_name.clone());
     let lookup = facts
         .binding_key()
-        .map_or_else(|| compare_key(&pat_name).to_owned(), str::to_owned);
+        .unwrap_or_else(|| compare_key(&pat_name))
+        .to_owned();
     // The `#[step_args]` conflict guard reads only `ctx.extracted`, so run it
     // once before the branch. Keeping it out of both arms stops the two paths
     // from diverging — the shape that previously let `_foo` skip the guard.
     validate_no_step_struct_conflict(ctx, &lookup, &pat)?;
-    let claimed = requested_placeholder(&facts, &|candidate| ctx.placeholders.contains(candidate));
-    if let Some(placeholder) = claimed.filter(|key| ctx.placeholders.remove(key)) {
-        // Record the claimed name: code generation must select this
-        // placeholder's capture and hint, not the parameter's position.
+    if let Some(placeholder) =
+        requested_placeholder(&facts, &|candidate| ctx.placeholders.contains(candidate))
+    {
+        // The requested key came from `ctx.placeholders`, so removal succeeds.
+        let removed = ctx.placeholders.remove(&placeholder);
+        debug_assert!(removed, "requested placeholder must come from the set");
+        // Record the claimed name so code generation selects its capture.
         ctx.extracted.push(Arg::Step {
             pat,
             placeholder,
