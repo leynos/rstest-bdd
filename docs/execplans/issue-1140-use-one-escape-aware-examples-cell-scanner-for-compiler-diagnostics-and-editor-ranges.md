@@ -87,8 +87,10 @@ model.
 - [x] (2026-12-31) Added `verus/examples/main.rs` proof root (29 verified,
       0 errors in the sandbox Verus), negative control N6, multi-root Makefile
       support, bridge-checker extension, contract tests, and CI path filters.
-- [ ] (pending) Verify macro and server tests compile and pass in the
-      workspace; update public API baseline.
+- [x] (2026-12-31) Verified macro validation tests pass with and without
+      `compile-time-validation` (45 and 29 cases), server indexing tests pass
+      (75 cases), and the scanner tests pass (17 cases). Recorded the new
+      `rstest-bdd-patterns::examples` items in the public API baseline.
 - [ ] (pending) Run mutation testing and record evidence; run all gates; open
       draft PR.
 
