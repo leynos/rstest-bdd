@@ -5347,8 +5347,8 @@ check for this tree. It verifies that the proof root imports the production
 kernel, that the kernel's `cfg(verus_keep_ghost)` module declarations and
 re-exports name the verified twins, that the shipped and twin executable
 statements and parameter lists match statement for statement (after removing
-proof attributes and `proof!` blocks), and that `PlaceholderScan` and `HintScan`
-agree between the two configurations. It does not run Verus; use
+proof attributes and `proof!` blocks), and that `PlaceholderScan` and
+`HintScan` agree between the two configurations. It does not run Verus; use
 `make verus-step-pattern` for that.
 
 The bounded cross-check is a Kani harness at
@@ -5358,8 +5358,7 @@ bytes and `placeholder_indices` over flag slices of at most four entries, with
 explicit `#[kani::unwind]` bounds. It is run manually with
 `kani crates/rstest-bdd-patterns/tests/kani/step_pattern.rs`; it is not a
 required gate. The Verus tree is the unbounded argument; Kani supplies bounded
-exhaustive exploration for the same boundary, order and multiplicity
-properties.
+exhaustive exploration for the same boundary, order and multiplicity properties.
 
 ## Shared policy crate (`rstest-bdd-policy`)
 

@@ -272,11 +272,15 @@ def test_statement_divergence_is_refused(tmp_path: Path) -> None:
 
 def test_rustfmt_layout_difference_passes(tmp_path: Path) -> None:
     """A formatting-only layout difference between shipped and twin passes."""
+    one_line_arm = (
+        "        HintScan::Closed { start: hint_start, close: colon }"
+        " => HintScan::Unterminated,\n"
+    )
     twin = TWIN_BODY.replace(
         "    HintScan::Unterminated\n",
         "    match HintScan::Unterminated {\n"
-        "        HintScan::Closed { start: hint_start, close: colon } => HintScan::Unterminated,\n"
-        "        _ => HintScan::Unterminated,\n"
+        + one_line_arm
+        + "        _ => HintScan::Unterminated,\n"
         "    }\n",
         1,
     )

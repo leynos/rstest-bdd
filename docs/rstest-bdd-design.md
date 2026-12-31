@@ -729,9 +729,9 @@ sequenceDiagram
 ```
 
 Figure: Procedural macros compile patterns through the shared compiler and
-cache the compiled value to avoid redundant work within a single expansion.
-On failure, `abort_invalid_pattern` reports the shared `PatternError` message
-and byte position at the pattern literal's span.
+cache the compiled value to avoid redundant work within a single expansion. On
+failure, `abort_invalid_pattern` reports the shared `PatternError` message and
+byte position at the pattern literal's span.
 
 ### 2.2 The core architectural challenge: Stateless step discovery
 
