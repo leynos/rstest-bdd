@@ -151,19 +151,22 @@ fn load_metadata(
         "`cargo metadata`",
         limits.stream_bytes,
     )?;
-    parse_metadata(stdout, limits.record_bytes)
+    // Metadata is one JSON document spanning the whole stream, so the stream
+    // bound is the bound on the selected line; the per-record limit covers
+    // individual build-message lines and dump entries.
+    parse_metadata(stdout, limits.stream_bytes)
 }
 
 /// Parse complete `cargo metadata` stdout, bounding the selected JSON line.
-fn parse_metadata(stdout: &[u8], record_limit: usize) -> Result<cargo_metadata::Metadata> {
+fn parse_metadata(stdout: &[u8], line_limit: usize) -> Result<cargo_metadata::Metadata> {
     let text = std::str::from_utf8(stdout)
         .wrap_err("`cargo metadata` emitted stdout that is not valid UTF-8")?;
     let Some(line) = text.lines().find(|line| line.starts_with('{')) else {
         bail!("`cargo metadata` printed no JSON object");
     };
-    if line.len() > record_limit {
+    if line.len() > line_limit {
         bail!(
-            "`cargo metadata` JSON object is {} bytes, above the {record_limit}-byte record limit",
+            "`cargo metadata` JSON object is {} bytes, above the {line_limit}-byte stream limit",
             line.len()
         );
     }

@@ -333,13 +333,13 @@ fn metadata_failure_modes_are_distinguishable() -> io::Result<()> {
     let oversized = metadata_json(project.root(), &["only"]);
     write_script(&script, &format!("printf '%s\\n' '{oversized}'"))?;
     let mut bounds = limits();
-    bounds.record_bytes = oversized.len() - 1;
+    bounds.stream_bytes = oversized.len() - 1;
     let error = collect_registry_using(&cargo, bounds, TIMEOUT)
-        .expect_err("an oversized metadata line must abort");
-    let message = error.to_string();
+        .expect_err("an oversized metadata stream must abort");
+    let message = format!("{error:#}");
     assert!(
-        message.contains("record limit"),
-        "the metadata line is bounded as a record: {message}",
+        message.contains("cargo metadata") && message.contains("incomplete"),
+        "the metadata stream is bounded before parsing: {message}",
     );
     Ok(())
 }

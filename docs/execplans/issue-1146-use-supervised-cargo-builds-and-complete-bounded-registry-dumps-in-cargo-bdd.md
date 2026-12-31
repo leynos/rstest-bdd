@@ -226,16 +226,31 @@ nightly toolchain.
 | --- | --- | --- | --- |
 | `cargo metadata` on this workspace (348 packages, 16 members) | 1,626,494 | 0 | largest package record 51,713 B (`tokio`) |
 | `cargo metadata` on `crates/cargo-bdd/tests/fixtures/minimal` | 731,343 | 0 | |
-| A `CompilerArtifact` test message | ~483 | - | per-record |
+| Minimal fixture `cargo test --no-run --message-format=json` (246 messages) | 208,687 | 0 | largest line 1,273 B |
+| `diagnostics_fixture --dump-steps` (real binary) | 1,797 | 0 | 2 steps, 3 scenarios, 2 bypassed; largest entry 338 B |
+| `unsupported_dump_steps --dump-steps` | 0 | 30 | `error: Unrecognized option: 'dump-steps'`, exit 101 |
 
-(Dump sizes and minimal-fixture build message sizes are recorded in M0 once the
-minimal fixture build completes.)
+Estimated cumulative dump for this workspace, from static counts of test step
+definitions and scenarios: 945 step definitions (about 200 B each) and 428
+scenarios (about 500 B each with bypassed records) is roughly 0.35 MB, more
+than two orders of magnitude below the aggregate byte budget.
 
-### Limits (frozen at end of M0)
+### Limits (frozen)
 
-Set to four times the observed maximum, rounded up to a power of two (per the
-issue plan). See `Decision log` for the final numbers once all measurements are
-in.
+Per-invocation bounds are four times the observed maximum, rounded up to a
+power of two; aggregate bounds are floored so a consumer workspace larger than
+this repository is not refused for being large (see `Decision log` D3).
+
+| Limit (`registry/limits.rs`) | Value | Basis |
+| --- | --- | --- |
+| `STREAM_BYTES` | 8 MiB | 4 × 1,626,494 B ≈ 6.51 MB → 8 MiB (also bounds the metadata document) |
+| `RECORD_BYTES` | 256 KiB | 4 × 51,713 B = 206,852 B → 256 KiB (one build-message line or dump entry) |
+| `REGISTRY_BYTES` | 64 MiB | 8 maximum-size dumps; about 180× the workspace's estimated dumps |
+| `REGISTRY_ENTRIES` | 65,536 | per collection; about 69× the workspace's 945 steps |
+
+Limits are inclusive, apply to whole bytes of each stream, and are checked
+before owned allocation (dump preflight measures each raw entry with
+`RawValue`).
 
 ## Surprises & discoveries
 
@@ -257,7 +272,22 @@ in.
 - **D2: Stack on #1145's commit.** The process-path migration cannot be correct
   without #1145's per-stream completeness evidence; the pure admission work is
   developed first and the harness integration lands on top of #1145's published
-  commit. (See `Risks` for the escalation trigger.)
+  commit. (See `Risks` for the escalation trigger.) The integration is stacked
+  on `59f30cacf` (the #1145 harness branch).
+- **D3: Metadata is bounded by the stream limit, not the entry limit.** The
+  metadata JSON spans the whole stdout, so the 8 MiB stream cap bounds the
+  document; the 256 KiB entry limit is enforced on individual build-message
+  lines and dump entries. The previous `MetadataCommand::exec` rule (non-zero
+  exit fails the lookup) is preserved explicitly before parsing.
+- **D4: Aggregate limits are floored, per-invocation limits follow the 4×
+  rule.** The per-stream and per-record bounds are four times the measured
+  maxima rounded up to a power of two; the aggregate byte and entry budgets are
+  set generously (64 MiB, 65,536 entries per collection) so a consumer
+  workspace much larger than this repository is not refused, while the per
+  stream and per record caps still bound any single child's memory.
+- **D5: Local `INVOCATION_TIMEOUT` pending a harness re-export.** #1145's
+  `CHILD_TIMEOUT` stays `pub(super)`, so `registry::INVOCATION_TIMEOUT` names
+  the same 300 s bound; when #1145 exports it the constant will be replaced.
 
 ## Conformance basis
 
