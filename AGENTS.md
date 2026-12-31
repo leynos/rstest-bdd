@@ -24,10 +24,20 @@
 - **Use consistent spelling and grammar.** Comments must use en-GB-oxendict
   ("-ize" / "-yse" / "-our") spelling and grammar, with the exception of
   references to external APIs. See [Spelling](#spelling).
-- **Illustrate with clear examples.** Function documentation must include clear
-  examples demonstrating the usage and outcome of the function. Test
-  documentation should omit examples where the example serves only to reiterate
-  the test logic.
+- **Illustrate with clear examples.** Documentation for public API functions
+  must include a fenced code example demonstrating the function's usage and
+  outcome. A public API function is one a consumer can reach without naming an
+  implementation module: a non-`#[doc(hidden)]` crate-root re-export, a
+  locally-defined `pub` function in `lib.rs`, or a procedural-macro entry
+  point. Test documentation should omit examples where the example serves only
+  to reiterate the test logic.
+- **State error and panic contracts.** A public function that returns `Result`
+  must document each failure condition in an `# Errors` section. A public
+  function that can panic must document the conditions in a `# Panics` section.
+  The workspace denies `clippy::missing_errors_doc`,
+  `clippy::missing_panics_doc`, and `clippy::missing_docs_in_private_items`, and
+  `scripts/check_doc_examples.py` enforces the examples rule for public API
+  functions.
 - **Keep file size manageable.** No single code file may be longer than 400
   lines.  Long switch statements or dispatch tables should be broken up by
   feature and constituents colocated with targets. Large blocks of test data
