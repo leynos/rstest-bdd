@@ -299,6 +299,18 @@ External assumptions: `regex` crate matching and compilation semantics;
   accepted; each changed fixture is reviewed and listed in the PR.
 - D4: Existing harness-borrow Verus proof stays unchanged; the new proof is
   registered alongside it.
+- D5: The size tolerances in this plan are exceeded: at the time of writing,
+  52 non-ExecPlan files changed, the crates/scripts net count is 2,356 lines
+  (crates +1,492, scripts +864), and the Verus proof tree adds a further 1,911
+  lines outside the crates and scripts globs. The explicit acceptance criteria
+  of #1135 require the proof tree, the bridge checker and its tests, the
+  proptest oracle, the Kani harness, trybuild fixtures and the characterization
+  matrix, so the
+  overage is a consequence of the required scope rather than scope creep. It is
+  recorded here for review instead of being silently absorbed; no compatibility
+  machinery or unrelated refactoring was added. The verification deliverable
+  takes precedence over the estimate, subject to the PR body reporting the
+  measured counts.
 
 ## Outcomes & retrospective
 
