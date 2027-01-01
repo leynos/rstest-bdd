@@ -238,7 +238,7 @@ section, the #1134 programme criteria, and #1137's ownership of the
 step-resolution kernel and theorem. Architecture references are
 [ADR-0041](../adrs/adr-0041-typed-harness-context-extractors.md) for the first
 proof and
-[ADR-0043](../adrs/adr-0043-registry-driven-verus-proof-infrastructure.md) for
+[ADR-0045](../adrs/adr-0045-registry-driven-verus-proof-infrastructure.md) for
 the registry and runner decision. Documentation references are
 `tools/verus/README.md`, `docs/developers-guide.md` proof inventory,
 `docs/testing-strategy.md` negative-control and proof-limit sections, and
@@ -325,3 +325,7 @@ fixture, workflow, and pinned proof results.
 (public-API recording, stale published-GPUI cache rlib, and Windows recipe and
 stand-in invocation paths), confirmed every hosted check green on `a6b2293ae`,
 and recorded the prerequisite-blocked merge state.
+
+2027-01-01: Renumbered this plan's decision record from ADR-0043 to ADR-0045
+because `main` allocated ADR-0043 to capability-scoped preparation filesystem
+access and the GPUI 0.3 branch reserved ADR-0044, updating every inbound link.

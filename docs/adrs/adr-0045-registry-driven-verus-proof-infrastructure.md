@@ -1,4 +1,9 @@
-# Architectural decision record (ADR) 0043: registry-driven Verus proof infrastructure
+# Architectural decision record (ADR) 0045: registry-driven Verus proof infrastructure
+
+Renumbered from 0043 on 2027-01-01 (duplicate number): `main` allocated
+ADR-0043 to capability-scoped filesystem access in the nested-Cargo preparation
+before this record was rebased onto it, and the GPUI 0.3 branch reserved
+ADR-0044.
 
 ## Status
 

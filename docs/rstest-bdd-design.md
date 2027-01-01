@@ -884,7 +884,7 @@ The fold is verified with Verus under `verus/step_resolution/` and by
 and their seeded negative controls are registered in `tools/verus/roots.json`;
 `make verus-check` validates their proof-to-production linkage, and the proof
 workflow derives its event path filters from the same registry. See
-[ADR-0043](adrs/adr-0043-registry-driven-verus-proof-infrastructure.md).
+[ADR-0045](adrs/adr-0045-registry-driven-verus-proof-infrastructure.md).
 
 The `inventory` crate provides a clean and powerful abstraction over the
 link-time collection mechanism described above. It offers "typed distributed
@@ -2578,7 +2578,7 @@ The release strategy is therefore split by compatibility risk:
   rejected, and a trust audit reports zero trusted items. The harness-borrow
   and step-resolution proofs share the registry-driven linkage, runner, and CI
   path mapping described in
-  [ADR-0043](adrs/adr-0043-registry-driven-verus-proof-infrastructure.md); see
+  [ADR-0045](adrs/adr-0045-registry-driven-verus-proof-infrastructure.md); see
   [ADR-0041](adrs/adr-0041-typed-harness-context-extractors.md).
 
   The marker and the two legacy spellings keep compiling unchanged, except that

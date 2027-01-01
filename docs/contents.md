@@ -214,7 +214,7 @@
   the public-API boundary for the examples rule, the decision to deny
   `missing_errors_doc`, and the bespoke checker and shrinking allowlist that
   enforce examples.
-- [ADR 0043: registry-driven Verus proof infrastructure][adr-0043] records the
+- [ADR 0045: registry-driven Verus proof infrastructure][adr-0045] records the
   single proof-root registry, generic linkage checks, thin Make delegation,
   per-root evidence, and workflow trigger derivation for production-linked
   Verus proofs.
@@ -260,7 +260,7 @@
 [adr-0040]: adrs/adr-0040-public-api-surface-gate.md
 [adr-0041]: adrs/adr-0041-typed-harness-context-extractors.md
 [adr-0042]: adrs/adr-0042-scope-documentation-examples-to-public-api.md
-[adr-0043]: adrs/adr-0043-registry-driven-verus-proof-infrastructure.md
+[adr-0045]: adrs/adr-0045-registry-driven-verus-proof-infrastructure.md
 [complexity-guide]: complexity-antipatterns-and-refactoring-strategies.md
 [doc-standard]: developers-guide.md#canonical-documentation-standard-for-public-api
 [cucumber-async]: cucumber-rs-migration-and-async-patterns.md
