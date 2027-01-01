@@ -370,6 +370,16 @@ inventory below and include contingency.
       and our own cargo-bdd, ExecPlan and developers' guide delta is
       byte-identical. Pushed with `--force-with-lease` bound to the previous
       head `c791314bd`, and PR #1156 is `MERGEABLE` against the new base.
+- [x] (2027-01-01) After the second rebase onto `6dc01bb8d` (commit
+      `08157a659`), the full `make lint` gate exited 0 in 49 minutes under a
+      contended admission queue (`/tmp/1146-postrebase-lint.out`: Clippy with
+      `-D warnings`, rustdoc with `--cfg docsrs -D warnings`, the Whitaker
+      Dylint suite, the Python linters and the ten script checks), as did
+      `make check-fmt`, `make markdownlint`, `cargo test --offline -p
+      cargo-bdd --bin cargo-bdd` (91 passed) and `cargo clippy --offline -p
+      cargo-bdd --all-targets --all-features -- -D warnings`. The PR
+      description was refreshed with the new base, the 91-test count, the
+      review-fix evidence and the new local gate results.
 - [ ] M4 remaining: the pull request is still a draft stacked on the unopened
       #1145 prerequisite; it must be retargeted and marked ready once #1145
       merges, then merged under `$pr-babysitting`. The #1115 qualification
