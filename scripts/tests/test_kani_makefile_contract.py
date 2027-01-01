@@ -30,6 +30,7 @@ VERSION_FILE = REPO_ROOT / "tools/kani/VERSION"
 WORKFLOW = REPO_ROOT / ".github/workflows/proofs.yml"
 MUTATION_WORKFLOW = REPO_ROOT / ".github/workflows/mutation-testing.yml"
 KANI_MODULE = "crates/rstest-bdd/src/reporting/conversion/kani.rs"
+CONVERSION_MODULE = "crates/rstest-bdd/src/reporting/conversion.rs"
 
 SMOKE_HARNESSES = (
     "junit_counts_are_total",
@@ -356,6 +357,7 @@ def test_path_filters_cover_every_kani_input() -> None:
         "Cargo.toml",
         "Cargo.lock",
         KANI_MODULE,
+        CONVERSION_MODULE,
         "crates/rstest-bdd/src/reporting/conversion/**",
         "tools/kani/VERSION",
         "Makefile",
