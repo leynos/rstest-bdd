@@ -49,29 +49,18 @@ def test_minimal_linkage_passes(tmp_path: Path) -> None:
     check_root_linkage(tmp_path, entry)
 
 
-def test_copied_production_implementation_is_refused(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "relative",
+    ["verus/demo/spec.rs", "verus/demo/main.rs"],
+)
+def test_copied_production_implementation_is_refused(
+    tmp_path: Path, relative: str
+) -> None:
     """A proof input redefining a production item is refused."""
     entry = _linked(tmp_path)
-    spec = tmp_path / "verus/demo/spec.rs"
-    spec.write_text(
-        spec.read_text(encoding="utf-8")
-        + "\npub fn first_harness_conflict(_requests: &[u8]) -> bool { false }\n",
-        encoding="utf-8",
-    )
-    with pytest.raises(
-        BridgeError, match="redefines production item first_harness_conflict"
-    ):
-        check_root_linkage(tmp_path, entry)
-
-
-def test_copied_production_implementation_in_proof_root_is_refused(
-    tmp_path: Path,
-) -> None:
-    """A copied production item in the proof root itself is refused."""
-    entry = _linked(tmp_path)
-    main = tmp_path / "verus/demo/main.rs"
-    main.write_text(
-        main.read_text(encoding="utf-8")
+    path = tmp_path / relative
+    path.write_text(
+        path.read_text(encoding="utf-8")
         + "\npub fn first_harness_conflict(_requests: &[u8]) -> bool { false }\n",
         encoding="utf-8",
     )
@@ -129,31 +118,20 @@ def test_unregistered_root_module_is_refused(tmp_path: Path) -> None:
         check_root_linkage(tmp_path, entry)
 
 
-def test_conditional_proof_input_module_is_refused(tmp_path: Path) -> None:
-    """A conditional proof-input module declaration is refused."""
-    entry = _linked(tmp_path)
-    main = tmp_path / "verus/demo/main.rs"
-    main.write_text(
-        main.read_text(encoding="utf-8").replace(
-            "mod spec;", "#[cfg(any())]\nmod spec;"
-        ),
-        encoding="utf-8",
-    )
-    with pytest.raises(BridgeError, match="conditionally"):
-        check_root_linkage(tmp_path, entry)
-
-
-@pytest.mark.parametrize("visibility", ["pub ", "pub(crate) "])
-def test_conditional_public_proof_input_module_is_refused(
-    tmp_path: Path, visibility: str
+@pytest.mark.parametrize(
+    ("module", "visibility"),
+    [("spec", ""), ("witnesses", "pub "), ("witnesses", "pub(crate) ")],
+)
+def test_conditional_proof_input_module_is_refused(
+    tmp_path: Path, module: str, visibility: str
 ) -> None:
     """Visibility before a conditional module does not hide its cfg attribute."""
     entry = _linked(tmp_path)
     main = tmp_path / "verus/demo/main.rs"
     main.write_text(
         main.read_text(encoding="utf-8").replace(
-            "mod witnesses;",
-            f"#[cfg(any())]\n{visibility}mod witnesses;",
+            f"mod {module};",
+            f"#[cfg(any())]\n{visibility}mod {module};",
         ),
         encoding="utf-8",
     )

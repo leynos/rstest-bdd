@@ -273,44 +273,43 @@ def test_misrouted_control_is_refused(
         load_registry(tmp_path)
 
 
-def test_proof_input_outside_root_tree_is_refused(tmp_path: Path) -> None:
-    """A proof input must sit inside its own proof tree."""
+def _refuse_proof_input(
+    tmp_path: Path, relative: str, content: str, match: str
+) -> None:
+    """Write a proof input and require the registry to refuse it."""
+    path = tmp_path / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
     document = minimal_registry(tmp_path)
-    outside = tmp_path / "verus/other/leak.rs"
-    outside.parent.mkdir(parents=True)
-    outside.write_text("proof fn leak() {}\n", encoding="utf-8")
     inputs = first_root(document)["proof_inputs"]
     assert isinstance(inputs, list), inputs
-    inputs.append("verus/other/leak.rs")
+    inputs.append(relative)
     write_registry(tmp_path, document)
-    with pytest.raises(RegistryError, match="outside its proof tree"):
+    with pytest.raises(RegistryError, match=match):
         load_registry(tmp_path)
 
 
-def test_escaped_proof_input_is_refused(tmp_path: Path) -> None:
-    """A proof input escaping through .. cannot pass as inside its tree."""
-    document = minimal_registry(tmp_path)
-    shared = tmp_path / "shared.rs"
-    shared.write_text("proof fn shared() {}\n", encoding="utf-8")
-    inputs = first_root(document)["proof_inputs"]
-    assert isinstance(inputs, list), inputs
-    inputs.append("verus/demo/../../shared.rs")
-    write_registry(tmp_path, document)
-    with pytest.raises(RegistryError, match="outside its proof tree"):
-        load_registry(tmp_path)
-
-
-def test_negative_tree_proof_input_is_refused(tmp_path: Path) -> None:
-    """A positive proof input may not live in its negative-control tree."""
-    document = minimal_registry(tmp_path)
-    leak = tmp_path / "verus/demo/negative/leak.rs"
-    leak.write_text("proof fn leak() {}\n", encoding="utf-8")
-    inputs = first_root(document)["proof_inputs"]
-    assert isinstance(inputs, list), inputs
-    inputs.append("verus/demo/negative/leak.rs")
-    write_registry(tmp_path, document)
-    with pytest.raises(RegistryError, match="negative control tree"):
-        load_registry(tmp_path)
+@pytest.mark.parametrize(
+    ("relative", "content", "match"),
+    [
+        ("verus/other/leak.rs", "proof fn leak() {}\n", "outside its proof tree"),
+        (
+            "verus/demo/../../shared.rs",
+            "proof fn shared() {}\n",
+            "outside its proof tree",
+        ),
+        (
+            "verus/demo/negative/leak.rs",
+            "proof fn leak() {}\n",
+            "negative control tree",
+        ),
+    ],
+)
+def test_misrouted_proof_input_is_refused(
+    tmp_path: Path, relative: str, content: str, match: str
+) -> None:
+    """A proof input outside the positive proof tree is refused."""
+    _refuse_proof_input(tmp_path, relative, content, match)
 
 
 def test_invalid_trigger_pattern_is_refused(tmp_path: Path) -> None:

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from verus_proof_command import GateRequest, RunnerError, resolve_prover_tools
 from verus_proof_fixtures import minimal_registry, write_registry
-from verus_proof_registry import RegistryError, load_registry
+from verus_proof_registry import RegistryError, VerusRegistry, load_registry
 from verus_proof_runner import run_negative, run_positive, run_trust_audit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -152,6 +152,28 @@ def test_positive_runs_both_roots_and_retains_evidence(tmp_path: Path) -> None:
     assert all(call[:2] == ["verus", "analyse-log"] for call in analyses), analyses
 
 
+def _proof_files(calls: list[list[str]]) -> list[str]:
+    """Return the proof-file argument of each recorded run."""
+    return [call[call.index("--proof-file") + 1] for call in calls]
+
+
+def _failure_regions(analyses: list[list[str]]) -> list[str]:
+    """Return the expected failure region of each recorded analysis."""
+    return [
+        call[call.index("--expect-failure") + 1]
+        for call in analyses
+        if "--expect-failure" in call
+    ]
+
+
+def _assert_negative_evidence(evidence_dir: Path, registry: VerusRegistry) -> None:
+    """Require a run log and analysis file for every registered control."""
+    for root, control in registry.controls:
+        base = evidence_dir / root.id / "negative" / control.id
+        assert (base / "run.log").is_file(), f"missing run log for {control.id}"
+        assert (base / "analysis.json").is_file(), f"missing analysis for {control.id}"
+
+
 def test_negative_runs_every_control_at_its_region(tmp_path: Path) -> None:
     """Every registered control runs and is checked at its named region."""
     log = tmp_path / "calls.jsonl"
@@ -161,22 +183,11 @@ def test_negative_runs_every_control_at_its_region(tmp_path: Path) -> None:
     runs = [call for call in calls if call[:2] == ["verus", "run"]]
     analyses = [call for call in calls if call[:2] == ["verus", "analyse-log"]]
     expected = [control.entry for _, control in registry.controls]
-    assert [call[call.index("--proof-file") + 1] for call in runs] == expected, (
-        f"control runs drifted: {runs}"
-    )
+    assert _proof_files(runs) == expected, f"control runs drifted: {runs}"
     assert all("--no-install-missing" in call for call in runs), runs
-    regions = [
-        call[call.index("--expect-failure") + 1]
-        for call in analyses
-        if "--expect-failure" in call
-    ]
-    assert regions == [control.region for _, control in registry.controls], (
-        f"regions drifted: {regions}"
-    )
-    for root, control in registry.controls:
-        base = evidence.directory / root.id / "negative" / control.id
-        assert (base / "run.log").is_file(), f"missing run log for {control.id}"
-        assert (base / "analysis.json").is_file(), f"missing analysis for {control.id}"
+    regions = [control.region for _, control in registry.controls]
+    assert _failure_regions(analyses) == regions, f"regions drifted: {regions}"
+    _assert_negative_evidence(evidence.directory, registry)
 
 
 def test_wrong_region_control_failure_is_attributed(tmp_path: Path) -> None:
