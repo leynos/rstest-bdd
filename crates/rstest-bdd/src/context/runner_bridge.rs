@@ -295,7 +295,15 @@ impl ScenarioRunMode {
 /// The generated precondition branch runs this before fixtures or any harness
 /// are constructed. A rejection is handed to the runner's narrow precondition
 /// bridge, converted through the production conversion and published once; a
-/// policy-forced rejection panics with the pre-migration message.
+/// policy-forced rejection panics with the pre-migration message. An empty
+/// plan is reported as the empty-plan failure it is, with its feature and
+/// scenario named, not as a skip forced by `fail_on_skipped`.
+///
+/// # Panics
+///
+/// Panics without publishing when the outcome does not convert, after
+/// publishing when the plan is empty, and after publishing when
+/// `fail_on_skipped` turns the skip into a forced failure.
 pub fn finish_precondition(plan: &ScenarioPlan, message: Option<String>) {
     let mut context = StepContext::default();
     let scope = ScenarioScope::new(&mut context);
@@ -303,7 +311,16 @@ pub fn finish_precondition(plan: &ScenarioPlan, message: Option<String>) {
     record_bypassed(plan, &outcome);
     match super::outcome_publisher::publish_outcome_and_fold(plan, &outcome) {
         Ok(()) => {}
-        Err(failure) => panic_with_failure(plan, &failure, &NO_REPORTING),
+        Err(failure) => {
+            if matches!(failure.site(), crate::runner::FailureSite::EmptyPlan) {
+                panic!(
+                    "Scenario failed: the plan contained no steps\n(feature: {}, scenario: {})",
+                    plan.source(),
+                    plan.name(),
+                );
+            }
+            panic_with_failure(plan, &failure, &NO_REPORTING);
+        }
     }
 }
 
