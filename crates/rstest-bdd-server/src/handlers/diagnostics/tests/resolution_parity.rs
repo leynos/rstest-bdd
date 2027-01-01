@@ -67,7 +67,7 @@ fn phrase_diagnostics(
         .collect()
 }
 
-/// Summarise one phrase's production diagnostics.
+/// Summarize one phrase's production diagnostics.
 fn production_diagnostics_for_phrase(
     state: &ServerState,
     feature_path: &Path,
