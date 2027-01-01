@@ -516,5 +516,5 @@ mutation note and this revision note.
 2027-01-01: Hosted lint on `948a9f285` flagged the 406-line
 `resolution_props.rs` module. Its specificity and rank ordering properties
 moved unchanged to the sibling `resolution_rank_props.rs`, leaving
-`resolution_props.rs` at 301 lines; committed as `bf693d680`. The plan
-revision changed only to record this repair.
+`resolution_props.rs` at 301 lines; committed as `bf693d680`. The plan revision
+changed only to record this repair.
