@@ -903,12 +903,12 @@ the pinned setup action. The GitHub-hosted Windows image ships Git, Git Bash,
 and Chocolatey but not GNU Make, which `make publish-check` needs on every
 lane, so the Windows lane installs it before anything else. MinGW's POSIX
 recipe shell cannot read a drive-qualified Windows path, so the Makefile's
-`shell_safe_path` helper converts the `uv` and `uvx` paths found on `PATH`
-through `cygpath`, or the MSYS `/drive/...` form when `cygpath` is absent,
-leaving POSIX paths untouched. The lane names no toolchain: it reads
-`rust-toolchain.toml`, and the runner's default Rust host is MSVC. A GNU host
-would lack the profiler runtime coverage needs, so the lane's coverage step is
-the check that the default holds.
+`shell_safe_path` helper converts the `uv` and `uvx` paths, whether found on
+`PATH` or supplied through the environment or command line, through `cygpath`,
+or the MSYS `/drive/...` form when `cygpath` is absent, leaving POSIX paths
+untouched. The lane names no toolchain: it reads `rust-toolchain.toml`, and the
+runner's default Rust host is MSVC. A GNU host would lack the profiler runtime
+coverage needs, so the lane's coverage step is the check that the default holds.
 
 The Linux tools lanes use `leynos/shared-actions/.github/actions/install-nixie`
 to install Nixie 1.1.0 and Merman 0.7.0. The action uses Cargo Binstall with

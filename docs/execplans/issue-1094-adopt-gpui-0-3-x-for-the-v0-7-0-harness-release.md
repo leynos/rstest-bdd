@@ -132,7 +132,7 @@ plan and the current release tooling are the closest precedents.
   `make test-workflow-contracts`, `make check-fixture-lockfiles`,
   `make check-published-gpui`, `make e2e-published-gpui`, `make publish-check`,
   and the three CI MSRV checks.
-- [ ] Milestone CI repair round after head `396254606`: the hosted `lint` job
+- [x] Milestone CI repair round after head `396254606`: the hosted `lint` job
   failed `make typecheck` with nine `ty 0.0.74` diagnostics in
   `scripts/tests/test_published_gpui_graph.py` because the test metadata model
   returned `dict[str, object]`; CodeScene reported complexity on
@@ -140,15 +140,30 @@ plan and the current release tooling are the closest precedents.
   because `stage-published-gpui-e2e` now invokes `$(PROJECT_PYTHON)` and the
   job installed no `uv`; and both Windows `build-test` lanes failed setup of
   the staged-fixture contract tests because Make's `UV` resolved to a
-  drive-qualified Windows path that `/usr/bin/sh` mangled. The working tree
-  replaces the graph query with a typed pure model and focused helpers, gives
-  the staged-manifest module structured docstrings and file-entry rejection
-  tests, adds a shell-safe `UV`/`UVX` resolver to the Makefile, installs the
-  pinned `setup-uv` action in the `published-gpui` job, and adds contract tests
-  for both fixes. Local targeted checks pass: targeted pytest `35 + 13`, Ruff,
-  ty `0.0.74` and `1.5.0`, Pylint, `mbake validate Makefile`, `check-fmt`,
-  `markdownlint`, and local CodeScene `cs check` 10.00 on the two changed
-  scripts. The repair is not yet committed, pushed, or validated by hosted CI.
+  drive-qualified Windows path that `/usr/bin/sh` mangled. The repair landed in
+  `1c6ced978`, `7b3c183d8`, and `aa4ed9d68`: the graph query is a typed pure
+  model with focused helpers, the staged-manifest module has structured
+  docstrings and file-entry rejection tests, the Makefile resolves `UV`/`UVX`
+  through `shell_safe_path`, the `published-gpui` job installs the pinned
+  `setup-uv` action, and both fixes have contract tests. On `aa4ed9d68` hosted
+  `lint`, `published-gpui`, Linux `build-test`, all three MSRV lanes,
+  `Verus proofs`, `changes`, and CodeScene passed; both Windows `build-test`
+  lanes still failed.
+- [ ] Milestone CI repair round after head `aa4ed9d68`: the Windows
+  `build-test` lanes failed because `uv run --script`, used by the
+  shared-actions coverage runner, exports `UV` as the native Windows path
+  `C:\hostedtoolcache\windows\uv\0.12.19\x86_64\uv.exe`, so the Makefile's
+  `UV ?=` default was skipped and the recipe shell received the unmodified
+  drive-qualified path; the shell-safe contract test also compared Python's
+  `.EXE` suffix spelling with the MSYS shell's suffixless resolution. The
+  working tree converts the resolved `UV` and `UVX` values with `override`
+  after the `?=` defaults, normalizes the `.exe` suffix in the tool-path
+  contract, and adds an inherited-`UV`/`UVX` regression test. Local checks
+  pass: targeted pytest `5 + 14` and the Makefile/GPUI contract suite
+  (`110 passed`), Ruff format and lint, Pylint 10.00, ty `0.0.74`,
+  `mbake validate Makefile`, `make check-fmt`, `make markdownlint`, and
+  `cs check` 10.00 on the changed test. The repair is not yet committed,
+  pushed, or validated by hosted CI.
 - [x] Phase 3 Task 2: measured and documented the stable Rust floor. Existing
   CI MSRV commands passed (`1.88.0` workspace and `1.89.0` cargo-bdd); the
   clean consumer at `1.88.0` failed resolution, `1.89.0` failed upstream E0658
@@ -265,6 +280,18 @@ plan and the current release tooling are the closest precedents.
   docstrings to both script modules; and add file-based rejection tests for
   `validate_staged_manifest`. The working tree also fixes a spelling-gate
   rejection (`unparseable` to `unparsable`) introduced by that docstring.
+- Hosted CI on head `aa4ed9d68` showed why the Windows staging failure survived
+  the `UV ?=` fix. `uv run --script`, which the shared-actions coverage runner
+  uses to start pytest, exports `UV` as the native Windows executable path
+  `C:\hostedtoolcache\windows\uv\0.12.19\x86_64\uv.exe`; because `?=` only
+  supplies a default for an unset variable, the resolver was bypassed and the
+  MinGW recipe shell received the drive-qualified path. In addition, Python's
+  `shutil.which` returns the PATHEXT `.EXE` spelling while the MSYS shell
+  resolves `uv` without the suffix, so the default-resolution contract test
+  compared two spellings of the same executable. Converting the resolved value
+  with `override` after the defaults and normalizing the `.exe` suffix for
+  comparison fixes both, and an inherited-`UV`/`UVX` regression test covers the
+  environment route.
 
 ## Gates and evidence
 
@@ -348,6 +375,9 @@ All results below were produced on the rebased head
   `$(PROJECT_PYTHON)` or invoking `python3` directly. `PROJECT_PYTHON` is
   protected by the Python-baseline contract, and keeping the helper at the
   variable boundary fixes every recipe that reaches `uv`, not only staging.
+  Apply it with `override UV := $(call shell_safe_path,$(UV))` after the `?=`
+  defaults, because an environment or command-line `UV` bypasses `?=`; the
+  hosted coverage runner's `uv run --script` exports exactly such a value.
 - Install the pinned `astral-sh/setup-uv` action in the hosted `published-gpui`
   job, matching `build-test-config-only`, rather than caching `uv` in the
   fixture cache set or relying on the runner image.
@@ -536,4 +566,13 @@ complete, and wrote the outcomes and release hand-off notes.
 repair pass: typed the graph-test metadata model for `ty 0.0.74`, decomposed
 the graph query to clear CodeScene complexity, pinned `setup-uv` in the
 `published-gpui` job, and added the shell-safe `UV`/`UVX` path resolver for
-MinGW's POSIX recipe shell with contract tests.
+MinGW's POSIX recipe shell with contract tests. The repair landed as
+`1c6ced978`, `7b3c183d8`, and `aa4ed9d68`; hosted CI on `aa4ed9d68` passed
+everything except both Windows `build-test` lanes.
+
+2027-01-01: diagnosed the remaining Windows failures on `aa4ed9d68`: the
+coverage runner's `uv run --script` exports a native `UV` path that bypassed the
+`?=` default, and the tool-path contract compared `.EXE` with the MSYS shell's
+suffixless resolution. Applied `override UV`/`UVX` conversion after the
+defaults, normalized the `.exe` suffix in the contract test, added the
+inherited-value regression test, and refreshed the developer guide.

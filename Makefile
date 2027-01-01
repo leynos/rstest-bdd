@@ -71,8 +71,14 @@ shell_safe_path = $(shell p='$(strip $(1))'; case "$$p" in ([A-Za-z]:*) \
 	printf '/%s/%s' "$$drive" "$${rest#/}"; \
 	fi;; \
 	(*) printf '%s' "$$p";; esac)
-UV ?= $(call shell_safe_path,$(or $(shell command -v uv 2>/dev/null),$(HOME)/.local/bin/uv))
-UVX ?= $(call shell_safe_path,$(or $(shell command -v uvx 2>/dev/null),$(HOME)/.local/bin/uvx))
+UV ?= $(or $(shell command -v uv 2>/dev/null),$(HOME)/.local/bin/uv)
+UVX ?= $(or $(shell command -v uvx 2>/dev/null),$(HOME)/.local/bin/uvx)
+# `?=` only supplies a default when the variable is unset, so a UV or UVX
+# inherited from the environment or the command line would still reach the
+# recipe shell natively. Convert the resolved value in every case; POSIX paths
+# pass through `shell_safe_path` unchanged.
+override UV := $(call shell_safe_path,$(UV))
+override UVX := $(call shell_safe_path,$(UVX))
 UV_ENV = UV_CACHE_DIR=.uv-cache UV_TOOL_DIR=.uv-tools
 
 # The CV-005 CodeScene contracts live in shared-actions and run from a full

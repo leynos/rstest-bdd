@@ -108,12 +108,27 @@ def _tool_environment() -> dict[str, str]:
 
 
 def _expected_tool_path(name: str) -> str:
-    """Return the path Make's ``?=`` default resolves *name* to on this host."""
+    """Return the path Make's default resolution yields *name* on this host."""
     resolved = shutil.which(name)
     candidate = resolved or str(Path.home() / ".local" / "bin" / name)
     if is_native_windows_path(candidate):
         return _expected_posix(candidate)
     return candidate
+
+
+def _normalize_tool_path(path: str) -> str:
+    """Return *path* without Windows' case-insensitive `.exe` suffix."""
+    # `shutil.which` keeps the suffix PATHEXT supplies, while the MSYS shell
+    # resolves the same executable without it; compare through the stem.
+    candidate = Path(path)
+    if candidate.suffix.lower() == ".exe":
+        return str(candidate.with_suffix(""))
+    return path
+
+
+def _expected_probe_path(path: str) -> str:
+    """Return the path the Makefile's helper makes *path* on this host."""
+    return _expected_posix(path) if is_native_windows_path(path) else path
 
 
 def test_posix_paths_pass_through_unchanged() -> None:
@@ -140,9 +155,10 @@ def test_uv_and_uvx_defaults_resolve_through_the_shell_safe_helper() -> None:
         result = _run_probe(target, environment=environment)
 
         assert result.returncode == 0, result.stderr
-        assert result.stdout.strip() == _expected_tool_path(name), (
-            f"{name} should resolve to the shell-safe tool path, got {result.stdout!r}"
-        )
+        expected = _expected_tool_path(name)
+        assert _normalize_tool_path(result.stdout.strip()) == _normalize_tool_path(
+            expected
+        ), f"{name} should resolve to the shell-safe tool path, got {result.stdout!r}"
 
 
 def test_a_command_line_uv_override_still_wins() -> None:
@@ -151,3 +167,17 @@ def test_a_command_line_uv_override_still_wins() -> None:
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "/example/uv", result.stdout
+
+
+def test_an_inherited_uv_value_is_made_shell_safe() -> None:
+    """A UV supplied by the environment still reaches the shell POSIX-safe."""
+    for name, target in (("UV", "print-uv"), ("UVX", "print-uvx")):
+        environment = _tool_environment()
+        environment[name] = WINDOWS_DRIVE_PATH
+        result = _run_probe(target, environment=environment)
+
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == _expected_probe_path(WINDOWS_DRIVE_PATH), (
+            f"an inherited {name} must be converted for the recipe shell, "
+            f"got {result.stdout!r}"
+        )
