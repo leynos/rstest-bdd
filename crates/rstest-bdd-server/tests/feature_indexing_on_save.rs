@@ -2,15 +2,29 @@
 
 use std::path::Path;
 
+use camino::Utf8Path;
+use cap_std::{ambient_authority, fs_utf8::Dir};
 use rstest::{fixture, rstest};
 use rstest_bdd_server::{
     config::ServerConfig,
     discovery::WorkspaceInfo,
     handlers::handle_did_save_text_document,
-    lsp::{DidSaveTextDocumentParams, TextDocumentIdentifier, Url},
+    lsp::{DidSaveTextDocumentParams, Position, TextDocumentIdentifier, Url},
     server::ServerState,
 };
 use tempfile::TempDir;
+
+/// Write `content` into `dir` through a capability rooted at the temp directory.
+fn write_capability_file(dir: &TempDir, name: &str, content: &[u8]) -> std::io::Result<()> {
+    let root = Utf8Path::from_path(dir.path()).ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "temporary directory path must be UTF-8",
+        )
+    })?;
+    let capability = Dir::open_ambient_dir(root, ambient_authority())?;
+    capability.write(name, content)
+}
 
 #[rstest_bdd_test_macros::allow_fixture_expansion_lints]
 #[fixture]
@@ -167,7 +181,8 @@ fn did_save_replacement_invalidates_spans_and_utf16_offsets_use_retained_revisio
         "    Given café \u{1f9ea} step\r\n",
         "      | a |\r\n",
     );
-    std::fs::write(&path, original).expect("write initial feature");
+    write_capability_file(&workspace_root, "revision.feature", original.as_bytes())
+        .expect("write initial feature");
     let uri = Url::from_file_path(&path).expect("file URI");
     handle_did_save_text_document(
         &mut state_for_workspace,
@@ -182,16 +197,20 @@ fn did_save_replacement_invalidates_spans_and_utf16_offsets_use_retained_revisio
     let first_step = first.steps.first().expect("first revision step");
     let original_range =
         rstest_bdd_server::handlers::util::span_to_lsp_range(first.line_index(), first_step.span);
-    assert_eq!(original_range.start.line, 2, "step is on line 2");
-    assert_eq!(original_range.start.character, 4, "step starts at column 4");
-    assert!(
-        original_range.end.character > original_range.start.character,
-        "the multibyte step must produce a non-empty UTF-16 range"
+    assert_eq!(
+        original_range.start,
+        Position::new(2, 4),
+        "the step starts after the four-space indent on line 2"
+    );
+    assert_eq!(
+        original_range.end,
+        Position::new(2, 22),
+        "the emoji contributes two UTF-16 code units to the step range"
     );
 
     let revised = concat!(
         "Feature: revision\r\n",
-        "  Scenario: s\r\n",
+        "  Scenario: longer name\r\n",
         "    Given a\r\n",
     );
     let revised_index = rstest_bdd_server::indexing::index_feature_source(path.clone(), revised)
@@ -216,11 +235,17 @@ fn did_save_replacement_invalidates_spans_and_utf16_offsets_use_retained_revisio
     let replacement_range =
         rstest_bdd_server::handlers::util::span_to_lsp_range(second.line_index(), second_step.span);
     assert_eq!(
-        replacement_range.start.line, 2,
-        "the replacement uses its own line index"
+        replacement_range.start,
+        Position::new(2, 4),
+        "the replacement step starts at column 4 of its own line index"
     );
-    assert!(
-        replacement_range.end.character < original_range.end.character,
+    assert_eq!(
+        replacement_range.end,
+        Position::new(2, 11),
+        "the replacement step ends after the seven ASCII characters of `Given a`"
+    );
+    assert_ne!(
+        replacement_range, original_range,
         "the old span must be invalidated by the replacement"
     );
 }
@@ -264,7 +289,8 @@ fn did_save_malformed_utf8_disk_feature_is_not_cached(
     #[with(workspace_root.path())] mut state_for_workspace: ServerState,
 ) {
     let path = workspace_root.path().join("malformed.feature");
-    std::fs::write(&path, b"Feature: bad\n\xff").expect("write malformed feature");
+    write_capability_file(&workspace_root, "malformed.feature", b"Feature: bad\n\xff")
+        .expect("write malformed feature");
     let uri = Url::from_file_path(&path).expect("file URI");
     handle_did_save_text_document(
         &mut state_for_workspace,

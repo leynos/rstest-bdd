@@ -119,8 +119,8 @@ pub use crate::real_kernel::{AdmissionExcess, ByteDomain, ReadEvent, ReaderState
 /// # Examples
 /// ```
 /// use rstest_bdd_patterns::source::checked_add;
-/// assert_eq!(checked_add(1, 2), Some(3));
-/// assert_eq!(checked_add(usize::MAX, 1), None);
+/// assert_eq!(checked_add(1, 2), Some(3), "small sums are representable");
+/// assert_eq!(checked_add(usize::MAX, 1), None, "overflow must not wrap");
 /// ```
 #[cfg_attr(verus_keep_ghost, verus_spec(
     result => ensures
@@ -135,9 +135,9 @@ pub fn checked_add(a: usize, b: usize) -> Option<usize> { a.checked_add(b) }
 /// # Examples
 /// ```
 /// use rstest_bdd_patterns::source::normalized_len;
-/// assert_eq!(normalized_len(0, false), Some(1));
-/// assert_eq!(normalized_len(5, true), Some(5));
-/// assert_eq!(normalized_len(5, false), Some(6));
+/// assert_eq!(normalized_len(0, false), Some(1), "empty text gains one LF");
+/// assert_eq!(normalized_len(5, true), Some(5), "terminal LF adds nothing");
+/// assert_eq!(normalized_len(5, false), Some(6), "missing LF adds a byte");
 /// ```
 #[cfg_attr(verus_keep_ghost, verus_spec(
     result => ensures
@@ -157,8 +157,8 @@ pub fn normalized_len(raw_len: usize, ends_with_lf: bool) -> Option<usize> {
 /// # Examples
 /// ```
 /// use rstest_bdd_patterns::source::first_rejected_len;
-/// assert_eq!(first_rejected_len(3), 4);
-/// assert_eq!(first_rejected_len(usize::MAX), usize::MAX);
+/// assert_eq!(first_rejected_len(3), 4, "one past inclusive limit");
+/// assert_eq!(first_rejected_len(usize::MAX), usize::MAX, "clamps at max");
 /// ```
 #[cfg_attr(verus_keep_ghost, verus_spec(
     result => ensures
@@ -177,8 +177,10 @@ pub fn first_rejected_len(limit: usize) -> usize { limit.saturating_add(1) }
 /// # Examples
 /// ```
 /// use rstest_bdd_patterns::source::admit_feature_len;
-/// assert_eq!(admit_feature_len(3, false, 3, Some(5)), None);
-/// assert!(admit_feature_len(4, false, 3, Some(5)).is_some());
+/// let admitted = admit_feature_len(3, false, 3, Some(5));
+/// assert_eq!(admitted, None, "length 3 at raw limit 3 is admitted");
+/// let over = admit_feature_len(4, false, 3, Some(5));
+/// assert!(over.is_some(), "raw length 4 exceeds limit 3");
 /// ```
 #[cfg_attr(verus_keep_ghost, verus_spec(
     result => ensures
@@ -220,24 +222,6 @@ pub fn admit_feature_len(
     }
 }
 
-/// Decide the bounded-reader state after one observed read event.
-///
-/// Zero completes only within the raw limit; positive extends only when its
-/// checked sum fits; interrupted retains the prefix; other failures report
-/// `IoFailed`.
-///
-/// # Examples
-/// ```
-/// use rstest_bdd_patterns::source::{read_transition, ReadEvent, ReaderState};
-/// assert!(matches!(
-///     read_transition(4, ReadEvent::Positive { count: 1 }, 4),
-///     ReaderState::Rejected {
-///         len: 5,
-///         limit: 4,
-///         ..
-///     }
-/// ));
-/// ```
 /// Normalized-ceiling admission after a raw-admitted stream decodes as UTF-8.
 ///
 /// Only the optional exclusive normalized ceiling is decided here; `None`
@@ -246,8 +230,10 @@ pub fn admit_feature_len(
 /// # Examples
 /// ```
 /// use rstest_bdd_patterns::source::admit_normalized_len;
-/// assert_eq!(admit_normalized_len(3, false, Some(5)), None);
-/// assert!(admit_normalized_len(4, true, Some(4)).is_some());
+/// let below = admit_normalized_len(3, false, Some(5));
+/// assert_eq!(below, None, "normalized length 4 is below ceiling 5");
+/// let at = admit_normalized_len(4, true, Some(4));
+/// assert!(at.is_some(), "normalized length 4 reaches ceiling 4");
 /// ```
 #[cfg_attr(verus_keep_ghost, verus_spec(
     result => ensures
@@ -276,14 +262,17 @@ pub fn admit_normalized_len(
 /// # Examples
 /// ```
 /// use rstest_bdd_patterns::source::{read_transition, ReadEvent, ReaderState};
-/// assert!(matches!(
-///     read_transition(4, ReadEvent::Positive { count: 1 }, 4),
-///     ReaderState::Rejected {
-///         len: 5,
-///         limit: 4,
-///         ..
-///     }
-/// ));
+/// assert!(
+///     matches!(
+///         read_transition(4, ReadEvent::Positive { count: 1 }, 4),
+///         ReaderState::Rejected {
+///             len: 5,
+///             limit: 4,
+///             ..
+///         }
+///     ),
+///     "a positive read past the raw limit must be rejected"
+/// );
 /// ```
 #[cfg_attr(verus_keep_ghost, verus_spec(
     result => ensures

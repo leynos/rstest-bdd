@@ -25,8 +25,15 @@ fn workspace_ready_replays_a_deferred_disk_backed_feature_save() {
         },
     );
 
-    assert_eq!(state.workspace_lifecycle().deferred_count(), 1);
-    assert!(state.feature_index(&feature_path).is_none());
+    assert_eq!(
+        state.workspace_lifecycle().deferred_count(),
+        1,
+        "initialization must queue the supplied save while the workspace prepares"
+    );
+    assert!(
+        state.feature_index(&feature_path).is_none(),
+        "no feature index may be installed before the deferred save is replayed"
+    );
 
     handle_workspace_ready(
         &mut state,
@@ -36,8 +43,15 @@ fn workspace_ready_replays_a_deferred_disk_backed_feature_save() {
         },
     );
 
-    assert_eq!(state.workspace_lifecycle().deferred_count(), 0);
-    assert!(state.feature_index(&feature_path).is_some());
+    assert_eq!(
+        state.workspace_lifecycle().deferred_count(),
+        0,
+        "replaying the deferred save must retire the queued notification"
+    );
+    assert!(
+        state.feature_index(&feature_path).is_some(),
+        "the deferred disk-backed save must install a feature index"
+    );
 }
 
 #[test]
@@ -64,8 +78,15 @@ fn workspace_ready_replays_deferred_supplied_feature_text_without_disk_read() {
         },
     );
 
-    assert_eq!(state.workspace_lifecycle().deferred_count(), 1);
-    assert!(state.feature_index(&feature_path).is_none());
+    assert_eq!(
+        state.workspace_lifecycle().deferred_count(),
+        1,
+        "initialization must queue the supplied save while the workspace prepares"
+    );
+    assert!(
+        state.feature_index(&feature_path).is_none(),
+        "no feature index may be installed before the deferred save is replayed"
+    );
 
     handle_workspace_ready(
         &mut state,

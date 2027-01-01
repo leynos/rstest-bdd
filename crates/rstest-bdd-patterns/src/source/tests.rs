@@ -1,143 +1,15 @@
 //! Tests for bounded source admission over synthetic readers and limits.
 
-use std::io::{self, Cursor, Read};
+use std::io::{self, Cursor};
 
 use proptest::prelude::*;
 
 use super::*;
 
-/// A scripted reader that yields predetermined read outcomes.
-#[derive(Clone, Debug)]
-enum Step {
-    /// Return these bytes, respecting the caller's buffer bound.
-    Data(Vec<u8>),
-    /// Return `Interrupted`.
-    Interrupted,
-    /// Return an I/O error with the given kind.
-    Error(io::ErrorKind),
-}
+#[path = "scripted_reader.rs"]
+mod scripted_reader;
 
-/// Reader over scripted steps, splitting every data step by the buffer length.
-#[derive(Debug)]
-struct ScriptedReader {
-    steps: std::collections::VecDeque<Step>,
-    offset: usize,
-}
-
-impl ScriptedReader {
-    fn new(steps: Vec<Step>) -> Self {
-        Self {
-            steps: steps.into(),
-            offset: 0,
-        }
-    }
-}
-
-impl Read for ScriptedReader {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        loop {
-            let Some(step) = self.steps.front() else {
-                return Ok(0);
-            };
-            match step {
-                Step::Data(bytes) => {
-                    if self.offset >= bytes.len() {
-                        self.steps.pop_front();
-                        self.offset = 0;
-                        continue;
-                    }
-                    let available = bytes.get(self.offset..).unwrap_or_default();
-                    let count = available.len().min(buffer.len());
-                    let source = available.get(..count).unwrap_or_default();
-                    buffer
-                        .get_mut(..count)
-                        .unwrap_or_default()
-                        .copy_from_slice(source);
-                    self.offset += count;
-                    if self.offset >= bytes.len() {
-                        self.steps.pop_front();
-                        self.offset = 0;
-                    }
-                    return Ok(count);
-                }
-                Step::Interrupted => {
-                    self.steps.pop_front();
-                    return Err(io::Error::new(io::ErrorKind::Interrupted, "retry"));
-                }
-                Step::Error(kind) => {
-                    let kind = *kind;
-                    self.steps.pop_front();
-                    return Err(io::Error::new(kind, "scripted failure"));
-                }
-            }
-        }
-    }
-}
-
-/// Independent whole-buffer oracle for feature admission.
-fn oracle_feature(
-    bytes: &[u8],
-    raw_limit: usize,
-    ceiling: Option<usize>,
-) -> Result<String, String> {
-    if bytes.len() > raw_limit {
-        return Err(format!("raw:{}:{}", raw_limit.saturating_add(1), raw_limit));
-    }
-    let decoded = String::from_utf8(bytes.to_vec())
-        .map_err(|error| format!("utf8:{}", error.utf8_error().valid_up_to()))?;
-    let ends_with_lf = bytes.last() == Some(&b'\n');
-    let normalized = if ends_with_lf {
-        bytes.len()
-    } else {
-        bytes
-            .len()
-            .checked_add(1)
-            .ok_or_else(|| "normalized:overflow".to_owned())?
-    };
-    if let Some(ceiling) = ceiling
-        && normalized >= ceiling
-    {
-        let observed = normalized.max(ceiling);
-        return Err(format!("normalized:{observed}:{ceiling}"));
-    }
-    Ok(decoded)
-}
-
-/// Convert an admission outcome into the oracle's comparable shape.
-fn outcome_string(result: &Result<String, AdmissionError>) -> Result<String, String> {
-    match result {
-        Ok(source) => Ok(source.clone()),
-        Err(AdmissionError::TooLarge { len, limit, domain }) => {
-            let name = match domain {
-                ByteDomain::Raw => "raw",
-                ByteDomain::Normalized => "normalized",
-            };
-            Err(format!("{name}:{len}:{limit}"))
-        }
-        Err(AdmissionError::InvalidUtf8 { valid_up_to }) => Err(format!("utf8:{valid_up_to}")),
-        Err(AdmissionError::Io(error)) => Err(format!("io:{:?}", error.kind())),
-    }
-}
-
-fn generate_chunks(bytes: &[u8], chunk_sizes: &[usize]) -> Vec<Step> {
-    let mut steps = Vec::new();
-    let mut offset = 0;
-    let mut chunk_index = 0;
-    while offset < bytes.len() {
-        let remaining = bytes.len().saturating_sub(offset);
-        let requested = chunk_sizes
-            .get(chunk_index)
-            .copied()
-            .unwrap_or(remaining)
-            .max(1);
-        let end = offset.saturating_add(requested).min(bytes.len());
-        let chunk = bytes.get(offset..end).unwrap_or_default().to_vec();
-        steps.push(Step::Data(chunk));
-        offset = end;
-        chunk_index = chunk_index.saturating_add(1);
-    }
-    steps
-}
+use scripted_reader::{ScriptedReader, Step, generate_chunks, oracle_feature, outcome_string};
 
 proptest! {
     #[test]
@@ -179,7 +51,8 @@ fn exact_fit_requires_an_observed_zero_byte_read() {
     assert_eq!(
         read_feature_source(&mut exact, SourceLimits::new(3, None))
             .expect("exact raw fit is admitted"),
-        "abc"
+        "abc",
+        "exact raw fit must return the full authored text"
     );
     let mut over = Cursor::new(b"abcd".to_vec());
     assert!(
@@ -225,7 +98,11 @@ fn io_failure_after_a_valid_prefix_is_preserved() {
     let mut reader = ScriptedReader::new(steps);
     match read_feature_source(&mut reader, SourceLimits::new(3, None)) {
         Err(AdmissionError::Io(error)) => {
-            assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
+            assert_eq!(
+                error.kind(),
+                io::ErrorKind::UnexpectedEof,
+                "the reader's non-interrupted error kind must be preserved"
+            );
         }
         other => panic!("expected the reader error, got {other:?}"),
     }
@@ -234,24 +111,33 @@ fn io_failure_after_a_valid_prefix_is_preserved() {
 #[test]
 fn invalid_utf8_is_distinct_and_checked_after_raw_admission() {
     let mut malformed = Cursor::new(vec![b'a', 0xff]);
-    assert!(matches!(
-        read_feature_source(&mut malformed, SourceLimits::new(4, None)),
-        Err(AdmissionError::InvalidUtf8 { valid_up_to: 1 })
-    ));
+    assert!(
+        matches!(
+            read_feature_source(&mut malformed, SourceLimits::new(4, None)),
+            Err(AdmissionError::InvalidUtf8 { valid_up_to: 1 })
+        ),
+        "malformed UTF-8 must report the offset of the first invalid byte"
+    );
     let mut raw_and_malformed = Cursor::new(vec![b'a', 0xff, b'b']);
-    assert!(matches!(
-        read_feature_source(&mut raw_and_malformed, SourceLimits::new(2, None)),
-        Err(AdmissionError::TooLarge {
-            len: 3,
-            limit: 2,
-            domain: ByteDomain::Raw
-        })
-    ));
+    assert!(
+        matches!(
+            read_feature_source(&mut raw_and_malformed, SourceLimits::new(2, None)),
+            Err(AdmissionError::TooLarge {
+                len: 3,
+                limit: 2,
+                domain: ByteDomain::Raw
+            })
+        ),
+        "raw excess must take precedence over malformed UTF-8"
+    );
     let mut malformed_at_ceiling = Cursor::new(vec![b'a', 0xff]);
-    assert!(matches!(
-        read_feature_source(&mut malformed_at_ceiling, SourceLimits::new(4, Some(2))),
-        Err(AdmissionError::InvalidUtf8 { valid_up_to: 1 })
-    ));
+    assert!(
+        matches!(
+            read_feature_source(&mut malformed_at_ceiling, SourceLimits::new(4, Some(2))),
+            Err(AdmissionError::InvalidUtf8 { valid_up_to: 1 })
+        ),
+        "malformed UTF-8 must be reported before a normalized ceiling rejection"
+    );
 }
 
 #[test]
@@ -272,7 +158,8 @@ fn normalized_ceiling_is_strict_and_applies_to_empty_text() {
     assert_eq!(
         read_feature_source(&mut with_lf, SourceLimits::new(4, Some(4)))
             .expect("raw length equals normalized length below ceiling"),
-        "ab\n"
+        "ab\n",
+        "a line-feed-terminated source must be returned unchanged"
     );
     let mut without_lf = Cursor::new(b"ab".to_vec());
     assert!(
@@ -311,7 +198,10 @@ fn crlf_and_multibyte_scalars_split_across_chunks_are_preserved() {
     let mut reader = ScriptedReader::new(chunks);
     let source = read_feature_source(&mut reader, SourceLimits::new(64, None))
         .expect("UTF-8 split across chunk boundaries is still valid");
-    assert_eq!(source, "Feature: demo\r\nGiven 🧪 café\n");
+    assert_eq!(
+        source, "Feature: demo\r\nGiven 🧪 café\n",
+        "CRLF and multibyte scalars split across reads must be preserved verbatim"
+    );
 }
 
 #[test]
@@ -355,11 +245,25 @@ fn memory_checks_apply_the_same_limits_before_copy() {
 #[test]
 fn terminal_lf_helper_reports_the_authored_length() {
     let mut missing = String::from("Feature: demo");
-    assert_eq!(ensure_feature_terminal_lf(&mut missing), 13);
-    assert!(missing.ends_with('\n'));
+    assert_eq!(
+        ensure_feature_terminal_lf(&mut missing),
+        13,
+        "missing LF: the authored length is reported before the synthetic append"
+    );
+    assert!(
+        missing.ends_with('\n'),
+        "missing LF: the helper must append a terminal line feed"
+    );
     let mut present = String::from("Feature: demo\n");
-    assert_eq!(ensure_feature_terminal_lf(&mut present), 14);
-    assert_eq!(present, "Feature: demo\n");
+    assert_eq!(
+        ensure_feature_terminal_lf(&mut present),
+        14,
+        "present LF: the authored length includes the existing line feed"
+    );
+    assert_eq!(
+        present, "Feature: demo\n",
+        "present LF: an existing terminal line feed must not be duplicated"
+    );
 }
 
 #[test]

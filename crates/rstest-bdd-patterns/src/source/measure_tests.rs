@@ -49,7 +49,11 @@ fn small_and_large_sources_use_one_chunk_per_scratch_and_an_eof_probe() {
     let mut small_reader = CountingReader::new(small.clone());
     let admitted_small = read_feature_source(&mut small_reader, SERVER_FEATURE_SOURCE_LIMITS)
         .expect("small feature is admitted");
-    assert_eq!(admitted_small.len(), small.len());
+    assert_eq!(
+        admitted_small.len(),
+        small.len(),
+        "small source: admitted length must equal the observed bytes"
+    );
     assert_eq!(
         small_reader.calls, 2,
         "small source: one data read plus one zero-byte probe"
@@ -65,7 +69,11 @@ fn small_and_large_sources_use_one_chunk_per_scratch_and_an_eof_probe() {
     let mut large_reader = CountingReader::new(large);
     let admitted_large = read_feature_source(&mut large_reader, SERVER_FEATURE_SOURCE_LIMITS)
         .expect("source at the inclusive raw cap is admitted");
-    assert_eq!(admitted_large.len(), MAX_FEATURE_RAW_BYTES);
+    assert_eq!(
+        admitted_large.len(),
+        MAX_FEATURE_RAW_BYTES,
+        "exact-cap source: admitted length must equal the inclusive raw cap"
+    );
     let expected_calls = MAX_FEATURE_RAW_BYTES
         .checked_div(SCRATCH_BYTES)
         .and_then(|chunks| chunks.checked_add(1))

@@ -185,9 +185,24 @@ mod tests {
 
     use std::io::ErrorKind;
 
+    use camino::Utf8Path;
+    use cap_std::{ambient_authority, fs_utf8::Dir};
     use rstest_bdd_patterns::source::SourceLimits;
 
     use super::*;
+
+    /// Write a fixture file through an ambient capability scoped to `directory`.
+    fn write_fixture(directory: &Path, name: &str, content: &[u8]) -> std::io::Result<PathBuf> {
+        let root = Utf8Path::from_path(directory).ok_or_else(|| {
+            std::io::Error::new(
+                ErrorKind::InvalidData,
+                "temporary directory path must be UTF-8",
+            )
+        })?;
+        let capability = Dir::open_ambient_dir(root, ambient_authority())?;
+        capability.write(name, content)?;
+        Ok(directory.join(name))
+    }
 
     #[test]
     fn borrowed_rust_source_admits_exact_fit_and_rejects_one_byte_over() {
@@ -222,19 +237,18 @@ mod tests {
     #[test]
     fn disk_rust_source_uses_raw_cap_and_is_distinct_from_invalid_utf8() {
         let dir = tempfile::tempdir().expect("temp dir");
-        let oversized = dir.path().join("oversized.rs");
-        std::fs::write(
-            &oversized,
-            "fn step() {}
-",
-        )
-        .expect("write oversized fixture");
+        let oversized = write_fixture(dir.path(), "oversized.rs", b"fn step() {}\n")
+            .expect("write oversized fixture");
         let error = index_rust_file_with_limits(&oversized, SourceLimits::new(4, None))
             .expect_err("oversized disk source must fail");
         let RustStepIndexError::Read(io_error) = error else {
             panic!("disk admission failures are I/O errors");
         };
-        assert_eq!(io_error.kind(), ErrorKind::InvalidData);
+        assert_eq!(
+            io_error.kind(),
+            ErrorKind::InvalidData,
+            "oversized disk source is reported as InvalidData"
+        );
         assert!(
             matches!(
                 io_error
@@ -245,14 +259,18 @@ mod tests {
             "disk excess reports the first rejected raw length: {io_error:?}"
         );
 
-        let malformed = dir.path().join("malformed.rs");
-        std::fs::write(&malformed, b"fn step() {}\n\xff").expect("write malformed fixture");
+        let malformed = write_fixture(dir.path(), "malformed.rs", b"fn step() {}\n\xff")
+            .expect("write malformed fixture");
         let error = index_rust_file_with_limits(&malformed, RUST_SOURCE_LIMITS)
             .expect_err("malformed UTF-8 must fail");
         let RustStepIndexError::Read(io_error) = error else {
             panic!("malformed UTF-8 maps to an I/O error");
         };
-        assert_eq!(io_error.kind(), ErrorKind::InvalidData);
+        assert_eq!(
+            io_error.kind(),
+            ErrorKind::InvalidData,
+            "malformed UTF-8 is reported as InvalidData"
+        );
         assert!(
             matches!(
                 io_error

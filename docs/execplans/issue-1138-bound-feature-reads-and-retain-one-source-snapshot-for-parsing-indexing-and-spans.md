@@ -152,7 +152,29 @@ are now rejected with a clear diagnostic.
       green. The `-p rstest-bdd --all-targets --no-default-features` leg was
       not run locally for the same queue reason.
 - [ ] `EP-M6` Draft PR, CodeRabbit review milestones, merge through
-      `$pr-babysitting`.
+      `$pr-babysitting`. Draft PR #1173 opened with head `cc02f9d76`; CodeRabbit
+      review of the branch (19 findings) was cleared in the repair recorded
+      below, covering removal of the uncoordinated global cache resets in the
+      macro cache tests (with `clear_feature_cache` deleted) and a non-canonical
+      alias precondition, diagnostic messages on former bare assertions and
+      doctest examples (compacted to fit the rustfmt doc-comment width),
+      capability-scoped fixture writes in the server tests, a syntactically
+      valid oversized Rust fixture, full expected UTF-16 ranges with a changed
+      preceding line length between revisions, NumPy docstrings in
+      `scripts/check_source_admission_bridge.py`, and updated negative-control
+      regions in the `Makefile` (`n2`/`n3` moved to line 314 after the doctest
+      compaction). `source/tests.rs` helpers moved to
+      `source/scripted_reader.rs` to keep every Rust module within the 400-line
+      budget. Repair gate evidence on this revision: patterns (108 lib, 3
+      integration, 18 parse, 33 doctests), macros (236 lib, 64 ignored
+      doctests), server (`cargo test -p rstest-bdd-server --all-features`),
+      `pytest scripts/tests` (1153 passed), `make verus` (43 + 28 verified),
+      `make verus-negative` (10 controls matched), `make verus-trust-audit`
+      (0 trusted items), `make check-fmt`, ruff format/check, pylint and df12
+      pylint on the bridge script (10.00/10), interrogate (100.0%), ty on the
+      changed Python files, clippy `-D warnings` on patterns/macros/server,
+      rustdoc `-D warnings`, `make lint-whitaker`, the repository script
+      checks, and the Rust 400-line check all pass.
 
 ## Surprises & discoveries
 
@@ -476,3 +498,6 @@ No new dependencies.
   `scenario_invalid_utf8.stderr` snapshot, its update to the shared admission
   wording, and the per-family preparation and filtered `step_macros_compile`
   verification; EP-M5 gate evidence and remaining host-queue limits noted.
+- 2027-01-01: Recorded draft PR #1173, the CodeRabbit repair clearing all 19
+  branch findings, the compacted doctest wording and moved negative-control
+  regions, the `source/scripted_reader.rs` split, and the repair gate evidence.

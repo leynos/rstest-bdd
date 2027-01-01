@@ -24,7 +24,7 @@
 //!
 //! let mut cursor = Cursor::new(b"Feature: demo\n".to_vec());
 //! let source = read_feature_source(&mut cursor, FEATURE_SOURCE_LIMITS).expect("small feature");
-//! assert_eq!(source, "Feature: demo\n");
+//! assert_eq!(source, "Feature: demo\n", "feature admitted verbatim");
 //! ```
 
 mod kernel;
@@ -87,8 +87,8 @@ impl SourceLimits {
     /// ```
     /// use rstest_bdd_patterns::source::SourceLimits;
     /// let limits = SourceLimits::new(10, Some(12));
-    /// assert_eq!(limits.raw_limit(), 10);
-    /// assert_eq!(limits.max_normalized_len(), Some(12));
+    /// assert_eq!(limits.raw_limit(), 10, "raw limit is unchanged");
+    /// assert_eq!(limits.max_normalized_len(), Some(12), "ceiling unchanged");
     /// ```
     #[must_use]
     pub const fn new(raw_limit: usize, max_normalized_len: Option<usize>) -> Self {
@@ -230,19 +230,21 @@ pub fn check_rust_memory(source: &str, limits: SourceLimits) -> Result<(), Admis
 ///
 /// let limits = SourceLimits::new(3, None);
 /// let mut fits = Cursor::new(b"abc".to_vec());
-/// assert_eq!(
-///     read_feature_source(&mut fits, limits).expect("exact fit"),
-///     "abc",
-/// );
+/// let admitted = read_feature_source(&mut fits, limits).expect("exact fit");
+/// assert_eq!(admitted, "abc", "an exact raw fit is admitted verbatim");
 /// let mut over = Cursor::new(b"abcd".to_vec());
-/// assert!(matches!(
-///     read_feature_source(&mut over, limits),
-///     Err(AdmissionError::TooLarge {
-///         len: 4,
-///         limit: 3,
-///         ..
-///     })
-/// ));
+/// let rejected = read_feature_source(&mut over, limits);
+/// assert!(
+///     matches!(
+///         rejected,
+///         Err(AdmissionError::TooLarge {
+///             len: 4,
+///             limit: 3,
+///             ..
+///         })
+///     ),
+///     "one byte over the raw limit must be rejected"
+/// );
 /// ```
 pub fn read_feature_source<R: std::io::Read>(
     reader: &mut R,
@@ -276,7 +278,7 @@ pub fn read_feature_source<R: std::io::Read>(
 /// let mut reader = Cursor::new(b"fn a() {}".to_vec());
 /// let source = read_source_with(&mut reader, limits, LineFeedPolicy::RawOnly)
 ///     .expect("rust source below raw limit");
-/// assert_eq!(source, "fn a() {}");
+/// assert_eq!(source, "fn a() {}", "raw-only source admitted verbatim");
 /// ```
 pub fn read_source_with<R: std::io::Read>(
     reader: &mut R,
@@ -379,19 +381,18 @@ fn finish(
 /// use rstest_bdd_patterns::source::ensure_feature_terminal_lf;
 ///
 /// let mut missing = String::from("Feature: demo");
-/// assert_eq!(ensure_feature_terminal_lf(&mut missing), 13);
-/// assert_eq!(missing, "Feature: demo\n");
+/// assert_eq!(ensure_feature_terminal_lf(&mut missing), 13, "missing LF");
+/// assert_eq!(missing, "Feature: demo\n", "terminal LF appended in place");
 ///
 /// let mut present = String::from("Feature: demo\n");
-/// assert_eq!(ensure_feature_terminal_lf(&mut present), 14);
+/// assert_eq!(ensure_feature_terminal_lf(&mut present), 14, "existing LF");
 /// ```
 pub fn ensure_feature_terminal_lf(source: &mut String) -> usize {
     let authored_len = source.len();
-    if source.ends_with('\n') {
-        return authored_len;
+    if !source.ends_with('\n') {
+        source.reserve_exact(1);
+        source.push('\n');
     }
-    source.reserve_exact(1);
-    source.push('\n');
     authored_len
 }
 

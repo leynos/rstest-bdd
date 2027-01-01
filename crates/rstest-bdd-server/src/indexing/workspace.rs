@@ -166,14 +166,28 @@ mod tests {
 
     use super::*;
 
+    fn write_capability_file(
+        workspace: &Path,
+        name: &str,
+        content: &[u8],
+    ) -> std::io::Result<PathBuf> {
+        let root = Utf8Path::from_path(workspace).ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "workspace path must be UTF-8",
+            )
+        })?;
+        let directory = Dir::open_ambient_dir(root, ambient_authority())?;
+        directory.write(name, content)?;
+        Ok(workspace.join(name))
+    }
+
     fn open_workspace_with_feature(
         workspace: &Path,
         name: &str,
         content: &str,
     ) -> std::io::Result<PathBuf> {
-        let path = workspace.join(name);
-        std::fs::write(&path, content)?;
-        Ok(path)
+        write_capability_file(workspace, name, content.as_bytes())
     }
 
     #[test]
@@ -235,9 +249,8 @@ mod tests {
     fn bounded_reader_distinguishes_raw_excess_invalid_utf8_and_io_errors() {
         let workspace = tempfile::tempdir().expect("temp dir");
         let malformed =
-            open_workspace_with_feature(workspace.path(), "malformed.feature", "Feature: x\n")
-                .expect("write feature file");
-        std::fs::write(&malformed, b"Feature: x\n\xff").expect("write malformed bytes");
+            write_capability_file(workspace.path(), "malformed.feature", b"Feature: x\n\xff")
+                .expect("write malformed feature file");
         let root = WorkspaceRoot::open(workspace.path()).expect("open workspace root");
 
         let invalid = root

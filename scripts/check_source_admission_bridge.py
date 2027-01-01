@@ -141,7 +141,26 @@ def _kernel_declaration_path(
 
 
 def proof_module_path(root: Path) -> Path:
-    """Return the kernel file named by the proof root's `#[path]`."""
+    """
+    Return the kernel file named by the proof root's `#[path]`.
+
+    Parameters
+    ----------
+    root : Path
+        Repository root.
+
+    Returns
+    -------
+    Path
+        Absolute path of the imported kernel file.
+
+    Raises
+    ------
+    BridgeError
+        Raised when the proof root is missing, does not declare exactly one
+        top-level unconditional `kernel` module with a `#[path]` attribute, or
+        that path is absent.
+    """
     proof_root = root / PROOF_ROOT
     _require_proof_root(proof_root)
     active = strip_comments(proof_root.read_text(encoding="utf-8"))
@@ -226,7 +245,17 @@ def _require_function_contract(active: str, function: str) -> None:
 
 
 def check_bridge(root: Path) -> None:
-    """Run every bridge, contract, and declaration check."""
+    """
+    Run every bridge, contract, and declaration check.
+
+    The individual checks report a `BridgeError` through the helpers they
+    call.
+
+    Parameters
+    ----------
+    root : Path
+        Repository root.
+    """
     imported = _require_imported_kernel(root)
     text = imported.read_text(encoding="utf-8")
     active = strip_comments(text)
@@ -249,7 +278,19 @@ def main(
         Path | None, Parameter(env_var="RSTEST_BDD_REPO_ROOT")
     ] = None,
 ) -> None:
-    """Check the proof-to-production bridge for the source-admission kernel."""
+    """
+    Check the proof-to-production bridge for the source-admission kernel.
+
+    Parameters
+    ----------
+    repo_root : Path | None
+        Repository root to check, defaulting to the current directory.
+
+    Raises
+    ------
+    SystemExit
+        Raised with status 1 when a check fails.
+    """
     root = Path.cwd() if repo_root is None else repo_root
     try:
         check_bridge(root.resolve())

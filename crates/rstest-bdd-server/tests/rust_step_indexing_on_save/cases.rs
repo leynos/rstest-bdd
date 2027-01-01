@@ -1,6 +1,21 @@
 //! Rust save-indexing and diagnostic recovery tests.
 
+use camino::Utf8Path;
+use cap_std::{ambient_authority, fs_utf8::Dir};
+
 use super::*;
+
+/// Write `content` into `dir` through a capability rooted at the temp directory.
+fn write_capability_file(dir: &TempDir, name: &str, content: &[u8]) -> std::io::Result<()> {
+    let root = Utf8Path::from_path(dir.path()).ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "temporary directory path must be UTF-8",
+        )
+    })?;
+    let capability = Dir::open_ambient_dir(root, ambient_authority())?;
+    capability.write(name, content)
+}
 
 #[test]
 fn did_save_indexes_rust_step_files_and_caches_result() {
@@ -106,7 +121,10 @@ fn did_save_removes_stale_rust_index_after_oversized_source() {
         state.rust_step_index(&path).is_some(),
         "the small Rust source must be cached"
     );
-    let oversized = format!("{}// {}", "x".repeat(2 * 1024 * 1024), "over cap");
+    let oversized = format!(
+        "#[given(\"a message\")]\nfn a_message() {{}}\n// {}\n",
+        "x".repeat(2 * 1024 * 1024)
+    );
     handle_did_save_text_document(
         &mut state,
         DidSaveTextDocumentParams {
@@ -124,8 +142,12 @@ fn did_save_removes_stale_rust_index_after_oversized_source() {
 fn did_save_removes_stale_rust_index_after_invalid_utf8_disk_source() {
     let dir = TempDir::new().expect("temp dir");
     let path = dir.path().join("steps.rs");
-    std::fs::write(&path, "#[given(\"a message\")]\nfn a_message() {}\n")
-        .expect("write valid Rust source");
+    write_capability_file(
+        &dir,
+        "steps.rs",
+        b"#[given(\"a message\")]\nfn a_message() {}\n",
+    )
+    .expect("write valid Rust source");
     let uri = Url::from_file_path(&path).expect("file URI");
     let mut state = ServerState::new(ServerConfig::default());
     handle_did_save_text_document(
@@ -139,7 +161,7 @@ fn did_save_removes_stale_rust_index_after_invalid_utf8_disk_source() {
         state.rust_step_index(&path).is_some(),
         "the valid disk source must be cached"
     );
-    std::fs::write(&path, b"\xff\xfe").expect("write malformed Rust source");
+    write_capability_file(&dir, "steps.rs", b"\xff\xfe").expect("write malformed Rust source");
     handle_did_save_text_document(
         &mut state,
         DidSaveTextDocumentParams {
