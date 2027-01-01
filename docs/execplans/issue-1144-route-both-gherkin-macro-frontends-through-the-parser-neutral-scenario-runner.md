@@ -392,6 +392,12 @@ retained for this item; the survey below sets initial budgets.
   hosted `lint` job, and binds conversion to the executed plan's skip
   permission. The rebase applied all 41 commits conflict-free and
   `git range-diff` shows the branch patches preserved.
+- [x] (2027-01-01) Reconciled the 61-mutant engine list on the restacked head
+  against the recorded `cargo-mutants` outcomes (D31a): 36 caught, 24 unviable,
+  1 timeout, 0 surviving. The two new `into_record`/`assemble_terminated`
+  mutants were confirmed unviable by a direct run; a fresh full pass on this
+  head was started and stopped after its baseline under the shared compile
+  queue.
 - [ ] `EP-M5` remaining: clear the remaining review findings and babysit CI and
   the stacked base PR #1166 to merge.
 
