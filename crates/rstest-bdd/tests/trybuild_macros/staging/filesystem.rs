@@ -5,6 +5,8 @@ use std::{io, path::Path as StdPath};
 use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::fs::Dir;
 
+use crate::text_io::read_normalized_fixture;
+
 /// Write each `(relative, contents)` pair under `destination_root`.
 pub(super) fn write_feature_files(
     root: &Dir,
@@ -40,6 +42,10 @@ pub(super) fn remove_dir_if_exists(root: &Dir, path: &Utf8Path) -> io::Result<()
 }
 
 /// Collect every `.feature` file under `dir` as `(relative path, contents)`.
+///
+/// Contents are folded from CRLF to LF so a Windows checkout stages the same
+/// bytes as the committed LF fixture, keeping parser diagnostics and snapshots
+/// platform-independent.
 pub(super) fn collect_feature_files(
     dir: &Dir,
     current: &Utf8Path,
@@ -73,7 +79,7 @@ pub(super) fn collect_feature_files(
             continue;
         }
 
-        let contents = dir.read_to_string(relative.as_std_path())?;
+        let contents = read_normalized_fixture(dir, &relative)?;
         features.push((relative.to_string(), contents));
     }
 

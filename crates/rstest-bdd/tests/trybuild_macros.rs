@@ -29,6 +29,9 @@ use wrappers::{
 #[path = "trybuild_macros/staging.rs"]
 mod staging;
 
+#[path = "trybuild_macros/text_io.rs"]
+mod text_io;
+
 // Preparation of the two nested build trees, in its own file so the timed
 // assertions and their setup stay separately readable.
 #[path = "trybuild_macros/preparation.rs"]

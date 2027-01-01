@@ -1491,7 +1491,7 @@ the generated manifest depends on.
 
 ### Trybuild fixture staging rules
 
-The core `rstest-bdd` staging has four rules for a new compile-fail case.
+The core `rstest-bdd` staging has five rules for a new compile-fail case.
 
 - A committed `.stderr` snapshot that contains `$WORKSPACE/target` must be
   listed in `TARGET_ROOT_SNAPSHOTS` in
@@ -1505,6 +1505,16 @@ The core `rstest-bdd` staging has four rules for a new compile-fail case.
   `INVALID_UTF8_SOURCE` and `INVALID_UTF8_STAGED` in `staging/fixtures.rs`.
   Staging reads every staged `*.feature` as text, and the spelling gate decodes
   the files it checks, so neither can see the raw fixture.
+- Feature fixtures are committed with LF line endings and staged as LF on every
+  platform: `collect_feature_files` in `staging/filesystem.rs` reads through
+  `read_normalized_fixture` in `trybuild_macros/text_io.rs`, which folds CRLF
+  to LF. A Windows checkout with `core.autocrlf` converts tracked `.feature`
+  files to CRLF, and the pinned Gherkin parser counts the `\r` into parse-error
+  columns (`7:8` instead of `7:9` for `docstring_invalid_closing_fence`), so
+  without folding the diagnostic snapshot differs by platform even though
+  trybuild itself normalizes output line endings. Do not commit a `.feature`
+  fixture that depends on CRLF bytes; parser-level CRLF coverage lives in the
+  macro unit tests.
 - A compile-fail expectation whose Gherkin parse error renders an unordered
   expected-token set must use `compile_fail_with_normalized_output` with
   `normalize_gherkin_expected_tokens`: registration lives in
