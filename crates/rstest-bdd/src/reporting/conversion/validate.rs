@@ -4,10 +4,10 @@
 //! the decision kernel runs. Keeping the heap-touching checks in their own
 //! module leaves the kernel `Copy`-only, and every check that the plan is the
 //! one the outcome executed lives here: the source coordinates, the scenario
-//! labels (name, tags, and scope), the per-step identity, and the per-step
-//! payload labels (docstring and data table) the recorded steps cannot
-//! reconstruct. This module is the extraction layer the bounded model checker
-//! does not cover; the decision kernel it feeds is proved separately.
+//! labels (name, tags, scope, and skip permission), the per-step identity, and
+//! the per-step payload labels (docstring and data table) the recorded steps
+//! cannot reconstruct. This module is the extraction layer the bounded model
+//! checker does not cover; the decision kernel it feeds is proved separately.
 
 use super::{
     ConversionError,
@@ -29,9 +29,9 @@ use crate::runner::{
 ///
 /// The path and line are compared first so their existing diagnostics stay
 /// stable; the outcome's private label snapshot is then compared with the plan
-/// so a same-location plan with a different name, tags, or scope is refused
-/// rather than relabelling the run. A failure record, when present, must name
-/// the same identity as the outcome carrying it.
+/// so a same-location plan with a different name, tags, scope, or skip
+/// permission is refused rather than relabelling the run. A failure record,
+/// when present, must name the same identity as the outcome carrying it.
 pub(super) fn validate_identity(
     plan: &ScenarioPlan,
     outcome: &ScenarioOutcome,

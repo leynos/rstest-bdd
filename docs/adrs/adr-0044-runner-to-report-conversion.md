@@ -137,13 +137,17 @@ report stable across a change to `fail_on_skipped` and makes it match the tag.
 
 A `ScenarioOutcome` exposes only the source coordinates (document path and
 optional line) publicly. To stop a same-location plan from relabelling a run,
-`ScenarioIdentity` carries a private shared snapshot of the executed plan's
-labels — name, tags, step-library scope, and each step's docstring and data
-table — which conversion compares against the plan it is handed. Skip
-permission is deliberately excluded from that snapshot so a plan differing only
-in `allow_skipped` still reports the policy mismatch rather than an identity
-mismatch. An empty-plan failure is classified as `FailureKind::EmptyPlan`,
-which is distinct from `Other` in the record and in every exporter.
+`ScenarioIdentity` carries a private bound-plan snapshot of the executed plan's
+labels — name, tags, step-library scope, each step's docstring and data table —
+and its own `allow_skipped` permission, which conversion compares against the
+plan it is handed. The permission is included because a permitted skip's
+effective policy cannot distinguish a plan that forbids skipping from one that
+permits it when `fail_on_skipped` is off. The permission is stored beside the
+shared label heap rather than inside it: the Kani empty-pass harness compiles
+under a heap model whose drop-glue path depends on the `Arc` payload's layout,
+and an extra field inside the `Arc` made CBMC unwind `memcmp` over a symbolic
+length. An empty-plan failure is classified as `FailureKind::EmptyPlan`, which
+is distinct from `Other` in the record and in every exporter.
 
 ### Publication and precondition skips
 

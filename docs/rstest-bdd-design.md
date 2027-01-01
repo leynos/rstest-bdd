@@ -1711,13 +1711,13 @@ production conversion: the plan supplies the scenario's name, path, optional
 line, tags, step-library scope and its own `allow_skipped` permission, while
 the outcome supplies the status, the forced-failure consequence, the failure
 kind and the terminal invocation's coordinates. The pair is validated before a
-record is built — including the scenario name, tags and scope from the
-outcome's private plan-label snapshot, each recorded step's index, keyword,
-text and source, and each step's docstring and data table against the planned
-invocation at that position — so a contradictory or mismatched pair is a typed
-`ConversionError` rather than a false record, and reporting depends on the
-runner without the runner depending on reporting or a frontend. The status and
-skip-policy decision lives in a heap-free `Copy` kernel,
+record is built — including the scenario name, tags, scope and skip permission
+from the outcome's private bound-plan snapshot, each recorded step's index,
+keyword, text and source, and each step's docstring and data table against the
+planned invocation at that position — so a contradictory or mismatched pair is
+a typed `ConversionError` rather than a false record, and reporting depends on
+the runner without the runner depending on reporting or a frontend. The status
+and skip-policy decision lives in a heap-free `Copy` kernel,
 `reporting::conversion::decision`, which the public conversion calls after
 extracting its inputs in `reporting::conversion::validate`; Kani explores that
 kernel symbolically.
@@ -1733,11 +1733,12 @@ coordinates, and the *task* counts in JUnit follow one mapping — pass
 `(1, 0, 0)`, ordinary skip `(1, 1, 0)`, forced skip `(1, 1, 1)` (including a
 precondition skip forced by policy), failure or empty plan `(1, 0, 1)` —
 exposed as `reporting::junit::counts`. Conversion compares the outcome's
-private plan-label snapshot (scenario name, tags, step-library scope, and each
-step's docstring and table) with the plan it is handed, so a same-location plan
-cannot relabel a run. The compatibility boundary and the skip-permission rule
-(the record carries the plan's `@allow_skipped` decision, not the ambient
-effective permission) are recorded in ADR 0044 and the v0.8.0 migration guide.
+private bound-plan snapshot (scenario name, tags, step-library scope, the
+plan's own `allow_skipped` permission, and each step's docstring and table)
+with the plan it is handed, so a same-location plan cannot relabel a run. The
+compatibility boundary and the skip-permission rule (the record carries the
+plan's `@allow_skipped` decision, not the ambient effective permission) are
+recorded in ADR 0044 and the v0.8.0 migration guide.
 
 Generated tests build a `ScenarioPlan` once, route each step result through the
 runner's `absorb` and `step_outcome` in the macro support bridge, assemble with

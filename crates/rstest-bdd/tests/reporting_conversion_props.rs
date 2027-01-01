@@ -229,10 +229,6 @@ fn inconsistent_pairs_are_refused_with_a_typed_error() {
                     PairError::Identity,
                     Err(ConversionError::IdentityMismatch { .. })
                 ) | (PairError::Step, Err(ConversionError::StepMismatch { .. }))
-                    | (
-                        PairError::Policy,
-                        Err(ConversionError::PolicyMismatch { .. })
-                    )
             );
             proptest::prop_assert!(
                 matched,

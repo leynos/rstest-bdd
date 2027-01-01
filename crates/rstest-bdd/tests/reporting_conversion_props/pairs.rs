@@ -31,8 +31,11 @@ pub(crate) enum InconsistentKind {
     /// The plans have the same steps but each invocation carries a different
     /// source line.
     StepSource,
-    /// The outcome's skip would be permitted where the paired plan forbids it.
-    PolicySkip,
+    /// The paired plan has the other `allow_skipped` permission.
+    ///
+    /// The permission is part of the executed plan's identity, so the pair is
+    /// refused as an identity mismatch.
+    PlanPermission,
 }
 
 /// The error group a [`pair_for`] pair must produce.
@@ -42,8 +45,6 @@ pub(crate) enum PairError {
     Identity,
     /// A step disagreement.
     Step,
-    /// A policy disagreement.
-    Policy,
 }
 
 /// Build a pair of plans whose outcome and paired plan disagree as `kind` says.
@@ -107,7 +108,7 @@ pub(crate) fn pair_for(
             PairError::Step,
             fail_on_skipped,
         ),
-        InconsistentKind::PolicySkip => policy_pair(&base),
+        InconsistentKind::PlanPermission => permission_pair(&base, fail_on_skipped),
     };
     (run_plan, other, PolicySpec { fail_on_skipped }, error)
 }
@@ -184,14 +185,16 @@ fn with_shifted_source(base: &PlanSpec) -> PlanSpec {
     other
 }
 
-/// Build the policy-only disagreement pair.
+/// Build the permission-only disagreement pair.
 ///
-/// `fail_on_skipped = true` makes a disallowed plan's skip forced, which a
-/// paired plan that permits skipping cannot produce. Both plans keep the same
-/// skip step so policy is the only disagreement.
-fn policy_pair(base: &PlanSpec) -> (PlanSpec, PlanSpec, PairError, bool) {
+/// Both plans keep the same skip step so the plan's `allow_skipped`
+/// permission is the only difference.
+fn permission_pair(
+    base: &PlanSpec,
+    fail_on_skipped: bool,
+) -> (PlanSpec, PlanSpec, PairError, bool) {
     let run_plan = with_steps(base, vec![StepKind::Skip]);
     let mut other = with_steps(base, vec![StepKind::Skip]);
     other.allow_skipped = true;
-    (run_plan, other, PairError::Policy, true)
+    (run_plan, other, PairError::Identity, fail_on_skipped)
 }

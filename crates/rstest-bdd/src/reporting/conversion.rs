@@ -13,7 +13,8 @@
 //! step that failed, a precondition skip, and an empty plan all yield a
 //! record. The plan and outcome must be the executed pair: conversion checks
 //! the source coordinates, the scenario labels the outcome's identity snapshot
-//! carries (name, tags, and scope), every recorded step's identity, and the
+//! carries (name, tags, scope, and skip permission), every recorded step's
+//! identity, and the
 //! step payload labels (docstring and table) that the recorded steps cannot
 //! reconstruct. An outcome paired with a different plan at the same path and
 //! line is refused rather than relabelled. The status and policy decision is
@@ -29,7 +30,8 @@
 //!
 //! # The empty plan is never a pass
 //!
-//! The runner assembles an empty plan as [`RunnerStatus::Failed`] carrying a
+//! The runner assembles an empty plan as
+//! [`crate::runner::ScenarioStatus::Failed`] carrying a
 //! [`FailureSite::EmptyPlan`](crate::runner::FailureSite::EmptyPlan) failure,
 //! and conversion turns that into a failed record. A zero-step *passing*
 //! outcome can still be built by hand, and conversion refuses it with
@@ -78,9 +80,10 @@ pub enum ConversionError {
     /// The run passed with no planned steps; an empty plan never appears as a
     /// pass.
     EmptyPlan,
-    /// The plan's name, path, declared line, or tags do not match the
-    /// outcome's identity. The runner takes the plan as canonical, so this
-    /// means the caller paired an outcome with a different plan.
+    /// The plan's name, path, declared line, tags, scope, or skip permission
+    /// do not match the outcome's identity. The runner takes the plan as
+    /// canonical, so this means the caller paired an outcome with a different
+    /// plan.
     IdentityMismatch {
         /// Human-readable description of the field that disagreed.
         field: &'static str,
@@ -162,8 +165,9 @@ impl std::error::Error for ConversionError {}
 /// Returns a [`ConversionError`] when:
 ///
 /// - the run passed with no planned steps ([`ConversionError::EmptyPlan`]);
-/// - the plan and outcome disagree on the scenario's path, line, name, tags, or scope, or the
-///   failure record names another identity ([`ConversionError::IdentityMismatch`]);
+/// - the plan and outcome disagree on the scenario's path, line, name, tags, scope, or skip
+///   permission, or the failure record names another identity
+///   ([`ConversionError::IdentityMismatch`]);
 /// - the outcome records a different number of steps, or any recorded step's index, keyword, text,
 ///   source, docstring, or table differs from the planned invocation at that position
 ///   ([`ConversionError::StepMismatch`]);

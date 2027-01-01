@@ -98,8 +98,8 @@ After this change:
   readers must be upgraded together within a workspace, and the migration guide
   documents the upgrade boundary. `cargo-bdd` reads both old and new dumps. The
   JSON `failed` object carries `kind` (`undefined`, `missing_fixture`,
-  `assertion`, `panic`, `other`) plus optional `terminal_path`, `terminal_line`,
-  `terminal_column`; `skip` gains optional `terminal_path` and
+  `assertion`, `panic`, `other`, `empty_plan`) plus optional `terminal_path`,
+  `terminal_line`, `terminal_column`; `skip` gains optional `terminal_path` and
   `terminal_column` alongside `terminal_line`. The registry dump gains optional
   `failure_kind`, `terminal_path`, `terminal_line`, `terminal_column` and
   `line` becomes nullable. JUnit emits one `<failure type="kind">` element for
@@ -509,6 +509,23 @@ canonical fold used by the skip and failure handlers.
   guide, migration guide and changelog are updated; the recorded public API
   surface gains `FailureKind::EmptyPlan`.
 
+- 2027-01-01: addressed the `1143-ISSUE-20270101-1` (PR #1166) reassessment
+  finding that a paired plan with the other `allow_skipped` permission could
+  relabel a permitted skip when `fail_on_skipped` is off. `ScenarioIdentity`
+  now carries a private `BoundPlan` pairing the shared `Arc<PlanLabels>` with
+  the executed plan's own `allow_skipped`, and `labels_mismatch` compares the
+  permission before the label snapshot, returning `"scenario allow_skipped"`. A
+  unit test (`a_plan_with_the_other_skip_permission_is_refused`, with
+  `fail_on_skipped = false`) and the proptest `PlanPermission` pair cover the
+  refusal. Storing the flag inside the `Arc<PlanLabels>` payload made CBMC
+  unwind `memcmp` over a symbolic length past 3,000 iterations in the Kani
+  empty-pass harness; keeping it beside the `Arc` restores the bounded proof.
+  Kani 0.67.0 / CBMC 6.8.0 on the resulting tree:
+  `conversion_decision_is_total` 164 s on a loaded host (78 s on the earlier
+  run), `an_empty_pass_is_not_converted` 8.4 s, `junit_counts_are_total` 1.9 s,
+  3/3 successful. Docs updated for the bound-plan snapshot and the measured
+  Kani layout sensitivity.
+
 ## Decision log
 
 - D1–D6 above were fixed before implementation; see the issue body for the
@@ -538,6 +555,16 @@ canonical fold used by the skip and failure handlers.
   attribute macro `rstest_bdd_test_macros::cancel_after_first_poll` polls such
   a scenario once and cancels it; `tests/async_scenario_cancellation.rs` covers
   both cancellation points plus an uncancelled control.
+- 2027-01-01: **skip permission in the bound-plan identity.** The executed
+  plan's `allow_skipped` is part of `ScenarioIdentity` (`BoundPlan` in
+  `runner/source.rs`) and is compared by `labels_mismatch` before the label
+  snapshot, so a same-location plan with the other permission cannot relabel a
+  permitted skip when `fail_on_skipped` is off. The flag is stored beside the
+  shared `Arc<PlanLabels>` rather than inside it, because an extra field inside
+  the `Arc` payload pushed CBMC's heap model past its bound in the empty-pass
+  harness (see Outstanding claims). The property `PlanPermission` pair and the
+  unit test `a_plan_with_the_other_skip_permission_is_refused` cover the
+  refusal.
 - 2027-01-01: **heap-free decision kernel.** `record_from`'s status and policy
   decision moved to `reporting::conversion::decision` (`SkipShape`,
   `FailureShape`, `OutcomeShape`, `Decision`, `decide`), a `Copy` kernel Kani
@@ -553,6 +580,15 @@ canonical fold used by the skip and failure handlers.
 
 ## Outstanding claims
 
+- **Kani heap-layout sensitivity of the empty-pass harness.** `PlanLabels` sits
+  behind `Arc` in `ScenarioIdentity`; adding the executed plan's
+  `allow_skipped` flag *inside* that `Arc` payload made CBMC unwind `memcmp`
+  over a symbolic length past 3,000 iterations in
+  `an_empty_pass_is_not_converted` instead of finishing in about 8 s. Keeping
+  the flag on `ScenarioIdentity` beside the shared label heap (`BoundPlan`)
+  restores the bounded proof. This is a measured property of CBMC 6.8.0's heap
+  model, not a correctness claim, and the harness remains mutation-validated
+  against the production empty-plan guard.
 - **Production conversion extraction layer unproved (follow-up issue).** Kani
   proves the heap-free decision kernel
   `reporting::conversion::decision::decide` over every symbolic policy and
