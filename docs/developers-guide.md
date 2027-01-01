@@ -2826,8 +2826,10 @@ family through `env`, so the Cargo registry pair uses `LINT_CARGO_CACHE_KEY`
 and the Whitaker suite pair uses `LINT_WHITAKER_CACHE_KEY`; the contract
 refuses a pair whose restore and save disagree or borrow another family's key.
 The paid `build-test` steps must not invoke `make lint` or `make typecheck` at
-all, including inside longer shell scripts, comments, quotes, and command
-substitutions; only the hosted `lint` job owns both targets.
+all, including inside longer shell scripts and executable command substitutions
+within double-quoted text or unquoted heredoc bodies. Inert comments, quoted
+diagnostics, and quoted heredoc data may mention the targets without counting
+as invocations; only the hosted `lint` job owns both targets.
 
 ## Published GPUI fixture check (`make check-published-gpui`)
 
