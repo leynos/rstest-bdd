@@ -170,6 +170,24 @@ fn same_line_content_is_body_not_annotation(#[case] content: &str) {
 }
 
 #[test]
+fn deletion_reports_the_annotation_range() {
+    let location = locate_one_step(FEATURE);
+    let Some(deletion) = location.deletion() else {
+        panic!("the json annotation must have a deletion range");
+    };
+    assert_eq!(
+        slice(FEATURE, deletion),
+        Some("json"),
+        "the deletion range covers exactly the annotation text"
+    );
+    assert_eq!(
+        location.annotation.as_ref(),
+        Some(deletion),
+        "the deletion is the recognized annotation range"
+    );
+}
+
+#[test]
 fn backtick_fence_closes_only_on_backticks() {
     let source = concat!(
         "Feature: f\n",

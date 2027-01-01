@@ -214,6 +214,29 @@ fn a_comment_line_does_not_close_the_block(#[case] family: Fence) {
 #[rstest]
 #[case::quotes(Fence::Quotes)]
 #[case::backticks(Fence::Backticks)]
+fn a_closing_fence_at_the_next_lines_start_is_not_same_line(#[case] family: Fence) {
+    let fence = family.as_str();
+    let source = feature_with(&format!("      {fence}json\n"), &format!("{fence}\n"));
+    assert_eq!(
+        parsed_docstring(&source),
+        Some("json\n".to_owned()),
+        "the pinned parser accepts a column-zero closer on the line after the opener"
+    );
+    let location = locate_one_step(&source);
+    assert!(
+        !location.is_same_line,
+        "a closer at the start of the next line is not on the opener line"
+    );
+    assert_eq!(
+        location.annotation_text(&source),
+        Some("json"),
+        "the opener suffix is still recognized as an annotation"
+    );
+}
+
+#[rstest]
+#[case::quotes(Fence::Quotes)]
+#[case::backticks(Fence::Backticks)]
 fn a_closing_fence_survives_crlf_line_endings(#[case] family: Fence) {
     let fence = family.as_str();
     let source = format!(

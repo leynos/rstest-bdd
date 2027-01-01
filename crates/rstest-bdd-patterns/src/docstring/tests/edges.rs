@@ -50,6 +50,24 @@ fn rejects_invalid_and_inverted_ranges() {
 }
 
 #[test]
+fn an_empty_range_is_valid_and_holds_no_docstring() {
+    let source = FEATURE;
+    let inside = locate(source, 20..20);
+    assert_eq!(
+        inside,
+        Ok(None),
+        "an empty range inside the source is valid and holds no DocString"
+    );
+    let end = source.len();
+    let at_source_end = locate(source, end..end);
+    assert_eq!(
+        at_source_end,
+        Ok(None),
+        "an empty range at the source end is valid and holds no DocString"
+    );
+}
+
+#[test]
 fn non_ascii_before_the_opener_keeps_byte_ranges() {
     let source = concat!(
         "Feature: café ☕\n",
