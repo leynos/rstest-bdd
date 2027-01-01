@@ -57,6 +57,39 @@ _EXPECTED_CONTRACT_BODY = re.compile(
 )
 
 
+def _expected_fold_body(contract: str, args_pattern: str) -> re.Pattern[str]:
+    """Return the exact verified postcondition body for one fold kernel call."""
+    return re.compile(
+        r"\s*result\s*=>\s*ensures\s+crate::spec::"
+        + re.escape(contract)
+        + r"\s*\(\s*"
+        + args_pattern
+        + r"\s*,?\s*\)\s*,?\s*"
+    )
+
+
+# The exact verified postcondition for each fold kernel function. Matching the
+# complete body rejects tautologies and additional clauses that would weaken
+# the kernel contract, and pins the argument shape the proof root verifies.
+_FOLD_CONTRACT_BODIES: dict[str, re.Pattern[str]] = {
+    "terminal_of": _expected_fold_body("terminal_contract", r"status\s*,\s*result"),
+    "first_terminal_index": _expected_fold_body(
+        "first_terminal_contract",
+        r"statuses@\s*,\s*match\s+result\s*\{\s*"
+        r"Some\s*\(\s*k\s*\)\s*=>\s*Some\s*\(\s*k\s+as\s+int\s*\)"
+        r"\s*,\s*None\s*=>\s*None\s*,?\s*\}\s*,?",
+    ),
+    "resolve_skip_policy": _expected_fold_body(
+        "policy_contract",
+        r"plan_allows_skipping\s*,\s*fail_on_skipped\s*,\s*result",
+    ),
+    "fold_harness_result": _expected_fold_body(
+        "fold_contract",
+        r"explicit_failure\s*,\s*step_count\s*,\s*forced\s*,\s*result",
+    ),
+}
+
+
 def _is_contract_attribute(attribute: str) -> bool:
     """Return whether `attribute` applies the exact verified postcondition."""
     match = _CONTRACT_ATTRIBUTE.fullmatch(attribute)
@@ -183,12 +216,16 @@ def require_fold_contracts(text: str) -> None:
             )
             raise BridgeError(msg)
         attributes = attached_attributes(active[: matches[0].start()])
-        body_pattern = re.compile(
-            r"#\[\s*cfg_attr\s*\(\s*verus_keep_ghost\s*,\s*verus_spec\s*\(.*?"
-            r"crate::spec::" + re.escape(contract) + r"\b.*\)\s*\)\s*\]",
-            flags=re.DOTALL,
-        )
-        if not any(body_pattern.fullmatch(attribute) for attribute in attributes):
+        body_pattern = _FOLD_CONTRACT_BODIES[function]
+        matched = False
+        for attribute in attributes:
+            contract_attribute = _CONTRACT_ATTRIBUTE.fullmatch(attribute)
+            if contract_attribute is not None and body_pattern.fullmatch(
+                contract_attribute.group("body")
+            ):
+                matched = True
+                break
+        if not matched:
             msg = (
                 f"{FOLD_KERNEL_PATH} does not attach the verified {contract} "
                 f"(verus_spec) to {function}"

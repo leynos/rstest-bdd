@@ -64,20 +64,23 @@ def test_fold_constant_postcondition_is_refused(tmp_path: Path, call: FoldCall) 
 
 
 @pytest.mark.parametrize("call", VERIFIED_CALLS, ids=lambda call: call.role)
-def test_fold_tautology_with_the_contract_is_currently_accepted(
+def test_fold_tautology_with_the_contract_is_refused(
     tmp_path: Path, call: FoldCall
 ) -> None:
-    """A tautology that still names the contract is accepted by the current check.
+    """A tautology that still names the contract is refused.
 
-    The fold checker matches that an attribute contains the contract call; it
-    does not reject a disjunction that weakens the postcondition. This test
-    pins the current behaviour so tightening it is a deliberate change rather
-    than an accident, and so the gap stays visible in the suite.
+    The exact postcondition check rejects a disjunction that weakens the
+    verified contract even though the contract call still appears in the
+    attribute.
     """
     weakened = FoldCall(call.role, call.contract, call.args, TAUTOLOGY)
     write_fold_proof_root(tmp_path, kernel=fold_contracts_with(weakened))
 
-    check_bridge(tmp_path)
+    with pytest.raises(
+        BridgeError,
+        match=f"does not attach the verified {call.contract}",
+    ):
+        check_bridge(tmp_path)
 
 
 def test_fold_missing_contract_is_refused(tmp_path: Path) -> None:

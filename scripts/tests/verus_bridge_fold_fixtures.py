@@ -151,6 +151,26 @@ _CALL_BODIES: dict[str, str] = {
 }
 
 
+_BASE_POSTCONDITIONS: dict[str, str] = {
+    "terminal_of": "crate::spec::terminal_contract(status, result)",
+    "first_terminal_index": (
+        "crate::spec::first_terminal_contract(\n"
+        "            statuses@,\n"
+        "            match result {\n"
+        "                Some(k) => Some(k as int),\n"
+        "                None => None,\n"
+        "            },\n"
+        "        )"
+    ),
+    "resolve_skip_policy": (
+        "crate::spec::policy_contract(plan_allows_skipping, fail_on_skipped, result)"
+    ),
+    "fold_harness_result": (
+        "crate::spec::fold_contract(explicit_failure, step_count, forced, result)"
+    ),
+}
+
+
 def contract_postcondition(call: FoldCall) -> str:
     """Return the ``ensures`` clause text for one fold call.
 
@@ -166,7 +186,7 @@ def contract_postcondition(call: FoldCall) -> str:
     """
     if call.kind == CONSTANT:
         return "true"
-    contract = f"crate::spec::{call.contract}({call.args})"
+    contract = _BASE_POSTCONDITIONS[call.role]
     if call.kind == TAUTOLOGY:
         return f"true || {contract}"
     return contract

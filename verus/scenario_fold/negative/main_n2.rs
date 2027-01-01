@@ -1,7 +1,8 @@
 //! Negative control N2: one seeded fault in `first_terminal_index`.
 //!
 //! The real specifications are present and the bad kernel replaces only
-//! `first_terminal_index`, returning the last terminal instead of the first.
+//! `first_terminal_index`, returning the index after the first terminal
+//! instead of the terminal's own index.
 
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 

@@ -1,8 +1,8 @@
 //! Negative control N5: one seeded fault in the driver model.
 //!
 //! The real kernel and specifications are present and the bad model replaces
-//! only `expected_prefix`, marking every invocation before the stop as
-//! bypassed too.
+//! only `expected_prefix`, marking the first passing invocation as bypassed
+//! too.
 
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 
