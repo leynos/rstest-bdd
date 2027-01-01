@@ -37,12 +37,8 @@ import typing as typ
 from pathlib import Path
 
 from cyclopts import App, Parameter
-from kernel_bridge_source import comment_free_code, strip_comments
-from verus_kernel_bridge_declarations import (
-    BridgeError,
-    attached_attributes,
-    brace_depths,
-)
+from kernel_bridge_source import attached_attributes, comment_free_code, strip_comments
+from verus_kernel_bridge_declarations import BridgeError, brace_depths
 
 PROOF_ROOT = Path("verus/docstring_location/main.rs")
 KERNEL_PATH = Path("crates/rstest-bdd-patterns/src/docstring/kernel.rs")
@@ -204,7 +200,9 @@ def _declared_kernel_path(root: Path) -> Path:
     active = strip_comments(text)
     structural = comment_free_code(text)
     declared = _kernel_import_match(structural)
-    attributes = attached_attributes(active[: declared.start()])
+    attributes = attached_attributes(
+        structural[: declared.start()], active[: declared.start()]
+    )
     relative = _unconditional_path_attribute(attributes)
     return (proof_root.parent / relative).resolve()
 
@@ -245,7 +243,9 @@ def _function_attributes(structural: str, active: str, name: str) -> list[str]:
     if depth != 0:
         msg = f"{KERNEL_PATH} defines {name} inside a nested scope"
         raise BridgeError(msg)
-    return attached_attributes(active[: matches[0].start()])
+    return attached_attributes(
+        structural[: matches[0].start()], active[: matches[0].start()]
+    )
 
 
 def _is_contract_attribute(attribute: str, expected: str) -> bool:

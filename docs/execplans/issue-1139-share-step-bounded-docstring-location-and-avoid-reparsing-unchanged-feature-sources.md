@@ -834,3 +834,19 @@ Run, sequentially and logged under `/tmp`:
   doc-attribute acceptance tests; moved those cases into their own test modules
   so every script stays within the 400-line budget. No production DocString
   behaviour changed.
+
+- 2027-01-01 (formal review repair): Addressed the remaining findings from the
+  CodeRabbit follow-up on review `6581546411`. Gated the Unix-only
+  `LoaderFixture::create_dir_all` and `remove_file` helpers on `unix` and
+  expected `path` unused on non-Unix targets, fixing the Windows `-D warnings`
+  build failure; moved attribute bracket matching into
+  `kernel_bridge_source.attached_attributes`, which scans the literal-blanked
+  structural view and extracts attribute text from the aligned active view,
+  with bracket-in-doc-literal conditional-import regression tests for both
+  bridge checkers; rewrote the N1-N3 `//!` docs to name each seeded fault, the
+  production kernel it mirrors and its `main_nN.rs` / `make verus-negative`
+  consumer, and updated the `VERUS_NEGATIVE_CONTROLS` diagnostic regions to the
+  shifted lines (`n1_kernel.rs:84-84`, `n2_kernel.rs:183-183`,
+  `n3_kernel.rs:50-50`). The negative-control line shifts are arithmetic from
+  removing three to six `//!` lines; hosted Proofs on `af90b994c` re-check
+  them. No production DocString behaviour changed.

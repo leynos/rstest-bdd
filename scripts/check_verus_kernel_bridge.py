@@ -37,11 +37,10 @@ import typing as typ
 from pathlib import Path
 
 from cyclopts import App, Parameter
-from kernel_bridge_source import comment_free_code, strip_comments
+from kernel_bridge_source import attached_attributes, comment_free_code, strip_comments
 from verus_kernel_bridge_declarations import (
     BridgeError,
     DeclarationSet,
-    attached_attributes,
     brace_depths,
     check_declaration_pair,
     parse_declarations,
@@ -54,7 +53,7 @@ KERNEL_PATH = Path(
 
 
 def _kernel_declaration_path(
-    active: str, declaration: re.Match[str], depths: list[int]
+    structural: str, active: str, declaration: re.Match[str], depths: list[int]
 ) -> str | None:
     """
     Return the `#[path]` of one kernel module declaration.
@@ -69,7 +68,9 @@ def _kernel_declaration_path(
     BridgeError
         Raised when the declaration is conditional or not top-level.
     """
-    attributes = attached_attributes(active[: declaration.start()])
+    attributes = attached_attributes(
+        structural[: declaration.start()], active[: declaration.start()]
+    )
     if any(
         re.match(r"#\[\s*cfg(?:_attr)?\s*\(", attribute) for attribute in attributes
     ):
@@ -135,7 +136,7 @@ def _single_kernel_declaration(text: str) -> str:
         raise BridgeError(msg)
     depths = brace_depths(structural)
     declared_paths = [
-        _kernel_declaration_path(active, match, depths) for match in matches
+        _kernel_declaration_path(structural, active, match, depths) for match in matches
     ]
     if len(matches) > 1:
         msg = f"{PROOF_ROOT} has multiple kernel module declarations"
@@ -264,7 +265,9 @@ def _first_harness_conflict_attributes(structural: str, active: str) -> list[str
     if len(matches) > 1:
         msg = f"{KERNEL_PATH} defines first_harness_conflict more than once"
         raise BridgeError(msg)
-    return attached_attributes(active[: matches[0].start()])
+    return attached_attributes(
+        structural[: matches[0].start()], active[: matches[0].start()]
+    )
 
 
 def _require_contract_attributes(attributes: list[str]) -> None:

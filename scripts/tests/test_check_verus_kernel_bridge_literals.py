@@ -60,3 +60,19 @@ def test_brace_in_a_literal_does_not_close_the_verus_block(tmp_path: Path) -> No
     write_tree(tmp_path, preamble=gated + "\n" + SHIPPED_TYPES)
 
     check_bridge(tmp_path)
+
+
+def test_bracket_in_a_doc_literal_does_not_hide_a_conditional_import(
+    tmp_path: Path,
+) -> None:
+    """A `[` inside a doc literal does not end attribute scanning early."""
+    _write_proof_import(
+        tmp_path,
+        "#[cfg(any())]\n"
+        '#[doc = "["]\n'
+        '#[path = "@PRODUCTION@"]\n'
+        "mod kernel;\n\nfn main() {}\n",
+    )
+
+    with pytest.raises(BridgeError, match="conditionally"):
+        check_bridge(tmp_path)

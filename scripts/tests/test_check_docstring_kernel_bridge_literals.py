@@ -44,3 +44,34 @@ def test_doc_attribute_with_declaration_text_is_accepted(tmp_path: Path) -> None
     )
 
     check_bridge(tmp_path)
+
+
+def test_bracket_in_a_doc_literal_does_not_hide_a_conditional_import(
+    tmp_path: Path,
+) -> None:
+    """A `[` inside a doc literal does not end attribute scanning early."""
+    _write_proof_import(
+        tmp_path,
+        "#[cfg(any())]\n"
+        '#[doc = "["]\n'
+        '#[path = "@PRODUCTION@"]\n'
+        "mod kernel;\n\nfn main() {}\n",
+    )
+
+    with pytest.raises(BridgeError, match="conditionally"):
+        check_bridge(tmp_path)
+
+
+def test_bracket_in_a_doc_literal_before_an_unconditional_import_is_accepted(
+    tmp_path: Path,
+) -> None:
+    """A harmless `#[doc = "[" ...]` attribute on another item is ignored."""
+    _write_proof_import(
+        tmp_path,
+        '#[doc = "["]\n'
+        '#[path = "@PRODUCTION@"]\n'
+        '#[doc = "]"]\n'
+        "mod kernel;\n\nfn main() {}\n",
+    )
+
+    check_bridge(tmp_path)

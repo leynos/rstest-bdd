@@ -147,6 +147,55 @@ def strip_comments(text: str) -> str:
     return _strip_comments(text, blank_literals=False)
 
 
+def attached_attributes(structural: str, active: str) -> list[str]:
+    """
+    Return the attribute blocks directly attached to the following item.
+
+    Bracket matching runs over the literal-blanked `structural` view, so a
+    `[` or `]` inside a `#[doc = "..."]` literal cannot shift the scan, and
+    each attribute's text is then read from the offset-aligned `active`
+    view. Scanning backwards from the end of `structural` collects consecutive
+    attribute blocks separated only by whitespace, so an attribute on an
+    earlier item is never mistaken for one on the item.
+
+    Parameters
+    ----------
+    structural : str
+        Comment- and literal-blanked view ending at the item declaration.
+    active : str
+        Comment-stripped, literal-preserving view with the same offsets.
+
+    Returns
+    -------
+    list[str]
+        Attached attribute blocks in source order.
+    """
+    attributes: list[str] = []
+    end = len(structural.rstrip())
+    while end > 0 and structural[end - 1] == "]":
+        open_bracket = _matching_open_bracket(structural, end - 1)
+        if open_bracket <= 0 or structural[open_bracket - 1] != "#":
+            break
+        attributes.append(active[open_bracket - 1 : end])
+        end = len(structural[: open_bracket - 1].rstrip())
+    attributes.reverse()
+    return attributes
+
+
+def _matching_open_bracket(structural: str, close_index: int) -> int:
+    """Return the index of the `[` matching the `]` at `close_index`, or -1."""
+    depth = 0
+    for index in range(close_index, -1, -1):
+        match structural[index]:
+            case "]":
+                depth += 1
+            case "[":
+                depth -= 1
+                if depth == 0:
+                    return index
+    return -1
+
+
 def comment_free_code(text: str) -> str:
     """
     Remove comments and blank literals, keeping `strip_comments` offsets.

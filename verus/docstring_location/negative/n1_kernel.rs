@@ -1,20 +1,16 @@
-//! Dependency-free arithmetic kernel for step-bounded ranges and splices.
+//! Seeded-fault negative control N1 for the DocString range and splice kernel.
 //!
-//! Everything in this module takes plain integers or primitive slices and has
-//! no I/O, so the Verus proof root `verus/docstring_location/main.rs` imports
-//! it by `#[path]` and verifies the same functions the crate ships.
-//! Specifications are gated on `cfg(verus_keep_ghost)`, which ordinary builds
-//! erase; the workspace's `unexpected_cfgs` configuration names that cfg.
+//! This is a copy of `crates/rstest-bdd-patterns/src/docstring/kernel.rs` with
+//! one deliberate fault: `ranges_disjoint` returns `true` for every input, so
+//! the overlap check no longer rejects an invalid or unsorted deletion list.
+//! The rest of the module, including the Verus specifications, matches the
+//! production kernel.
 //!
-//! The kernel decides, without touching bytes:
-//!
-//! - the bounds of a step's DocString search range ([`range_bounds`]);
-//! - whether deletion ranges are valid and sorted ([`ranges_disjoint`]);
-//! - the output length of a splice that removes those ranges ([`spliced_len`]).
-//!
-//! Byte copying itself stays in the callers; the kernel's postconditions
-//! guarantee the slices they index are in bounds and that the output buffer
-//! capacity is a subtraction that cannot underflow.
+//! The file is not compiled into the crate. The proof root
+//! `verus/docstring_location/negative/main_n1.rs` imports it by `#[path]` and
+//! `make verus-negative` requires the Verus failure to land at the seeded
+//! fault, which proves the specification actually constrains the shipped
+//! implementation.
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::{SpecAdd, SpecEq, SpecOrd, SpecSub, int, nat, proof, verus, verus_spec};

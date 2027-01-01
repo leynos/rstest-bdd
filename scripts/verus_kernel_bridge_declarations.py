@@ -84,45 +84,6 @@ def _closing_brace(text: str, open_index: int, depths: list[int]) -> int:
     raise BridgeError(msg)
 
 
-def _matching_open_bracket(text: str, close_index: int) -> int:
-    """Return the index of the `[` matching the `]` at `close_index`, or -1."""
-    depth = 0
-    for index in range(close_index, -1, -1):
-        match text[index]:
-            case "]":
-                depth += 1
-            case "[":
-                depth -= 1
-                if depth == 0:
-                    return index
-    return -1
-
-
-def attached_attributes(prefix: str) -> list[str]:
-    """
-    Return every attribute block directly attached to the following item.
-
-    Scanning backwards from `prefix` collects consecutive attribute blocks
-    separated only by whitespace, so an attribute on an earlier item is never
-    mistaken for one on the item.
-
-    Returns
-    -------
-    list[str]
-        Attached attribute blocks in source order.
-    """
-    attributes: list[str] = []
-    end = len(prefix.rstrip())
-    while end > 0 and prefix[end - 1] == "]":
-        open_bracket = _matching_open_bracket(prefix, end - 1)
-        if open_bracket <= 0 or prefix[open_bracket - 1] != "#":
-            break
-        attributes.append(prefix[open_bracket - 1 : end])
-        end = len(prefix[: open_bracket - 1].rstrip())
-    attributes.reverse()
-    return attributes
-
-
 def _gated_body_span(text: str) -> tuple[int, int]:
     """
     Return the `(start, end)` of the kernel's `verus! { .. }` body.
