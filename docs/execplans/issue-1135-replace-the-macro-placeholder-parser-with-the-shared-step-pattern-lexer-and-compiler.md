@@ -210,12 +210,14 @@ Obligations and methods:
      coverage check runs for every generated pattern that compiles and for
      every lexable error pattern (for example unmatched braces); a pattern the
      lexer itself rejects has no token stream to locate. The model also rejects
-     a literal token that consumes a single unescaped brace or backslash, so a
-     contiguous but misclassified stream is reported. The named controls
-     `token_ranges_tile_the_source_and_reject_a_dropped_token` and
-     `token_ranges_reject_an_unescaped_brace_in_a_literal` exercise those
-     rejections. The vstd iterator-model obstacle and follow-up under #1134
-     are recorded in the decision log;
+     a literal token that consumes a single unescaped brace or a non-trailing
+     backslash (a lone backslash is literal only at the end of the source), so
+     a contiguous but misclassified stream is reported. The named controls
+     `token_ranges_tile_the_source_and_reject_a_dropped_token`,
+     `token_ranges_reject_an_unescaped_brace_in_a_literal` and
+     `token_ranges_reject_a_non_trailing_backslash_in_a_literal` exercise
+     those rejections. The vstd iterator-model obstacle and follow-up under
+     #1134 are recorded in the decision log;
    - order/multiplicity preservation: the projection of placeholders equals the
      filtered token sequence and distinct names are exactly the deduplicated
      occurrence names in first-seen order;
@@ -316,10 +318,12 @@ External assumptions: `regex` crate matching and compilation semantics;
   source length, and literal ranges account for escapes, doubled braces and
   multibyte literals; the check runs for every generated pattern that compiles
   and every lexable error pattern. The model rejects a literal containing an
-  unescaped brace or backslash. `pattern_props.rs` has 17 tests, and the named
-  controls `token_ranges_tile_the_source_and_reject_a_dropped_token` and
-  `token_ranges_reject_an_unescaped_brace_in_a_literal` live in
-  `tests/patterns.rs` (20 tests) because the range helper is compiled into both
+  unescaped brace or a non-trailing backslash. `pattern_props.rs` has 17 tests,
+  and the named controls
+  `token_ranges_tile_the_source_and_reject_a_dropped_token`,
+  `token_ranges_reject_an_unescaped_brace_in_a_literal` and
+  `token_ranges_reject_a_non_trailing_backslash_in_a_literal` live in
+  `tests/patterns.rs` (21 tests) because the range helper is compiled into both
   integration tests.
 - [x] (2026-12-31) EP-M5: PROOF. Add Verus proof tree
   (`verus/step_pattern/`), negative controls (`verus/step_pattern/negative/`:
@@ -356,8 +360,8 @@ External assumptions: `regex` crate matching and compilation semantics;
   linters, the script checks including `check_verus_step_pattern_bridge.py`,
   and the 400-line check), and `make markdownlint` rc=0 (spelling and
   markdownlint). `cargo test -p rstest-bdd-patterns --all-features` passes 94
-  lib, 3 integration, 17 property, 20 pattern and 27 doctest cases (the pattern
-  count rose from 18 with the two token-range controls); the bridge Python
+  lib, 3 integration, 17 property, 21 pattern and 27 doctest cases (the pattern
+  count rose from 18 with the three token-range controls); the bridge Python
   suites pass 22 tests, and the server projection and diagnostics tests pass.
 - [ ] EP-M6: MUTATION AND EVIDENCE. Run focused `cargo-mutants`, record
   survivors, link results under #1134. Progress at 2026-12-31 18:48:
@@ -827,3 +831,9 @@ shared-grammar-valid patterns and has no overlapping fixtures.
   reworded the N2 negative control as a hint-escape scan control rather than a
   full-lexer escape control. The property suite stays at 17 tests and the
   pattern suite rises to 19 with the control; no approved scope changed.
+- Updated 2027-01-01 after the round-2 and round-3 assessment replies: recorded
+  the stricter range model (unescaped braces and non-trailing backslashes
+  rejected, coverage for compiled and lexable-error patterns, backslash in the
+  generated escapes), the three named token-range controls, the qualified
+  coverage scope, and the witness-wording correction. The pattern suite now has
+  21 tests; no approved scope changed.

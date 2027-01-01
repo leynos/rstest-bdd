@@ -80,13 +80,18 @@ fn consume_one(source: &str, cursor: usize, ch: char) -> Result<usize, RangeErro
 }
 
 /// Advance past a literal backslash: the escape pair `\\` or one trailing
-/// backslash at the end of the pattern.
+/// backslash at the very end of the pattern.
+///
+/// A lone backslash before more source text would have escaped the next
+/// character in the lexer, so accepting it as literal text would let the
+/// model place a misclassified literal such as `\a` from source `\a}`.
 fn consume_backslash(rest: &str, cursor: usize, ch: char) -> Result<usize, RangeError> {
     let bytes = rest.as_bytes();
     if bytes.starts_with(b"\\\\") {
         return Ok(cursor + 2);
     }
-    if bytes.first() == Some(&b'\\') {
+    let is_trailing = bytes.first() == Some(&b'\\') && bytes.len() == 1;
+    if is_trailing {
         Ok(cursor + 1)
     } else {
         Err(RangeError::LiteralUnescaped { at: cursor, ch })
