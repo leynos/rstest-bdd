@@ -160,8 +160,10 @@ fn validate_feature_file_exists(feature_path: &Path) -> Result<(), syn::Error> {
 /// Emits a compile-time error (as tokens) when the feature path does not exist
 /// or is not a regular file.
 ///
-/// On parse errors, attempts to surface validation diagnostics for Examples
-/// tables where possible.
+/// A successfully parsed feature still has its raw Examples table spans
+/// validated before it is cached, because the pinned parser truncates
+/// overlong rows. On parse errors, a substantiated Examples width mismatch
+/// takes precedence over the parser diagnostic.
 pub(crate) fn parse_and_load_feature(path: &Path) -> Result<Feature, proc_macro2::TokenStream> {
     let feature_path = std::env::var("CARGO_MANIFEST_DIR")
         .map_or_else(|_| PathBuf::from(path), |dir| PathBuf::from(dir).join(path));
@@ -192,6 +194,7 @@ pub(crate) fn parse_and_load_feature(path: &Path) -> Result<Feature, proc_macro2
         .map_err(|err| parse_diagnostic(&feature_path, &source, &err))?;
     let feature = Feature::parse(&rewritten, GherkinEnv::default())
         .map_err(|err| parse_diagnostic(&feature_path, &source, &err))?;
+    crate::validation::examples::validate_example_table_spans(&rewritten, &feature)?;
 
     let key = canonical.unwrap_or_else(|| feature_path.clone());
     // Recover from a poisoned lock: the cache only holds parsed features,
@@ -325,6 +328,16 @@ fn parsed_step_with_resolved_keyword(
 }
 
 impl ScenarioData {
+    /// Returns whether the scenario title or any step content references a
+    /// header declared by one of its Examples blocks.
+    pub(crate) fn references_example_headers(&self) -> bool {
+        let Some(examples) = self.examples.as_ref() else {
+            return false;
+        };
+        examples.references_header_in(&self.name)
+            || steps_reference_any_headers(&self.steps, examples)
+    }
+
     /// Provides the internal `filter_by_tags` operation.
     pub(crate) fn filter_by_tags(&mut self, expr: &TagExpression) -> bool {
         match &mut self.examples {
@@ -334,4 +347,25 @@ impl ScenarioData {
             None => expr.evaluate(self.tags.iter().map(String::as_str)),
         }
     }
+}
+
+/// Returns whether any step text, `DocString`, or data-table cell references a
+/// header declared by one of the Examples blocks.
+///
+/// Each block owns its headers, so the check covers their union while
+/// substitution later resolves each row against its own block. Undeclared
+/// angle-bracket text is literal (ADR-0038) and does not select substitution.
+pub(crate) fn steps_reference_any_headers(steps: &[ParsedStep], examples: &ExampleTable) -> bool {
+    steps.iter().any(|step| {
+        examples.references_header_in(&step.text)
+            || step
+                .docstring
+                .as_deref()
+                .is_some_and(|docstring| examples.references_header_in(docstring))
+            || step.table.as_ref().is_some_and(|table| {
+                table
+                    .iter()
+                    .any(|row| row.iter().any(|cell| examples.references_header_in(cell)))
+            })
+    })
 }

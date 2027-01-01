@@ -21,7 +21,9 @@ use crate::{
     macros::scenario::{
         args::{AttributeSelection, ScenarioArgs, ScenarioSelector},
         paths::manifest_relative_feature_path,
+        selection::ensure_selected_outline_has_cases,
     },
+    parsing::feature::{ScenarioData, extract_scenario_steps},
 };
 
 /// Clears the shared step registry when it goes out of scope.
@@ -304,4 +306,79 @@ fn the_drop_guard_clears_the_registry_during_unwinding() {
         validate_steps_exist(&[step("a registered step")], true).is_err(),
         "the guard must have cleared the populated registry during unwinding"
     );
+}
+
+/// Parse the first outline of a feature fixture into `ScenarioData`.
+fn outline_data(source: &str) -> Result<ScenarioData, String> {
+    let feature = gherkin::Feature::parse(source, gherkin::GherkinEnv::default())
+        .map_err(|error| error.to_string())?;
+    extract_scenario_steps(&feature, Some(0)).map_err(|error| error.to_string())
+}
+
+#[test]
+fn placeholder_free_header_only_outline_keeps_regular_compatibility() -> Result<(), String> {
+    let data = outline_data(concat!(
+        "Feature: compatibility\n",
+        "  Scenario Outline: Empty examples\n",
+        "    Given a precondition\n",
+        "    Examples:\n",
+        "      | num |\n",
+    ))?;
+    let path = LitStr::new("outline.feature", Span::call_site());
+
+    ensure_selected_outline_has_cases(&data, &path).map_err(|error| error.to_string())
+}
+
+#[rstest::rstest]
+#[case::placeholder(
+    concat!(
+        "Feature: f\n",
+        "  Scenario Outline: Empty examples\n",
+        "    Given a precondition <num>\n",
+        "    Examples:\n",
+        "      | num |\n",
+    )
+)]
+#[case::tableless(
+    concat!(
+        "Feature: f\n",
+        "  Scenario Outline: Empty examples\n",
+        "    Given a precondition\n",
+        "    Examples:\n",
+    )
+)]
+#[case::blank_row(
+    concat!(
+        "Feature: f\n",
+        "  Scenario Outline: Empty examples\n",
+        "    Given a precondition\n",
+        "    Examples:\n",
+        "      | num |\n",
+        "      |     |\n",
+    )
+)]
+#[case::two_header_only_blocks(
+    concat!(
+        "Feature: f\n",
+        "  Scenario Outline: Empty examples\n",
+        "    Given a precondition\n",
+        "    Examples: first\n",
+        "      | num |\n",
+        "    Examples: second\n",
+        "      | other |\n",
+    )
+)]
+fn other_empty_outlines_report_a_named_no_cases_error(#[case] source: &str) -> Result<(), String> {
+    let data = outline_data(source)?;
+    let path = LitStr::new("outline.feature", Span::call_site());
+
+    let Err(error) = ensure_selected_outline_has_cases(&data, &path) else {
+        panic!("empty outline should be rejected");
+    };
+    let message = error.to_string();
+    assert!(
+        message.contains("scenario 'Empty examples'") && message.contains("no data rows"),
+        "diagnostic should name the scenario and missing rows: {message}",
+    );
+    Ok(())
 }

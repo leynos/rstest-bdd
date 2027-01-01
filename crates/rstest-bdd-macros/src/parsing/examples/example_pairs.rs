@@ -58,12 +58,12 @@ fn example_pairs_escape_escaped_newlines_from_gherkin_headers() {
     let table = extract_examples(scenario, &[])
         .expect("examples extraction should succeed")
         .expect("scenario outline should have an examples table");
-    let (cells, _) = table
-        .cases()
+    let (block, row) = table
+        .cases_with_headers()
         .next()
         .expect("fixture outline should contain one case");
 
-    let rendered = format_example_pairs(&table.headers, cells);
+    let rendered = format_example_pairs(&block.headers, row.cells());
 
     assert_eq!(
         rendered, "note\\nkind = \"first\", value = \"1\"",

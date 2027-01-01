@@ -20,6 +20,7 @@ use std::{
 
 use crate::{
     parsing::{
+        examples::ExampleTable,
         feature::{extract_scenario_steps, parse_and_load_feature, scenario_view::iter_scenarios},
         tags::TagExpression,
     },
@@ -113,7 +114,8 @@ pub(super) fn reserve_feature_level_names(
                     return None;
                 }
                 let mut data = extract_scenario_steps(&feature, Some(index)).ok()?;
-                let matches = tag_filter.is_none_or(|filter| data.filter_by_tags(filter));
+                let matches = tag_filter.is_none_or(|filter| data.filter_by_tags(filter))
+                    && data.examples.as_ref().is_none_or(ExampleTable::has_cases);
                 matches.then(|| {
                     let base = scenario_test_base_name(&stem, None, &entry.scenario().name);
                     dedupe_name(&base, used_names)

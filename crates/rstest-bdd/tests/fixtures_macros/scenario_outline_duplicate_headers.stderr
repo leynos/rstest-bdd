@@ -1,0 +1,5 @@
+error: Duplicate Examples header `num` in Examples block 1 (line 8). Columns: [num, num]
+  --> tests/fixtures_macros/scenario_outline_duplicate_headers.rs:16:1
+   |
+16 | fn duplicate_headers() {}
+   | ^^^^^^^^^^^^^^^^^^^^^^

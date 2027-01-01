@@ -15,8 +15,8 @@ fn action_with_num(n: i32) { let _ = n; }
 #[then("events are recorded")]
 fn events_recorded() {}
 
-#[then("only fast examples run")]
-fn only_fast_examples_run(num: &'static str) {
+#[then("only fast examples run with {num}")]
+fn only_fast_examples_run(num: String) {
     assert_eq!(num, "1", "unexpected example row executed");
 }
 

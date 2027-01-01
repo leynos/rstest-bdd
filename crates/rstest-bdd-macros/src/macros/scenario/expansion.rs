@@ -20,7 +20,12 @@ use super::{
     diagnostics::build_scenario_diagnostics,
     paths::manifest_relative_feature_path,
     return_kind::classify_scenario_return,
-    selection::{ensure_feature_not_empty, resolve_candidate_indices, select_scenario},
+    selection::{
+        ensure_feature_not_empty,
+        ensure_selected_outline_has_cases,
+        resolve_candidate_indices,
+        select_scenario,
+    },
     step_validation::validate_steps_compile_time,
 };
 use crate::{
@@ -41,7 +46,10 @@ use crate::{
         tags::TagExpression,
     },
     utils::fixtures::{FixtureBindingCode, bind_wildcard_fixtures, extract_function_fixtures},
-    validation::parameters::process_scenario_outline_examples,
+    validation::{
+        examples::validate_emitting_block_headers,
+        parameters::process_scenario_outline_examples,
+    },
 };
 
 /// The artefacts that flow between the staged `#[scenario]` expansion.
@@ -141,6 +149,7 @@ pub(super) fn select_scenario_data(args: &ScenarioArgs) -> Result<SelectedScenar
         args.selector.as_ref(),
         path_lit,
     )?;
+    ensure_selected_outline_has_cases(&data, path_lit)?;
 
     // Decision D3: the embedded feature path is manifest-relative within the
     // crate, absolute otherwise (see `manifest_relative_feature_path`).
@@ -189,6 +198,9 @@ pub(super) fn validate_selected_scenario(
     sig: &mut syn::Signature,
     libraries: Option<&[syn::Path]>,
 ) -> Result<(), TokenStream2> {
+    if let Some(examples) = data.examples.as_ref() {
+        validate_emitting_block_headers(examples, syn::spanned::Spanned::span(sig))?;
+    }
     validate_steps_compile_time(&data.steps, libraries).map_or(Ok(()), Err)?;
     process_scenario_outline_examples(sig, data.examples.as_ref())?;
     Ok(())
