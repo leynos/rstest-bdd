@@ -106,7 +106,7 @@ plan and the current release tooling are the closest precedents.
 - [x] Phase 2 Task 2: added the optional `gpui-component` compatibility graph
   regression to the staged E2E fixture, its pure graph checker, and the Python
   contract tests.
-- [ ] Phase 3 Task 1: run workspace and published gates. `make test` has
+- [x] Phase 3 Task 1: run workspace and published gates. `make test` has
   failed twice on the pre-rebase head for environment-bound reasons rather than
   test assertions: the first run reached 3973/4045 tests with one 7200 s
   timeout in `rstest-bdd::trybuild_macros runner::step_macros_compile` (which
@@ -132,6 +132,23 @@ plan and the current release tooling are the closest precedents.
   `make test-workflow-contracts`, `make check-fixture-lockfiles`,
   `make check-published-gpui`, `make e2e-published-gpui`, `make publish-check`,
   and the three CI MSRV checks.
+- [ ] Milestone CI repair round after head `396254606`: the hosted `lint` job
+  failed `make typecheck` with nine `ty 0.0.74` diagnostics in
+  `scripts/tests/test_published_gpui_graph.py` because the test metadata model
+  returned `dict[str, object]`; CodeScene reported complexity on
+  `scripts/published_gpui_graph.py`; the hosted `published-gpui` job failed
+  because `stage-published-gpui-e2e` now invokes `$(PROJECT_PYTHON)` and the
+  job installed no `uv`; and both Windows `build-test` lanes failed setup of
+  the staged-fixture contract tests because Make's `UV` resolved to a
+  drive-qualified Windows path that `/usr/bin/sh` mangled. The working tree
+  replaces the graph query with a typed pure model and focused helpers, gives
+  the staged-manifest module structured docstrings and file-entry rejection
+  tests, adds a shell-safe `UV`/`UVX` resolver to the Makefile, installs the
+  pinned `setup-uv` action in the `published-gpui` job, and adds contract tests
+  for both fixes. Local targeted checks pass: targeted pytest `35 + 13`, Ruff,
+  ty `0.0.74` and `1.5.0`, Pylint, `mbake validate Makefile`, `check-fmt`,
+  `markdownlint`, and local CodeScene `cs check` 10.00 on the two changed
+  scripts. The repair is not yet committed, pushed, or validated by hosted CI.
 - [x] Phase 3 Task 2: measured and documented the stable Rust floor. Existing
   CI MSRV commands passed (`1.88.0` workspace and `1.89.0` cargo-bdd); the
   clean consumer at `1.88.0` failed resolution, `1.89.0` failed upstream E0658
@@ -232,6 +249,22 @@ plan and the current release tooling are the closest precedents.
   `tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR"))` directories inside it. The
   test passes when run alone and the branch does not modify those fixtures or
   the walker.
+- Hosted CI on head `396254606` exposed three independent defects. The `lint`
+  job's `ty 0.0.74` check rejected `object`-typed nested metadata in the graph
+  tests; CodeScene flagged the graph query's complexity; and the
+  `published-gpui` job failed staging because `$(PROJECT_PYTHON)` now invokes
+  `uv`, which that job never installed. Both Windows `build-test` lanes
+  independently failed the staged-fixture contract tests because Make resolved
+  `UV` to `C:\hostedtoolcache\windows\uv\0.12.19\x86_64\uv.exe`, whose
+  backslashes the MinGW recipe shell stripped into a nonexistent command.
+- The local CodeRabbit review of head `396254606` raised seven findings. All
+  were valid and repaired: restore the historical `gpui 0.2.2` trial sentence
+  in the design document (and add a separate v0.7.0 revalidation sentence);
+  point the v0.6.0 migration guide's published-variants link at the v0.6.1 tag;
+  require the exact crates.io source for `gpui-component`; add structured NumPy
+  docstrings to both script modules; and add file-based rejection tests for
+  `validate_staged_manifest`. The working tree also fixes a spelling-gate
+  rejection (`unparseable` to `unparsable`) introduced by that docstring.
 
 ## Gates and evidence
 
@@ -310,6 +343,14 @@ All results below were produced on the rebased head
   renumber the shim ADR to 0044, keeping main's ADR-0042 and ADR-0043. The
   fixture lockfiles were refreshed by Cargo after the merge rather than
   hand-resolved.
+- Normalize only drive-qualified paths at Make variable definition time
+  (`shell_safe_path` for `UV` and `UVX`), rather than replacing
+  `$(PROJECT_PYTHON)` or invoking `python3` directly. `PROJECT_PYTHON` is
+  protected by the Python-baseline contract, and keeping the helper at the
+  variable boundary fixes every recipe that reaches `uv`, not only staging.
+- Install the pinned `astral-sh/setup-uv` action in the hosted `published-gpui`
+  job, matching `build-test-config-only`, rather than caching `uv` in the
+  fixture cache set or relying on the runner image.
 
 ## Outcomes & retrospective
 
@@ -490,3 +531,9 @@ input-hash race and restarted the final gates on the rebased head.
 `make lint`, `make check-published-gpui`, `make e2e-published-gpui`,
 `make publish-check`, the three MSRV checks, and pytest), marked Phase 3
 complete, and wrote the outcomes and release hand-off notes.
+
+2027-01-01: recorded the milestone CI failures on head `396254606` and the
+repair pass: typed the graph-test metadata model for `ty 0.0.74`, decomposed
+the graph query to clear CodeScene complexity, pinned `setup-uv` in the
+`published-gpui` job, and added the shell-safe `UV`/`UVX` path resolver for
+MinGW's POSIX recipe shell with contract tests.

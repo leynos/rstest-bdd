@@ -60,8 +60,19 @@ MDTABLEFIX ?= mdtablefix
 MDTABLEFIX_SELECT = --git --include-untracked
 MDTABLEFIX_RULES = --wrap --renumber --breaks --ellipsis --fences
 ACRONYM_SCRIPT ?= scripts/update_acronym_allowlist.py
-UV ?= $(or $(shell command -v uv 2>/dev/null),$(HOME)/.local/bin/uv)
-UVX ?= $(or $(shell command -v uvx 2>/dev/null),$(HOME)/.local/bin/uvx)
+# On MinGW/MSYS the recipe shell cannot read a drive-qualified Windows path,
+# but `$(shell command -v uv)` returns one when `setup-uv` prepends a native
+# Windows directory to PATH. Convert only drive-qualified paths, so POSIX
+# hosts pass their tool paths through untouched.
+shell_safe_path = $(shell p='$(strip $(1))'; case "$$p" in ([A-Za-z]:*) \
+	if command -v cygpath >/dev/null 2>&1; then cygpath -u "$$p"; else \
+	drive="$$(printf '%s' "$$p" | cut -c1 | tr 'A-Z' 'a-z')"; \
+	rest="$$(printf '%s' "$$p" | cut -c3- | tr '\\' '/')"; \
+	printf '/%s/%s' "$$drive" "$${rest#/}"; \
+	fi;; \
+	(*) printf '%s' "$$p";; esac)
+UV ?= $(call shell_safe_path,$(or $(shell command -v uv 2>/dev/null),$(HOME)/.local/bin/uv))
+UVX ?= $(call shell_safe_path,$(or $(shell command -v uvx 2>/dev/null),$(HOME)/.local/bin/uvx))
 UV_ENV = UV_CACHE_DIR=.uv-cache UV_TOOL_DIR=.uv-tools
 
 # The CV-005 CodeScene contracts live in shared-actions and run from a full

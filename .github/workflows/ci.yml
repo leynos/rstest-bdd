@@ -1177,6 +1177,15 @@ jobs:
         with:
           persist-credentials: false
 
+      # Staging validates the packaged manifest through `$(PROJECT_PYTHON)`,
+      # which reaches `uv`. This job does not use the shared setup-rust action
+      # that supplies uv to the other hosted jobs, so install the same pinned
+      # action directly.
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          enable-cache: false
+
       - name: Install native libraries
         run: |
           set -euxo pipefail

@@ -33,6 +33,7 @@ _CHECK = "make check-published-gpui"
 _E2E = "make e2e-published-gpui"
 _REAL = "published-gpui"
 _SHIM = "published-gpui-config-only"
+_SETUP_UV = "astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951"
 
 
 def _run_lines(job_name: str) -> list[str]:
@@ -105,6 +106,29 @@ def test_the_job_and_its_shim_split_on_the_classifier() -> None:
         "${{ !cancelled() && needs.changes.outputs.config-only == 'true' }}"
     ), f"the shim must run on the classifier's side: {shim_if}"
     assert shim["needs"] == "changes", "the shim must wait for the classifier"
+
+
+def test_the_job_installs_the_pinned_uv_the_staging_step_needs() -> None:
+    """Staging resolves the manifest through ``$(PROJECT_PYTHON)``, which needs uv."""
+    steps = _steps(_job("ci.yml", _REAL))
+    installs = [
+        step for step in steps if str(step.get("uses", "")).startswith("astral-sh/")
+    ]
+    assert len(installs) == 1, (
+        f"published-gpui must install uv exactly once: {installs!r}"
+    )
+    assert installs[0].get("uses") == _SETUP_UV, (
+        f"published-gpui must pin setup-uv to {_SETUP_UV!r}"
+    )
+    inputs = installs[0].get("with")
+    assert isinstance(inputs, dict), "Install uv must declare its inputs"
+    assert inputs.get("enable-cache") is False, (
+        "the published-gpui cache set is the fixture trees only; uv must not cache"
+    )
+    names = [str(step.get("name")) for step in steps]
+    assert names.index("Install uv") < names.index(
+        "Check published GPUI documentation fixture"
+    ), "uv must be installed before the staging check runs"
 
 
 #: The two pin files the toolchain step reads, relative to the repository root.
