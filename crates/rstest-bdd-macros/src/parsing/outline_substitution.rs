@@ -7,12 +7,12 @@
 //! two disagreed about a row that lacked a referenced cell.
 //!
 //! A [`SubstitutionPlan`] holds one Examples block's headers and the match
-//! lists of the templates that reference a declared header. The outline
-//! assembler builds the plan once per block, registering every authored
-//! template (a scenario title, or a set of step fields) once, then renders
-//! every row of that block against the same registration. A template without
-//! references gets an inert slot that retains no match list and renders by
-//! cloning its source.
+//! lists of the templates that reference a declared header. Each rendering
+//! phase builds its plan once per Examples block, registering every authored
+//! template (the scenario title during lowering, or a set of step fields
+//! during codegen) once, then renders every row of that block against the same
+//! registration. A template without references gets an inert slot that retains
+//! no match list and borrows its source text.
 //!
 //! Rendering never scans inserted material. Matches come from the original
 //! template, the emitted byte length is summed with checked arithmetic before
@@ -21,7 +21,7 @@
 //! before rendering, and every refusal becomes one contextual compile-time
 //! error.
 
-use std::collections::HashMap;
+use std::borrow::Cow;
 
 use proc_macro2::TokenStream;
 use rstest_bdd_patterns::{OutlinePlaceholder, find_outline_placeholders};
@@ -73,12 +73,26 @@ impl<'a> RowView<'a> {
     }
 }
 
+/// One registered template and what the plan retains for it.
+///
+/// The identity strings live once per template, not once per row, so a
+/// repeated registration compares borrowed slices and allocates nothing.
+#[derive(Debug)]
+struct Slot {
+    /// The template the references were matched against.
+    template: String,
+    /// What names the field in diagnostics.
+    field: String,
+    /// What the plan retains for this template.
+    plan: SlotPlan,
+}
+
 /// What a slot retains for its template.
 #[derive(Debug)]
 enum SlotPlan {
     /// No declared references: every row renders the original text.
     Inert,
-    /// The references in source order with their owning header index.
+    /// References in source order, each with its owning header index.
     Active {
         /// References in source order.
         references: Vec<OutlinePlaceholder>,
@@ -99,9 +113,7 @@ pub(crate) struct SubstitutionPlan<'h> {
     /// One-based line of the owning `Examples:` keyword.
     block_line: usize,
     /// Per-template match plans; empty for inert templates.
-    slots: Vec<SlotPlan>,
-    /// Template identity to slot, shared by duplicate registrations.
-    lookup: HashMap<(String, String), PlanSlot>,
+    slots: Vec<Slot>,
     /// How many times the matcher ran for this plan, for measurement tests.
     #[cfg(test)]
     match_list_builds: usize,
@@ -124,7 +136,6 @@ impl<'h> SubstitutionPlan<'h> {
             block_ordinal,
             block_line,
             slots: Vec::new(),
-            lookup: HashMap::new(),
             #[cfg(test)]
             match_list_builds: 0,
         }
@@ -135,7 +146,7 @@ impl<'h> SubstitutionPlan<'h> {
     pub(crate) fn retained_reference_count(&self) -> usize {
         self.slots
             .iter()
-            .map(|slot| match slot {
+            .map(|slot| match &slot.plan {
                 SlotPlan::Active { references } => references.len(),
                 SlotPlan::Inert => 0,
             })
@@ -155,17 +166,31 @@ impl<'h> SubstitutionPlan<'h> {
     /// Only unit tests call this, to hand the kernel a reference list the
     /// declared-header matcher would never produce.
     #[cfg(test)]
-    pub(crate) fn push_active_for_test(&mut self, references: Vec<OutlinePlaceholder>) -> PlanSlot {
+    pub(crate) fn push_active_for_test(
+        &mut self,
+        template: &str,
+        references: Vec<OutlinePlaceholder>,
+    ) -> PlanSlot {
         let slot = PlanSlot(self.slots.len());
-        self.slots.push(SlotPlan::Active { references });
+        self.slots.push(Slot {
+            template: template.to_owned(),
+            field: String::from("test field"),
+            plan: SlotPlan::Active { references },
+        });
         slot
     }
 
     /// Register `spec` once and return the slot shared by all its rows.
+    ///
+    /// Registration runs once per row per field, so an existing slot is found
+    /// by borrowed comparison instead of allocating a fresh lookup key.
     pub(crate) fn register(&mut self, spec: &TemplateSpec<'_>) -> PlanSlot {
-        let key = (spec.template.to_owned(), spec.field.to_owned());
-        if let Some(slot) = self.lookup.get(&key) {
-            return *slot;
+        if let Some(index) = self
+            .slots
+            .iter()
+            .position(|slot| slot.template == spec.template && slot.field == spec.field)
+        {
+            return PlanSlot(index);
         }
         let references = find_outline_placeholders(spec.template, self.headers);
         #[cfg(test)]
@@ -173,12 +198,16 @@ impl<'h> SubstitutionPlan<'h> {
             self.match_list_builds += 1;
         }
         let slot = PlanSlot(self.slots.len());
-        if references.is_empty() {
-            self.slots.push(SlotPlan::Inert);
+        let plan = if references.is_empty() {
+            SlotPlan::Inert
         } else {
-            self.slots.push(SlotPlan::Active { references });
-        }
-        self.lookup.insert(key, slot);
+            SlotPlan::Active { references }
+        };
+        self.slots.push(Slot {
+            template: spec.template.to_owned(),
+            field: spec.field.to_owned(),
+            plan,
+        });
         slot
     }
 
@@ -187,37 +216,85 @@ impl<'h> SubstitutionPlan<'h> {
     /// `row` carries the one-based, header-inclusive row position used in
     /// the width diagnostic. Width is checked before rendering whenever the
     /// template references a declared header; the exact emitted byte length
-    /// is then checked before the output buffer is reserved.
-    pub(crate) fn render(
+    /// is then checked before the output buffer is reserved. A slot registered
+    /// for another template is refused, so callers keep `register` and `render`
+    /// paired on the same [`TemplateSpec`]. An inert template borrows its
+    /// original text; an active template returns the spliced output.
+    pub(crate) fn render<'s>(
         &self,
         slot: PlanSlot,
-        spec: &TemplateSpec<'_>,
+        spec: &TemplateSpec<'s>,
         row: RowView<'_>,
-    ) -> Result<String, SubstitutionFailure> {
-        let Some(plan) = self.slots.get(slot.0) else {
+    ) -> Result<Cow<'s, str>, SubstitutionFailure> {
+        let Some(registered) = self.slots.get(slot.0) else {
             return Err(SubstitutionFailure {
-                width_error: None,
                 message: format!("outline plan slot {} is not registered", slot.0),
             });
         };
-        let SlotPlan::Active { references } = plan else {
-            return Ok(spec.template.to_owned());
+        let SlotPlan::Active { references } = &registered.plan else {
+            return Ok(Cow::Borrowed(spec.template));
         };
-        let location = RowLocation::new(row.local_row, self.block_ordinal, self.block_line);
-        if let Err(width_error) = validate_row_width(row.cells, self.headers.len(), location) {
+        if registered.template != spec.template {
             return Err(SubstitutionFailure {
-                width_error: Some(width_error),
-                message: self.context(*spec, row.local_row),
+                message: format!(
+                    "outline plan slot {} was registered for a different template",
+                    slot.0
+                ),
             });
         }
-        kernel::render_active(spec.template, references, row.cells, self.headers.len()).map_err(
-            |error| SubstitutionFailure {
-                width_error: None,
+        let location = RowLocation::new(row.local_row, self.block_ordinal, self.block_line);
+        if validate_row_width(row.cells, self.headers.len(), location).is_err() {
+            return Err(SubstitutionFailure {
+                message: self.width_message(*spec, row, references),
+            });
+        }
+        kernel::render_active(spec.template, references, row.cells, self.headers.len())
+            .map(Cow::Owned)
+            .map_err(|error| SubstitutionFailure {
                 message: format!(
                     "{}: {}",
                     kernel::describe(&error),
                     self.context(*spec, row.local_row)
                 ),
+            })
+    }
+
+    /// Describe a refused row, naming the field and any missing referenced
+    /// column.
+    ///
+    /// The early width validator has already reported malformed source rows
+    /// before rendering; this message is the renderer's defensive failure when
+    /// a row reaches it without a cell for a referenced header.
+    fn width_message(
+        &self,
+        spec: TemplateSpec<'_>,
+        row: RowView<'_>,
+        references: &[OutlinePlaceholder],
+    ) -> String {
+        let context = self.context(spec, row.local_row);
+        let missing_column = references
+            .iter()
+            .find(|reference| reference.header_index >= row.cells.len())
+            .and_then(|reference| self.headers.get(reference.header_index));
+        missing_column.map_or_else(
+            || {
+                format!(
+                    "{context}: row has {} columns, expected {}",
+                    row.cells.len(),
+                    self.headers.len(),
+                )
+            },
+            |column| {
+                format!(
+                    concat!(
+                        "{}: missing value for referenced column `{}`; ",
+                        "row has {} columns, expected {}",
+                    ),
+                    context,
+                    column,
+                    row.cells.len(),
+                    self.headers.len(),
+                )
             },
         )
     }
@@ -236,18 +313,13 @@ impl<'h> SubstitutionPlan<'h> {
 /// Why a template could not render for one row.
 #[derive(Debug)]
 pub(crate) struct SubstitutionFailure {
-    /// Location reported by the shared width validator, when it failed.
-    width_error: Option<TokenStream>,
-    /// Message ready for one compile-time error otherwise.
+    /// Message ready for one compile-time error.
     message: String,
 }
 
 impl SubstitutionFailure {
     /// Return the diagnostic tokens the expansion should emit.
-    pub(crate) fn into_tokens(self) -> TokenStream {
-        self.width_error
-            .unwrap_or_else(|| diagnostic(&self.message))
-    }
+    pub(crate) fn into_tokens(self) -> TokenStream { diagnostic(&self.message) }
 
     /// Return the human-readable message, for tests.
     #[cfg(test)]

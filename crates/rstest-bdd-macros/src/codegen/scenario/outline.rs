@@ -35,7 +35,7 @@ use crate::{
         },
     },
     parsing::{
-        examples::{BlockRow, ExampleBlock, ExampleTable},
+        examples::{ExampleBlock, ExampleTable},
         feature::steps_reference_any_headers,
         outline_substitution::SubstitutionPlan,
     },
@@ -57,31 +57,35 @@ fn substituted_outline_steps(
     examples: &ExampleTable,
 ) -> Result<Vec<helpers::ProcessedStepTokens>, TokenStream2> {
     let mut rendered = Vec::new();
-    for block in &examples.blocks {
-        if !block.has_cases() {
-            continue;
-        }
-        let mut plan = SubstitutionPlan::for_block(block);
-        for row in block.rows.iter().filter(|row| row.as_case().is_some()) {
-            let local_row = local_row_index(block, row);
-            rendered.push(process_outline_steps(
-                &config.steps,
-                &mut plan,
-                row.cells(),
-                local_row,
-            )?);
-        }
+    for block in examples.blocks.iter().filter(|block| block.has_cases()) {
+        rendered.extend(substituted_block_steps(config, block)?);
     }
     Ok(rendered)
 }
 
-/// Return the one-based, header-inclusive row number of `row` in `block`.
-fn local_row_index(block: &ExampleBlock, row: &BlockRow) -> usize {
-    block
-        .rows
-        .iter()
-        .position(|candidate| std::ptr::eq(candidate, row))
-        .map_or(2, |index| index + 2)
+/// Render every emitted row of one Examples block against that block's plan.
+///
+/// The plan is built once for the block, so each template's match list is
+/// shared across the block's rows. The row index is carried from the
+/// iteration, which keeps the one-based, header-inclusive row number aligned
+/// with the source without searching the block again.
+fn substituted_block_steps(
+    config: &ScenarioConfig<'_>,
+    block: &ExampleBlock,
+) -> Result<Vec<helpers::ProcessedStepTokens>, TokenStream2> {
+    let mut plan = SubstitutionPlan::for_block(block);
+    let mut rendered = Vec::new();
+    for (index, row) in block.rows.iter().enumerate() {
+        if row.as_case().is_some() {
+            rendered.push(process_outline_steps(
+                &config.steps,
+                &mut plan,
+                row.cells(),
+                index + 2,
+            )?);
+        }
+    }
+    Ok(rendered)
 }
 
 /// Assemble the body, signature, and case attributes for a scenario outline.

@@ -231,6 +231,35 @@ fn span_validation_catches_a_row_the_parser_truncated() -> Result<(), String> {
 }
 
 #[test]
+fn span_validation_catches_a_truncated_final_row_without_a_final_newline() -> Result<(), String> {
+    let source = concat!(
+        "Feature: f\n",
+        "  Scenario Outline: s\n",
+        "    Given a step <a>\n",
+        "    Examples:\n",
+        "      | a |\n",
+        "      | apple | orange |",
+    );
+    let feature = Feature::parse(source, GherkinEnv::default())
+        .expect("gherkin truncates the overlong final row and accepts the feature");
+    let table = feature
+        .scenarios
+        .first()
+        .and_then(|scenario| scenario.examples.first())
+        .and_then(|examples| examples.table.as_ref())
+        .expect("the fixture should expose the parsed Examples table");
+    assert_eq!(
+        table.row_width(),
+        1,
+        "the parser should have truncated the final row before validation sees it",
+    );
+    assert_span_error(
+        source,
+        "Malformed Examples table at line 5: row 2 has 2 columns, expected 1",
+    )
+}
+
+#[test]
 fn span_validation_handles_later_blocks_and_rules() -> Result<(), String> {
     let source = concat!(
         "Feature: f\n",

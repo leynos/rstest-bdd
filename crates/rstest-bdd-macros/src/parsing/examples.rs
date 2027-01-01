@@ -95,6 +95,7 @@ fn render_display_name(
     let slot = plan.register(&spec);
     let row = RowView::new(cells, row_number);
     plan.render(slot, &spec, row)
+        .map(std::borrow::Cow::into_owned)
         .map_err(SubstitutionFailure::into_tokens)
 }
 

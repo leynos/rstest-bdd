@@ -297,17 +297,12 @@ fn emitted_length(
                     == crate::spec::cell_len(cells@, reference.header_index)
             );
         }
-        let Some(remaining) = total.checked_sub(replaced) else {
-            return Err(RenderError::LengthOverflow);
-        };
         #[expect(
             clippy::needless_as_bytes,
             reason = "the verified contract is stated over the cell's byte slice"
         )]
-        let Some(grown) = remaining.checked_add(cell.as_bytes().len()) else {
-            return Err(RenderError::LengthOverflow);
-        };
-        total = grown;
+        let inserted = cell.as_bytes().len();
+        total = checked_next(total, replaced, inserted)?;
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(total as int == crate::spec::total_after(
@@ -323,6 +318,31 @@ fn emitted_length(
         index += 1;
     }
     Ok(total)
+}
+
+/// Apply one reference's replacement delta with checked arithmetic.
+///
+/// A replacement larger than the running total, or a sum beyond
+/// `usize::MAX`, refuses the render instead of wrapping.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    result => ensures
+        match result {
+            Ok(next) => next as int
+                == total as int - replaced as int + inserted as int,
+            Err(_) => true,
+        },
+))]
+pub(super) fn checked_next(
+    total: usize,
+    replaced: usize,
+    inserted: usize,
+) -> Result<usize, RenderError> {
+    let remaining = total
+        .checked_sub(replaced)
+        .ok_or(RenderError::LengthOverflow)?;
+    remaining
+        .checked_add(inserted)
+        .ok_or(RenderError::LengthOverflow)
 }
 
 /// Describe a refused render for the shared diagnostic message.

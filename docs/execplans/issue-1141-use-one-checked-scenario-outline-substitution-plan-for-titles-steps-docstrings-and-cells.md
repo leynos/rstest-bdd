@@ -296,6 +296,39 @@ The ExecPlan for the prerequisite block-local work is
       intervening runs also failed only on host compile-admission queueing
       (the `profile.local` global and `step_macros_compile` timeouts); the
       passing run used the repository's opt-in `DEEP_QUEUE_PREPARE=1`.
+- [x] (2027-01-01) Re-ran the gates on the repaired tree: `make check-fmt`
+      passed after targeted formatting and `mdtablefix` rewrapping of this
+      plan; `make lint` passed (Clippy with the `Cow::into_owned` and
+      `map_or_else` repairs, a `substituted_block_steps` helper for the
+      Whitaker bumpy-road finding, rustdoc, Whitaker, Ruff, Pylint 10.00/10,
+      `df12_python_lints`, interrogate 100.0%, ambrleaks, script checks);
+      `make typecheck` passed; focused suites (35 validation and step-token
+      tests, 20 outline substitution tests) passed.
+- [x] (2027-01-01) Addressed the completeness assessment findings on
+      `dd40ffbcd`: clamped the raw table slice end so a surplus cell on a final
+      row without a trailing newline is still validated (red before the fix,
+      green after; `validation/examples/tests.rs` and
+      `parsing/feature/examples_validation_tests.rs`); removed the quadratic
+      row lookup in `codegen/scenario/outline.rs` by iterating rows with their
+      index; replaced the generic width error with one contextual message
+      naming the field, block, line, row, and missing referenced column
+      (`width_message`, `SubstitutionFailure { message }`); restated the
+      plan-instance requirement as one plan per rendering phase per Examples
+      block (see Decision log); and removed per-row key allocations from
+      `SubstitutionPlan::register`. The refusal and diagnostic tests moved to
+      `parsing/outline_substitution_refusal_tests.rs` to keep both files under
+      400 lines.
+- [x] (2027-01-01) Addressed the proof assessment boundaries on
+      `dd40ffbcd`: the bridge check now compares the `new_output` twins
+      (`scripts/verus_outline_reservation.py`, three new refusal tests);
+      `SubstitutionPlan::render` refuses a slot paired with a different
+      template; `kernel::checked_next` carries a Verus `ensures` contract and
+      the `usize::MAX` boundary tests exercise both its overflow and underflow
+      branches; the double-substitution negative control now appends only for
+      a cell beginning with `<`; and `docs/developers-guide.md` records the
+      allocation and refusal boundaries. `make verus` (43 + 32 verified, 0
+      errors), `make verus-negative` (8 controls matched) and
+      `make verus-trust-audit` pass.
 - [ ] Push, assessments, review, merge.
 
 ## Surprises & discoveries
@@ -326,6 +359,26 @@ The ExecPlan for the prerequisite block-local work is
   kernel, only a directly-registered reversed reference reaches
   `emitted_length`'s refusal; the test-only `push_active_for_test` helper
   supplies that fixture.
+- `gherkin` 0.16.0 appends a newline before parsing a source that lacks one, so
+  the final table's span can end one byte past the raw source.
+  `SourceText::slice` returned `None`, and the raw validator treated that as
+  valid, silently bypassing the surplus-cell check for a final row with no
+  trailing newline. Clamping the end to the source length fixes it.
+- Measuring with a counting global allocator inside the `rstest-bdd-macros`
+  library test binary under-reported allocations: `String::from("hello")` and
+  `Vec` growth showed zero calls while `Box::new` showed one, because the
+  proc-macro test binary links `libstd` dynamically and part of the runtime
+  bypasses the test crate's allocator shim. The recorded figures therefore come
+  from an `LD_PRELOAD` interposer that counts the C allocator calls `malloc`,
+  `calloc`, `realloc`, and `memalign`, exposed to the probe as
+  `malloc_probe_reset`/`malloc_probe_read`.
+- The probe's `scenarios!` expansion allocates roughly 8–9 allocations per byte
+  of generated output (about 37 MB for a 400x12 outline); that cost is
+  dominated by `proc_macro2` token and `quote!` work, so the substitution
+  plan's own share is a few percent. See Outcomes for the interleaved figures.
+- Verus has no specification for `str::contains`, `str::starts_with` or
+  `str::len` (character count, not bytes). The double-substitution control
+  therefore reads `cell.as_bytes()` and compares the first byte with `b'<'`.
 
 ## Decision log
 
@@ -341,6 +394,43 @@ The ExecPlan for the prerequisite block-local work is
   `for_headers`, and `register` as unviable. Rationale: none of the three
   targets implements `Default`, so the mutant does not compile and is not a
   behaviour claim. Date: 2026-12-31.
+- Decision: keep one plan per rendering phase per Examples block rather than one
+  plan instance shared between title lowering and step codegen. Rationale:
+  titles are rendered during lowering (`parsing/examples.rs`) and steps during
+  codegen (`codegen/scenario/outline.rs`); the lowered `ExampleTable` retains
+  rendered titles, not the templates that produced them, so one live plan for
+  both phases would require either keeping every title's match list in the
+  lowered model or re-matching titles during codegen. Both phases use the same
+  `SubstitutionPlan`/`TemplateSpec`/`register`/`render` surface, the same
+  declared-header matcher, the same one-width-check-per-field render and the
+  same ordered-splice kernel, so the shared *operation* is one while each phase
+  owns its own per-block plan. This revises the "one plan instance per block
+  for all fields" wording in the Coding Plan to "one substitution operation,
+  with a per-block plan per rendering phase", and the issue criterion "share a
+  per-template match plan across rows with identical header bindings" is met
+  within each phase. Date: 2027-01-01.
+- Decision: keep `String::with_capacity(capacity)` in the shipped `new_output`
+  and `String::new()` with an empty-buffer contract in the ghost twin, and
+  check the pair mechanically in the bridge script. Rationale: Verus has no
+  allocator model, and `try_reserve_exact` would add an error path that the
+  postcondition does not model and that no feasible input can trigger on the
+  shipped platforms; the pair check closes the correspondence gap the proof
+  assessment raised. Date: 2027-01-01.
+- Decision: return `Cow<str>` from `SubstitutionPlan::render`, borrowing the
+  source for inert templates and owning only spliced output. Rationale: removes
+  one allocation per unreferenced field per row without changing callers' owned
+  outputs (`into_owned`). Date: 2027-01-01.
+- Decision: allocate no lookup key when re-registering an already-known
+  template. Rationale: the matcher and the slot identity are per template, and
+  registration runs once per row per field; a borrowed linear scan over the few
+  distinct templates of a block compares slices and allocates nothing. Date:
+  2027-01-01.
+- Decision: record the kernel refusal path (`Err(_) => true`) as an explicit
+  proof boundary. Rationale: `checked_next` now has an `ensures` contract for
+  its `Ok` result and the `usize::MAX` boundary tests pin both refusal
+  branches; an overflowing intermediate total only means the final length is
+  unrepresentable, so the refusal is sound though not proved complete. Date:
+  2027-01-01.
 
 ## Verification plan
 
@@ -377,7 +467,9 @@ The ExecPlan for the prerequisite block-local work is
   dispositions (results recorded in Outcomes).
 - Method: compile-time and allocation measurements on realistic and large
   outlines: the test-only `match_list_builds` counter, the 500-row outline
-  test, and the 40x6 / 400x12 expansion test (results recorded in Outcomes).
+  test, the 40x6 / 400x12 expansion test, and one-off before/after figures
+  taken with an `LD_PRELOAD` malloc interposer on the same tree and the
+  prerequisite baseline (recorded in Outcomes).
 
 ## Outcomes & retrospective
 
@@ -395,17 +487,18 @@ Examples block). Superseded implementations removed: the old `substitute_text` /
 
 Verification evidence (all on this branch):
 
-- `cargo test -p rstest-bdd-macros --lib outline_substitution`: 17 passed
-  (unit + property tests, after commit `b81e3bda9`).
+- `cargo test -p rstest-bdd-macros --lib outline_substitution`: 20 passed
+  (unit + property + refusal/diagnostic tests, after the 2027-01-01 repairs).
 - `cargo test -p rstest-bdd-macros --lib bulk_renders_outline` and
   `filtered_outline_ties_title`: passed.
 - `cargo test -p rstest-bdd-server --test diagnostics_scenario_outline surplus_policy`:
   1 passed.
 - `cargo test -p rstest-bdd-macros --lib large_outline_expands`: passed; the
   40x6 and 400x12 expansions together ran in 0.20 s in the reported test time.
-- `make verus` (43 + 31 verified, 0 errors), `make verus-negative` (8 controls
-  matched), `make verus-trust-audit` (10 roots, 0 trusted items).
-- Python bridge/contract tests: 37 passed.
+- `make verus` (43 + 32 verified, 0 errors), `make verus-negative` (8 controls
+  matched), `make verus-trust-audit` (0 trusted items in every audited root).
+- Python bridge/contract tests: 37 passed at the earlier head; the outline
+  bridge file now holds 7 tests, all passing.
 - `cargo-mutants` (27.1.0) over
   `parsing/outline_substitution.rs`, `outline_substitution/kernel.rs`, and
   `outline_substitution/kernel/fill.rs`, `--lib outline_substitution`: 35
@@ -446,6 +539,33 @@ Recorded assumptions and bounds:
 - Kani was not wired in; the Verus proof and mutant evidence carry the
   counter/boundary obligations.
 
+Compile-time and allocation evidence:
+
+- Method: one-off probe, not committed. A 40-row x 6-step and a 400-row x
+  12-step `Scenario Outline` (title and every step reference `<plan>` and
+  `<item>`; three columns, one unused) were expanded through
+  `expand_scenarios_tokens` with `clear_feature_cache()` before each of seven
+  timed iterations after one warm-up. Time is `Instant` around token expansion
+  (excluding the final `to_string()`); allocation calls and bytes come from an
+  `LD_PRELOAD` malloc interposer reset immediately before each iteration.
+  Baseline is the prerequisite-only commit `c9f947808`; head is this branch.
+  Three interleaved rounds on the same host.
+- 40x6: base medians 9.14 ms (rounds 8.48, 9.14, 12.38 ms), 22,055 allocation
+  calls, 2,490,470 bytes; head medians 8.57 ms (8.47, 8.57, 9.00 ms), 21,490
+  calls, 2,475,105 bytes. Difference: 565 fewer calls, 15,365 fewer bytes.
+- 400x12: base medians 133.8 ms (130.2, 133.8, 160.4 ms), 340,745 calls,
+  37,245,167 bytes; head medians 126.5 ms (125.2, 126.5, 146.0 ms), 328,199
+  calls, 36,709,245 bytes. Difference: 12,546 fewer calls, 535,922 fewer bytes.
+- The saved allocations are nearly linear: the 40x6 plan registers 1 title and
+  6 step texts (7 templates) against 40 rows x 7 fields, and the 400x12 plan 13
+  templates against 400 rows x 13 fields; the baseline re-ran the matcher and
+  grew a fresh `Vec` per row per field, while the plan retains one match list
+  per template. Most remaining allocations are `proc_macro2` tokens and
+  `quote!` output, which neither tree changes.
+- The earlier per-row key allocation in `register` (two `String`s per row per
+  field) was removed after the first probe showed it cancelled the matcher
+  saving at 40x6; the figures above are from the current tree.
+
 Evidence is linked under #1134 by the authorized owner; any open claim records
 its obstacle, compensating evidence, and follow-up.
 
@@ -467,3 +587,8 @@ Verus proof passing.
 two new `scenarios!` tests, the spelling-gate repairs, and the passing
 `make markdownlint` run. Documentation and full gates are complete; only push,
 assessments, review, and merge remain.
+
+2027-01-01: recorded the repairs for the first completeness and proof
+assessments, the `gherkin` newline span discovery, the interleaved before/after
+measurements, and the revised plan-instance decision. Remaining work: commit,
+push, renew the three assessments on the new head, review, and merge.

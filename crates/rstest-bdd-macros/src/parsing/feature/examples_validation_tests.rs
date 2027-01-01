@@ -26,6 +26,23 @@ fn load_error(contents: &str) -> Result<String, String> {
 }
 
 #[test]
+fn rejects_a_truncated_final_row_without_a_final_newline() -> Result<(), String> {
+    let message = load_error(concat!(
+        "Feature: f\n",
+        "  Scenario Outline: s\n",
+        "    Given a step <a>\n",
+        "    Examples:\n",
+        "      | a |\n",
+        "      | apple | orange |",
+    ))?;
+    assert!(
+        message.contains("Malformed Examples table at line 5: row 2 has 2 columns, expected 1"),
+        "raw span validation should catch the truncated final row: {message}",
+    );
+    Ok(())
+}
+
+#[test]
 fn rejects_an_oversized_row_in_a_later_block() {
     let path = camino::Utf8Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../rstest-bdd/tests/features/macros/outline_malformed_later_block.feature");

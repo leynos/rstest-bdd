@@ -45,4 +45,5 @@ pub(super) fn render_text(
     let spec = TemplateSpec::new(template, "step text");
     let slot = plan.register(&spec);
     plan.render(slot, &spec, RowView::new(&cell_storage, 2))
+        .map(std::borrow::Cow::into_owned)
 }

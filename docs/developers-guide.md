@@ -5316,8 +5316,19 @@ each to `prover-tools verus run` as a repeated `--proof-file`.
   a reference.
 - `verus/outline_substitution/negative/` holds two seeded controls. The
   missing-cell control accepts a row one cell short (`accept_row`), so its
-  postcondition fails; the double-substitution control appends an extra
-  character after a non-empty cell, so the fill loop's invariant fails.
+  postcondition fails; the double-substitution control treats a cell beginning
+  with `<` as reference-looking inserted text and appends one extra character
+  after it, so the fill loop's invariant fails.
+
+The bridge check also compares the kernel's `new_output` configuration twins:
+the shipped body must reserve with `String::with_capacity(capacity)` and the
+ghost body must start from `String::new()` with its empty-buffer contract. That
+pair is the documented allocation boundary: the proof starts from an empty
+buffer because Verus has no allocator model, while the accepted-length capacity
+test pins the shipped reservation. The kernel's refusal path is outside the
+postcondition: an intermediate checked total that would exceed `usize::MAX`
+returns `LengthOverflow` instead of wrapping, and the proof states only that a
+successful checked length equals the emitted byte count.
 
 The verified properties are: each original gap appears exactly once, each
 reference selects its owning row's cell, inserted material is never revisited,

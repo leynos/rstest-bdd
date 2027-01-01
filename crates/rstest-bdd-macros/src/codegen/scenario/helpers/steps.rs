@@ -314,5 +314,6 @@ fn render_field(
     let spec = TemplateSpec::new(template, place);
     let slot = plan.register(&spec);
     plan.render(slot, &spec, row)
+        .map(std::borrow::Cow::into_owned)
         .map_err(crate::parsing::outline_substitution::SubstitutionFailure::into_tokens)
 }

@@ -4,7 +4,10 @@ use super::*;
 
 #[path = "outline_substitution_test_support.rs"]
 mod support;
-use support::{cells, headers, render_text, repeated_cells, unregistered_slot};
+use support::{cells, headers, render_text};
+
+#[path = "outline_substitution_refusal_tests.rs"]
+mod refusals;
 
 #[test]
 fn title_and_step_render_identically_for_shared_inputs() {
@@ -31,19 +34,6 @@ fn title_and_step_render_identically_for_shared_inputs() {
 }
 
 #[test]
-fn absent_row_renders_a_width_error_naming_the_field() {
-    let failure = render_text(&["count", "item"], "I have <count>", &["5"]);
-    let Err(failure) = failure else {
-        panic!("a row narrower than its headers must not render");
-    };
-    let tokens = failure.into_tokens().to_string();
-    assert!(
-        tokens.contains("row 2 has 1 columns, expected 2"),
-        "the width diagnostic must name the row and both widths: {tokens}",
-    );
-}
-
-#[test]
 fn inert_template_ignores_row_width_and_retains_no_references() {
     let header_storage = headers(&["count", "item"]);
     let mut plan = SubstitutionPlan::for_headers(&header_storage, 0, 1);
@@ -53,7 +43,11 @@ fn inert_template_ignores_row_width_and_retains_no_references() {
     let Ok(rendered) = plan.render(slot, &spec, RowView::new(&narrow, 2)) else {
         panic!("inert text must render");
     };
-    assert_eq!(rendered, "no placeholders", "inert text is cloned verbatim");
+    assert_eq!(
+        rendered.as_ref(),
+        "no placeholders",
+        "inert text is borrowed verbatim",
+    );
     assert_eq!(
         plan.retained_reference_count(),
         0,
@@ -114,7 +108,11 @@ fn shared_slot_renders_many_rows_with_one_match_list() {
     let rows = [cells(&["ada"]), cells(&["grace"])];
     let rendered: Vec<String> = rows
         .iter()
-        .filter_map(|row| plan.render(slot, &spec, RowView::new(row, 2)).ok())
+        .filter_map(|row| {
+            plan.render(slot, &spec, RowView::new(row, 2))
+                .ok()
+                .map(std::borrow::Cow::into_owned)
+        })
         .collect();
     assert_eq!(
         rendered,
@@ -131,7 +129,7 @@ fn rendered_buffer_reserves_exactly_the_accepted_length_once() {
     let slot = plan.register(&spec);
     let row = cells(&["1", "22", ""]);
     let rendered = match plan.render(slot, &spec, RowView::new(&row, 2)) {
-        Ok(rendered) => rendered,
+        Ok(rendered) => rendered.into_owned(),
         Err(failure) => panic!("rendering must succeed: {}", failure.message()),
     };
     let expected = "x 1 y 22 z";
@@ -149,146 +147,6 @@ fn rendered_buffer_reserves_exactly_the_accepted_length_once() {
         rendered.capacity(),
         accepted,
         "the buffer must be reserved once at the accepted length with no growth",
-    );
-}
-
-/// A byte range whose start follows its end.
-///
-/// Written field by field so the reversed bounds are a runtime value rather
-/// than a literal empty range.
-struct ReversedRange;
-
-impl ReversedRange {
-    fn range() -> std::ops::Range<usize> {
-        let start = 2_usize;
-        let end = 1_usize;
-        start..end
-    }
-}
-
-#[test]
-fn kernel_rejects_a_reversed_reference_range() {
-    let template = "abc";
-    let references = [OutlinePlaceholder {
-        range: ReversedRange::range(),
-        header_index: 0,
-    }];
-    let row = cells(&["x"]);
-    let Err(error) = super::kernel::render_active(template, &references, &row, 1) else {
-        panic!("a reversed reference range must not render");
-    };
-    assert_eq!(
-        super::kernel::describe(&error),
-        "reference range is reversed",
-        "the kernel must name the malformed reference",
-    );
-}
-
-#[test]
-fn kernel_refusals_are_embedded_in_one_contextual_message() {
-    let header_storage = headers(&["label"]);
-    let mut plan = SubstitutionPlan::for_headers(&header_storage, 0, 7);
-    // A reversed range registered directly passes the plan's width gate, so
-    // the kernel's `emitted_length` is the first to refuse. The message must
-    // still carry the field, block, and row.
-    let reversed = OutlinePlaceholder {
-        range: ReversedRange::range(),
-        header_index: 0,
-    };
-    let slot = plan.push_active_for_test(vec![reversed]);
-    let spec = TemplateSpec::new("value <label>", "step 3 text");
-    let row = cells(&["a"]);
-    let Err(failure) = plan.render(slot, &spec, RowView::new(&row, 4)) else {
-        panic!("a reversed reference range must be refused by the kernel");
-    };
-    assert_eq!(
-        failure.message(),
-        "reference range is reversed: step 3 text in Examples block 1 (line 7), row 4",
-        "the kernel description must precede the field, block, and row context",
-    );
-}
-
-#[test]
-fn into_tokens_renders_the_message_as_a_compile_error() {
-    let failure = SubstitutionFailure {
-        width_error: None,
-        message: "slice failed".to_owned(),
-    };
-    let tokens = failure.into_tokens().to_string();
-    assert!(
-        tokens.contains("compile_error"),
-        "a message-only failure must become a compile_error! diagnostic: {tokens}",
-    );
-    assert!(
-        tokens.contains("slice failed"),
-        "the diagnostic must carry the failure message: {tokens}",
-    );
-}
-
-#[test]
-fn rendering_through_an_unregistered_slot_is_refused() {
-    let header_storage = headers(&["name"]);
-    let plan = SubstitutionPlan::for_headers(&header_storage, 0, 1);
-    let spec = TemplateSpec::new("hello <name>", "step text");
-    let row = cells(&["world"]);
-    let Err(failure) = plan.render(unregistered_slot(), &spec, RowView::new(&row, 2)) else {
-        panic!("a slot minted by another plan must not render");
-    };
-    assert_eq!(
-        failure.message(),
-        "outline plan slot 0 is not registered",
-        "the unregistered-slot refusal must name the slot",
-    );
-}
-
-#[test]
-fn kernel_accepts_only_exact_row_widths() {
-    let refused: Vec<super::kernel::RenderError> = [0_usize, 1, 3]
-        .into_iter()
-        .map(|supplied| {
-            let row = repeated_cells("a", supplied);
-            match super::kernel::render_active("x", &[], &row, 2) {
-                Err(error) => error,
-                Ok(text) => {
-                    panic!("row with {supplied} cells must be refused, rendered {text:?}")
-                }
-            }
-        })
-        .collect();
-    let expected: Vec<super::kernel::RenderError> = [0_usize, 1, 3]
-        .into_iter()
-        .map(|supplied| super::kernel::RenderError::RowWidth {
-            supplied,
-            expected: 2,
-        })
-        .collect();
-    assert_eq!(
-        refused, expected,
-        "every width differing from the declared columns must be refused",
-    );
-    assert_eq!(
-        super::kernel::render_active("x", &[], &repeated_cells("a", 2), 2),
-        Ok("x".to_owned()),
-        "a row matching the declared columns must render",
-    );
-}
-
-#[test]
-fn kernel_describes_each_refusal() {
-    let width = super::kernel::RenderError::RowWidth {
-        supplied: 1,
-        expected: 2,
-    };
-    assert_eq!(
-        super::kernel::describe(&width),
-        "row has 1 columns, expected 2",
-        "the width refusal must name both widths",
-    );
-    let overflow = super::kernel::RenderError::LengthOverflow;
-    assert_eq!(
-        super::kernel::describe(&overflow),
-        "rendered outline text exceeds the addressable byte length",
-        "the overflow refusal must describe the checked-length failure",
     );
 }
 

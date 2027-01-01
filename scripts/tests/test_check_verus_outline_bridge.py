@@ -23,6 +23,15 @@ pub struct OutlinePlaceholder {
 
 }
 
+#[cfg(not(verus_keep_ghost))]
+fn new_output(capacity: usize) -> String { String::with_capacity(capacity) }
+
+#[cfg(verus_keep_ghost)]
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    result => ensures result@ == Seq::<char>::empty(),
+))]
+fn new_output(_capacity: usize) -> String { String::new() }
+
 #[cfg_attr(verus_keep_ghost, verus_spec(
     result => requires
         crate::spec::well_formed(
@@ -116,6 +125,49 @@ def test_outline_twin_drift_is_refused(tmp_path: Path) -> None:
     fixtures.write_outline(tmp_path, shipped=shipped)
 
     with pytest.raises(BridgeError, match="OutlinePlaceholder declarations disagree"):
+        check_bridge(tmp_path)
+
+
+def test_outline_shipped_reservation_drift_is_refused(tmp_path: Path) -> None:
+    """A shipped new_output that drops its reservation is refused."""
+    fixtures.write_tree(tmp_path)
+    kernel = fixtures.OUTLINE_KERNEL_BODY.replace(
+        "String::with_capacity(capacity)", "String::new()"
+    )
+    fixtures.write_outline(tmp_path, kernel=kernel)
+
+    with pytest.raises(BridgeError, match="String::with_capacity"):
+        check_bridge(tmp_path)
+
+
+def test_outline_ghost_reservation_drift_is_refused(tmp_path: Path) -> None:
+    """A ghost new_output that reserves a capacity is refused."""
+    fixtures.write_tree(tmp_path)
+    kernel = fixtures.OUTLINE_KERNEL_BODY.replace(
+        "fn new_output(_capacity: usize) -> String { String::new() }",
+        "fn new_output(_capacity: usize) -> String "
+        "{ String::with_capacity(_capacity) }",
+    )
+    fixtures.write_outline(tmp_path, kernel=kernel)
+
+    with pytest.raises(BridgeError, match="ghost new_output"):
+        check_bridge(tmp_path)
+
+
+def test_outline_missing_ghost_reservation_twin_is_refused(tmp_path: Path) -> None:
+    """Dropping the ghost new_output twin is refused."""
+    fixtures.write_tree(tmp_path)
+    ghost = (
+        "#[cfg(verus_keep_ghost)]\n"
+        "#[cfg_attr(verus_keep_ghost, verus_spec(\n"
+        "    result => ensures result@ == Seq::<char>::empty(),\n"
+        "))]\n"
+        "fn new_output(_capacity: usize) -> String { String::new() }\n\n"
+    )
+    kernel = fixtures.OUTLINE_KERNEL_BODY.replace(ghost, "")
+    fixtures.write_outline(tmp_path, kernel=kernel)
+
+    with pytest.raises(BridgeError, match="one shipped and one ghost new_output"):
         check_bridge(tmp_path)
 
 

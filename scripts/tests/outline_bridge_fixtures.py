@@ -101,6 +101,15 @@ pub struct OutlinePlaceholder {
 
 }
 
+#[cfg(not(verus_keep_ghost))]
+fn new_output(capacity: usize) -> String { String::with_capacity(capacity) }
+
+#[cfg(verus_keep_ghost)]
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    result => ensures result@ == Seq::<char>::empty(),
+))]
+fn new_output(_capacity: usize) -> String { String::new() }
+
 #[cfg_attr(verus_keep_ghost, verus_spec(
     result => requires
         crate::spec::well_formed(

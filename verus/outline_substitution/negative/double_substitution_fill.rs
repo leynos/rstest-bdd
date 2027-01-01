@@ -1,10 +1,11 @@
 //! Seeded control: a splice that revisits inserted cell text.
 //!
 //! The production loop is copied verbatim except for one fault: after
-//! appending a cell, a non-empty cell causes one character to be appended
-//! again, modelling a rescan of inserted material. The postcondition
-//! (`encode_utf8(out) == old + full_out(template, refs, cells)`) cannot hold
-//! for that body, so the control must fail to verify.
+//! appending a cell, inserted text that begins with `<` is treated as a
+//! reference to a further substituted value and appends one extra character,
+//! modelling a second substitution pass over inserted material. The
+//! postcondition (`encode_utf8(out) == old + full_out(template, refs, cells)`)
+//! cannot hold for that body, so the control must fail to verify.
 
 use crate::kernel::OutlinePlaceholder;
 
@@ -140,9 +141,11 @@ pub(crate) fn fill_output(
                 base,
             );
         }
-        // FAULT: inserted cell text is revisited; a non-empty cell appends
+        // FAULT: inserted cell text is revisited as if it were still template;
+        // a cell starting with `<` (reference-looking inserted text) appends
         // one extra character that `full_out` does not model.
-        if cell.len() > 0 {
+        let cell_bytes = cell.as_bytes();
+        if cell_bytes.len() > 0 && cell_bytes[0] == b'<' {
             out.push('!');
         }
         cursor = end;

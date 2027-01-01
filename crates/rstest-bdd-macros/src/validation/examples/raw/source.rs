@@ -13,8 +13,14 @@ impl<'a> SourceText<'a> {
     pub(super) fn new(text: &'a str) -> Self { Self(text) }
 
     /// Return a slice of the source for a parser-reported byte range.
+    ///
+    /// `gherkin` appends a line terminator before parsing a source that lacks
+    /// one, so a span ending at the final table can lie one byte past the raw
+    /// text. Clamp the end to the source length so that final table is still
+    /// validated instead of skipped.
     pub(super) fn slice(self, start: usize, end: usize) -> Option<&'a str> {
-        self.0.get(start..end)
+        let clamped_end = end.min(self.0.len());
+        self.0.get(start..clamped_end)
     }
 
     /// The source split into lines with their original terminator removed.

@@ -152,7 +152,7 @@ proptest! {
                     .map_err(|failure| TestCaseError::fail(failure.message().to_owned()))?;
                 let expected = naive_render(spec.template, &unique_headers, &cells);
                 prop_assert_eq!(
-                    rendered.as_str(),
+                    rendered.as_ref(),
                     expected.as_str(),
                     "plan must match the independent interpreter for template {:?}",
                     spec.template,
@@ -219,7 +219,7 @@ proptest! {
                         .map_err(|failure| TestCaseError::fail(failure.message().to_owned()))?;
                     let expected = naive_render(spec.template, &block_headers, &cells);
                     prop_assert_eq!(
-                        rendered.as_str(),
+                        rendered.as_ref(),
                         expected.as_str(),
                         "block {} must resolve references against its own header order",
                         block_index,

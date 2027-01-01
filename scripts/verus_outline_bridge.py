@@ -23,6 +23,7 @@ from verus_kernel_bridge_declarations import (
     parse_declarations,
     strip_comments,
 )
+from verus_outline_reservation import require_new_output_twins
 
 OUTLINE_PROOF_ROOT = Path("verus/outline_substitution/main.rs")
 OUTLINE_KERNEL_PATH = Path(
@@ -307,7 +308,7 @@ def _require_one_ghost_twin(text: str) -> Declaration:
 
 def check_outline_bridge(root: Path) -> None:
     """
-    Check the outline proof root, its import, the contract, and the twin.
+    Check the outline proof root, its import, the contract, and the twins.
 
     Parameters
     ----------
@@ -322,6 +323,7 @@ def check_outline_bridge(root: Path) -> None:
     kernel_path = _require_outline_proof_import(root)
     text = kernel_path.read_text(encoding="utf-8")
     _require_outline_contract(text)
+    require_new_output_twins(text)
     twin = _require_one_ghost_twin(text)
     shipped_text = (root / PATTERNS_OUTLINE_PATH).read_text(encoding="utf-8")
     shipped = _shipped_outline_placeholder(shipped_text)
