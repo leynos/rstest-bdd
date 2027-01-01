@@ -156,7 +156,8 @@ no-trust-weakening constraints):
   working tree: 2,856 proof + 244 configuration/scripts; the proof count
   includes the generated negative-control kernels, which are copies of the
   kernel).
-- Documentation: 100 net lines (74 at the follow-up working tree).
+- Documentation: 140 net lines (98 net lines at the qualification repair;
+  109 additions and 11 deletions in `docs/developers-guide.md`).
 - Proof trust: unchanged — zero admissions and zero trusted items.
 
 ## Risks
@@ -326,6 +327,22 @@ no-trust-weakening constraints):
   compatibility fixture passed 34 tests (log
   `/tmp/issue1142/followup-outline-base.log`), matching the branch's 34, so the
   name-to-scenario association holds on both revisions.
+- [x] 2027-01-01: Qualification repair for the reassessment items: the
+  developers' guide now distinguishes what the A5 skip-disabled run isolates
+  (the skip fault from the cursor-update and used-set fields, which removes
+  both the least-free name and cursor violations together) from a focused ad
+  hoc check that exercises the least-free name clause alone: replacing
+  `allocate_contract` with a name-only clause made A5 fail at line 203 (23
+  verified, 1 error) while the production allocator body verified (24 verified,
+  0 errors). A static-`libstd` build of the measurement target
+  (`RUSTFLAGS="-D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold -C prefer-dynamic=no"`,
+  `ldd` shows only `libc.so.6`) produced complete allocation totals twice with
+  identical figures; follow-up issue #1176 tracks making that a repository
+  target. Hosted CI on `703a05414` is green
+  (`build-test (linux, default features)` passed, alongside windows, lint,
+  MSRV, published-gpui, Verus, and CodeScene); the `make test`/trybuild
+  local-limit gap and the full mutation re-run remain recorded gaps rather than
+  claims.
 - [ ] Seek equilibrium (hosted CI, assessments, CodeRabbit review) and merge.
 
 ## Surprises & discoveries
@@ -350,16 +367,29 @@ no-trust-weakening constraints):
   assertion and the contract postcondition), which the negative-control
   analyser refuses; removing the fault-specific assertion leaves exactly one
   failure at the `allocate_contract` postcondition, which is stronger evidence
-  that the original contract alone rejects the fault.
+  that the original contract alone rejects the fault. On the reassessed head,
+  A5's skip branch emits `candidate(stem, suffix + 1)` while recording
+  `Some(suffix)`, so it violates the least-free name clause and the cursor
+  clause together; disabling the skip removes both. A focused ad hoc probe that
+  replaced the contract postcondition with a name-only clause confirmed the
+  least-free name clause alone rejects A5 at the same line 203 (23 verified, 1
+  error) and accepts the production body (24 verified, 0 errors).
 - The counting global allocator is observable for test workloads, but the
-  test binary links `libstd` dynamically, so `format!`-style candidate
-  allocations performed inside the standard library bypass the executable's
-  `GlobalAlloc`, and the isolated child reports primarily crate-side candidate
-  and container growth events. The observed counts (for example shared 19,013
-  events at 10,000 scenario requests versus legacy 13) are recorded with their
-  matching checksums, but probe counts carry the precise
-  quadratic-versus-linear comparison. This limitation is recorded in the
-  Outcomes section rather than overstated.
+  default test binary links `libstd` dynamically (Cargo passes
+  `-C prefer-dynamic` to proc-macro crate targets), so `format!`-style
+  candidate allocations performed inside the standard library bypass the
+  executable's `GlobalAlloc`, and the default isolated child reports primarily
+  crate-side events (for example shared 19,013 events at 10,000 scenario
+  requests versus legacy 13). Rebuilding the same target with
+  `-C prefer-dynamic=no` in `RUSTFLAGS` links `libstd` statically (`ldd` shows
+  only `libc.so.6`) and the child observes complete totals reproducibly: two
+  runs on 2027-01-01 produced identical figures (scenario identical 10,000:
+  shared 49,013 events / 1,452,364 bytes, legacy 90,519,514 / 1,049,220,196;
+  outline identical 1,000: both 4,011 events, 150,535 vs 150,503 bytes;
+  scenario mixed 462: shared 1,846 / 74,350, legacy 100,696 / 866,438; typical
+  12: shared 42 / 2,237, legacy scenario 40 / 1,713, outline 48 / 2,236). The
+  default gate still runs the dynamic-`libstd` harness; follow-up issue #1176
+  tracks a repeatable static-`libstd` measurement target.
 - `outline_case_names` sorts discovered feature files by full path, so
   `billing.feature` sorts before `billing_late.feature` ('.' before '_'). The
   cross-file reservation proof uses `billing.feature`'s Rule-owned `Late/Pay`
@@ -473,9 +503,22 @@ no-trust-weakening constraints):
   an expectation rather than an `#[allow]`. The wrapper is inert outside a
   measurement scope; the parent asserts positive observed events and matching
   output checksums, and prints each workload's observed counts/bytes/checksum.
-  Candidate-probe counts remain the precise comparison because the test binary
-  links `libstd` dynamically, so `format!` allocations performed in the
+  Candidate-probe counts remain the precise comparison because the default test
+  binary links `libstd` dynamically, so `format!` allocations performed in the
   standard library bypass the executable's `GlobalAlloc`.
+- Decision: qualify the A5 attribution and add a focused Verus probe rather
+  than claiming the skip-disabled run isolates the least-free name clause. An
+  ad hoc name-only contract probe (not committed; A5's copy fails at line 203
+  and the production body verifies) shows the least-free name clause rejects
+  the skip fault independently, and the developers' guide records both the
+  combined-violation explanation and the probe result.
+- Decision: keep the default test gate's dynamic-`libstd` harness and record
+  the static-`libstd` complete totals (reproduced twice) in the developers'
+  guide and ExecPlan, with follow-up issue #1176 to make the static build a
+  repeatable repository target. Rationale: adding a new Make target and test
+  wiring in this repair would exceed the frozen repair scope; the compensating
+  probe counts, checksums, and ad hoc complete totals already support the
+  algorithmic claim, and #1176 carries the remaining measurement work.
 - Decision: tolerance escalation is recorded in `Tolerances` rather than
   silently exceeding the original 30-file/1,600-line budgets. The committed
   assessment-repair head delta against `5327f0192` is 56 non-ExecPlan files /
@@ -525,17 +568,47 @@ pair):
 - outline typical 12: shared 11 / 1,462; legacy 5 / 1,176; checksum
   `3223521216795836020`.
 
-The test binary links `libstd` dynamically (`ldd` shows
+The default test binary links `libstd` dynamically (`ldd` shows
 `libstd-3796978b49f25b51.so`), so allocations performed inside the standard
 library, such as `format!` candidate strings, do not pass through the crate's
-`GlobalAlloc`. The counts are therefore observed events for each workload, not
-total heap allocations: the shared path's candidate strings and container
-growth are visible in crate code, while the legacy scenario path's per-probe
-`format!` strings are hidden in `libstd`. The probe-count comparisons (shared
-linear versus legacy scenario triangular; outline linear and equal) and the
-matching output checksums carry the algorithmic comparison; the observed counts
-are reported as evidence of the harness working, not as a direct allocation
-ranking.
+`GlobalAlloc`. The counts above are therefore observed events for each
+workload, not total heap allocations: the shared path's candidate strings and
+container growth are visible in crate code, while the legacy scenario path's
+per-probe `format!` strings are hidden in `libstd`. The probe-count comparisons
+(shared linear versus legacy scenario triangular; outline linear and equal) and
+the matching output checksums carry the algorithmic comparison.
+
+Complete static-`libstd` measurements (2027-01-01): rebuilding the same target
+with
+`RUSTFLAGS="-D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold -C prefer-dynamic=no"`
+links `libstd` statically (`ldd` shows only `libc.so.6`), and two runs
+produced identical totals (28 tests passed each run; logs
+`/tmp/issue1142/static-alloc-run.log` and `static-alloc-run2.log`):
+
+- scenario identical 1,000: shared 4,010 events / 150,516 bytes; legacy
+  501,511 / 4,134,348; checksum `15940101398326979466`.
+- scenario identical 10,000: shared 49,013 / 1,452,364; legacy 90,519,514 /
+  1,049,220,196; checksum `5545603641419042323`.
+- outline identical 1,000: shared 4,011 / 150,535; legacy 4,011 / 150,503;
+  checksum `10053909628894242690`.
+- outline identical 10,000: shared 49,014 / 1,452,384; legacy 49,014 /
+  1,452,352; checksum `373644493908669245`.
+- scenario mixed 462: shared 1,846 / 74,350; legacy 100,696 / 866,438;
+  checksum `8067045656016243375`.
+- outline mixed 462: shared 1,846 / 74,353; legacy 1,852 / 74,494; checksum
+  `6791475573362847197`.
+- scenario typical 12: shared 42 / 2,237; legacy 40 / 1,713; checksum
+  `10294292896830637295`.
+- outline typical 12: shared 42 / 2,237; legacy 48 / 2,236; checksum
+  `3223521216795836020`.
+
+These complete figures show the shared scenario path's linear allocation growth
+against the original scenario path's quadratic growth (10,000 requests: ~49
+thousand versus ~90.5 million events), while the outline paths match the
+original cursor allocator. The default test gate still runs the dynamic-`std`
+harness; making the static-`libstd` build a repeatable repository measurement
+target is tracked as follow-up issue
+[#1176](https://github.com/leynos/rstest-bdd/issues/1176).
 
 Recorded assumptions and bounds:
 
@@ -704,7 +777,11 @@ Actual evidence recorded on 2026-12-31 (local sandbox Verus
   `preserve.rs` lemmas, and the sequence/repeat witnesses).
 - `make verus-negative`: all 12 controls rejected and located at their named
   regions (six harness-borrow N0–N5; six name-allocation A0–A5), including A5's
-  contract-only skip-least-free rejection at `a5_kernel.rs:203`.
+  contract-only skip-least-free rejection at `a5_kernel.rs:203`. The
+  attribution is qualified: A5 also records `Some(suffix)` on the skip path, so
+  its rejection covers name and cursor clauses together; an ad hoc name-only
+  contract probe (2027-01-01) rejected A5 at line 203 (23 verified, 1 error)
+  and verified the production body (24 verified, 0 errors).
 - `make verus-trust-audit`: zero trusted items for both roots and every
   control root.
 - Macros library suite (filtered `name_allocation`): 28 passed, 0 failed,
@@ -725,7 +802,18 @@ Actual evidence recorded on 2026-12-31 (local sandbox Verus
 
 Residual gaps: any seam not covered by the production-linked Verus root (for
 example a test-only policy adapter or the `format_ident!` conversion) must be
-recorded here with compensating tests and follow-up.
+recorded here with compensating tests and follow-up. The recorded gaps are: the
+full local `make test`/trybuild lane (hosted `build-test (linux)` on
+`703a05414` passed; no local failure was observed), the final full
+`cargo-mutants` re-run of the 34-mutant list, Kani harnesses (repository-wide
+Kani wiring absent), the static-`libstd` allocation measurement target
+(follow-up issue #1176), and the bridge's non-equivalence of the `std` and
+`vstd` collection implementations (compensated by proptests and the
+production-linked contract). The A5 skip-fault attribution is qualified in the
+developers' guide: the skip-disabled run isolates the skip fault from the
+cursor-update and used-set fields (removing both name and cursor violations
+together), while an ad hoc name-only Verus clause probe showed the least-free
+name clause alone rejects A5 at line 203 and accepts the production body.
 
 ## Plan of work
 
@@ -857,3 +945,12 @@ post results to #1134, and shepherd to merge.
   `cargo test -p rstest-bdd-macros --lib --all-features name_allocation` passed
   28 tests; `cargo test -p rstest-bdd --all-features --test outline_case_names`
   passed 34 tests on both the branch and detached base `5327f0192`.
+- 2027-01-01: Reassessment qualification: the developers' guide and plan now
+  state that A5's skip branch violates the least-free name and cursor clauses
+  together, so the skip-disabled isolation does not isolate the name clause; an
+  ad hoc name-only Verus clause probe rejected A5 at line 203 (23 verified, 1
+  error) and verified the production body (24 verified, 0 errors). Complete
+  static-`libstd` allocation totals (with `-C prefer-dynamic=no` in
+  `RUSTFLAGS`) were reproduced in two runs and recorded; follow-up issue #1176
+  tracks making the static build a repeatable repository target. Hosted CI on
+  `703a05414` is green, including `build-test (linux, default features)`.

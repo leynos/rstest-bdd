@@ -4354,6 +4354,22 @@ stem as terminally exhausted (`None` in the per-stem cursor), so a repeated
 request probes no candidate again and no counter wraps; the used set and other
 stems' cursors are unchanged by that error.
 
+The probe and allocation comparison tests are `cfg(test)` modules beside the
+allocator: `measurements.rs`, `mixed_measurements.rs`,
+`isolated_measurements.rs`, and `alloc_counter.rs`. `alloc_counter.rs` is the
+test-only counting `GlobalAlloc` registered at the `rstest-bdd-macros` library
+test root; it is inert outside a measurement scope, and each workload runs in
+an isolated child of the test binary. The default library test target links
+`libstd` dynamically (Cargo passes `-C prefer-dynamic` to proc-macro targets),
+so `format!` allocations inside `libstd` bypass the counting allocator and its
+reported counts and bytes are observed crate-side events; probe counts carry
+the algorithmic comparison. Rebuilding the target with `-C prefer-dynamic=no` in
+`RUSTFLAGS` links `libstd` statically (`ldd` shows only `libc.so.6`) and
+yields complete totals: on 2027-01-01 two runs reproduced identical figures,
+for example 49,013 shared versus 90,519,514 original allocations at 10,000
+scenario requests (the ExecPlan records all eight pairs). Follow-up issue #1176
+tracks a repeatable static-`libstd` measurement target.
+
 ### Wrapper argument model
 
 The wrapper generator keeps extracted parameters in the ordered `Arg` enum. Its
@@ -5233,12 +5249,20 @@ control root.
   postcondition (line 203 of the copied kernel). A5's non-skip branch is
   identical to the shipped allocator: `minted` equals `suffix`, `cursor` is
   `next_cursor(suffix, max_suffix)`, and both the used-set and cursor updates
-  run exactly as the production code does. In an ad hoc isolation check on
+  run exactly as the production code does. On the skip path A5 emits
+  `candidate(stem, suffix + 1)` while recording `Some(suffix)`, so it violates
+  the least-free name clause (`name == candidate(stem, sv)`) and the cursor
+  clause (`Some((sv + 1) as usize)`) together. In an ad hoc isolation check on
   2027-01-01, replacing `skip` with `false` in a temporary copy of A5 verified
-  24 functions with 0 errors, while A5 itself fails only at the
-  `allocate_contract` postcondition; that isolates the skip fault from the
-  cursor-update and used-set fields. The production kernel proof (31 verified
-  functions) and the A1/A3 controls cover the untouched paths.
+  24 functions with 0 errors; that run removes both violations together and
+  therefore isolates the skip fault from the cursor-update and used-set fields,
+  not the least-free name clause from the cursor clause. A second ad hoc check
+  on 2027-01-01 replaced the `allocate_contract` postcondition with a focused
+  clause requiring only the least-free name for a successful allocation: A5's
+  copy failed at the same line 203 (23 verified, 1 error) and the production
+  allocator body verified (24 verified, 0 errors), so the least-free name
+  clause rejects the skip fault independently. The production kernel proof (31
+  verified functions) and the A1/A3 controls cover the untouched paths.
 
 The name-allocation proof covers the production kernel body through
 `scripts/check_verus_kernel_bridge.py`, which refuses a copied kernel, a drifted
