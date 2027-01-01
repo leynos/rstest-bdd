@@ -31,11 +31,19 @@ enum Shape {
 
 /// Render a scenario of the given shape, optionally under a harness.
 fn render(shape: Shape, harness: Option<&syn::Path>) -> String {
+    render_with(shape, harness, RuntimeMode::Sync)
+}
+
+/// Render a scenario of the given shape under the supplied execution runtime.
+fn render_with(shape: Shape, harness: Option<&syn::Path>, runtime: RuntimeMode) -> String {
     let attrs = Vec::new();
     let vis: syn::Visibility = syn::parse_quote!();
     let block: syn::Block = syn::parse_quote!({});
     let tags = Vec::new();
     let (sig, text, examples): (syn::Signature, &str, Option<ExampleTable>) = match shape {
+        Shape::Regular if runtime.is_async() => {
+            (syn::parse_quote!(async fn rendered()), "a step", None)
+        }
         Shape::Regular => (syn::parse_quote!(fn rendered()), "a step", None),
         Shape::Outline => (
             syn::parse_quote!(fn rendered(count: usize)),
@@ -68,8 +76,8 @@ fn render(shape: Shape, harness: Option<&syn::Path>) -> String {
         line: 3,
         tags: &tags,
         allow_skipped: crate::codegen::scenario::scenario_allows_skip(&tags),
-        runtime: RuntimeMode::Sync,
-        attribute_runtime: RuntimeMode::Sync,
+        runtime,
+        attribute_runtime: runtime,
         return_kind: ScenarioReturnKind::Unit,
         harness,
         skip_unless: None,
@@ -141,8 +149,34 @@ fn harness_scenario_records_a_pass_only_after_the_body_completes(#[case] shape: 
         "{shape:?}: dropping the guard at a suspension point must not record a pass: {output}"
     );
     assert!(
-        output.contains("__rstest_bdd_scenario_guard . complete (__rstest_bdd_scenario_outcome) }"),
+        output.contains("__rstest_bdd_scenario_guard . complete (")
+            && !output.contains("let __rstest_bdd_scenario_outcome"),
         "{shape:?}: completion must be the last thing the body reports: {output}"
+    );
+}
+
+#[rstest]
+#[case::regular(Shape::Regular)]
+#[case::outline(Shape::Outline)]
+fn an_awaited_scenario_without_a_harness_records_a_pass_only_after_completion(
+    #[case] shape: Shape,
+) {
+    let output = render_with(shape, None, RuntimeMode::TokioCurrentThread);
+
+    assert!(
+        output.contains(
+            "if self . completed && ! self . recorded && ! std :: thread :: panicking ()"
+        ),
+        "{shape:?}: dropping an awaited scenario at a suspension point must not record a pass: {output}"
+    );
+    assert!(
+        output.contains("__rstest_bdd_scenario_guard . complete (")
+            && !output.contains("let __rstest_bdd_scenario_outcome"),
+        "{shape:?}: the awaited body must report completion before the guard can drop: {output}"
+    );
+    assert!(
+        !output.contains("ScenarioRunner"),
+        "{shape:?}: no runner should be built without a harness: {output}"
     );
 }
 

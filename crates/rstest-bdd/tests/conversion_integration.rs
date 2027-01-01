@@ -266,6 +266,41 @@ fn a_step_skip_converts_with_reason_and_terminal() {
     );
 }
 
+/// An empty plan rejected by its precondition fails as an empty plan, not as
+/// a permitted skip.
+///
+/// This pins the agreement between the runner's assembly, the fold and the
+/// conversion: before the empty-plan rule gained precedence over terminals,
+/// the outcome was `Skipped` while the fold reported `EmptyPlan` and the
+/// record reported an ordinary skip with zero JUnit failures.
+#[test]
+fn an_empty_precondition_plan_fails_as_an_empty_plan() {
+    let plan = ScenarioPlanBuilder::new("Empty precondition", "spec/cases.toml")
+        .at_line(40)
+        .allow_skipped(true)
+        .build();
+    let mut ctx = StepContext::default();
+    let scope = ScenarioScope::new(&mut ctx).with_skip_policy(true);
+    let outcome = precondition_skip(&plan, scope, Some("gate closed".to_owned()));
+    assert_outcome_status(&outcome, RunnerStatus::Failed);
+    assert!(
+        outcome.clone().into_harness_result().is_err(),
+        "an empty plan must never fold to a clean pass",
+    );
+
+    let record = record_from(&plan, &outcome).expect("an empty plan failure converts");
+    let details = expect_failed(&record);
+    assert_eq!(
+        (
+            details.kind(),
+            details.terminal_path(),
+            details.scenario_path(),
+        ),
+        (FailureKind::Other, None, Some("spec/cases.toml")),
+        "an empty plan failure keeps the scenario document and no terminal",
+    );
+}
+
 /// A precondition skip issued through the public runner entry point has no
 /// step coordinates, and its permission follows the plan's tag.
 #[test]

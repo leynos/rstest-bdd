@@ -11,11 +11,16 @@
 //! A converted record is a total projection of a supported runner outcome:
 //! a pass, a permitted skip, an ordinary skip that policy forces to fail, a
 //! step that failed, a precondition skip, and an empty plan all yield a
-//! record. The runner is authoritative for status, the forced-failure
-//! consequence, terminal source, and failure kind; the plan is authoritative
-//! for the scenario's name, path, optional line, tags, step-library scope, and
-//! its own `allow_skipped` permission. The runner's effective skip permission
-//! folds in the ambient `fail_on_skipped` setting, so copying it into a report
+//! record. Every recorded step is checked against the planned invocation at
+//! the same index, so an outcome produced by a different plan with the same
+//! path and line is refused rather than relabelled. The status and policy
+//! decision is the heap-free kernel in `decision`, which Kani explores
+//! symbolically; this module only extracts its `Copy` inputs and builds the
+//! record from the runner's payloads. The runner is authoritative for status,
+//! the forced-failure consequence, terminal source, and failure kind; the plan
+//! is authoritative for the scenario's name, path, optional line, tags,
+//! step-library scope, and its own `allow_skipped` permission. The runner's effective skip
+//! permission folds in the ambient `fail_on_skipped` setting, so copying it into a report
 //! would make a record's `allow_skipped` change with process configuration
 //! rather than with the scenario.
 //!
@@ -39,6 +44,7 @@
 //! fact. Mismatched pairs are rejected with a typed error rather than
 //! silently relabelling a run.
 
+use self::decision::{Decision, FailureShape, OutcomeShape, SkipShape, decide};
 use crate::{
     reporting::{
         FailedScenario,
@@ -49,6 +55,8 @@ use crate::{
     },
     runner::{FailureKind, ScenarioOutcome, ScenarioPlan, ScenarioStatus as RunnerStatus},
 };
+
+mod decision;
 
 /// A plan and outcome pair that has no `reporting` representation.
 ///
@@ -145,8 +153,11 @@ impl std::error::Error for ConversionError {}
 /// Returns a [`ConversionError`] when:
 ///
 /// - the run passed with no planned steps ([`ConversionError::EmptyPlan`]);
-/// - the plan and outcome disagree on the scenario's path, line, or step count
-///   ([`ConversionError::IdentityMismatch`], [`ConversionError::StepMismatch`]);
+/// - the plan and outcome disagree on the scenario's path or line
+///   ([`ConversionError::IdentityMismatch`]);
+/// - the outcome records a different number of steps, or any recorded step's index, keyword, text,
+///   or source differs from the planned invocation at that position
+///   ([`ConversionError::StepMismatch`]);
 /// - a skip, failure, or pass carries a payload its status contradicts
 ///   ([`ConversionError::InconsistentSkip`], [`ConversionError::InconsistentFailure`],
 ///   [`ConversionError::InconsistentStatus`], [`ConversionError::PolicyMismatch`]).
@@ -178,10 +189,39 @@ pub fn record_from(
     outcome: &ScenarioOutcome,
 ) -> Result<ScenarioRecord, ConversionError> {
     validate_identity(plan, outcome)?;
-    let status = match outcome.status() {
-        RunnerStatus::Passed => convert_passed(outcome)?,
-        RunnerStatus::Skipped => convert_skipped(plan, outcome)?,
-        RunnerStatus::Failed => convert_failed(plan, outcome)?,
+    validate_steps(plan, outcome)?;
+    let status = match decide(outcome_shape(plan, outcome))? {
+        Decision::Passed => ScenarioStatus::Passed,
+        Decision::Skipped {
+            allow_skipped,
+            forced_failure,
+        } => {
+            let skip = outcome.skip().ok_or(ConversionError::InconsistentSkip {
+                detail: "a skipped outcome carries no skip record",
+            })?;
+            let mut details = SkippedScenario::new(
+                skip.message().map(str::to_owned),
+                allow_skipped,
+                forced_failure,
+            );
+            if let Some(source) = skip.source() {
+                details = details.with_terminal(source.path(), source.line(), source.column());
+            }
+            ScenarioStatus::Skipped(details)
+        }
+        Decision::Failed { kind } => {
+            let failure = outcome
+                .failure()
+                .ok_or(ConversionError::InconsistentFailure {
+                    detail: "a failed outcome carries no failure record",
+                })?;
+            let mut details = FailedScenario::new(kind)
+                .with_scenario(failure.scenario_path(), failure.scenario_line());
+            if let Some(source) = failure.step_source() {
+                details = details.with_terminal(source.path(), source.line(), source.column());
+            }
+            ScenarioStatus::Failed(details)
+        }
     };
     let metadata = ScenarioMetadata::new(
         plan.source(),
@@ -213,156 +253,95 @@ fn validate_identity(
             field: "scenario line",
         });
     }
+    Ok(())
+}
+
+/// Check that every recorded step names the planned invocation at its index.
+///
+/// The count check alone would accept an outcome produced by a different plan
+/// with the same path, line and step count. Each recorded step carries the
+/// index, keyword, text, and source it was recorded against, so all four are
+/// compared for every status, not only for a failed one.
+fn validate_steps(plan: &ScenarioPlan, outcome: &ScenarioOutcome) -> Result<(), ConversionError> {
     if plan.steps().len() != outcome.steps().len() {
         return Err(ConversionError::StepMismatch {
             detail: "outcome step count differs from the plan",
         });
     }
-    Ok(())
-}
-
-/// Convert a passing run, rejecting a zero-step pass as a false success.
-fn convert_passed(outcome: &ScenarioOutcome) -> Result<ScenarioStatus, ConversionError> {
-    if outcome.steps().is_empty() {
-        return Err(ConversionError::EmptyPlan);
-    }
-    if outcome.skip().is_some() || outcome.failure().is_some() {
-        return Err(ConversionError::InconsistentStatus {
-            detail: "a passing outcome carries a skip or failure payload",
-        });
-    }
-    Ok(ScenarioStatus::Passed)
-}
-
-/// Convert a skipped run, carrying its skip reason and policy.
-///
-/// The record's `allow_skipped` is the plan's own permission, not the
-/// outcome's *effective* permission. The runner resolves the effective value
-/// as `plan_allows_skipping || !fail_on_skipped`, so it is `true` for an
-/// untagged scenario whenever the suite is not failing on skips; copying that
-/// into the record would make a report depend on ambient configuration rather
-/// than on the scenario's `@allow_skipped` decision. The outcome's effective
-/// value is still validated against the plan: a plan that permits skipping
-/// must produce an outcome that permits it, and a forced failure cannot
-/// coexist with either permission. `forced_failure` is copied from the
-/// outcome because it is the policy consequence the suite observed.
-fn convert_skipped(
-    plan: &ScenarioPlan,
-    outcome: &ScenarioOutcome,
-) -> Result<ScenarioStatus, ConversionError> {
-    let skip = outcome.skip().ok_or(ConversionError::InconsistentSkip {
-        detail: "a skipped outcome carries no skip record",
-    })?;
-    if skip.forced_failure() && skip.allow_skipped() {
-        return Err(ConversionError::PolicyMismatch {
-            detail: "a skip cannot be both allowed and forced to fail",
-        });
-    }
-    if skip.forced_failure() && plan.allow_skipped() {
-        return Err(ConversionError::PolicyMismatch {
-            detail: "a plan that permits skipping cannot produce a forced-failure skip",
-        });
-    }
-    if plan.allow_skipped() && !skip.allow_skipped() {
-        return Err(ConversionError::PolicyMismatch {
-            detail: "the outcome's effective policy does not include the plan's permission",
-        });
-    }
-    let mut details = SkippedScenario::new(
-        skip.message().map(str::to_owned),
-        plan.allow_skipped(),
-        skip.forced_failure(),
-    );
-    if let Some(source) = skip.source() {
-        details = details.with_terminal(source.path(), source.line(), source.column());
-    }
-    Ok(ScenarioStatus::Skipped(details))
-}
-
-/// Convert a failed run, carrying its kind and terminal coordinates.
-fn convert_failed(
-    plan: &ScenarioPlan,
-    outcome: &ScenarioOutcome,
-) -> Result<ScenarioStatus, ConversionError> {
-    let failure = outcome
-        .failure()
-        .ok_or(ConversionError::InconsistentFailure {
-            detail: "a failed outcome carries no failure record",
-        })?;
-    let kind = match failure.site() {
-        crate::runner::FailureSite::Step(index) => step_failure_kind(plan, outcome, index)?,
-        crate::runner::FailureSite::ForcedSkip(_)
-        | crate::runner::FailureSite::ForcedPreconditionSkip => {
-            validate_forced_skip_failure(plan, failure)?;
-            FailureKind::Other
+    for (index, (invocation, recorded)) in plan.steps().iter().zip(outcome.steps()).enumerate() {
+        if recorded.index() != index {
+            return Err(ConversionError::StepMismatch {
+                detail: "the recorded step index differs from the plan",
+            });
         }
-        crate::runner::FailureSite::EmptyPlan => FailureKind::Other,
-    };
-    let mut details =
-        FailedScenario::new(kind).with_scenario(failure.scenario_path(), failure.scenario_line());
-    if let Some(source) = failure.step_source() {
-        details = details.with_terminal(source.path(), source.line(), source.column());
-    }
-    Ok(ScenarioStatus::Failed(details))
-}
-
-/// Classify a step failure after checking it names a planned invocation.
-fn step_failure_kind(
-    plan: &ScenarioPlan,
-    outcome: &ScenarioOutcome,
-    index: usize,
-) -> Result<FailureKind, ConversionError> {
-    let error = outcome
-        .failure()
-        .and_then(crate::runner::ScenarioFailure::error)
-        .ok_or(ConversionError::InconsistentFailure {
-            detail: "a step failure carries no step error",
-        })?;
-    validate_failing_step(plan, outcome, index)?;
-    Ok(FailureKind::of(error))
-}
-
-/// Check that a forced-skip failure carries a forced, disallowed skip under a
-/// plan that forbids skipping.
-fn validate_forced_skip_failure(
-    plan: &ScenarioPlan,
-    failure: &crate::runner::ScenarioFailure,
-) -> Result<(), ConversionError> {
-    let skip = failure.skip().ok_or(ConversionError::InconsistentFailure {
-        detail: "a forced skip carries no skip record",
-    })?;
-    if !skip.forced_failure() || skip.allow_skipped() {
-        return Err(ConversionError::PolicyMismatch {
-            detail: "a forced-skip failure must carry a forced, disallowed skip",
-        });
-    }
-    if plan.allow_skipped() {
-        return Err(ConversionError::PolicyMismatch {
-            detail: "a plan that permits skipping cannot produce a forced-skip failure",
-        });
+        if recorded.keyword() != invocation.keyword() {
+            return Err(ConversionError::StepMismatch {
+                detail: "the recorded step keyword differs from the plan",
+            });
+        }
+        if recorded.text() != invocation.text() {
+            return Err(ConversionError::StepMismatch {
+                detail: "the recorded step text differs from the plan",
+            });
+        }
+        if recorded.source() != invocation.source() {
+            return Err(ConversionError::StepMismatch {
+                detail: "the recorded step source differs from the plan",
+            });
+        }
     }
     Ok(())
 }
 
-/// Check that the failing step index names an invocation the plan and outcome
-/// agree on.
-fn validate_failing_step(
-    plan: &ScenarioPlan,
-    outcome: &ScenarioOutcome,
-    index: usize,
-) -> Result<(), ConversionError> {
-    let Some(step) = plan.steps().get(index) else {
-        return Err(ConversionError::StepMismatch {
-            detail: "the failing step index is outside the plan",
-        });
-    };
-    let outcome_step = outcome.steps().get(index);
-    if outcome_step.is_none_or(|recorded| recorded.text() != step.text()) {
-        return Err(ConversionError::StepMismatch {
-            detail: "the failed step record does not match the plan",
-        });
+/// Reduce a plan and outcome to the `Copy` shape the decision kernel reads.
+///
+/// No heap collection is cloned or built here: the per-step identities were
+/// checked by [`validate_steps`], so the decision only needs the status, the
+/// policy flags, the failure site and the plan's permission and step count.
+fn outcome_shape(plan: &ScenarioPlan, outcome: &ScenarioOutcome) -> OutcomeShape {
+    let step_count = plan.steps().len();
+    match outcome.status() {
+        RunnerStatus::Passed => OutcomeShape::Passed {
+            step_count,
+            has_extra_payload: outcome.skip().is_some() || outcome.failure().is_some(),
+        },
+        RunnerStatus::Skipped => OutcomeShape::Skipped {
+            plan_allows_skipped: plan.allow_skipped(),
+            skip: outcome
+                .skip()
+                .map(|skip| SkipShape::new(skip.allow_skipped(), skip.forced_failure())),
+        },
+        RunnerStatus::Failed => OutcomeShape::Failed {
+            plan_allows_skipped: plan.allow_skipped(),
+            failure: outcome
+                .failure()
+                .map(|failure| failure_shape(failure, step_count)),
+        },
     }
-    Ok(())
+}
+
+/// Reduce one payload to the decision kernel's failure shape.
+fn failure_shape(failure: &crate::runner::ScenarioFailure, step_count: usize) -> FailureShape {
+    match failure.site() {
+        crate::runner::FailureSite::Step(index) => FailureShape::Step {
+            index,
+            kind: failure.error().map(FailureKind::of),
+            step_count,
+        },
+        crate::runner::FailureSite::ForcedSkip(_) => FailureShape::ForcedSkip {
+            skip: failure
+                .skip()
+                .map(|skip| SkipShape::new(skip.allow_skipped(), skip.forced_failure())),
+        },
+        crate::runner::FailureSite::ForcedPreconditionSkip => {
+            FailureShape::ForcedPreconditionSkip {
+                skip: failure
+                    .skip()
+                    .map(|skip| SkipShape::new(skip.allow_skipped(), skip.forced_failure())),
+            }
+        }
+        crate::runner::FailureSite::EmptyPlan => FailureShape::EmptyPlan,
+    }
 }
 
 #[cfg(test)]

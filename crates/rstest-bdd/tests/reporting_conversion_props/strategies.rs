@@ -94,6 +94,8 @@ pub(crate) fn any_plan_spec() -> impl Strategy<Value = PlanSpec> {
                     precondition,
                     shape,
                     steps,
+                    keyword_override: None,
+                    line_shift: 0,
                 }
             },
         )
@@ -106,6 +108,9 @@ pub(crate) fn any_inconsistent_kind() -> impl Strategy<Value = InconsistentKind>
         Just(InconsistentKind::IdentityLine),
         Just(InconsistentKind::StepCount),
         Just(InconsistentKind::FailedStepText),
+        Just(InconsistentKind::SkippedStepText),
+        Just(InconsistentKind::StepKeyword),
+        Just(InconsistentKind::StepSource),
         Just(InconsistentKind::PolicySkip),
     ]
 }

@@ -17,7 +17,8 @@ const FAIL_ON_SKIPPED_MESSAGE: &str = "Scenario skipped with fail_on_skipped ena
 /// One pure mapping is used by the suite header and by tests, so the count
 /// table cannot drift between the writer and its specification. A passed
 /// record contributes `(1, 0, 0)`, an ordinary skip `(1, 1, 0)`, a forced skip
-/// `(1, 1, 1)`, and a failure `(1, 0, 1)`.
+/// `(1, 1, 1)` — including a precondition skip that skip policy forces to
+/// fail — and a failure `(1, 0, 1)`.
 ///
 /// # Examples
 /// ```

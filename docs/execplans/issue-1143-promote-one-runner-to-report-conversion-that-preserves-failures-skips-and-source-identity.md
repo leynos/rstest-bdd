@@ -106,8 +106,11 @@ After this change:
   a returned failure, keeps `<skipped>` plus the fail-on-skipped
   `<failure type="fail_on_skipped">` double element and the
   `(tests, skipped, failures)` counts table: pass `(1,0,0)`, ordinary skip
-  `(1,1,0)`, forced skip `(1,1,1)`, step failure / empty plan / forced
-  precondition skip `(1,0,1)`.
+  `(1,1,0)`, forced skip `(1,1,1)` (including a precondition skip forced by
+  policy), step failure / empty plan `(1,0,1)`. A forced precondition skip is a
+  `Skipped` record whose `forced_failure` is true, not a `Failed` record; the
+  table was reconciled on 2027-01-01 (see the Decision log) so that every
+  reader, the Verus model and the Kani count harness agree with `junit::counts`.
 - **D2 — What counts as a reported failure.** A step panic captured by the
   runner, a forced skip, an empty plan, and an undefined step are returned
   failures and are reported. A fixture error, a user-body error, an escaping
@@ -121,9 +124,12 @@ After this change:
   for a precondition skip; `allow_skipped()` and `forced_failure()` are
   computed by the same `SkipPolicy::resolve` used by both drivers.
 - **D4 — Empty plans never appear as passes.** Both drivers assemble an empty
-  plan as `ScenarioStatus::Failed` with `FailureSite::EmptyPlan`; the fold
-  retains its defensive empty check; conversion accepts a structurally valid
-  empty-plan failure and refuses a hand-built `Passed` outcome with no steps.
+  plan as `ScenarioStatus::Failed` with `FailureSite::EmptyPlan`; `assemble`
+  checks for an empty plan before it interprets any terminal, so a precondition
+  rejection on an empty plan is still an `EmptyPlan` failure rather than a
+  `Skipped` outcome. The fold retains its defensive empty check; conversion
+  accepts a structurally valid empty-plan failure and refuses a hand-built
+  `Passed` outcome with no steps.
 - **D5 — Generated-test publication timing.** Returned step failures, empty
   plans, forced skips and permitted skips are converted and published once
   before the existing test panic or return. A pass is recorded only at the
@@ -132,7 +138,13 @@ After this change:
   `#[should_panic]` user panic or abandoned harness future never records a
   pass. An explicit failure record is kept when a test panics (for example a
   `#[should_panic(expected = ...)]` failure scenario), and the guard's
-  `recorded` flag prevents a second record.
+  `recorded` flag prevents a second record. For a non-harness awaited
+  (`async fn`) scenario the generated body passes its block into
+  `__rstest_bdd_scenario_guard.complete(..)` so a future cancelled and dropped
+  before completion never records a pass; the `StepDriver::pass_recording` rule
+  is `OnDrop` only for the blocking driver and `OnCompletion` for `Awaited` and
+  `HarnessSelected`. The fallible async wrapper marks `recorded` on `Err` before
+  `complete` runs, so a returned error publishes nothing.
 - **D6 — Reporter ownership.** `reporting::conversion` owns projection;
   generated code owns publication timing and harness presentation; JSON, JUnit
   and registry dump own serialization only. `reporting::junit::counts(record)`
@@ -227,11 +239,16 @@ canonical fold used by the skip and failure handlers.
 - [x] `proptest` decision-table oracle over plans, traces, policy combinations
       and missing coordinates (records, JSON, parsed JUnit, empty plans,
       inconsistent pairs).
-- [x] Kani harnesses over the finite count kernel (`junit_counts_are_total`,
-      `an_empty_pass_is_not_converted`) and Verus `verus/reporting/main.rs`
-      sequence totals (14 verified, 0 errors). The assembled-outcome policy
-      matrix is measured intractable under CBMC's heap model; its obstacle and
-      compensating evidence are recorded below and in the developers' guide.
+- [x] Kani harnesses over the finite count kernel (`junit_counts_are_total`),
+      the empty-plan guard (`an_empty_pass_is_not_converted`), and the heap-free
+      decision kernel `reporting::conversion::decision::decide`
+      (`conversion_decision_is_total`); Verus `verus/reporting/` sequence
+      totals split into `spec.rs`, `totals.rs`, `lemmas.rs` and `witnesses.rs`
+      (17 verified, 0 errors). The assembled-outcome policy matrix calling
+      `record_from` on a symbolic plan is measured intractable under CBMC's
+      heap model; the kernel split and its residual extraction gap, obstacle
+      and compensating evidence are recorded below and in the developers'
+      guide.
 - [ ] `cargo-mutants` over the changed runner/conversion/reporting files with
       survivor dispositions. The one completed run on `reporting/junit.rs`
       caught 4 of its 4 `counts` mutants (`(0,0,0)`, `(0,0,1)`, `(0,1,0)`,
@@ -271,13 +288,19 @@ canonical fold used by the skip and failure handlers.
   shape (passed, skipped with symbolic `allow_skipped` and `forced_failure`,
   failed) and asserts the documented `(tests, skipped, failures)` counts;
   `an_empty_pass_is_not_converted` asserts a zero-step pass is refused as
-  `ConversionError::EmptyPlan`. The wider `report_policy_matrix` over assembled
-  outcomes with symbolic policies was measured intractable under CBMC's heap
-  model (see Outstanding claims) and retired.
-- Verus: a pure kernel mirroring the status/count mapping proves that the
-  totals over any finite sequence of records equal the sum of per-record
-  contributions, tied to the Rust mapping by a case table checked by a Rust
-  test over the same terminal classes.
+  `ConversionError::EmptyPlan`; `conversion_decision_is_total` explores the
+  production decision kernel over symbolic plan permission, effective skip
+  permission, forced flag, failure site, failure kind, step count and failure
+  index `0..=3`. The wider `report_policy_matrix` calling `record_from` on a
+  symbolic `ScenarioPlan` was measured intractable under CBMC's heap model (see
+  Outstanding claims) and retired in favour of the kernel harness plus the
+  property oracle.
+- Verus: `verus/reporting/spec.rs` models the status/count table,
+  `totals.rs` defines the sequence totals, `lemmas.rs` proves the table lemmas
+  and sequence laws, and `witnesses.rs` pins their exact values on concrete
+  suites, tied to the Rust mapping by a case table checked by a Rust test over
+  the same terminal classes. The nat/usize connection and realizable bounds are
+  stated in `spec.rs`.
 - Mutation: `cargo-mutants` restricted to the changed production files.
 
 ## Progress
@@ -425,17 +448,100 @@ canonical fold used by the skip and failure handlers.
   paired name on the strategy (the name includes the original), so the
   assertion stays meaningful; 40 repeat runs and a 1,000-case local run pass,
   and Clippy is clean on the target.
+- 2027-01-01: `78188aeb6` added `crates/rstest-bdd/src/reporting/conversion.rs`
+  to both event filters in `.github/workflows/proofs.yml` and to the Kani
+  Makefile contract test's required paths.
+- 2027-01-01: the CodeRabbit assessments `1143-EP-20270101-1` and
+  `1143-PROOF-20270101-1` on head `be7ec5ee4` were answered: empty-plan
+  precedence moved into `assemble`, per-step identity validation added to
+  `record_from`, awaited non-harness completion moved to
+  `PassRecording::OnCompletion` with a `complete(..)` call before the guard can
+  drop, the count table reconciled, the proof path filters extended, the Kani
+  decision kernel split and harnessed, and the Verus proof restructured with
+  stronger controls. Kani `conversion_decision_is_total` (43 checks, 0 failed)
+  and the re-bounded `an_empty_pass_is_not_converted` both verify under Kani
+  0.67.0 / CBMC 6.8.0; Verus reports 17 verified, 0 errors, and
+  `make verus-negative` matches all eight controls.
 
 ## Decision log
 
 - D1–D6 above were fixed before implementation; see the issue body for the
   originating requirements.
+- 2027-01-01: **count table reconciled after the `1143-EP-20270101-1` and
+  `1143-PROOF-20270101-1` assessments.** D1 and every doc now state pass
+  `(1,0,0)`, ordinary skip `(1,1,0)`, forced skip `(1,1,1)` (including a
+  precondition skip forced by policy), and failure or empty plan `(1,0,1)`,
+  matching `reporting::junit::counts`, the Verus `counts_of` model and
+  `junit_counts_are_total`. A forced precondition skip stays a forced `Skipped`
+  record, not `Failed`.
+- 2027-01-01: **empty-plan precedence in `assemble`.** The empty-plan check now
+  runs before any terminal is interpreted, so an empty plan rejected by its
+  precondition assembles as an `EmptyPlan` failure rather than a permitted
+  skip, matching the fold and the report. Covered by the assemble unit test, a
+  conversion unit test, a source-neutral integration test and the property
+  oracle.
+- 2027-01-01: **per-step identity validation.** `record_from` now checks every
+  recorded step's index, keyword, text and source against the planned
+  invocation for all statuses, not only the failing step's text. Added property
+  cases for skipped-step text, keyword and source mismatches.
+- 2027-01-01: **awaited-scenario completion before publication.** A non-harness
+  awaited scenario now uses `PassRecording::OnCompletion`; its generated body
+  passes the user block straight into
+  `__rstest_bdd_scenario_guard.complete(..)` so cancellation at a suspension
+  point in a step or in the user body publishes nothing. A new test-only
+  attribute macro `rstest_bdd_test_macros::cancel_after_first_poll` polls such
+  a scenario once and cancels it; `tests/async_scenario_cancellation.rs` covers
+  both cancellation points plus an uncancelled control.
+- 2027-01-01: **heap-free decision kernel.** `record_from`'s status and policy
+  decision moved to `reporting::conversion::decision` (`SkipShape`,
+  `FailureShape`, `OutcomeShape`, `Decision`, `decide`), a `Copy` kernel Kani
+  explores with the new `conversion_decision_is_total` harness. The empty-pass
+  harness leaks its single `ScenarioRecord` result to bound CBMC's unresolved
+  drop glue; the residual extraction layer is recorded in Outstanding claims.
+- 2027-01-01: **stronger Verus structure and controls.** The proof split into
+  `spec.rs`, `totals.rs`, `lemmas.rs` and `witnesses.rs`; `main_n7` now
+  compiles the real totals and lemmas against a faulty table so the real
+  postcondition fails at `lemmas.rs:38-44`; `witness_three_record_suite` pins
+  the exact totals 3/1/2. The proofs workflow path filters now include
+  `crates/rstest-bdd/src/reporting/conversion.rs`.
 
 ## Outstanding claims
 
-- **Kani policy matrix over assembled outcomes (measured intractable).** The
-  harness that calls `record_from`/`assemble` on a symbolic-policy plan could
-  not be verified: CBMC's heap model unwinds `String`/`Vec<Cow>` drop and clone
-  loops without a bound. Obstacle, compensating evidence (proptest oracle, unit
-  tests, Verus sequence totals), and the tractable Kani kernels that remain are
-  documented in the developers' guide's harness inventory.
+- **Production conversion extraction layer unproved (follow-up issue).** Kani
+  proves the heap-free decision kernel
+  `reporting::conversion::decision::decide` over every symbolic policy and
+  failure shape (`conversion_decision_is_total`), but `record_from`'s
+  extraction of the kernel's `Copy` inputs — identity comparison, the per-step
+  `validate_steps` loop, and copying the runner payloads into the record — is
+  not covered by an unbounded or exhaustive proof. **Obstacle:** CBMC models
+  `Vec`/`String` heaps with symbolic lengths, so a harness that calls
+  `record_from` on a symbolic `ScenarioPlan` unwinds `slice::to_vec` and
+  `drop_in_place::<[String]>` past 300 iterations, holding gigabytes, and never
+  reaches the property; even the concrete empty-pass harness had to leak its
+  single `ScenarioRecord` result so CBMC would not model the unresolved `Ok`
+  variant's tag drop glue. **Compensating evidence:** the `proptest`
+  decision-table oracle drives `record_from` over generated plans, traces,
+  policies, inconsistent step identities and missing coordinates and checks
+  records, JSON and parsed JUnit against an independent oracle; the unit tests
+  pin every `ConversionError` variant; the Kani kernel harness covers the
+  decision itself. **Follow-up:** track the residual extraction gap in a
+  follow-up issue under roadmap 13.2.1 (for example, a bounded abstraction over
+  the step count and payloads, or a Verus model of the validation loop).
+- **Verus model integers and bounds.** The Verus totals are mathematical `nat`
+  values; the Rust writer accumulates `usize` over realizable slice lengths.
+  Each record contributes at most one to each total, so a total bounded by the
+  slice length cannot overflow `usize`. The property test exercises the actual
+  writer for generated suites of 0 to 5 records, not every finite suite.
+- **Verus controls and correspondence.** `main_n6` probes vacuity after
+  applying the real `total_tests_equals_length`, and `main_n7` compiles the real
+  `totals.rs` and `lemmas.rs` against a faulty `counts_of` table so the real
+  `forced_skip_counts_in_all_three` postcondition fails at its own line. The
+  correspondence between the modelled table and production `junit::counts`
+  rests on the case-table test in `reporting_reporter.rs` and the Kani count
+  harness rather than a proof of the Rust writer.
+- **`cargo-mutants` sweep incomplete.** A full mutation sweep over the changed
+  runner, conversion and reporting files could not complete on this host
+  because each mutant costs about seven minutes behind the shared compile
+  queue; the completed `reporting/junit.rs` run caught 4 of 4 `counts` mutants,
+  and the three Kani harnesses are checked with one-off mutations recorded in
+  Progress.

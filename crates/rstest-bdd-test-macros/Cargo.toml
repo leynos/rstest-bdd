@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
-description = "Test-only procedural macros for scoped fixture lint allowances."
+description = "Test-only procedural macros for fixture lint allowances and scenario cancellation."
 repository.workspace = true
 publish = false
 

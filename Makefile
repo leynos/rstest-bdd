@@ -761,7 +761,7 @@ KANI_PACKAGE_FLAGS ?= -p rstest-bdd
 # verifies in seconds, each over a finite symbolic input domain with no heap
 # collections. The assembled-outcome policy matrix is measured intractable and
 # is documented, with compensating evidence, in docs/developers-guide.md.
-KANI_SMOKE_HARNESSES ?= junit_counts_are_total an_empty_pass_is_not_converted
+KANI_SMOKE_HARNESSES ?= junit_counts_are_total an_empty_pass_is_not_converted conversion_decision_is_total
 
 .PHONY: install-kani kani-check kani kani-full formal-pr formal-nightly
 

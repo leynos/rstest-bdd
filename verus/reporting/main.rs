@@ -18,13 +18,16 @@
 //!
 //! # Layout
 //!
-//! [`spec`] holds the status classes, the count table, the sequence totals
-//! and the lemmas; [`witnesses`] instantiates the theorem on concrete suites;
-//! [`negative`] holds the seeded controls the Makefile runs.
+//! [`spec`] holds the status classes and the count table; [`totals`] defines
+//! the recursive sequence totals over that table; [`lemmas`] proves the table
+//! and sequence laws; [`witnesses`] instantiates the theorem on concrete
+//! suites; [`negative`] holds the seeded controls the Makefile runs.
 
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 
+mod lemmas;
 mod spec;
+mod totals;
 mod witnesses;
 
 fn main() {}

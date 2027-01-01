@@ -231,6 +231,15 @@ pub(super) struct TokenAssemblyContext<'a> {
     pub(super) ctx_postlude: &'a [TokenStream2],
     /// Stores the internal `block` value.
     pub(super) block: &'a TokenStream2,
+    /// Whether the direct (non-harness) assembly must report body completion
+    /// before the guard can record a pass.
+    ///
+    /// Set for an awaited scenario placed directly in an `async fn`: the
+    /// generated body is a future a caller may drop at a suspension point, so
+    /// the guard records a pass only after `complete` has run. Harness bodies
+    /// report completion inside the closure instead, and a blocking function
+    /// cannot be abandoned.
+    pub(super) complete_before_drop: bool,
 }
 
 impl<'a> TokenAssemblyContext<'a> {
@@ -240,12 +249,14 @@ impl<'a> TokenAssemblyContext<'a> {
         ctx_inserts: &'a [TokenStream2],
         ctx_postlude: &'a [TokenStream2],
         block: &'a TokenStream2,
+        complete_before_drop: bool,
     ) -> Self {
         Self {
             ctx_prelude,
             ctx_inserts,
             ctx_postlude,
             block,
+            complete_before_drop,
         }
     }
 }

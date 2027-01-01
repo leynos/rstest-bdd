@@ -7744,14 +7744,22 @@ frontend type.
 The plan is authoritative for the scenario's name, source path, optional line,
 tags, step-library scope, and its own `allow_skipped` permission. The outcome
 is authoritative for status, the forced-failure consequence, the failure kind,
-and the terminal coordinates. `convert_skipped` therefore records
-`plan.allow_skipped()`, not the outcome's effective permission (which folds in
-`fail_on_skipped`), and rejects a forced skip that is permitted, a skip the
-plan permits but the outcome denies, or a forced-skip failure under a plan that
-permits skipping. `convert_passed` refuses a zero-step pass; `convert_failed`
-validates the failing step index and maps `FailureKind::of`. `ConversionError`
-names each rejection so a caller can act on it rather than receiving a partial
-record.
+and the terminal coordinates. The conversion first checks the identity fields
+both models carry, then checks that the outcome's step count and every recorded
+step's index, keyword, text and source match the planned invocation at that
+position, for every status rather than only a failure. It reduces the status,
+skip-policy flags, failure site and plan permission to the heap-free `Copy`
+shapes in `reporting::conversion::decision` and asks `decide` for the record
+status; `record_from` then builds the record from the runner's payloads and the
+plan's labels.
+
+`decide` records `plan.allow_skipped()`, not the outcome's effective permission
+(which folds in `fail_on_skipped`), and rejects a forced skip that is
+permitted, a forced skip or forced-skip failure under a permissive plan, a skip
+the plan permits but the outcome denies, a zero-step pass, a step failure whose
+index is outside the plan, and any payload its status contradicts.
+`ConversionError` names each rejection so a caller can act on it rather than
+receiving a partial record.
 
 The generated-test publication seam is
 `crates/rstest-bdd/src/context/outcome_publisher.rs` and its hidden re-exports
@@ -7764,7 +7772,12 @@ precondition path calls `finish_precondition`, which hands the rejection to
 `context/precondition_bypassed.rs`. The generated skip handler and failure
 handler publish once and mark the guard recorded before panicking; the drop
 guard records a pass only when the body completed and
-`std::thread::panicking()` is false.
+`std::thread::panicking()` is false. For a non-harness awaited scenario the
+generated body passes the user block's outcome straight into
+`__rstest_bdd_scenario_guard.complete(..)`, so a future dropped at a suspension
+point in a step or in the user body never reaches `complete` and its guard
+publishes nothing. Passing the block directly keeps a diverging user block from
+making the completion call unreachable code.
 
 Each reporter owns serialization only. `reporting::junit::counts` is the single
 count mapping for the suite header and its tests; the JSON and registry dump
@@ -7775,65 +7788,100 @@ optional terminal coordinates).
 
 ### Verification harness inventory
 
-Two bounded-model-checking harnesses live behind `cfg(kani)` in
+Three bounded-model-checking harnesses live behind `cfg(kani)` in
 `crates/rstest-bdd/src/reporting/conversion/kani.rs`, so ordinary builds,
 Clippy, and `make test` never compile them. They drive the production count
-table `junit::counts` and the conversion's `ConversionError::EmptyPlan` guard
-over finite symbolic inputs; neither harness builds a heap-backed `Vec` whose
-drop path CBMC must unwind, so each verifies in about two seconds.
+table `junit::counts`, the conversion's `ConversionError::EmptyPlan` guard, and
+the heap-free decision kernel `reporting::conversion::decision::decide` over
+finite symbolic inputs. None builds a heap-backed `Vec` whose drop path CBMC
+must unwind; the empty-pass harness leaks its single `ScenarioRecord` result so
+CBMC does not model the `Vec<String>` tag drop glue of a variant it cannot
+resolve. Each verifies in about a second.
 
-| Harness                          | Module                         | Bounds                                                                                                         | Required covers | Proves                                                                                                                                                                                             | Does not prove                                                        |
-| -------------------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `junit_counts_are_total`         | `reporting/conversion/kani.rs` | symbolic status shape (passed, skipped, failed) and, for a skip, symbolic `allow_skipped` and `forced_failure` | none            | `counts` is total over every record status, contributes exactly one test, counts a JUnit skip iff the record skipped, and counts a JUnit failure iff the record failed or is a forced-failure skip | Whether a status is reachable from the runner                         |
-| `an_empty_pass_is_not_converted` | `reporting/conversion/kani.rs` | one concrete empty plan and a hand-built zero-step `Passed` outcome                                            | none            | A zero-step passing outcome is refused as `ConversionError::EmptyPlan`, never a pass                                                                                                               | Other `ConversionError` variants (covered by unit and property tests) |
+| Harness                          | Module                         | Bounds                                                                                                                             | Required covers | Proves                                                                                                                                                                                                                                                      | Does not prove                                                                                   |
+| -------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `junit_counts_are_total`         | `reporting/conversion/kani.rs` | symbolic status shape (passed, skipped, failed) and, for a skip, symbolic `allow_skipped` and `forced_failure`                     | none            | `counts` is total over every record status, contributes exactly one test, counts a JUnit skip iff the record skipped, and counts a JUnit failure iff the record failed or is a forced-failure skip                                                          | Whether a status is reachable from the runner                                                    |
+| `an_empty_pass_is_not_converted` | `reporting/conversion/kani.rs` | one concrete empty plan and a hand-built zero-step `Passed` outcome                                                                | none            | A zero-step passing outcome is refused as `ConversionError::EmptyPlan`, never a pass; the `ScenarioRecord` result is leaked, not dropped                                                                                                                    | Other `ConversionError` variants (covered by the kernel harness and unit/property tests)         |
+| `conversion_decision_is_total`   | `reporting/conversion/kani.rs` | symbolic plan permission, effective skip permission, forced flag, failure kind, failure site, step count and failure index `0..=3` | none            | The production decision kernel is total over every shape, never yields a pass or skip for a failed outcome, enforces every skip-policy rejection, refuses a permitted forced skip and a failing index outside the plan, and keeps every failure kind intact | The extraction of the kernel's inputs in `record_from` (per-step validation and payload copying) |
 
 #### Measured-intractable policy matrix
 
 The full policy matrix over assembled runner outcomes (symbolic `plan_allows`,
 `fail_on_skipped`, terminal class, and step-error variant, calling
 `record_from` on a `ScenarioPlan` built by `ScenarioPlanBuilder`) was written
-and measured intractable under Kani 0.68.0 with CBMC 6.11.0 (the pinned Kani
-0.67.0 ships the same CBMC). `record_from` collects `plan.tags()` into a
-`Vec<String>`, and CBMC models a `String`/`Vec` drop or clone over a
-symbolic-length heap as an unbounded loop: every run unwound
+and measured intractable under Kani with CBMC 6.11.0. `record_from` collects
+`plan.tags()` into a `Vec<String>`, and CBMC models a `String`/`Vec` drop or
+clone over a symbolic-length heap as an unbounded loop: every run unwound
 `slice::to_vec`/`drop_glue` past 300 iterations, held gigabytes of resident
 memory, and was killed by its wall-time cap before reaching the property.
 Forgetting the plan and avoiding the `StepInvocation` clone reduced but did not
 remove the unwind, so the obstacle is CBMC's heap model rather than a specific
-line of harness code.
+line of harness code. The pinned Kani 0.67.0 ships CBMC 6.8.0, which shows the
+same unbounded `drop_in_place::<[String]>` unwind when the empty-pass harness
+drops the `Result<ScenarioRecord, ConversionError>` it cannot resolve; leaking
+that single result removes the drop glue from the proof.
 
-Compensating evidence for that path: the `proptest` decision-table oracle in
+The decision was therefore split in two: `reporting::conversion::decision` is
+the heap-free kernel that Kani explores over every symbolic policy combination,
+and `record_from` is the extractor that validates identities, reduces payloads
+to `Copy` shapes, calls the kernel, and builds the record. The extraction layer
+remains unproved by Kani; a follow-up issue tracks closing that gap (for
+example with a refined abstraction or a bounded model of the payloads).
+
+Compensating evidence for the unproved extraction layer: the `proptest`
+decision-table oracle in
 `crates/rstest-bdd/tests/reporting_conversion_props.rs` drives the production
-runner and conversion over generated plans, traces, policy pairs, and missing
-coordinates, and checks records, JSON and parsed JUnit against an independent
-oracle; the unit tests in `crates/rstest-bdd/src/reporting/conversion/tests/`
-pin every `ConversionError` variant; the Verus proof below covers the
-sequence-total law for the status/count table. The finite status-to-count
-kernel that does verify stays in Kani above.
+runner and conversion over generated plans, traces, policy pairs, inconsistent
+step identities, and missing coordinates, and checks records, JSON and parsed
+JUnit against an independent oracle; the unit tests in
+`crates/rstest-bdd/src/reporting/conversion/tests/` pin every `ConversionError`
+variant; the Verus proof below covers the sequence-total law for the
+status/count table.
 
-Both harnesses were mutation-validated: changing the forced-skip count in
-`junit::counts` to `(1, 1, 0)` fails `junit_counts_are_total` with "the count
-table must be total over every record status", and returning `Ok(Passed)` for
-an empty pass in `convert_passed` fails `an_empty_pass_is_not_converted` with
-"a zero-step passing outcome must be refused as EmptyPlan".
+Each harness is mutation-validated: changing the forced-skip count in
+`junit::counts` to `(1, 1, 0)` fails `junit_counts_are_total`, returning
+`Ok(Decision::Passed)` from `decide_passed` when `step_count == 0` fails
+`an_empty_pass_is_not_converted`, and making `decide_failed` yield a pass for
+one failure shape fails `conversion_decision_is_total`.
 
 The Kani release is pinned in `tools/kani/VERSION` and checked by
 `prover-tools kani check-version --repo-root .` (which `make kani` and
-`make kani-full` run first). These targets are not part of `make test`,
-`make lint`, or `make all`; CI runs them in `.github/workflows/proofs.yml`.
+`make kani-full` run first). `make kani` runs `junit_counts_are_total`,
+`an_empty_pass_is_not_converted` and `conversion_decision_is_total`. These
+targets are not part of `make test`, `make lint`, or `make all`; CI runs them in
+`.github/workflows/proofs.yml`, whose path filters include
+`crates/rstest-bdd/src/reporting/conversion.rs` as well as `conversion/**`.
 
 ### Verus reporting proof inventory
 
 The reporting status and count tables have an unbounded sequence law in
 `verus/reporting/` (root `verus/reporting/main.rs`, verified by `make verus`
-alongside the harness-borrow proof). The proof models the five finite rows of
-the table as `counts_of` and proves `total_tests_equals_length`,
+alongside the harness-borrow proof). The model has a finite status set — pass,
+ordinary skip, forced skip, failure — and `spec.rs` defines `counts_of` over it.
+`totals.rs` defines the recursive sequence totals over `counts_of`, and
+`lemmas.rs` proves `counts_total`, `failure_is_not_pass`,
+`forced_skip_counts_in_all_three`, `total_tests_equals_length`,
 `total_skipped_at_most_length`, `total_failures_at_most_length`, and
-`no_failures_without_a_failure` over arbitrary finite sequences. It is the
-bridge between the finite Kani table check and unbounded suite totals; the
-correspondence between the modelled table and the Rust implementation rests on
-the function-equivalence tests in
-`crates/rstest-bdd/tests/reporting_reporter.rs` and the Kani harnesses above.
-Seeded negative controls `main_n6` (vacuity probe) and `main_n7` (forced skip
-counted with no failure) are listed in `VERUS_NEGATIVE_CONTROLS`;
-`make verus-trust-audit` covers the new root and its controls.
+`no_failures_without_a_failure` over arbitrary finite sequences. `witnesses.rs`
+instantiates the theorem on concrete suites and pins the exact totals: the
+empty suite is `(0, 0, 0)` and a pass, forced skip and failure suite is three
+tests, one skip and two failures. The full tree reports 17 verified functions
+and 0 errors under the pinned release's bundled Z3.
+
+The totals are mathematical `nat` values, while the Rust writer accumulates
+`usize` values. The connection is recorded in `spec.rs`: each record
+contributes at most one to each total, so a total is bounded by the realizable
+slice length (at most `usize::MAX`) and cannot overflow `usize`; the property
+test checks the actual writer for generated suites of 0 to 5 records rather
+than every finite suite. The correspondence between the modelled table and the
+Rust implementation rests on the case-table tests in
+`crates/rstest-bdd/tests/reporting_reporter.rs` and the Kani count harness
+above; Verus does not verify the production fold or the Rust writer.
+
+Seeded negative controls are listed in `VERUS_NEGATIVE_CONTROLS`: `main_n6`
+reuses the real proof tree and probes vacuity after applying
+`total_tests_equals_length`, and `main_n7` compiles the real `totals.rs` and
+`lemmas.rs` against a faulty `counts_of` table that counts a forced skip with
+no skip, so the real `forced_skip_counts_in_all_three` postcondition fails at
+its own line rather than at a copied assertion. `make verus-trust-audit` covers
+the new root and its controls.

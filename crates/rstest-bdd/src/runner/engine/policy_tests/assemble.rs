@@ -239,6 +239,51 @@ fn an_empty_plan_is_a_failure_that_also_folds_to_a_failure() {
     );
 }
 
+/// An empty plan is an empty-plan failure even when a precondition rejected
+/// it.
+///
+/// The empty-plan precedence matches the fold and the conversion: without it,
+/// an empty plan rejected by its precondition assembled as `Skipped` while
+/// `into_harness_result` reported `EmptyPlan`, so a report could disagree with
+/// the outcome it was converted from.
+#[test]
+fn an_empty_plan_rejected_by_its_precondition_is_still_an_empty_plan() {
+    let outcome = assemble(
+        Vec::new(),
+        Some(Terminal::PreconditionSkip {
+            message: Some("gate closed".into()),
+        }),
+        PERMITTED,
+        identity(),
+    );
+
+    assert_eq!(
+        outcome.status(),
+        ScenarioStatus::Failed,
+        "the empty-plan rule must take precedence over the precondition skip",
+    );
+    assert!(
+        outcome.skip().is_none(),
+        "a failed empty plan must not also carry a skip record",
+    );
+    let Some(failure) = outcome.failure() else {
+        panic!("an empty plan must carry an empty-plan failure: {outcome:?}");
+    };
+    assert_eq!(
+        failure.site(),
+        FailureSite::EmptyPlan,
+        "the failure is sited at the empty plan, not the precondition",
+    );
+    let Err(folded) = outcome.into_harness_result() else {
+        panic!("an empty plan must not fold to a clean pass");
+    };
+    assert_eq!(
+        folded.site(),
+        FailureSite::EmptyPlan,
+        "the fold reports the same site the outcome carries",
+    );
+}
+
 /// The insertion fate reaches the outcome untouched.
 ///
 /// `assemble` does not recompute it — the driver recorded what `insert_value`

@@ -55,8 +55,11 @@ the reverse — while preserving everything a report needs.
 - Preserve the scenario's name, path, optional line, tags, scope, skip reason
   and skip policy.
 - Represent an unknown scenario line as absent rather than substituting zero.
-- Refuse a pair that contradicts itself (mismatched identity or step count, a
-  forced skip under a permissive plan, a pass carrying a skip or failure).
+- Refuse a pair that contradicts itself (mismatched identity, step count, or
+  recorded step index, keyword, text, or source, a forced skip under a
+  permissive plan, a pass carrying a skip or failure).
+- Record a pass only after an awaited scenario completes, so a cancelled future
+  publishes nothing.
 - Serialize the new failure and terminal-coordinate fields in JSON, JUnit and
   the diagnostics registry dump, retaining the existing keys.
 
@@ -107,7 +110,10 @@ and adds `failed`, whose object carries `kind` (`undefined`, `missing_fixture`,
 returned failure and keeps the fail-on-skipped
 `<failure type="fail_on_skipped">` double element for a forced skip; the suite
 totals follow one table — pass `(1, 0, 0)`, ordinary skip `(1, 1, 0)`, forced
-skip `(1, 1, 1)`, failure/empty plan/forced precondition skip `(1, 0, 1)`.
+skip `(1, 1, 1)` (including a precondition skip that policy forces to fail),
+and failure or empty plan `(1, 0, 1)`. A forced precondition skip is a forced
+`Skipped` record, not a `Failed` record, and its failure total is the extra
+element `junit::counts` emits for any forced skip.
 
 Producers and readers of the registry dump must be upgraded together within a
 workspace: an older `cargo-bdd` cannot read the new `failed` status or a `null`
@@ -132,10 +138,15 @@ applies the runner's `absorb` and `step_outcome`, and publish once through the
 conversion. A pass is recorded only at the successful completion boundary (the
 drop guard records a pass only when the body completed and
 `std::thread::panicking()` is false), and the guard's `recorded` flag prevents
-a second record after an explicit failure or skip. A `skip_unless` precondition
-rejection is handed to the runner's `precondition_skip` bridge; the runtime
-records every planned step as bypassed in the diagnostics registry with the
-rejection as the reason.
+a second record after an explicit failure or skip. For a non-harness awaited
+scenario, the generated body reports completion to the guard before the guard
+can drop, so dropping the future at a suspension point in a step or in the user
+body publishes nothing rather than a partial record or a false pass. A
+`skip_unless` precondition rejection is handed to the runner's
+`precondition_skip` bridge; the runtime records every planned step as bypassed
+in the diagnostics registry with the rejection as the reason. An empty plan is
+assembled as an `EmptyPlan` failure before any terminal is interpreted, so a
+precondition rejection on an empty plan cannot downgrade it to a skip.
 
 ## Consequences
 
