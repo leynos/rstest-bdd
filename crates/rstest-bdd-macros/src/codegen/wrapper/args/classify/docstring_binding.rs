@@ -119,7 +119,7 @@ fn extract_binding(
     }))
 }
 
-/// Reject combinations that cannot be honored alongside `#[docstring]`.
+/// Reject combinations that cannot be honoured alongside `#[docstring]`.
 fn validate_docstring_conflicts(
     arg: &syn::PatType,
     pat: &syn::Ident,

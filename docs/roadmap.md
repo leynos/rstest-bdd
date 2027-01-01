@@ -1592,9 +1592,9 @@ This phase first delivers usable metadata access, then caller-owned conversion,
 and finally evidence across the interacting public surfaces. It tracks
 [#1017](https://github.com/leynos/rstest-bdd/issues/1017). The design is
 accepted under
-[ADR-0032](adrs/adr-0032-attributed-docstrings-and-caller-owned-decoding.md);
-implementation tasks remain unchecked until their criteria pass. The phase does
-not promise a release date or place this change in the imminent release.
+[ADR-0032](adrs/adr-0032-attributed-docstrings-and-caller-owned-decoding.md)
+and implemented; tasks are checked only once their criteria pass. The phase
+does not promise a release date or place this change in the imminent release.
 
 ### 15.1. Expose faithful metadata without changing plain-text steps
 
@@ -1620,7 +1620,7 @@ settles the representation and compatibility boundary for typed conversion. See
   `docstring: String` bindings, `StepInvocation::with_docstring` and
   `docstring()`, and the bare-body whitespace and boundary-newline contract.
   Roadmap 13.2.1 preserves the contract without gating it.
-- [ ] 15.1.2. Deliver the owned DocString binding and metadata-bearing runtime
+- [x] 15.1.2. Deliver the owned DocString binding and metadata-bearing runtime
   argument to directly constructed plans and existing macro steps.
   - Requires 15.1.1.
   - Include the synchronous/asynchronous handler migration and preserve
@@ -1630,7 +1630,7 @@ settles the representation and compatibility boundary for typed conversion. See
     plain-text macro fixtures compile and execute unchanged. Low-level
     migration fixtures compile against the new argument signatures.
   - See `docs/rstest-bdd-design.md` §§2.8.2, 2.8.4-2.8.5, and 2.8.7.
-- [ ] 15.1.3. Deliver source-backed Gherkin annotations to the owned binding
+- [x] 15.1.3. Deliver source-backed Gherkin annotations to the owned binding
   through both macro entry points.
   - Requires 15.1.2.
   - Include the shared bounded source utility, source/AST cache ownership,
@@ -1650,7 +1650,7 @@ framework's dependencies and media-type policy. Its result defines the API and
 error contract exercised by the adoption suite. See `docs/rstest-bdd-design.md`
 §§2.8.4 and 2.8.6.
 
-- [ ] 15.2.1. Add `#[docstring(with = decode)]` with caller-owned fallible
+- [x] 15.2.1. Add `#[docstring(with = decode)]` with caller-owned fallible
   conversion and source-aware diagnostics.
   - Requires 15.1.3.
   - Success: a Serde JSON consumer and a non-Serde consumer compile and execute
@@ -1672,14 +1672,14 @@ outlines, backgrounds, runtime modes, and editor analysis. Its evidence gates
 the advertised support and keeps later runner migration honest. See
 `docs/rstest-bdd-design.md` §§2.8.5-2.8.8.
 
-- [ ] 15.3.1. Extend language-server indexing and parameter classification for
+- [x] 15.3.1. Extend language-server indexing and parameter classification for
   explicit DocString bindings using the shared bounded source utility.
   - Requires 15.1.3 and 15.2.1.
   - Success: owned and decoded parameters are not mistaken for fixtures;
     feature/Rule backgrounds retain unique source identities; non-ASCII and
     CRLF fixtures yield correct protocol ranges.
   - See `docs/rstest-bdd-design.md` §§2.8.3-2.8.4 and 2.8.7.
-- [ ] 15.3.2. Deliver the cross-surface conformance suite and documented
+- [x] 15.3.2. Deliver the cross-surface conformance suite and documented
   migration for attributed DocStrings.
   - Requires 15.2.1 and 15.3.1. External prerequisite:
     [#1016](https://github.com/leynos/rstest-bdd/issues/1016) must provide

@@ -83,7 +83,7 @@ fn annotation_is_recovered_as_trimmed_text() {
 #[case("      \"\"\"\n      \"\"\"\n", false)]
 #[case("      ```\n      ```\n", false)]
 #[case("      \"\"\"json\n      json\n      {\"a\": 1}\n      \"\"\"\n", true)]
-fn labeled_first_lines_stay_in_the_body(#[case] body: &str, #[case] has_label_line: bool) {
+fn labelled_first_lines_stay_in_the_body(#[case] body: &str, #[case] has_label_line: bool) {
     let source = format!("Feature: f\n  Scenario: s\n    Given a step\n{body}");
     let contents = lowered_contents(&source).expect("feature parses");
     if has_label_line {
