@@ -5,8 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS (assessment follow-up: scanner bounds and same-line
-follower parity)
+Status: IN PROGRESS (pre-merge review follow-up; rebased onto live main)
 
 Branch:
 `issue-1139-share-step-bounded-docstring-location-and-avoid-reparsing-unchanged-feature-sources`
@@ -397,7 +396,13 @@ exact commands, and the draft PR is pushed.
         (`LocateMismatch`) and a refused splice (`SpliceFailed`);
         `rewrite_source_if_needed` returns `Result<Option<String>, StripError>`
         and `parse_and_load_feature` reports it through `docstring_diagnostic`
-        naming the feature path. Three loader mismatch tests pin the boundary.
+        naming the feature path. Loader tests now drive every arm: a source cut
+        before the closer and a first fence with trailing text reach `Locate`
+        (wrapping `MissingClosingFence` and `InvalidClosingFence`), a step span
+        beyond the source and an AST DocString without an opener reach
+        `LocateMismatch`, and a cloned background step overlapping a scenario
+        reaches `SpliceFailed`; each asserts the rendered diagnostic names the
+        path.
       - **Parser-faithful closing fence.** `find_closing` now mirrors
         `gherkin` 0.16's `nl()`/`nl_eof()` rule: the first matching fence after
         the opener closes the block even after body text (`body"""`) or on the
@@ -424,8 +429,11 @@ exact commands, and the draft PR is pushed.
       - **Benchmark.** `tests/loader_bench.rs` (split out of `tests/loader.rs`
         to keep both under 400 lines) holds
         `annotated_large_and_cached_features_parse_at_comparable_cost`: 1-step
-        and 60-step annotated/ordinary loads and a warm-cache load with zero
-        parser calls.
+        and 60-step annotated/ordinary loads through the production
+        `parse_and_load_feature` on fresh files (asserting the parser call
+        counts) and a warm-cache load with zero parser calls. The earlier
+        timing test re-implemented the loader; it now lives only in the bench
+        and calls production.
       - **Proof scope.** `kernel.rs` docs now state that the postconditions do
         not prove caller source bounds or UTF-8 boundaries; `splice_removals`
         keeps those checks. `witnesses.rs` adds negative witnesses (inverted
@@ -648,13 +656,14 @@ Outstanding claims:
   (Task 2). Obstacle: the clean baseline `1bf8d5eab` predates the
   `rstest-bdd-patterns::docstring` module, and checking it out here would need
   a second worktree behind the same contended compile-admission queue; the
-  dependency-free bench in `loader_bench.rs` instead compares matched
-  1-step/60-step ordinary and annotated features, asserting parse counts and
-  loose anti-quadratic bounds rather than an exact duration. Compensating
-  evidence: the loader parse-count seam proves one parse on an unchanged miss,
-  two on a rewrite, zero on a cache hit, and the annotated/ordinary timing
-  comparison runs in the macro suite. Follow-up: measure the same fixtures at
-  `1bf8d5eab` on an uncontended host when a baseline figure is required.
+  production-loader bench in `loader_bench.rs` instead loads matched 1-step and
+  60-step ordinary and annotated files through `parse_and_load_feature`,
+  asserting exact parse counts and loose anti-quadratic bounds rather than an
+  exact duration. Compensating evidence: the loader parse-count seam proves one
+  parse on an unchanged miss, two on a rewrite and zero on a cache hit, and the
+  annotated/ordinary timing comparison runs in the macro suite. Follow-up:
+  measure the same fixtures at `1bf8d5eab` on an uncontended host when a
+  baseline figure is required.
 
 ## Conformance basis
 
@@ -721,6 +730,7 @@ Run, sequentially and logged under `/tmp`:
   `an_empty_range_never_reads_the_byte_at_its_start`) and recorded the
   incorporated coding plan's pre-change baseline benchmark as an outstanding
   claim with its obstacle, compensating evidence and follow-up.
+
 - 2026-12-31 (scanner follower scrub): Differential probes against the pinned
   parser found two further accepted followers: an `Examples:` keyword on the
   closing line and a tag list between the closing fence and `Examples:`, a
@@ -730,3 +740,29 @@ Run, sequentially and logged under `/tmp`:
   whitespace-separated tag list as a same-line follower (D9). Added parser-
   differential unit and property tests, updated the public-API recording with
   `scenario_step_limit`, and recorded the delta.
+
+- 2027-01-01 (pre-merge follow-up): Addressed the 2026-12-31 CodeRabbit
+  pre-merge findings. Added loader tests for every `StripError` arm and their
+  diagnostics (`loader_errors.rs`), made the timing benchmark load through the
+  production loader on fresh files (`loader_bench.rs`), documented malformed
+  DocString outcomes in `docs/users-guide.md`, and added a compile-fail
+  trybuild fixture (`docstring_invalid_closing_fence`) for the feature the
+  pinned parser rejects before the DocString rewrite runs. No reachable feature
+  file reaches `docstring_diagnostic` through `#[scenario]`: the pinned parser
+  rejects a missing closer, trailing text after a first fence and a later-step
+  recovery before the rewrite; the arm is covered by direct loader tests and
+  the reachable closing-rule outcome by the trybuild case. A source the pinned
+  parser accepts cannot produce overlapping located annotations, so the splice
+  arm is reached through a synthetic AST (a cloned background step) rather than
+  a feature file; the loader still surfaces any refusal as
+  `StripError::SpliceFailed` with the step span and path.
+
+- 2027-01-01 (rebase onto live main): Rebased the 22-commit series onto main
+  `5c0270cb3` after PR `#1160` became conflicted. The only conflict was
+  `crates/rstest-bdd/tests/trybuild_macros/normalized.rs`, where main added
+  `run_path_only_diagnostics` and `target_path_normalizer` to
+  `run_macro_diagnostics`; the resolution keeps main's path-only prelude and
+  normalizer list and appends the new `docstring_invalid_closing_fence.rs`
+  case. The developer guide's registration list of normalized fixtures gains
+  the new fixture, and its reflowed list matches `mdtablefix`. The rest of the
+  branch applies cleanly; no branch behaviour changed.

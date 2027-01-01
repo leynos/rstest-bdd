@@ -1,0 +1,7 @@
+error: failed to parse feature file $WORKSPACE/target/tests/trybuild/rstest-bdd/docstring_invalid_closing_fence.feature: Error at 7:9: {"unknown keyword"}
+ --> tests/fixtures_macros/docstring_invalid_closing_fence.rs:8:1
+  |
+8 | #[scenario(path = "docstring_invalid_closing_fence.feature")]
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the attribute macro `scenario` (in Nightly builds, run with -Z macro-backtrace for more info)

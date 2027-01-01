@@ -1522,10 +1522,11 @@ The core `rstest-bdd` staging has four rules for a new compile-fail case.
   slashes on every host. Path-only diagnostics use
   `compile_fail_with_normalized_output` with `target_path_normalizer`;
   `scenario_missing_file`, `scenarios_autodiscovery_invalid_path`,
-  `scenarios_missing_dir`, `scenario_parse_error`, and `scenario_invalid_utf8`
-  are registered in `trybuild_macros/normalized.rs`. Relative paths, unrelated
-  absolute paths, already-normalized output, and an ordinary external
-  `--target-dir` keep their existing behaviour.
+  `scenarios_missing_dir`, `scenario_parse_error`, `scenario_invalid_utf8`, and
+  `docstring_invalid_closing_fence` are registered in
+  `trybuild_macros/normalized.rs`. Relative paths, unrelated absolute paths,
+  already-normalized output, and an ordinary external `--target-dir` keep their
+  existing behaviour.
 
 ### Stamps live inside the artefact directory
 

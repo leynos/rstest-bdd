@@ -4398,6 +4398,20 @@ the language server, the reported DocString range covers the opening delimiter
 line through the closing delimiter, excluding the closing line's line ending,
 and is computed from the unmodified source text.
 
+A doc string needs a closing delimiter inside its own step, before the next
+step, Rule, scenario or `Examples` block. A missing closing delimiter is an
+error; the scanner never borrows a later step's closing delimiter. The first
+matching closing delimiter after the opening delimiter closes the block. After
+that delimiter, the rest of its line must hold only spaces or tabs, optionally
+followed by a `#` comment, up to the line ending or end of the file; the pinned
+parser's next element (a following step, table, tag list or `Examples:`) may
+also begin after separating spaces or tabs on the same line. Any other text
+after the delimiter on that line is not a valid closer. In the language server,
+a feature file that fails to parse is logged as a parse failure, and a doc
+string whose span cannot be located fails indexing with a doc string span
+failure outcome; a macro build reports a doc string parse or location failure
+as a compile error naming the feature file.
+
 ## Limitations and roadmap
 
 The `rstest‑bdd` project is evolving. Several features described in the design
@@ -4882,12 +4896,13 @@ The language server provides the following capabilities:
   a warning, and the server continues without failing.
 - **Feature indexing (on save)**: Parses saved `.feature` files using the
   `gherkin` parser and records steps, doc strings, data tables, and Examples
-  header columns with byte offsets. Parse failures are logged. Feature sources
-  of `u32::MAX` bytes or more (just under 4 GiB) are not indexed; the rejection
-  is logged and no index is retained for that file, so navigation and
-  diagnostics do not apply to it. A non-zero column on a final empty line
-  clamps to the end of the text, and a column past a line's content clamps
-  before its `\n` or `\r\n` terminator.
+  header columns with byte offsets. Parse failures are logged, and a doc string
+  whose span cannot be located fails indexing with a doc string span failure
+  outcome. Feature sources of `u32::MAX` bytes or more (just under 4 GiB) are
+  not indexed; the rejection is logged and no index is retained for that file,
+  so navigation and diagnostics do not apply to it. A non-zero column on a
+  final empty line clamps to the end of the text, and a column past a line's
+  content clamps before its `\n` or `\r\n` terminator.
 - **Rust step indexing (on save)**: Parses saved `.rs` files with `syn` and
   records `#[given]`, `#[when]`, and `#[then]` functions, including the step
   keyword, pattern string (including inferred patterns when the attribute has
