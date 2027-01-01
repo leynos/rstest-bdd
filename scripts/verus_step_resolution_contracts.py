@@ -113,6 +113,43 @@ def _check_contract_attributes(
         raise BridgeError(msg)
 
 
+def _closes_attribute(active: str, close_index: int) -> bool:
+    """Return whether the `]` at `close_index` closes a `#[...]` attribute."""
+    depth = 0
+    for index in range(close_index, -1, -1):
+        match active[index]:
+            case "]":
+                depth += 1
+            case "[":
+                depth -= 1
+                if depth == 0:
+                    return index > 0 and active[index - 1] == "#"
+    return False
+
+
+def _item_header_prefix(active: str, open_index: int) -> str:
+    """
+    Return the source prefix ending at an item header's last attribute.
+
+    Scanning back from the opening brace stops at the first attribute close
+    bracket so a multi-line header such as `impl Foo\n{` still reports the
+    `#[cfg(..)]` attribute attached above it. A preceding item terminator ends
+    the search, so an earlier item's attributes are never attributed to this
+    one.
+    """
+    depths = brace_depths(active)
+    depth = depths[open_index]
+    for index in range(open_index - 1, -1, -1):
+        char = active[index]
+        if char == "]" and _closes_attribute(active, index):
+            return active[: index + 1]
+        if (char == ";" and depths[index] == depth) or (
+            char == "}" and depths[index] == depth + 1
+        ):
+            break
+    return active[:open_index]
+
+
 def _enclosing_item_attributes(active: str, offset: int) -> list[list[str]]:
     """
     Return the attached attributes of every block enclosing `offset`.
@@ -143,8 +180,7 @@ def _enclosing_item_attributes(active: str, offset: int) -> list[list[str]]:
                 break
         if open_index < 0:
             break
-        line_start = active.rfind("\n", 0, open_index) + 1
-        enclosing.append(attached_attributes(active[:line_start]))
+        enclosing.append(attached_attributes(_item_header_prefix(active, open_index)))
         limit = open_index
     return enclosing
 

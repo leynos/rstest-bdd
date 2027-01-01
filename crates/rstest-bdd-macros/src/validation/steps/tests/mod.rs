@@ -227,8 +227,14 @@ fn scoped_validation_reports_equal_candidates_without_precedence() {
         ],
         selected: &["filesystem", "accounts"],
     });
-    assert!(error.contains("Ambiguous step definition"));
-    assert!(error.contains("Selected libraries: [filesystem, accounts]"));
+    assert!(
+        error.contains("Ambiguous step definition"),
+        "error must report the ambiguity: {error}"
+    );
+    assert!(
+        error.contains("Selected libraries: [filesystem, accounts]"),
+        "error must report the selected libraries in input order: {error}"
+    );
     assert!(
         error.contains("  - accounts: 'the domain is empty'")
             && error.contains("  - filesystem: 'the domain is empty'"),

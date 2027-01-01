@@ -189,8 +189,87 @@ fn lsp_resolution_matches_shared_policy_for_fixture_scope(
     }
 
     assert_production_attachment_diagnostics(state, &fixture);
+    assert_production_attachment_selection(state, &fixture);
     assert_unused_definitions(state, &fixture);
     Ok(())
+}
+
+/// Attachment diagnostic codes expected for one fixture phrase.
+///
+/// The attachment diagnostics name no phrase in their message, so they are
+/// attributed to a phrase by the feature lines their span covers.
+fn attachment_codes_for_phrase(
+    state: &ServerState,
+    feature_path: &Path,
+    text: &str,
+) -> Vec<String> {
+    let Some(feature_index) = state.feature_index(feature_path) else {
+        panic!("fixture feature {feature_path:?} must be indexed");
+    };
+    let Some(step) = feature_index.steps.iter().find(|step| step.text == text) else {
+        panic!("fixture feature must contain the step {text:?}");
+    };
+    let line_index = feature_index.line_index();
+    let line_range = |span| {
+        let range = crate::handlers::util::span_to_lsp_range(line_index, span);
+        range.start.line..=range.end.line
+    };
+    let mut allowed = vec![line_range(step.span)];
+    if let Some(docstring) = &step.docstring {
+        allowed.push(line_range(docstring.span));
+    }
+    if let Some(table) = &step.table {
+        allowed.push(line_range(table.span));
+    }
+    compute_table_docstring_mismatch_diagnostics(state, feature_index)
+        .into_iter()
+        .filter(|diag| {
+            allowed
+                .iter()
+                .any(|range| range.contains(&diag.range.start.line))
+        })
+        .filter_map(|diag| match diag.code {
+            Some(rstest_bdd_server::lsp::NumberOrString::String(code)) => Some(code),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Assert the production attachment selection for every fixture phrase.
+///
+/// The generic definitions expect a docstring while their exact or typed
+/// counterparts do not, so each phrase exposes which definition the
+/// production diagnostics path actually chose.
+fn assert_production_attachment_selection(state: &ServerState, fixture: &IndexedFixture) {
+    let path = fixture.feature_path.as_path();
+    let exact = attachment_codes_for_phrase(state, path, EXACT_STEP);
+    assert!(
+        !exact.contains(&CODE_DOCSTRING_EXPECTED.to_owned()),
+        "the exact literal winner expects no docstring, so the generic loser \
+         must not win: {exact:?}"
+    );
+    let typed = attachment_codes_for_phrase(state, path, TYPED_STEP);
+    assert!(
+        !typed.contains(&CODE_DOCSTRING_EXPECTED.to_owned()),
+        "the typed winner expects no docstring, so the generic loser must not \
+         win: {typed:?}"
+    );
+    let table = attachment_codes_for_phrase(state, path, TABLE_STEP);
+    assert!(
+        table.is_empty(),
+        "the table winner expects the supplied table, so no diagnostic is raised: {table:?}"
+    );
+    let docstring = attachment_codes_for_phrase(state, path, DOCSTRING_STEP);
+    assert!(
+        docstring.is_empty(),
+        "the docstring winner expects a docstring, so no diagnostic is raised: {docstring:?}"
+    );
+    let mismatch = attachment_codes_for_phrase(state, path, MISMATCH_STEP);
+    assert_eq!(
+        mismatch,
+        vec![CODE_DOCSTRING_NOT_EXPECTED.to_owned()],
+        "the mismatch winner expects no docstring"
+    );
 }
 
 /// Assert the exact unused-step diagnostic set for the fixture.
