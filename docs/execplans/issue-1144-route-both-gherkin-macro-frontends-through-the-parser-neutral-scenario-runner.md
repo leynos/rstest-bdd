@@ -757,6 +757,12 @@ retained for this item; the survey below sets initial budgets.
   improvement. Logs: `/tmp/test-base-probe-1144.out` (abort) and
   `/tmp/test-base-probe-1144-parts.out` (passing cases). Date: 2027-01-01,
   implementing agent.
+- D39. Decision: re-measured the tolerance escalation of D30/D34 against the
+  new base `d4458df0f`. The diff now changes 114 non-ExecPlan files (limit 80)
+  and 103 code files under `crates/`, `verus/` and `scripts/` with 7,992
+  additions and 2,790 deletions, a net increase of 5,202 lines (limit 4,000);
+  both thresholds remain exceeded for the same reasons recorded in D30, and the
+  escalation stands. Date: 2027-01-01, implementing agent.
 
 ## Outcomes & retrospective
 
