@@ -7781,7 +7781,14 @@ generated body passes the user block's outcome straight into
 `__rstest_bdd_scenario_guard.complete(..)`, so a future dropped at a suspension
 point in a step or in the user body never reaches `complete` and its guard
 publishes nothing. Passing the block directly keeps a diverging user block from
-making the completion call unreachable code.
+making the completion call unreachable code. The drop guard's completion
+boundary calls `publish_completion` rather than `publish_outcome`: it converts
+and publishes the assembled outcome once, then folds it through
+`into_harness_result`. An empty plan assembles as an `EmptyPlan` failure, so a
+generated scenario with no steps publishes exactly one failed record and then
+panics with the empty-plan diagnostic naming the feature and scenario, under
+both the blocking and awaited drivers; `tests/empty_scenario_failure.rs` covers
+both.
 
 Each reporter owns serialization only. `reporting::junit::counts` is the single
 count mapping for the suite header and its tests; the JSON and registry dump

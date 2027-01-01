@@ -1751,7 +1751,10 @@ the guard can drop, so a future cancelled at a suspension point in a step or in
 the user body publishes nothing. `assemble` treats an empty plan as an
 `EmptyPlan` failure before it interprets any terminal, including a precondition
 rejection; the precondition bridge panics with the empty-plan diagnostic rather
-than claiming `fail_on_skipped`.
+than claiming `fail_on_skipped`. The completion boundary likewise publishes
+through `publish_completion`, which folds the assembled outcome after
+publishing, so an empty generated scenario publishes one failed record and
+fails the harness instead of returning a green test.
 
 ### 2.7 Harness adapters and attribute policy plugins (ADR-0027, ADR-0007)
 

@@ -62,6 +62,7 @@ pub use super::outcome_publisher::{
     MacroStepBridge,
     finish_precondition,
     macro_plan,
+    publish_completion,
     publish_outcome,
 };
 

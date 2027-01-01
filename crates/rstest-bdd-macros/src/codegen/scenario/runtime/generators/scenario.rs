@@ -261,13 +261,18 @@ fn guard_access_impl(path: &TokenStream2) -> TokenStream2 {
 }
 
 /// Generates the `Drop` implementation that records a completed pass.
+///
+/// The completion boundary publishes through `publish_completion`, which
+/// publishes the assembled outcome once and then folds it. An empty plan
+/// assembles as a failure, so the record is published and the harness panics
+/// rather than letting a green test sit beside a failed record.
 fn guard_drop_impl(path: &TokenStream2, is_pass: &TokenStream2) -> TokenStream2 {
     quote! {
         impl Drop for __RstestBddScenarioReportGuard {
             fn drop(&mut self) {
                 if #is_pass {
                     let outcome = self.take_bridge().into_outcome();
-                    #path::__macro_support::publish_outcome(&self.plan, &outcome);
+                    #path::__macro_support::publish_completion(&self.plan, outcome);
                 }
             }
         }

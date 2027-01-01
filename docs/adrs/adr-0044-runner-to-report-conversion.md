@@ -166,7 +166,10 @@ in the diagnostics registry with the rejection as the reason. An empty plan is
 assembled as an `EmptyPlan` failure before any terminal is interpreted, so a
 precondition rejection on an empty plan cannot downgrade it to a skip, and the
 bridge panics with the empty-plan diagnostic rather than the `fail_on_skipped`
-skip message.
+skip message. The completion boundary applies the same rule through
+`publish_completion`: it publishes the assembled outcome once and then folds
+it, so an empty generated scenario publishes one `EmptyPlan` failure and fails
+the harness instead of returning a green test.
 
 ## Consequences
 

@@ -526,6 +526,22 @@ canonical fold used by the skip and failure handlers.
   3/3 successful. Docs updated for the bound-plan snapshot and the measured
   Kani layout sensitivity.
 
+- 2027-01-01: addressed the `1143-EP-20270101-2` finding that an empty
+  generated scenario could publish its `EmptyPlan` failure and still pass the
+  harness. The report guard's completion boundary now calls the hidden
+  `__macro_support::publish_completion`, which converts and publishes the
+  assembled outcome once and then folds it through `into_harness_result`; an
+  empty plan panics with the shared empty-plan diagnostic after publishing its
+  single failed record. `guard_drop_impl` passes `&self.plan`, and the
+  precondition bridge shares the same `panic_empty_plan` helper. The four
+  assembly snapshots are regenerated for the `publish_completion` token stream.
+  `tests/empty_scenario_failure.rs` and its new feature file cover the blocking
+  and awaited drivers: each fails the harness and publishes exactly one
+  `FailureKind::EmptyPlan` record with the scenario document and no terminal
+  coordinates. The precondition bridge still covers the precondition-rejected
+  empty plan, and `record_from`'s `ConversionError::EmptyPlan` guard is
+  unchanged, so the Kani harnesses are unaffected.
+
 ## Decision log
 
 - D1–D6 above were fixed before implementation; see the issue body for the

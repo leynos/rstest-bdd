@@ -43,6 +43,20 @@ pub fn publish_outcome(plan: &ScenarioPlan, outcome: &ScenarioOutcome) {
     crate::reporting::record(record);
 }
 
+/// Panic with the empty-plan diagnostic naming the plan's document and
+/// scenario.
+///
+/// The one wording for an empty plan, shared by the precondition bridge and
+/// the report guard's completion boundary so both entry points fail a test
+/// with the same message.
+fn panic_empty_plan(plan: &ScenarioPlan) -> ! {
+    panic!(
+        "Scenario failed: the plan contained no steps\n(feature: {}, scenario: {})",
+        plan.source(),
+        plan.name(),
+    );
+}
+
 /// Record a rejected `skip_unless` precondition.
 ///
 /// Hands the rejection to the runner's narrow precondition bridge, converts
@@ -66,11 +80,7 @@ pub fn finish_precondition(plan: &ScenarioPlan, message: Option<String>) {
         return;
     };
     if matches!(failure.site(), crate::runner::FailureSite::EmptyPlan) {
-        panic!(
-            "Scenario failed: the plan contained no steps\n(feature: {}, scenario: {})",
-            plan.source(),
-            plan.name(),
-        );
+        panic_empty_plan(plan);
     }
     let skip_message = failure
         .skip()
@@ -87,6 +97,30 @@ pub fn finish_precondition(plan: &ScenarioPlan, message: Option<String>) {
         plan.name(),
         suffix,
     );
+}
+
+/// Convert, publish, and reject a scenario whose body ran to completion.
+///
+/// The report guard calls this when the generated body returns normally with
+/// no recorded outcome. The assembled outcome is converted and published
+/// once, then folded: a plan with no steps assembles as an
+/// [`EmptyPlan`](crate::runner::FailureSite::EmptyPlan) failure, so the record
+/// is published as a failure and the harness must fail too. Without the fold
+/// an empty scenario would publish a failed record while its test passed.
+///
+/// # Panics
+///
+/// Panics without publishing when the plan and outcome do not convert through
+/// the production conversion, and after publishing when the plan has no
+/// steps.
+pub fn publish_completion(plan: &ScenarioPlan, outcome: ScenarioOutcome) {
+    publish_outcome(plan, &outcome);
+    let Err(failure) = outcome.into_harness_result() else {
+        return;
+    };
+    if matches!(failure.site(), crate::runner::FailureSite::EmptyPlan) {
+        panic_empty_plan(plan);
+    }
 }
 
 /// One generated scenario's accumulated step results, in plan order.
