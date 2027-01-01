@@ -498,6 +498,11 @@ The runner's decision logic is checked from three directions.
   check that roadmap 13.2.1 requires after the cutover: generated tests and the
   direct runner API must agree on step order, fixture errors, return
   propagation, skips, bypassed steps, and failures.
+- **Base-worktree probe** (D38 in the issue #1144 ExecPlan) ran the branch's
+  differential and cleanup suites in a detached worktree at base `d4458df0f`
+  with a separate target directory; the differential and oracle suites and the
+  passing destructor-panic scenarios matched the base, and the failing-scenario
+  destructor panic reproduced base's process abort.
 - **Multi-poll cleanup** (`crates/rstest-bdd/tests/runner_multi_poll.rs` and
   `crates/rstest-bdd-harness-tokio/tests/multi_poll_cleanup.rs`) resume a
   suspending `async fn` step across several polls, assert one cleanup on

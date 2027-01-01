@@ -99,12 +99,22 @@ impl Drop for CleanupGuard<'_, '_> {
         // map is drained before the guards run, so an unwind escaping mid-drain
         // would strand every value the loop had not reached.
         let first_panic = self.ctx.clear_values();
-        if self.propagate_panic
-            && let Some(payload) = first_panic
-            && !std::thread::panicking()
-        {
-            std::panic::resume_unwind(payload);
+        if self.propagate_panic {
+            resume_cleanup_panic(first_panic);
         }
+    }
+}
+
+/// Resume the first cleanup panic when no unwind is already in progress.
+///
+/// Generated scenario tests use this to fail on a panicking retained override
+/// destructor. During an existing unwind the payload is only logged (already
+/// done by `clear_values`); resuming there would be a double panic and abort.
+fn resume_cleanup_panic(payload: Option<Box<dyn std::any::Any + Send>>) {
+    if let Some(payload) = payload
+        && !std::thread::panicking()
+    {
+        std::panic::resume_unwind(payload);
     }
 }
 

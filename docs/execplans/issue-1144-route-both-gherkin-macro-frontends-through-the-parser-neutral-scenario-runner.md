@@ -371,8 +371,15 @@ retained for this item; the survey below sets initial budgets.
   (5 passed, 3 ignored), `macro_differential` (30 passed, 1 ignored),
   `runner_panics` (11 passed), `runner_sequence_props` (33 passed) and
   `step_return_lifetime` (3 passed, 1 ignored).
-- [ ] `EP-M5` remaining: run the base-worktree probe, clear the remaining
-  review findings and babysit CI and the stacked base PR #1166 to merge.
+- [x] (2027-01-01) Base-worktree probe (D38). A detached worktree at base
+  `d4458df0f` ran the branch's `macro_differential`, `runner_sequence_props` and
+  `cleanup_panic` suites: the differential and oracle suites passed (30 and 33
+  tests), both `#[scenario]` and harness passing scenarios with a panicking
+  retained override passed, and the `scenarios!` child-process case passed; the
+  failing-scenario case reproduced base's SIGABRT abort on a destructor panic
+  during unwind, confirming the D36 decision.
+- [ ] `EP-M5` remaining: clear the remaining review findings and babysit CI and
+  the stacked base PR #1166 to merge.
 
 ## Surprises & discoveries
 
@@ -733,6 +740,23 @@ retained for this item; the survey below sets initial budgets.
   there and by the generated-plan property tests, while the generated tests
   compare the executed action-log sequence per case. Date: 2027-01-01,
   implementing agent.
+- D38. Decision: record the base-worktree probe result (finding 3 of
+  `1144-EP-20270101-1`). The probe ran the branch's oracle, macro differential
+  and cleanup suites in a detached worktree at base `d4458df0f` from a separate
+  target directory. On base, `macro_differential` passed 30 tests (1 ignored)
+  and `runner_sequence_props` passed 33 tests, and the `cleanup_panic` passing
+  cases passed: `#[scenario]` and harness scenarios with a panicking retained
+  override (2 passed) and the `scenarios!` child-process case (2 passed). The
+  failing-scenario case differs: on base the failing `#[scenario]` test that
+  also retains a panicking override aborts the test process with SIGABRT
+  ("panic in a destructor during cleanup",
+  `library/core/src/panicking.rs:234`), while the cutover logs the destructor
+  panic during the unwind and keeps the step failure (D36). The probe
+  establishes equivalence for the passing scenarios through both frontends and
+  the differential vocabulary, and records the one deliberate compatibility
+  improvement. Logs: `/tmp/test-base-probe-1144.out` (abort) and
+  `/tmp/test-base-probe-1144-parts.out` (passing cases). Date: 2027-01-01,
+  implementing agent.
 
 ## Outcomes & retrospective
 
@@ -1058,7 +1082,9 @@ checkpoint commit; every commit is independently gated.
 - 2027-01-01: Second assessment repairs. Restacked onto #1143's head
   `d4458df0f` (D35), preserved the generated-test destructor-panic behaviour
   (D36) and added the per-case oracle harness for generated `scenarios!` and
-  outline cases (D37). The base-worktree probe and the follow-up replies remain
+  outline cases (D37). The base-worktree probe ran (D38): differential and
+  passing cleanup behaviour matched the base, and the failing-scenario
+  destructor panic reproduced base's SIGABRT. The follow-up replies remain
   outstanding.
 - 2027-01-01: Restacked onto #1143's head `a7cc0b81c` (D33), re-measured the
   tolerance escalation against the new base (D34) and re-ran the focused gates
