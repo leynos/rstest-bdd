@@ -45,12 +45,12 @@ impl DocstringState {
     }
 }
 
-/// Cursor position and line end boundary for docstring scanning.
+/// Cursor position and line content end boundary for docstring scanning.
 #[derive(Debug, Clone, Copy)]
 struct LineBounds {
     /// Byte offset where the line begins.
     cursor: usize,
-    /// Byte offset where the line ends.
+    /// Byte offset where the line content ends, excluding any CR before LF.
     end: usize,
 }
 
@@ -67,12 +67,20 @@ pub(super) fn find_docstring_span(source: FeatureSource<'_>, start_from: usize) 
 
     while current_cursor <= source.len() {
         let (line_trimmed, line_end) = extract_line_info(source, current_cursor)?;
+        let content_end = if source
+            .get(current_cursor..line_end)
+            .is_some_and(|line| line.ends_with('\r'))
+        {
+            line_end.saturating_sub(1)
+        } else {
+            line_end
+        };
 
         if let Some(span) = process_line_for_docstring(
             line_trimmed,
             LineBounds {
                 cursor: current_cursor,
-                end: line_end,
+                end: content_end,
             },
             &mut state,
         ) {

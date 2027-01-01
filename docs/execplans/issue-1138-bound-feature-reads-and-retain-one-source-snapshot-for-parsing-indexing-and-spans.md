@@ -106,8 +106,8 @@ are now rejected with a clear diagnostic.
       negative controls, trust audit, workflow triggers and README updated.
       Local pinned Verus 0.2026.11.02.8bf68ee run: 43 + 23 verified, 0 errors;
       all negative controls matched; trust audit 0 trusted items.
-- [ ] `EP-M5` Integration tests for cache replacement, aliases, UTF-16
-      positions; documentation; measurements; mutation run; full gates.
+- [x] (2027-01-01) `EP-M5` Integration tests for cache replacement, aliases,
+      UTF-16 positions; documentation; measurements; mutation run; full gates.
       Findings: `read_transition` was split into proved `zero_transition` and
       `positive_transition` helpers after the complexity gate flagged the
       combined ladder; negative controls regenerated and verified (`make
@@ -120,7 +120,28 @@ are now rejected with a clear diagnostic.
       `too_large_after_decode`), 9 unviable, 0 timeout; new tests pin the
       caps/presets and the exact-raw-limit normalized ceiling, and a recheck
       caught all 10 affected mutants (10 caught, 0 missed). Final result: 0
-      surviving mutants in the admission module. Caller-file sweep pending.
+      surviving mutants in the admission module. Follow-up coverage on
+      2027-01-01: macro tests add `warm_alias_hit_survives_removing_the_feature_file`,
+      `parse_failure_is_not_cached`, and symlink requested-path diagnostics in
+      `requested_path_tests.rs` (`parsing::feature` lib: 79 passed); server
+      tests add immediate and deferred supplied-text precedence over disk,
+      oversized disk and public borrowed rejection, CRLF and missing-LF
+      replacement UTF-16 step, Examples and DocString ranges, and
+      oversized-replacement navigation refusal (`feature_indexing_on_save`: 12
+      passed; `deferred_save`: 10 passed; `admission_tests`: 8 passed;
+      `diagnostics_table_docstring`: 8 passed). The replacement tests exposed
+      the CRLF docstring span defect recorded in `D9`; `docstring.rs` now
+      excludes the CR before LF from `LineBounds.end`. Caller-file
+      `cargo-mutants` in-diff sweep over changed caller functions (`io.rs`,
+      macros `mod.rs`, server feature `mod.rs`, `rust/entry.rs`,
+      `workspace.rs`, `docstring.rs`; 39 mutants, package lib tests):
+      macros 13 -> 10 caught, 1 missed (`cache_keys` guard
+      `canonical != requested` with `true`), 2 unviable; adding
+      `cache_keys_dedupe_a_canonical_requested_path` and re-running the
+      `cache_keys` mutants caught 5/5; server 26 -> 11 caught, 0 missed, 15
+      unviable (`Ok(Default::default())` replacements do not type-check).
+      Final caller result: 0 surviving viable mutants (21 caught, 15 unviable,
+      0 missed).
       Gate evidence on this revision: `make check-fmt`, `make markdownlint`,
       `make verus` (43 + 28), `make verus-negative`, `make verus-trust-audit`,
       clippy all-targets, rustdoc, `make lint-whitaker`, `make lint-python`,
@@ -248,6 +269,12 @@ are now rejected with a clear diagnostic.
   experiment reproduced the stale-rlib error with `tar -xzf` and showed
   `tar -xzmf` forces recompilation. The same repair is carried by sibling draft
   branches, and no fix was on `origin/main` yet.
+- The CRLF replacement-range test exposed that `find_docstring_span` ended a
+  docstring span at the closing line's `\n` offset, so a CRLF closing delimiter
+  range included the `\r` at UTF-16 column 10. `LineBounds.end` now uses the
+  line content end before any `\r`, keeping the closing delimiter range at
+  column 9 and within the authored bytes; the replacement test pins both the
+  CRLF and missing-LF cases.
 
 ## Decision log
 
@@ -294,14 +321,21 @@ are now rejected with a clear diagnostic.
   updates) rather than wait for the sibling draft fixes, because the required
   `published-gpui` check fails on this head and no fix has merged to `main`.
   Date/Author: 2027-01-01, implementer.
+- D9. Exclude a CR before LF from `LineBounds.end` in the docstring scanner so
+  CRLF closing delimiter spans end at the authored line content end (UTF-16
+  column 9 for a six-space indent followed by `"""` and CR LF) rather than the
+  synthetic line boundary. The synthetic terminal LF remains the only byte
+  beyond the authored `FeatureFileIndex` source; the replacement-range test
+  asserts the corrected range. Date/Author: 2027-01-01, implementer.
 
 ## Outcomes & retrospective
 
 All milestones through EP-M5 are implemented and verified: the shared admission
 kernel and bounded reader, server and macro migrations, the Verus proof root
 with negative controls and trust audit, deterministic measurements,
-documentation, and a focused mutation sweep with no surviving mutants in the
-admission module. EP-M6 (draft PR, CodeRabbit review, merge) remains.
+documentation, replacement-revision and precedence coverage, and focused
+mutation sweeps with no surviving mutants in the admission module or changed
+callers. EP-M6 (draft PR, CodeRabbit review, merge) remains.
 
 ## Context and orientation
 
@@ -495,6 +529,19 @@ No destructive actions beyond scratch build artefacts.
   normalized-ceiling case; re-running the affected 10 mutants (`-F` filter over
   the same file) caught all 10 (0 missed). No surviving mutant remains in the
   admission module.
+- Caller mutation evidence: in-place `cargo-mutants 27.1.0` over the in-diff
+  mutants of the changed caller functions in
+  `crates/rstest-bdd-macros/src/parsing/feature/{io,mod}.rs` and
+  `crates/rstest-bdd-server/src/indexing/{feature/mod,feature/docstring,rust/entry,workspace}.rs`,
+  tested with each package's lib tests
+  (`--all-features --test-workspace false --cargo-arg=--lib`). Macro file: 13
+  mutants -> 10 caught, 1 missed (`cache_keys` guard `canonical != requested`
+  replaced with `true`), 2 unviable. New test
+  `cache_keys_dedupe_a_canonical_requested_path` plus a `-F cache_keys` recheck
+  caught all 5 `cache_keys` mutants. Server files: 26 mutants -> 11 caught, 0
+  missed, 15 unviable (`Ok(Default::default())` function replacements do not
+  type-check). Final caller result: 21 caught, 15 unviable, 0 surviving viable
+  mutants.
 
 ## Interfaces and dependencies
 
@@ -558,3 +605,8 @@ No new dependencies.
 - 2027-01-01: Recorded the `published-gpui` stale-rlib diagnosis and the
   staging mtime repair (`tar -xzmf`, cache generation `v3`, behavioural test,
   workflow contract and developers-guide updates) with its gate evidence.
+- 2027-01-01: Completed EP-M5 follow-up coverage for warm alias hits,
+  requested-path diagnostics, immediate and deferred supplied-text precedence,
+  disk, owned and borrowed rejection, CRLF and missing-LF replacement UTF-16
+  ranges, and oversized-replacement navigation refusal; recorded the CRLF
+  docstring span fix (`D9`) and the zero-survivor caller mutation sweep.

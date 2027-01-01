@@ -110,6 +110,25 @@ fn borrowed_and_owned_entry_points_enforce_injected_limits() {
 }
 
 #[rstest]
+fn public_borrowed_entry_point_rejects_source_over_default_cap() {
+    let oversized = format!("Feature: demo\n{}", "x".repeat(1024 * 1024));
+    let error = index_feature_source(
+        camino::Utf8PathBuf::from("oversized.feature").into_std_path_buf(),
+        &oversized,
+    )
+    .expect_err("the public borrowed entry point must reject one byte over the raw cap");
+    assert!(
+        matches!(
+            error,
+            FeatureIndexError::SourceTooLarge { len, max }
+                if len == oversized.len()
+                    && max == rstest_bdd_patterns::source::MAX_FEATURE_RAW_BYTES
+        ),
+        "borrowed rejection must report the observed length and inclusive cap: {error:?}"
+    );
+}
+
+#[rstest]
 fn owned_newline_terminated_source_moves_without_a_second_copy() {
     let source = String::from("Feature: demo\n  Scenario: s\n    Given a message\n");
     let original = source.as_ptr();

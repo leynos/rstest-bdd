@@ -15,6 +15,9 @@ use rstest_bdd_server::{
 };
 use tempfile::TempDir;
 
+#[path = "feature_indexing_on_save/replacement_ranges.rs"]
+mod replacement_ranges;
+
 /// Write `content` into `dir` through a capability rooted at the temp directory.
 fn write_capability_file(dir: &TempDir, name: &str, content: &[u8]) -> std::io::Result<()> {
     let root = Utf8Path::from_path(dir.path()).ok_or_else(|| {
@@ -109,6 +112,45 @@ fn did_save_indexes_feature_files_and_caches_result(
     assert_eq!(index.steps.len(), 1);
     let step = index.steps.first().expect("expected indexed step");
     assert!(step.docstring.is_some());
+}
+
+#[rstest]
+fn did_save_prefers_provided_text_over_filesystem_contents(
+    workspace_root: TempDir,
+    #[with(workspace_root.path())] mut state_for_workspace: ServerState,
+) {
+    let path = workspace_root.path().join("precedence.feature");
+    let disk_source = concat!(
+        "Feature: disk copy\n",
+        "  Scenario: s\n",
+        "    Given disk step\n",
+    );
+    let supplied = concat!(
+        "Feature: supplied copy\n",
+        "  Scenario: s\n",
+        "    Given supplied step\n",
+    );
+    write_capability_file(
+        &workspace_root,
+        "precedence.feature",
+        disk_source.as_bytes(),
+    )
+    .expect("write disk feature");
+    save_feature(
+        &mut state_for_workspace,
+        &path,
+        None,
+        Some(supplied.to_owned()),
+    );
+
+    let index = state_for_workspace
+        .feature_index(&path)
+        .expect("feature index cached");
+    assert_eq!(
+        index.source(),
+        supplied,
+        "an inside-workspace save must retain the supplied editor text, not the disk bytes"
+    );
 }
 
 #[rstest]
@@ -301,6 +343,35 @@ fn did_save_oversized_owned_text_drops_stale_index(
     assert!(
         state_for_workspace.feature_index(&path).is_none(),
         "an oversized save must remove the stale feature index"
+    );
+}
+
+#[rstest]
+fn did_save_oversized_disk_feature_drops_stale_index(
+    workspace_root: TempDir,
+    #[with(workspace_root.path())] mut state_for_workspace: ServerState,
+) {
+    let path = workspace_root.path().join("large-disk.feature");
+    write_capability_file(
+        &workspace_root,
+        "large-disk.feature",
+        b"Feature: small\n  Scenario: s\n    Given a message\n",
+    )
+    .expect("write small disk feature");
+    save_feature(&mut state_for_workspace, &path, None, None);
+    assert!(
+        state_for_workspace.feature_index(&path).is_some(),
+        "the small disk revision must be cached before the oversized save"
+    );
+
+    let oversized = format!("Feature: large\n{}", "x".repeat(1024 * 1024 + 1));
+    write_capability_file(&workspace_root, "large-disk.feature", oversized.as_bytes())
+        .expect("write oversized disk feature");
+    save_feature(&mut state_for_workspace, &path, None, None);
+
+    assert!(
+        state_for_workspace.feature_index(&path).is_none(),
+        "an oversized disk save must remove the stale feature index"
     );
 }
 

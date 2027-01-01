@@ -2,6 +2,9 @@
 
 #[path = "missing_examples_tests.rs"]
 mod missing_examples_tests;
+#[cfg(unix)]
+#[path = "requested_path_tests.rs"]
+mod requested_path_tests;
 #[path = "source_context_tests.rs"]
 mod source_context_tests;
 #[path = "step_extraction_tests.rs"]
