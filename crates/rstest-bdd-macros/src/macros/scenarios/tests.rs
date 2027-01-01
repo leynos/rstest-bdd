@@ -227,8 +227,9 @@ fn process_scenario_skips_filtered_out_scenarios() -> Result<(), String> {
     let (_temp, feature_path) =
         write_feature("Feature: Example\n@ignored\nScenario: ignored\nGiven the system works\n")
             .map_err(|error| error.to_string())?;
-    let feature =
-        parse_and_load_feature(feature_path.as_path()).map_err(|error| error.to_string())?;
+    let feature = parse_and_load_feature(feature_path.as_path())
+        .map(|entry| entry.feature.clone())
+        .map_err(|error| error.to_string())?;
     let filter = TagExpression::parse("@selected").map_err(|error| error.to_string())?;
     let resolutions = SharedPolicyDiagnostics::for_scenario(crate::codegen::ScenarioRequest {
         harness: None,
@@ -257,8 +258,9 @@ fn process_scenario_returns_validation_errors_without_generating_a_test() -> Res
     let (_temp, feature_path) =
         write_feature("Feature: Example\nScenario: ambiguous\nGiven the system works\n")
             .map_err(|error| error.to_string())?;
-    let feature =
-        parse_and_load_feature(feature_path.as_path()).map_err(|error| error.to_string())?;
+    let feature = parse_and_load_feature(feature_path.as_path())
+        .map(|entry| entry.feature.clone())
+        .map_err(|error| error.to_string())?;
     let pattern = LitStr::new("the system works", Span::call_site());
     register_step_in_library(StepKeyword::Given, &pattern, "accounts");
     register_step_in_library(StepKeyword::Given, &pattern, "accounts");
@@ -296,8 +298,9 @@ fn process_scenario_generates_a_test_when_validation_succeeds() -> Result<(), St
     let (_temp, feature_path) =
         write_feature("Feature: Example\nScenario: works\nGiven the system works\n")
             .map_err(|error| error.to_string())?;
-    let feature =
-        parse_and_load_feature(feature_path.as_path()).map_err(|error| error.to_string())?;
+    let feature = parse_and_load_feature(feature_path.as_path())
+        .map(|entry| entry.feature.clone())
+        .map_err(|error| error.to_string())?;
     #[cfg(feature = "compile-time-validation")]
     register_step(
         StepKeyword::Given,

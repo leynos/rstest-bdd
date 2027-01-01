@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- DocString source location is now a shared, step-bounded utility in
+  `rstest_bdd_patterns::docstring`: both the procedural macros and the language
+  server locate the fence, body and legacy annotation inside one AST-derived
+  range per owning step, so a missing closing fence is reported rather than
+  recovered from a later step. The macro feature loader parses an ordinary
+  feature once and rewrites/reparses only when an annotation is removed, and
+  cache hits reuse the same source snapshot and AST. The arithmetic kernel is
+  verified with Verus. See issue 1139.
+
 - Generated scenario tests now append a localized source block to deferred
   non-skip step-failure panics. After the existing `ExecutionError` prefix, the
   panic names the failing step's `at <feature path>:<line>`, the owning `rule:`

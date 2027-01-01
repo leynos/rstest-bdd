@@ -2,8 +2,27 @@
 
 use gherkin::Span;
 
-use super::{FeatureSource, docstring::LineContent};
+use super::FeatureSource;
 use crate::indexing::IndexedExamplesTable;
+
+/// Lightweight wrapper for trimmed line content during table scanning.
+#[derive(Clone, Copy, Debug)]
+struct LineContent<'a>(&'a str);
+
+impl<'a> LineContent<'a> {
+    /// Wrap a borrowed line for table scanning.
+    fn new(line: &'a str) -> Self { Self(line) }
+
+    /// Return the unmodified line content.
+    fn as_str(&self) -> &'a str { self.0 }
+
+    /// Return the line content with leading whitespace removed.
+    fn trim_start(&self) -> &'a str { self.0.trim_start() }
+}
+
+impl AsRef<str> for LineContent<'_> {
+    fn as_ref(&self) -> &str { self.0 }
+}
 
 /// Extract byte spans for each header cell in a Gherkin Examples table.
 ///

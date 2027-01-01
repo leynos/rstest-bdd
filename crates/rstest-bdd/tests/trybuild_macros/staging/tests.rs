@@ -6,7 +6,10 @@ use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::{ambient_authority, fs::Dir};
 use rstest::rstest;
 
-use super::snapshots::{TARGET_ROOT_SNAPSHOTS, apply_snapshot_target_root, snapshot_target_root};
+use super::{
+    filesystem::collect_feature_files,
+    snapshots::{TARGET_ROOT_SNAPSHOTS, apply_snapshot_target_root, snapshot_target_root},
+};
 
 #[rstest]
 #[case::workspace_target("/workspace/target", "/workspace", "$WORKSPACE/target")]
@@ -133,5 +136,30 @@ fn collect_stderr_files(
             snapshots.push(relative);
         }
     }
+    Ok(())
+}
+
+/// Staging walks nested directories, reads only `.feature` files, and folds
+/// CRLF bytes to LF so a Windows checkout stages the same feature bytes as the
+/// committed LF fixture.
+#[test]
+fn collect_feature_files_folds_crlf_and_skips_other_files() -> io::Result<()> {
+    let temp_dir = tempfile::tempdir()?;
+    let dir = Dir::open_ambient_dir(temp_dir.path(), ambient_authority())?;
+    let nested = Utf8Path::new("nested");
+    dir.create_dir(nested.as_std_path())?;
+    dir.write("nested/feature.feature", b"Feature: CRLF\r\n")?;
+    dir.write("notes.txt", b"not a feature\r\n")?;
+
+    let mut features = Vec::new();
+    collect_feature_files(&dir, Utf8Path::new("."), &mut features)?;
+    features.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let expected_relative = nested.join("feature.feature").into_string();
+    assert_eq!(
+        features,
+        vec![(expected_relative, String::from("Feature: CRLF\n"))],
+        "only nested `.feature` files should be collected with LF endings"
+    );
     Ok(())
 }

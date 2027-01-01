@@ -11,6 +11,8 @@ the attribute blocks directly attached to an item.
 import dataclasses as dc
 import re
 
+from kernel_bridge_source import comment_free_code, strip_comments
+
 GATED = "cfg(verus_keep_ghost)"
 SHIPPED = "cfg(not(verus_keep_ghost))"
 
@@ -35,66 +37,6 @@ class DeclarationSet:
 
     gated: tuple[Declaration, ...]
     shipped: tuple[Declaration, ...]
-
-
-def _skip_line_comment(text: str, index: int) -> int:
-    """Return the offset of the newline ending the line comment at `index`."""
-    newline = text.find("\n", index)
-    return len(text) if newline < 0 else newline
-
-
-def _comment_step(text: str, index: int, depth: int) -> tuple[int, int, bool]:
-    """
-    Classify one step of a comment-aware scan.
-
-    Returns
-    -------
-    tuple[int, int, bool]
-        Characters consumed, the new block depth, and whether the character is
-        source text to keep.
-    """
-    pair = text[index : index + 2]
-    if depth == 0 and pair == "//":
-        return _skip_line_comment(text, index) - index, 0, False
-    if pair == "/*":
-        return 2, depth + 1, False
-    if pair == "*/" and depth > 0:
-        return 2, depth - 1, False
-    if depth == 0:
-        return 1, depth, True
-    return 1, depth, False
-
-
-def strip_comments(text: str) -> str:
-    """Remove line and nested block comments from Rust source."""
-    result: list[str] = []
-    depth = 0
-    index = 0
-    while index < len(text):
-        consumed, depth, keep = _comment_step(text, index, depth)
-        if keep:
-            result.append(text[index])
-        index += consumed
-    return "".join(result)
-
-
-def gated_block(text: str) -> str:
-    """Return the body of the kernel's `verus! { .. }` block."""
-    start = text.find("verus! {")
-    if start < 0:
-        msg = "kernel file has no verus! block"
-        raise BridgeError(msg)
-    depth = 0
-    for index in range(start, len(text)):
-        match text[index]:
-            case "{":
-                depth += 1
-            case "}":
-                depth -= 1
-                if depth == 0:
-                    return text[start + len("verus! {") : index]
-    msg = "kernel file's verus! block is not closed"
-    raise BridgeError(msg)
 
 
 def brace_depths(text: str) -> list[int]:
@@ -142,82 +84,102 @@ def _closing_brace(text: str, open_index: int, depths: list[int]) -> int:
     raise BridgeError(msg)
 
 
-def _matching_open_bracket(text: str, close_index: int) -> int:
-    """Return the index of the `[` matching the `]` at `close_index`, or -1."""
-    depth = 0
-    for index in range(close_index, -1, -1):
-        match text[index]:
-            case "]":
-                depth += 1
-            case "[":
-                depth -= 1
-                if depth == 0:
-                    return index
-    return -1
-
-
-def attached_attributes(prefix: str) -> list[str]:
+def _gated_body_span(text: str) -> tuple[int, int]:
     """
-    Return every attribute block directly attached to the following item.
+    Return the `(start, end)` of the kernel's `verus! { .. }` body.
 
-    Scanning backwards from `prefix` collects consecutive attribute blocks
-    separated only by whitespace, so an attribute on an earlier item is never
-    mistaken for one on the item.
+    The brace match runs over the literal-blanked view, so a `}` inside a
+    string literal cannot be mistaken for the macro's closing brace.
 
     Returns
     -------
-    list[str]
-        Attached attribute blocks in source order.
+    tuple[int, int]
+        Half-open offsets of the body between the `verus! {` opener and the
+        matching closing brace.
+
+    Raises
+    ------
+    BridgeError
+        Raised when the kernel has no closed `verus!` block.
     """
-    attributes: list[str] = []
-    end = len(prefix.rstrip())
-    while end > 0 and prefix[end - 1] == "]":
-        open_bracket = _matching_open_bracket(prefix, end - 1)
-        if open_bracket <= 0 or prefix[open_bracket - 1] != "#":
-            break
-        attributes.append(prefix[open_bracket - 1 : end])
-        end = len(prefix[: open_bracket - 1].rstrip())
-    attributes.reverse()
-    return attributes
+    structural = comment_free_code(text)
+    start = structural.find("verus! {")
+    if start < 0:
+        msg = "kernel file has no verus! block"
+        raise BridgeError(msg)
+    depth = 0
+    for index in range(start, len(structural)):
+        match structural[index]:
+            case "{":
+                depth += 1
+            case "}":
+                depth -= 1
+                if depth == 0:
+                    return start + len("verus! {"), index
+    msg = "kernel file's verus! block is not closed"
+    raise BridgeError(msg)
+
+
+def _declaration_pattern(*, gated: bool) -> re.Pattern[str]:
+    """Return the declaration pattern for the gated or shipped branch."""
+    if gated:
+        return re.compile(
+            r"(?P<derives>(?P<derive_list>(?:#\[derive\([^)]*\)\]\s*)*))"
+            r"pub\s+(?P<kind>enum|struct)\s+(?P<name>\w+)\s*\{",
+            flags=re.DOTALL,
+        )
+    return re.compile(
+        r"(?P<cfg>#\[cfg\(not\(verus_keep_ghost\)\)\]\s*)"
+        r"(?P<derives>(?P<derive_list>(?:#\[derive\([^)]*\)\]\s*)*))"
+        r"pub\s+(?P<kind>enum|struct)\s+(?P<name>\w+)\s*\{",
+        flags=re.DOTALL,
+    )
+
+
+def _derive_list(active: str, match: re.Match[str]) -> tuple[str, ...]:
+    """Return the sorted derive names from one declaration's prefix."""
+    return tuple(
+        sorted(
+            part.strip()
+            for group in re.findall(
+                r"#\[derive\(([^)]*)\)\]",
+                active[match.start("derive_list") : match.end("derive_list")],
+            )
+            for part in group.split(",")
+        )
+    )
 
 
 def _items(text: str, *, gated: bool) -> list[Declaration]:
     """Parse top-level enum and struct declarations from one branch."""
-    if gated:
-        target = gated_block(text)
-        pattern = re.compile(
-            r"(?P<derives>(?:#\[derive\([^)]*\)\]\s*)*)"
-            r"pub\s+(?P<kind>enum|struct)\s+(?P<name>\w+)\s*\{",
-            flags=re.DOTALL,
-        )
-    else:
-        target = text
-        pattern = re.compile(
-            r"#\[cfg\(not\(verus_keep_ghost\)\)\]\s*"
-            r"(?P<derives>(?:#\[derive\([^)]*\)\]\s*)*)"
-            r"pub\s+(?P<kind>enum|struct)\s+(?P<name>\w+)\s*\{",
-            flags=re.DOTALL,
-        )
-    depths = brace_depths(target)
+    active = strip_comments(text)
+    structural = comment_free_code(text)
+    start, end, depth_baseline = _gated_region(text, structural, gated=gated)
+    pattern = _declaration_pattern(gated=gated)
+    depths = brace_depths(structural)
     declarations = []
-    for match in pattern.finditer(target):
-        if depths[match.start()] != 0:
+    for match in pattern.finditer(structural, start, end):
+        if depths[match.start()] != depth_baseline:
             continue
-        close_index = _closing_brace(target, match.end() - 1, depths)
-        derives = tuple(
-            sorted(
-                part.strip()
-                for group in re.findall(
-                    r"#\[derive\(([^)]*)\)\]", match.group("derives")
-                )
-                for part in group.split(",")
+        close_index = _closing_brace(structural, match.end() - 1, depths)
+        body = " ".join(active[match.end() : close_index].split())
+        declarations.append(
+            Declaration(
+                match.group("kind"),
+                match.group("name"),
+                _derive_list(active, match),
+                body,
             )
         )
-        body = " ".join(target[match.end() : close_index].split())
-        declarations.append(
-            Declaration(match.group("kind"), match.group("name"), derives, body)
-        )
     return declarations
+
+
+def _gated_region(text: str, structural: str, *, gated: bool) -> tuple[int, int, int]:
+    """Return the search region and top-level brace depth for one branch."""
+    if not gated:
+        return 0, len(text), 0
+    start, end = _gated_body_span(text)
+    return start, end, brace_depths(structural)[start]
 
 
 def parse_declarations(text: str) -> DeclarationSet:
@@ -234,10 +196,9 @@ def parse_declarations(text: str) -> DeclarationSet:
     DeclarationSet
         The top-level gated declarations and top-level shipped declarations.
     """
-    active = strip_comments(text)
     return DeclarationSet(
-        gated=tuple(_items(active, gated=True)),
-        shipped=tuple(_items(active, gated=False)),
+        gated=tuple(_items(text, gated=True)),
+        shipped=tuple(_items(text, gated=False)),
     )
 
 

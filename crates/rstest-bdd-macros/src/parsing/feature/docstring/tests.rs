@@ -1,5 +1,6 @@
 //! Unit tests for source-level docstring normalization.
 
+use gherkin::{Feature, GherkinEnv};
 use proptest::prelude::*;
 use rstest::rstest;
 
@@ -8,12 +9,18 @@ mod support;
 
 use support::{
     BACKGROUND_SOURCE,
+    BACKTICK_COMMENT_CLOSER_SOURCE,
     BODY,
+    CLOSER_AFTER_BODY_SOURCE,
+    CLOSER_AT_SOURCE_END_SOURCE,
+    CLOSER_BEFORE_NEXT_STEP_SOURCE,
+    CLOSER_BEFORE_TABLE_SOURCE,
     COMMENT_SOURCE,
     CRLF_SOURCE,
     DESCRIPTION_SOURCE,
     DocstringCase,
     FirstLine,
+    INVALID_CLOSER_SOURCE,
     INVALID_TOKEN_CHARS,
     Parameters,
     RULE_SOURCE,
@@ -25,11 +32,12 @@ use support::{
     Token,
     all_step_docstrings,
     assert_annotation_removed,
+    first_docstring,
     parse_docstring,
     rewrite_and_compare,
 };
 
-use super::strip_media_type_from_source;
+use super::{DocStringScanError, StripError, strip_media_type_from_source};
 
 #[rstest]
 #[case::json(DocstringCase { delimiter_line: "\"\"\"json", body: Some(BODY) })]
@@ -245,6 +253,79 @@ proptest! {
     }
 }
 
+/// The pinned parser's closing-fence rules agree with the shared locator:
+/// a closer after body text, with a trailing comment, or at the source end
+/// rewrites the annotation away and the rewritten source parses to the bare
+/// body. The expected body is the one the pinned `gherkin` parser gives the
+/// already-bare twin.
+#[rstest]
+#[case::closer_after_body(CLOSER_AFTER_BODY_SOURCE)]
+#[case::backtick_comment_closer(BACKTICK_COMMENT_CLOSER_SOURCE)]
+#[case::closer_at_source_end(CLOSER_AT_SOURCE_END_SOURCE)]
+#[case::closer_before_next_step(CLOSER_BEFORE_NEXT_STEP_SOURCE)]
+#[case::closer_before_table(CLOSER_BEFORE_TABLE_SOURCE)]
+fn parser_accepted_closing_shapes_rewrite_to_the_bare_parse(
+    #[case] annotated: &'static str,
+) -> Result<(), String> {
+    let bare = annotated
+        .replace("\"\"\"json", "\"\"\"")
+        .replace("```json", "```");
+    let bare_doc = first_docstring(
+        &Feature::parse(&bare, GherkinEnv::default())
+            .map_err(|error| format!("the bare twin must parse: {error}"))?,
+    )?;
+    let rewritten = strip_media_type_from_source(annotated)
+        .map_err(|error| format!("the annotated source must rewrite: {error}"))?;
+    assert_eq!(rewritten, bare, "only the annotation bytes are removed");
+    let rewritten_doc = first_docstring(
+        &Feature::parse(&rewritten, GherkinEnv::default())
+            .map_err(|error| format!("the rewritten source must parse: {error}"))?,
+    )?;
+    assert_eq!(
+        rewritten_doc, bare_doc,
+        "the rewritten source must parse to the bare twin's body"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_closing_fence_with_trailing_text_reports_the_parser_error() {
+    let error = strip_media_type_from_source(INVALID_CLOSER_SOURCE)
+        .expect_err("the pinned parser rejects a closing fence with trailing text");
+    assert!(
+        matches!(error, StripError::Parse(_)),
+        "the parser's rejection surfaces as a parse error, got {error:?}"
+    );
+    // The shared locator reports the same first fence as invalid rather than
+    // skipping it for the later line.
+    let feature = Feature::parse(INVALID_CLOSER_SOURCE, GherkinEnv::default());
+    assert!(feature.is_err(), "the parser rejects the fixture");
+    let offset = INVALID_CLOSER_SOURCE
+        .find("body\"\"\"")
+        .expect("the body fence is present")
+        + "body".len();
+    let start = INVALID_CLOSER_SOURCE
+        .find("Given a step")
+        .and_then(|step| {
+            INVALID_CLOSER_SOURCE
+                .get(step..)?
+                .find('\n')
+                .map(|i| step + i + 1)
+        })
+        .expect("the step line ending");
+    let located = rstest_bdd_patterns::docstring::locate(
+        INVALID_CLOSER_SOURCE,
+        start..INVALID_CLOSER_SOURCE.len(),
+    );
+    assert!(
+        matches!(
+            located,
+            Err(DocStringScanError::InvalidClosingFence { offset: actual, .. }) if actual == offset
+        ),
+        "the first fence candidate is invalid, not skipped: {located:?}"
+    );
+}
+
 #[rstest]
 #[case::comment(SourceCase { annotated: COMMENT_SOURCE, kept: None })]
 #[case::description(SourceCase {
@@ -269,12 +350,5 @@ fn source_edges_rewrite_to_the_bare_form(#[case] case: SourceCase<'static>) -> R
     Ok(())
 }
 
-#[test]
-fn unparsable_source_reports_the_parser_error() {
-    let error = strip_media_type_from_source("not a feature")
-        .expect_err("an unparsable source must return the parser error");
-    assert!(
-        !error.to_string().is_empty(),
-        "the parser error must carry a diagnostic: {error:?}"
-    );
-}
+#[path = "tests/loader.rs"]
+mod loader;
