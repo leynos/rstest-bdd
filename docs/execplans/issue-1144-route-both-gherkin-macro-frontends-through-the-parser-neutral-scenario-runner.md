@@ -277,6 +277,22 @@ retained for this item; the survey below sets initial budgets.
   patches identical (`=`), and the tree difference from the previous head is
   exactly the base's one new commit, so no gate input owned by this branch
   changed.
+- [x] (2027-01-01) Split the Verus bridge checker under the Python module
+  budget (D24): `scripts/verus_kernel_bridge_contracts.py` owns the proof-root
+  paths and the `verus_spec` contract checks (196 lines),
+  `scripts/verus_kernel_bridge_declarations.py` keeps the declaration parser
+  (281 lines), and `scripts/check_verus_kernel_bridge.py` (291 lines) is the
+  entry point. The bridge tests moved their shared tree and contract writers to
+  `scripts/tests/verus_bridge_fold_fixtures.py` (305 lines) and split by
+  concern into `test_check_verus_kernel_bridge.py` (291 lines) and
+  `test_check_verus_kernel_bridge_fold.py`. The fold test now proves all four
+  contracts refuse a literal-`true` postcondition and pins the current
+  acceptance of a `true ||` tautology that still names the contract (a gap in
+  the base checker, documented in the test rather than silently changed).
+  Evidence: `make lint-python` 10.00/10, `ty check` clean, ruff format/check
+  clean, 44 bridge/Makefile contract tests passed,
+  `check_verus_kernel_bridge.py --repo-root .` exits 0, `make -B spelling`,
+  markdownlint and `mdtablefix --check` clean.
 - [ ] `EP-M5` remaining: open the draft PR, run `coderabbit review --agent`,
   clear findings, babysit CI to merge.
 
@@ -480,6 +496,22 @@ retained for this item; the survey below sets initial budgets.
   the 19 patches identical, and the only tree difference is the base commit
   itself, so the branch's verified gate evidence still holds. Date: 2027-01-01,
   implementing agent.
+- D24. Decision: split `scripts/check_verus_kernel_bridge.py` (469 lines after
+  the fold check was added) and its 524-line test module under the 400-line
+  Pylint module budget, following the scripting standards' guidance to split
+  stable helpers into neighbouring modules rather than suppress the lint. The
+  contract checks and proof-root paths moved to
+  `scripts/verus_kernel_bridge_contracts.py`; the declaration parser stayed in
+  `scripts/verus_kernel_bridge_declarations.py`; the checker remains the
+  Cyclopts entry point and re-exports the names tests import. The test module
+  split into bridge-import tests and fold-contract tests sharing
+  `scripts/tests/verus_bridge_fold_fixtures.py`. While writing the fold
+  negatives, the new
+  `test_fold_tautology_with_the_contract_is_currently_accepted` documented that
+  the fold contract check matches the contract call's presence rather than
+  rejecting a disjunction that weakens the postcondition; that is the base
+  checker's behaviour, left unchanged and recorded as an outstanding
+  observation. Date: 2027-01-01, implementing agent.
 
 ## Outcomes & retrospective
 
@@ -771,3 +803,5 @@ checkpoint commit; every commit is independently gated.
   refactoring (D22); the PR body cites ADR-0044 and the second rebase.
 - 2027-01-01: Replayed onto #1143's head `93f041bbb` (D23); all patches
   identical.
+- 2027-01-01: Split the bridge checker and its tests under the Python module
+  budget (D24).

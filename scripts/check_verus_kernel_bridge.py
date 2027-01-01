@@ -37,6 +37,14 @@ import typing as typ
 from pathlib import Path
 
 from cyclopts import App, Parameter
+from verus_kernel_bridge_contracts import (
+    FOLD_KERNEL_PATH,
+    FOLD_PROOF_ROOT,
+    KERNEL_PATH,
+    PROOF_ROOT,
+    require_fold_contracts,
+    require_kernel_contract,
+)
 from verus_kernel_bridge_declarations import (
     BridgeError,
     DeclarationSet,
@@ -46,20 +54,6 @@ from verus_kernel_bridge_declarations import (
     parse_declarations,
     strip_comments,
 )
-
-PROOF_ROOT = Path("verus/harness_borrow/main.rs")
-KERNEL_PATH = Path(
-    "crates/rstest-bdd-macros/src/codegen/wrapper/args/harness_borrow/kernel.rs"
-)
-
-FOLD_PROOF_ROOT = Path("verus/scenario_fold/main.rs")
-FOLD_KERNEL_PATH = Path("crates/rstest-bdd/src/runner/engine/fold_kernel.rs")
-FOLD_CONTRACTS: dict[str, str] = {
-    "terminal_of": "terminal_contract",
-    "first_terminal_index": "first_terminal_contract",
-    "resolve_skip_policy": "policy_contract",
-    "fold_harness_result": "fold_contract",
-}
 
 
 def _kernel_declaration_path(
@@ -238,161 +232,6 @@ def _require_imported_kernel(
     return imported
 
 
-# A `cfg_attr(verus_keep_ghost, verus_spec(..))` attribute. The greedy body
-# accepts nested parentheses such as `kernel_contract(..)`.
-_CONTRACT_ATTRIBUTE = re.compile(
-    r"#\[\s*cfg_attr\s*\(\s*verus_keep_ghost\s*,\s*"
-    r"verus_spec\s*\((?P<body>.*)\)\s*\)\s*\]",
-    flags=re.DOTALL,
-)
-
-# The exact verified postcondition. Matching the complete body rejects
-# tautologies and additional clauses that would weaken the kernel contract.
-_EXPECTED_CONTRACT_BODY = re.compile(
-    r"\s*result\s*=>\s*ensures\s+crate::spec::kernel_contract\s*\(\s*"
-    r"requests@\s*,\s*result\s*\)\s*,?\s*"
-)
-
-
-def _is_contract_attribute(attribute: str) -> bool:
-    """Return whether `attribute` applies the exact verified postcondition."""
-    match = _CONTRACT_ATTRIBUTE.fullmatch(attribute)
-    return (
-        match is not None
-        and _EXPECTED_CONTRACT_BODY.fullmatch(match.group("body")) is not None
-    )
-
-
-def _is_conditional_attribute(attribute: str) -> bool:
-    """Return whether `attribute` gates the item on configuration."""
-    return re.match(
-        r"#\[\s*cfg(?:_attr)?\s*\(", attribute
-    ) is not None and not _is_contract_attribute(attribute)
-
-
-def _first_harness_conflict_attributes(active: str) -> list[str]:
-    """
-    Return the attributes attached to the one `first_harness_conflict` definition.
-
-    Parameters
-    ----------
-    active : str
-        Comment-free kernel text.
-
-    Returns
-    -------
-    list[str]
-        Attribute blocks attached directly to the definition.
-
-    Raises
-    ------
-    BridgeError
-        Raised when the function is absent or defined more than once.
-    """
-    matches = list(re.finditer(r"\bpub\s+fn\s+first_harness_conflict\b", active))
-    if not matches:
-        msg = f"{KERNEL_PATH} does not declare first_harness_conflict"
-        raise BridgeError(msg)
-    if len(matches) > 1:
-        msg = f"{KERNEL_PATH} defines first_harness_conflict more than once"
-        raise BridgeError(msg)
-    return attached_attributes(active[: matches[0].start()])
-
-
-def _require_contract_attributes(attributes: list[str]) -> None:
-    """
-    Check that `first_harness_conflict` carries its contract unconditionally.
-
-    Parameters
-    ----------
-    attributes : list[str]
-        Attribute blocks attached directly to the definition.
-
-    Raises
-    ------
-    BridgeError
-        Raised when the verified contract is absent or the definition is
-        conditionally compiled.
-    """
-    has_contract = any(_is_contract_attribute(attribute) for attribute in attributes)
-    if not has_contract:
-        msg = (
-            f"{KERNEL_PATH} does not attach the verified kernel contract "
-            "(verus_spec) to first_harness_conflict"
-        )
-        raise BridgeError(msg)
-    is_conditional = any(
-        _is_conditional_attribute(attribute) for attribute in attributes
-    )
-    if is_conditional:
-        msg = (
-            f"{KERNEL_PATH} conditionally compiles first_harness_conflict; "
-            "the proof contract must attach to the unconditional definition"
-        )
-        raise BridgeError(msg)
-
-
-def _require_kernel_contract(text: str) -> None:
-    """
-    Check that the imported file declares the kernel and its contract.
-
-    The contract must be a `cfg_attr(verus_keep_ghost, verus_spec(..))`
-    attribute attached directly to `first_harness_conflict`. An occurrence in a
-    comment, on an intervening item, or behind a predicate such as `any()`
-    that never enables it is not evidence that Verus checks the
-    postcondition. A conditionally compiled definition is refused because the
-    proof build cannot tell which definition it verifies.
-
-    Parameters
-    ----------
-    text : str
-        The imported kernel file's text.
-    """
-    active = strip_comments(text)
-    attributes = _first_harness_conflict_attributes(active)
-    _require_contract_attributes(attributes)
-
-
-def _require_fold_contracts(text: str) -> None:
-    """
-    Check each fold kernel function carries its verified contract.
-
-    Every function named in ``FOLD_CONTRACTS`` must be defined once and carry
-    a ``cfg_attr(verus_keep_ghost, verus_spec(..ensures crate::spec::<name>..))``
-    attribute attached directly to it.
-
-    Raises
-    ------
-    BridgeError
-        Raised when a fold kernel function is missing, duplicated, or lacks its
-        ``verus_spec`` contract.
-    """
-    active = strip_comments(text)
-    for function, contract in FOLD_CONTRACTS.items():
-        pattern = re.compile(
-            r"\bpub(?:\s*\([^)]*\))?\s+(?:const\s+)?fn\s+" + re.escape(function) + r"\b"
-        )
-        matches = list(pattern.finditer(active))
-        if len(matches) != 1:
-            msg = (
-                f"{FOLD_KERNEL_PATH} must define {function} exactly once for the "
-                f"proof root {FOLD_PROOF_ROOT}"
-            )
-            raise BridgeError(msg)
-        attributes = attached_attributes(active[: matches[0].start()])
-        body_pattern = re.compile(
-            r"#\[\s*cfg_attr\s*\(\s*verus_keep_ghost\s*,\s*verus_spec\s*\(.*?"
-            r"crate::spec::" + re.escape(contract) + r"\b.*\)\s*\)\s*\]",
-            flags=re.DOTALL,
-        )
-        if not any(body_pattern.fullmatch(attribute) for attribute in attributes):
-            msg = (
-                f"{FOLD_KERNEL_PATH} does not attach the verified {contract} "
-                f"(verus_spec) to {function}"
-            )
-            raise BridgeError(msg)
-
-
 def check_bridge(root: Path) -> None:
     """
     Run every bridge and declaration check.
@@ -407,12 +246,12 @@ def check_bridge(root: Path) -> None:
     """
     imported = _require_imported_kernel(root)
     text = imported.read_text(encoding="utf-8")
-    _require_kernel_contract(text)
+    require_kernel_contract(text)
     declarations: DeclarationSet = parse_declarations(text)
     for name in ("HarnessAccess", "BorrowConflict"):
         check_declaration_pair(declarations, name)
     fold_kernel = _require_imported_kernel(root, FOLD_PROOF_ROOT, FOLD_KERNEL_PATH)
-    _require_fold_contracts(fold_kernel.read_text(encoding="utf-8"))
+    require_fold_contracts(fold_kernel.read_text(encoding="utf-8"))
 
 
 #: The command-line application, following the scripting standards' Cyclopts

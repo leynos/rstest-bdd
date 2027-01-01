@@ -182,6 +182,9 @@ controls.
   the scenario-fold proof root imports `fold_kernel.rs` and that each of the
   four verified kernel functions carries its `verus_spec` contract attribute.
   It does not run Verus; use `make verus` to validate the proofs.
+  `scripts/verus_kernel_bridge_declarations.py` owns the declaration parser and
+  `scripts/verus_kernel_bridge_contracts.py` owns the proof-root paths and the
+  `verus_spec` contract checks, so both stay under the Python module budget.
 
 ## Vendored support code
 
