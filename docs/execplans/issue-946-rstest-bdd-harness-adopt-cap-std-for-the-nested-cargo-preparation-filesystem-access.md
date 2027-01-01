@@ -994,6 +994,12 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
   there. Locally `cargo test -p rstest-bdd-harness --lib --all-features` passed
   454 tests.
 
+- [x] 2027-01-01: round 48 (assessment of head `b5017c50f`, replies
+  `8269062212` and `8269099334`). Both assessments confirmed the round-47
+  regression repair and found no further in-scope production defect; the only
+  raised item was the plan progress record above. This commit adds it. Locally
+  `cargo test -p rstest-bdd-harness --lib --all-features` passed 454 tests.
+
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries
