@@ -219,9 +219,8 @@
   the workspace test shims aligned to GPUI 0.3.0 while the published fixtures
   verify the real crate and its component dependency graph.
 - [ADR 0045: one runner-to-report conversion and a failure status][adr-0045]
-  records the validated one-way projection, the non-exhaustive `Failed`
-  status, the compatibility boundary, and the plan-authoritative skip
-  permission.
+  records the validated one-way projection, the non-exhaustive `Failed` status,
+  the compatibility boundary, and the plan-authoritative skip permission.
 
 ## Execution plans
 
