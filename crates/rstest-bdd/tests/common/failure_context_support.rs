@@ -118,6 +118,27 @@ fn scope_locale(language: unic_langid::LanguageIdentifier) -> ScopedLocalization
 /// Remove Fluent direction markers before comparing rendered text.
 fn normalized(message: &str) -> String { strip_directional_isolates(message) }
 
+/// Verify an English failure message against its expected full panic text.
+fn verify_english_failure<T>(
+    request: StdScenarioRunRequest<'_, T>,
+    failure_kind: &str,
+) -> Result<T, HarnessError> {
+    reset_trailing_step_state();
+    let _locale = scope_locale(langid!("en-US"));
+    let scenario = request.metadata().scenario_name().to_owned();
+    let Err(payload) = catch_unwind(AssertUnwindSafe(|| request.run_without_context())) else {
+        panic!("scenario `{scenario}` should fail with a {failure_kind}");
+    };
+    assert_trailing_step_did_not_run(&scenario);
+    let message = normalized(&panic_message(payload.as_ref()));
+    let expected = expected_english_message(&scenario);
+    assert_eq!(
+        message, expected,
+        "the panic must preserve the original error prefix and append the English context block",
+    );
+    panic!("{VERIFIED}");
+}
+
 /// Harness that verifies an English failure message, then signals success.
 #[derive(Default)]
 pub(crate) struct FailureContextHarness;
@@ -131,20 +152,7 @@ impl HarnessAdapter for FailureContextHarness {
     type Context = ();
 
     fn run<T>(&self, request: StdScenarioRunRequest<'_, T>) -> Result<T, HarnessError> {
-        reset_trailing_step_state();
-        let _locale = scope_locale(langid!("en-US"));
-        let scenario = request.metadata().scenario_name().to_owned();
-        let Err(payload) = catch_unwind(AssertUnwindSafe(|| request.run_without_context())) else {
-            panic!("scenario `{scenario}` should fail with a step panic");
-        };
-        assert_trailing_step_did_not_run(&scenario);
-        let message = normalized(&panic_message(payload.as_ref()));
-        let expected = expected_english_message(&scenario);
-        assert_eq!(
-            message, expected,
-            "the panic must preserve the original error prefix and append the English context block",
-        );
-        panic!("{VERIFIED}");
+        verify_english_failure(request, "step panic")
     }
 }
 
@@ -152,20 +160,7 @@ impl HarnessAdapter for DecodeContextHarness {
     type Context = ();
 
     fn run<T>(&self, request: StdScenarioRunRequest<'_, T>) -> Result<T, HarnessError> {
-        reset_trailing_step_state();
-        let _locale = scope_locale(langid!("en-US"));
-        let scenario = request.metadata().scenario_name().to_owned();
-        let Err(payload) = catch_unwind(AssertUnwindSafe(|| request.run_without_context())) else {
-            panic!("scenario `{scenario}` should fail with a decoder error");
-        };
-        assert_trailing_step_did_not_run(&scenario);
-        let message = normalized(&panic_message(payload.as_ref()));
-        let expected = expected_english_message(&scenario);
-        assert_eq!(
-            message, expected,
-            "a decoder failure must report the step line and the doc string opening line",
-        );
-        panic!("{VERIFIED}");
+        verify_english_failure(request, "decoder error")
     }
 }
 

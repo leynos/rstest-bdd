@@ -71,6 +71,15 @@ fn indexes_step_definitions_and_infers_patterns() {
     assert_eq!(qualified.pattern, "qualified");
 }
 
+/// Find one indexed step definition by its function name.
+fn step_named<'a>(index: &'a RustStepFileIndex, function: &str) -> &'a IndexedStepDefinition {
+    index
+        .step_definitions
+        .iter()
+        .find(|step| step.function.name == function)
+        .unwrap_or_else(|| panic!("expected step `{function}`"))
+}
+
 #[test]
 fn indexes_parameter_expectations_for_tables_and_docstrings() {
     let source = concat!(
@@ -103,11 +112,7 @@ fn indexes_parameter_expectations_for_tables_and_docstrings() {
 
     let index = index_rust_source(PathBuf::from("steps.rs"), source).expect("index rust source");
 
-    let uses_param_attrs = index
-        .step_definitions
-        .iter()
-        .find(|step| step.function.name == "uses_param_attrs")
-        .expect("expected step");
+    let uses_param_attrs = step_named(&index, "uses_param_attrs");
     assert!(uses_param_attrs.expects_table);
     assert!(uses_param_attrs.expects_docstring);
     assert_eq!(uses_param_attrs.parameters.len(), 2);
@@ -124,11 +129,7 @@ fn indexes_parameter_expectations_for_tables_and_docstrings() {
             .any(|param| param.is_docstring)
     );
 
-    let uses_param_names = index
-        .step_definitions
-        .iter()
-        .find(|step| step.function.name == "uses_param_names")
-        .expect("expected step");
+    let uses_param_names = step_named(&index, "uses_param_names");
     assert!(uses_param_names.expects_table);
     assert!(!uses_param_names.expects_docstring);
 
@@ -139,25 +140,15 @@ fn indexes_parameter_expectations_for_tables_and_docstrings() {
         "explicit_marker",
         "explicit_decoder",
     ] {
-        let step = index
-            .step_definitions
-            .iter()
-            .find(|step| step.function.name == function)
-            .expect("expected step");
         assert!(
-            step.expects_docstring,
+            step_named(&index, function).expects_docstring,
             "`{function}` must be indexed as expecting a doc string"
         );
     }
 
     for function in ["docstring_wrong_type", "unmarked_docstring"] {
-        let step = index
-            .step_definitions
-            .iter()
-            .find(|step| step.function.name == function)
-            .expect("expected step");
         assert!(
-            !step.expects_docstring,
+            !step_named(&index, function).expects_docstring,
             "`{function}` must not be indexed as expecting a doc string"
         );
     }
