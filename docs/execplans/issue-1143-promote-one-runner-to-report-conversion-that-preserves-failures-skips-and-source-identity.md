@@ -360,9 +360,8 @@ canonical fold used by the skip and failure handlers.
   `make lint`, the scoped Whitaker suite on `rstest-bdd` (after the
   `junit_parse` module split for the 400-line module limit), `make lint-python`
   and the nine repository script checks pass on the rebased tree; the reporter,
-  property and conversion-integration targets pass (7 + 8
-  + 5) and the macro lib suite passes (946). CodeScene reports the check
-  green on the rebased head.
+  property and conversion-integration targets pass (7, 8, and 5) and the macro
+  lib suite passes (946). CodeScene reports the check green on the rebased head.
 - 2026-12-31: the nested-fixture preparation on the rebased tree passed four
   of seven families (cargo-bdd, feature-rebuild-invalidation, prelude, and
   trybuild-macros, whose stamp is present) before the background command budget
@@ -385,6 +384,32 @@ canonical fold used by the skip and failure handlers.
   After the rebase the pull request reports `MERGEABLE` and a push without the
   `[skip ci]` marker (`a34c5d2a0`) dispatched both the CI and Proofs workflows
   on the head.
+- 2027-01-01: the first CI run on `beed71561` passed Verus, lint,
+  published-gpui, both MSRV jobs and CodeScene, and failed three jobs:
+  - Linux `build-test` stopped at markdownlint with MD004 (`+` at the start of
+    a wrapped ExecPlan line, now reworded); all later steps were skipped, so
+    the suite was not exercised.
+  - Windows `build-test` failed `runner::step_macros_compile` on one of 117
+    fixtures: `ui_macros/harness_extractor_sealed.stderr` still named
+    `src/context/extractors.rs`; the snapshot now matches
+    `src/context/__macro_support.rs` and the moved `Sealed` impls.
+  - Proofs `Kani smoke proofs` failed in `Install Kani` with a SHA-256
+    mismatch for `kani-verifier-0.68.0-x86_64-unknown-linux-gnu.tar.gz`.
+    `cargo-quickinstall` republished that archive on 2026-12-14 (actual digest
+    `c258e108…`, pinned `26d0c41b…`), so `rust-prover-tools`' prebuilt
+    install refuses it. The pin is now `tools/kani/VERSION` 0.67.0 and
+    `tools/rust-prover-tools/REF` `74b3faf341` (the shared action's default
+    revision), which serves the 0.67.0 frontend from the immutable hosted
+    release `kani-frontend-0.67.0-r1`; the workflow's three
+    `prover-tools-sha` pins match.
+- 2027-01-01: with the 0.67.0 pin installed through `make install-kani`
+  (`cargo kani 0.67.0`, CBMC 6.11.0), `make kani-check` passes and `make kani`
+  verifies `junit_counts_are_total` (1.37 s) and
+  `an_empty_pass_is_not_converted` (1.73 s): two harnesses, zero failures. The
+  verification of the same head also re-ran `make verus` (43 + 14 verified, 0
+  errors), `make verus-negative` (all eight controls matched, including N6 and
+  N7) and `make verus-trust-audit` (zero trusted items). `.cache/kani/` is
+  ignored beside `.cache/z3/`.
 
 ## Decision log
 

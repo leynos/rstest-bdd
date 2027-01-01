@@ -102,7 +102,7 @@ jobs:
         uses: leynos/shared-actions/.github/actions/install-prover-tools@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
         with:
           tools: verus
-          prover-tools-sha: 4d0c6d453f48e78c10e6e991d3981636d17acb5d
+          prover-tools-sha: 74b3faf341f0f95199730e199d9f914e4fc1a125
           runner-image: ubuntu2404
           # `make verus` selects the solver with `--z3 pinned`, which resolves
           # the directory `prover-tools z3 install` writes. Keep this in step
@@ -148,7 +148,7 @@ jobs:
         uses: leynos/shared-actions/.github/actions/install-prover-tools@e4193921e37f79a246609f55f0c8eff17a81c23f
         with:
           tools: kani
-          prover-tools-sha: 4d0c6d453f48e78c10e6e991d3981636d17acb5d
+          prover-tools-sha: 74b3faf341f0f95199730e199d9f914e4fc1a125
           runner-image: ubuntu2404
       - name: Check the verifier pin
         run: make kani-check
@@ -198,7 +198,7 @@ jobs:
         uses: leynos/shared-actions/.github/actions/install-prover-tools@e4193921e37f79a246609f55f0c8eff17a81c23f
         with:
           tools: kani
-          prover-tools-sha: 4d0c6d453f48e78c10e6e991d3981636d17acb5d
+          prover-tools-sha: 74b3faf341f0f95199730e199d9f914e4fc1a125
           runner-image: ubuntu2404
       - name: Check the verifier pin
         if: steps.window.outputs.run == 'true'
