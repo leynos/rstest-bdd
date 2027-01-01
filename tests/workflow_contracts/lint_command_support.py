@@ -13,7 +13,7 @@ and in each collected substitution body.
 import re
 
 from lint_command_heredoc import HeredocOpener, heredoc_body_chunk, heredoc_opener
-from lint_command_parens import blank_arithmetic_comments
+from lint_command_parens import arithmetic_end, blank_arithmetic_comments
 from lint_command_substitutions import (
     backtick_end,
     matching_paren,
@@ -183,15 +183,11 @@ class _Scanner:
 
     def _consume_arithmetic(self) -> None:
         """Replace an arithmetic expansion with a placeholder and its bodies."""
-        end = self._script.find("))", self._index + 3)
-        if end == -1:
-            end, close = len(self._script), ""
-        else:
-            close = "))"
+        end = arithmetic_end(self._script, self._index)
         chunk = blank_arithmetic_comments(self._script[self._index : end])
         self._fragments.extend(substitution_bodies(chunk))
         self._out.append("_")
-        self._index = end + len(close)
+        self._index = end
         self._at_start = self._word_start = False
 
     def _consume_unquoted(self) -> None:

@@ -173,6 +173,44 @@ def paren_step(text: str, index: int, depth: int) -> tuple[str, int, int]:
     return "skip", index + 1, depth
 
 
+def _skip_substitution(text: str, cursor: int) -> int | None:
+    """Return the index after a substitution at *cursor*, if one opens there."""
+    if text.startswith("$((", cursor):
+        return arithmetic_end(text, cursor)
+    if text.startswith("$(", cursor):
+        end = _match_substitution(text, cursor + 2)
+        return len(text) if end is None else end
+    return None
+
+
+def _match_substitution(text: str, start: int) -> int | None:
+    """Return the index after the ``)`` closing the substitution at *start*."""
+    depth, cursor = 1, start
+    while cursor < len(text):
+        if comment_start(text, cursor):
+            cursor = line_end(text, cursor)
+            continue
+        skipped = paren_skip(text, cursor)
+        if skipped is not None:
+            cursor = skipped
+            continue
+        nested = _skip_substitution(text, cursor)
+        if nested is not None:
+            cursor = nested
+            continue
+        match text[cursor]:
+            case "(":
+                depth += 1
+            case ")":
+                depth -= 1
+                if depth == 0:
+                    return cursor + 1
+            case _:
+                pass
+        cursor += 1
+    return None
+
+
 def arithmetic_end(text: str, index: int) -> int:
     """Return the index after an arithmetic expansion at *index*.
 
@@ -188,7 +226,9 @@ def arithmetic_end(text: str, index: int) -> int:
     int
         The index immediately after the closing ``))``, or ``len(text)`` when
         the expansion is unterminated. Parentheses inside quotes, comments, and
-        substitutions do not change the expansion's nesting depth.
+        substitutions do not change the expansion's nesting depth; a nested
+        command substitution is consumed through its own closing parenthesis
+        before the arithmetic scanner resumes.
     """
     depth, cursor = 2, index + 3
     while cursor < len(text):
@@ -198,6 +238,10 @@ def arithmetic_end(text: str, index: int) -> int:
         skipped = paren_skip(text, cursor)
         if skipped is not None:
             cursor = skipped
+            continue
+        nested = _skip_substitution(text, cursor)
+        if nested is not None:
+            cursor = nested
             continue
         match text[cursor]:
             case "(":

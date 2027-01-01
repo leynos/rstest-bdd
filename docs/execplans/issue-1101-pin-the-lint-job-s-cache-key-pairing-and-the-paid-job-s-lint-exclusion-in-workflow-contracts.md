@@ -169,3 +169,25 @@ passes 644 tests, `make lint-python` passes at 10.00/10 with 100% interrogate
 coverage, `make check-fmt` and `make -B spelling` pass locally, and `cs delta`
 reports no issues. The developers' guide now records that substitutions are
 scanned wherever they appear in a step, including redirection operands.
+
+## Review round 3 validation
+
+The assessment on `68b35a803` reported one remaining defect: the scanner found
+the end of an arithmetic expansion with `str.find("))")`, so a quoted `))`
+inside a command substitution truncated the expansion and hid a later target.
+For example,
+`n=$(( $(printf '%s' '))' >/dev/null; make lint >&2; printf 1) + 1 ))` was
+missed.
+
+`arithmetic_end` now scans with quote, comment, parenthesis, and nested
+substitution awareness, and the scanner uses it instead of a literal `))`
+search. `n=$(( $(printf '))' >/dev/null; make lint) + 1 ))` and the reported
+example yield `make lint` or `make typecheck`, while
+`n=$(( $(printf '%s' 'make lint') + 1 ))` stays inert.
+
+Validation: 93 focused tests pass (60 parameterized matcher cases, 4 Hypothesis
+properties, and 29 lint-job contract tests), `make test-workflow-contracts`
+passes 648 tests, `make lint-python` passes at 10.00/10 with 100% interrogate
+coverage, `make check-fmt` and `make -B spelling` pass locally, `cs delta`
+reports no issues, and the disposable mutation harness passes 43 checks
+including the quoted arithmetic-close case.

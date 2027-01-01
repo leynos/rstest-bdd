@@ -78,6 +78,16 @@ _TYPECHECK = "make typecheck"
         ("out=/dev/null; ( make >$(printf /dev/null) lint )", [_LINT]),
         ("echo $out; ( make lint )", [_LINT]),
         ('echo "$out)" make lint', []),
+        (
+            "n=$(( $(printf '%s' '))' >/dev/null; make lint >&2; printf 1) + 1 ))",
+            [_LINT],
+        ),
+        (
+            "n=$(( $(printf '%s' '))' >/dev/null; make typecheck >&2; printf 1) + 1 ))",
+            [_TYPECHECK],
+        ),
+        ("n=$(( $(printf ')' >/dev/null; make lint) + 1 ))", [_LINT]),
+        ("n=$(( $(printf '%s' 'make lint') + 1 ))", []),
     ],
 )
 def test_paid_job_command_matcher_handles_executable_shell_constructs(
