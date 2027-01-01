@@ -157,9 +157,15 @@ substitutions, and diagnostic commands with substituted redirections.
 `make >$(make typecheck) lint` yields both targets, and
 `printf '%s\n' make lint >$(printf /dev/null)` remains inert.
 
-Validation: 85 focused tests pass (52 parameterized matcher cases, 4 Hypothesis
+The reviewer follow-up also caught that an unquoted dollar expansion such as
+`$out` was consumed as a command substitution up to a later `)`. The scanner
+now requires an actual `$(` prefix before matching substitution parentheses, so
+`out=/dev/null; ( make >$out lint )` and `echo $out; ( make lint )` still expose
+`make lint`, while `echo "$out)" make lint` remains a diagnostic.
+
+Validation: 89 focused tests pass (56 parameterized matcher cases, 4 Hypothesis
 properties, and 29 lint-job contract tests), `make test-workflow-contracts`
-passes 640 tests, `make lint-python` passes at 10.00/10 with 100% interrogate
+passes 644 tests, `make lint-python` passes at 10.00/10 with 100% interrogate
 coverage, `make check-fmt` and `make -B spelling` pass locally, and `cs delta`
 reports no issues. The developers' guide now records that substitutions are
 scanned wherever they appear in a step, including redirection operands.

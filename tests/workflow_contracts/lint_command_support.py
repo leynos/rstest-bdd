@@ -217,6 +217,8 @@ class _Scanner:
 
     def _consume_dollar_substitution(self) -> bool:
         """Replace an unquoted ``$(...)`` substitution with an inert word."""
+        if not self._script.startswith("$(", self._index):
+            return False
         captured = matching_paren(self._script, self._index + 2)
         if captured is None:
             return False
