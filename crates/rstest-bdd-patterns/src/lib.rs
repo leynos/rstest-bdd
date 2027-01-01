@@ -15,6 +15,8 @@ mod resolution;
 #[cfg(test)]
 mod resolution_props;
 #[cfg(test)]
+mod resolution_rank_props;
+#[cfg(test)]
 mod resolution_tests;
 mod score;
 pub mod source;
