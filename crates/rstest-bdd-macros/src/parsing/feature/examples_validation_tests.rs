@@ -8,7 +8,7 @@ use std::io::Write;
 
 use tempfile::NamedTempFile;
 
-use super::parse_and_load_feature;
+use super::{ScenarioData, parse_and_load_feature};
 
 fn temp_feature(contents: &str) -> Result<NamedTempFile, String> {
     let mut file = NamedTempFile::new().map_err(|error| error.to_string())?;
@@ -197,4 +197,72 @@ fn parse_failure_after_an_examples_like_docstring_keeps_the_parser_error() -> Re
         "DocString content must not substantiate an Examples width error: {message}",
     );
     Ok(())
+}
+
+#[test]
+fn tag_filter_retains_whole_example_records() {
+    use crate::parsing::{
+        examples::{BlockRow, ExampleBlock, ExampleTable},
+        tags::TagExpression,
+    };
+
+    fn block(ordinal: usize, cell: &str, tag: &str, label: &str, display: &str) -> ExampleBlock {
+        ExampleBlock {
+            headers: vec!["plan".into()],
+            rows: vec![BlockRow::new(
+                vec![cell.into()],
+                Some(label.into()),
+                display.into(),
+                0,
+            )],
+            tags: vec![tag.into()],
+            ordinal,
+            line: 0,
+            name: None,
+        }
+    }
+
+    let mut data = ScenarioData {
+        name: "Accept the <plan> plan".into(),
+        rule_name: None,
+        steps: Vec::new(),
+        step_lines: Vec::new(),
+        // Tags live on the block, so each case is its own block here. A block
+        // is retained or dropped whole by the tag filter.
+        examples: Some(ExampleTable {
+            blocks: vec![
+                block(0, "basic", "@slow", "basic", "Accept the basic plan"),
+                block(1, "pro", "@fast", "pro", "Accept the pro plan"),
+            ],
+        }),
+        tags: Vec::new(),
+        line: 1,
+    };
+
+    let expr = TagExpression::parse("@fast").expect("tag expression should parse");
+    assert!(
+        data.filter_by_tags(&expr),
+        "the filter should retain the @fast row"
+    );
+
+    let examples = data.examples.expect("filtered examples should remain");
+    let rows: Vec<&BlockRow> = examples
+        .blocks
+        .iter()
+        .flat_map(|block| block.rows.iter())
+        .collect();
+    assert_eq!(rows.len(), 1, "only the matching row should remain");
+    let Some(row) = rows.first().copied() else {
+        panic!("the filtered examples should retain a row");
+    };
+    assert_eq!(
+        row.as_case().map(|(_, cells)| cells),
+        Some(&["pro".to_owned()][..]),
+        "the retained values must belong to the matching row"
+    );
+    assert_eq!(
+        row.display_name(),
+        "Accept the pro plan",
+        "the retained display name must belong to the retained row",
+    );
 }

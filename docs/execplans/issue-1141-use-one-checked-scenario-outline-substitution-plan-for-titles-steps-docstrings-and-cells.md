@@ -220,6 +220,8 @@ The ExecPlan for the prerequisite block-local work is
       (`negative/main_missing_cell.rs`, `negative/main_double_substitution.rs`);
       `make verus` (43 + 31 verified), `make verus-negative` (8 controls),
       `make verus-trust-audit` and the 37 Python bridge/contract tests pass.
+      (After the 2027-01-01 rebase onto main, which added the DocString root,
+      the counts are 43 + 19 + 32 verified and 12 controls.)
 - [x] (2026-12-31) `proptest` oracle extended with block-local header
       permutations, extra unused columns, XML-like markup, and an explicit
       emitted-byte-count check; both macro entry points and the LSP
@@ -264,6 +266,8 @@ The ExecPlan for the prerequisite block-local work is
       now exits 0 with no findings.
 - [x] (2026-12-31) `make verus` (43 + 31 verified, 0 errors),
       `make verus-negative` (8 controls), and `make verus-trust-audit` pass.
+      (After the 2027-01-01 rebase onto main: 43 + 19 + 32 verified and 12
+      controls.)
       The clippy fix in `332ecb7d7` that replaced `as_bytes().len()` with
       `.len()` broke the Verus proof (Verus reads `str::len()` as character
       count, not UTF-8 bytes); restored `as_bytes().len()` with item-scoped
@@ -326,8 +330,8 @@ The ExecPlan for the prerequisite block-local work is
       the `usize::MAX` boundary tests exercise both its overflow and underflow
       branches; the double-substitution negative control now appends only for
       a cell beginning with `<`; and `docs/developers-guide.md` records the
-      allocation and refusal boundaries. `make verus` (43 + 32 verified, 0
-      errors), `make verus-negative` (8 controls matched) and
+      allocation and refusal boundaries. `make verus` (43 + 19 + 32 verified,
+      0 errors), `make verus-negative` (12 controls matched) and
       `make verus-trust-audit` pass.
 - [x] (2027-01-01) Addressed the second-round assessment findings on
       `4c011d96b`: the hosted CodeScene failure (advisory `Complex Method` and
@@ -359,8 +363,8 @@ The ExecPlan for the prerequisite block-local work is
       unchanged), `make lint` (Clippy, rustdoc, Whitaker, Ruff, Pylint,
       `df12_python_lints`, interrogate, ambrleaks, script checks),
       `make typecheck`, `make markdownlint` (spelling + markdownlint 0 errors),
-      `make verus` (43 + 32 verified, 0 errors), `make verus-negative` (8
-      controls matched), `make verus-trust-audit` (0 trusted items),
+      `make verus` (43 + 19 + 32 verified, 0 errors), `make verus-negative`
+      (12 controls matched), `make verus-trust-audit` (0 trusted items),
       `cargo test -p rstest-bdd-macros --lib --all-features` (1059 passed,
       including 22 `outline_substitution` tests), bridge pytest 7 passed, and
       `step_macros_compile` passed under the pinned toolchain (5364 s). The
@@ -377,6 +381,25 @@ The ExecPlan for the prerequisite block-local work is
       `Cow::Borrowed` variant, corrected the negative-control summary in
       `verus/outline_substitution/main.rs`, and recorded the second focused
       `cargo-mutants` pass (15 mutants: 13 caught, 2 unviable, 0 missed).
+- [x] (2027-01-02) Rebased onto `origin/main` (`c3295a4c2`, which merged
+      #1139/#1160's parse-once feature loader and `kernel_bridge_source`
+      helpers) to clear the PR's conflict. Resolutions: `FeatureEntry` is
+      behind `Arc` so `outline_results.rs` reads `&feature.feature`; the
+      outline bridge helpers call main's two-view `attached_attributes`;
+      `VERUS_PROOF_FILES` and the Makefile contract now cover three roots
+      (`harness_borrow`, `docstring_location`, `outline_substitution`); the
+      literal-shielding tests share `outline_bridge_fixtures`. Post-rebase
+      local checks: `make verus` (43 + 19 + 32 verified, 0 errors),
+      `make verus-negative` (12 controls), `make verus-trust-audit`, 62 bridge
+      pytest tests, macros lib 1075 passed, `make check-fmt`, `make
+      markdownlint`, `make lint-whitaker`, `make typecheck`. The first
+      `make lint` after the rebase failed only on Whitaker's
+      `module_max_lines` for two test modules this branch pushed over 400
+      lines (`parsing/feature/tests.rs` and `macros/scenarios/tests.rs`); the
+      tag-filter test moved into `examples_validation_tests.rs` and the
+      empty-expansion test into `tests/empty_expansion.rs`, both below the
+      budget. The appendix probe now uses `fresh_args` and explicit
+      `eprintln!` arguments, and was compiled while wired in.
 - [ ] Push, assessments, review, merge.
 
 ## Surprises & discoveries
@@ -559,10 +582,14 @@ Verification evidence (all on this branch):
   1 passed.
 - `cargo test -p rstest-bdd-macros --lib large_outline_expands`: passed; the
   40x6 and 400x12 expansions together ran in 0.20 s in the reported test time.
-- `make verus` (43 + 32 verified, 0 errors), `make verus-negative` (8 controls
-  matched), `make verus-trust-audit` (0 trusted items in every audited root).
+- `make verus` (43 + 19 + 32 verified, 0 errors; the middle count is the
+  DocString proof root merged from main in the rebase), `make verus-negative`
+  (12 controls matched), `make verus-trust-audit` (0 trusted items in every
+  audited root).
 - Python bridge/contract tests: 37 passed at the earlier head; the outline
-  bridge file now holds 7 tests, all passing.
+  bridge file now holds 7 tests, all passing. After the 2027-01-01 rebase the
+  bridge, literal-shielding, DocString-bridge, and Makefile-contract files
+  together hold 62 tests, all passing.
 - `cargo-mutants` (27.1.0) over
   `parsing/outline_substitution.rs`, `outline_substitution/kernel.rs`, and
   `outline_substitution/kernel/fill.rs`, `--lib outline_substitution`: 35
@@ -621,13 +648,17 @@ Compile-time and allocation evidence:
   `crates/rstest-bdd-macros/src/macros/scenarios/tests.rs`. It defines
   `large_outline_feature(rows, steps)` (40x6 and 400x12) and
   `many_field_outline_feature(rows, steps, table_cells)` (100x20 and 400x20
-  with 4 table cells). Each test writes the feature through `write_feature`,
-  clears the feature cache, warms up once, then runs seven iterations. Each
-  iteration calls `clear_feature_cache()`, resets the interposer, times
-  `expand_scenarios_tokens(scenarios_args(temp.path()))` with `Instant` around
-  token expansion (excluding the final `to_string()`), and reads allocation
-  calls and requested bytes immediately after expansion. Medians of the seven
-  sorted samples are reported.
+  with 4 table cells). Each test writes a fresh feature through `write_feature`
+  and warms up once, then runs seven iterations. Each iteration writes a fresh
+  feature file (`fresh_args`), so the parse cache never serves a hit and no
+  cache-clearing hook is needed, resets the interposer, times
+  `expand_scenarios_tokens(scenarios_args(path))` with `Instant` around token
+  expansion (excluding the final `to_string()`), and reads allocation calls and
+  requested bytes immediately after expansion. Medians of the seven sorted
+  samples are reported. The figures in this plan were measured on the
+  pre-rebase tree with the equivalent `clear_feature_cache()` call; after the
+  2027-01-01 rebase main removed that test hook, so the appendix's `fresh_args`
+  helper is the equivalent way to run the probe on the current tree.
 - Scope of the compile-time claim: the timed interval is the macro's token
   expansion (`expand_scenarios_tokens`), which is the substitution plan's
   contribution to compile time; end-to-end `rustc` compilation of the emitted
@@ -716,8 +747,10 @@ are preserved here so the figures can be reproduced. The probe was copied to
 `crates/rstest-bdd-macros/src/macros/scenarios/tests/perf_probe.rs` and wired
 with `#[path = "tests/perf_probe.rs"] mod perf_probe;` in
 `crates/rstest-bdd-macros/src/macros/scenarios/tests.rs`; the two `eprintln!`
-format strings below are wrapped with `concat!` to fit the 120-column Markdown
-code limit without changing the emitted text.
+calls below pass explicit positional arguments because Rust does not capture
+implicit named arguments from a `concat!`-generated format string. The probe
+compiles as written on the rebased tree (checked with
+`cargo test -p rstest-bdd-macros --lib --offline --no-run` while wired in).
 
 `/tmp/issue1141/malloc-probe/count.c`:
 
@@ -795,6 +828,11 @@ use std::{
 
 use super::{expand_scenarios_tokens, scenarios_args, write_feature};
 
+fn fresh_args(feature: &str) -> (tempfile::TempDir, crate::macros::scenarios::macro_args::ScenariosArgs) {
+    let (temp, path) = write_feature(feature).expect("probe feature writes");
+    (temp, scenarios_args(path.as_path()))
+}
+
 const RTLD_DEFAULT: *mut c_void = std::ptr::null_mut();
 
 unsafe extern "C" {
@@ -843,19 +881,18 @@ fn measure_outline_expansion() {
     let (reset, read) = malloc_probe_functions().expect("MALLOC_PROBE preload must export counters");
     for (rows, steps) in [(40usize, 6usize), (400usize, 12usize)] {
         let feature = large_outline_feature(rows, steps);
-        let (temp, _) = write_feature(&feature).expect("probe feature writes");
-        crate::parsing::feature::clear_feature_cache();
-        let warm = expand_scenarios_tokens(scenarios_args(temp.path())).to_string();
+        let (warm_temp, warm_args) = fresh_args(&feature);
+        let warm = expand_scenarios_tokens(warm_args).to_string();
         assert!(
             warm.contains(&format!("render plan{} for item{}", rows - 1, rows - 1)),
             "warm-up expansion should render the last row"
         );
+        drop(warm_temp);
         let mut time_ns = Vec::new();
         let mut allocs = Vec::new();
         let mut bytes = Vec::new();
         for _ in 0..7 {
-            crate::parsing::feature::clear_feature_cache();
-            let args = scenarios_args(temp.path());
+            let (temp, args) = fresh_args(&feature);
             // SAFETY: counter reset takes no arguments and cannot alias Rust data.
             unsafe { reset() };
             let mut calls = 0_u64;
@@ -877,18 +914,24 @@ fn measure_outline_expansion() {
             time_ns.push(elapsed.as_nanos());
             allocs.push(calls);
             bytes.push(size);
+            drop(temp);
         }
-        drop(temp);
         time_ns.sort_unstable();
         allocs.sort_unstable();
         bytes.sort_unstable();
         let mid = time_ns.len() / 2;
         eprintln!(
             concat!(
-                "PERF rows={rows} steps={steps} time_ns_median={} time_ns_min={} ",
+                "PERF rows={} steps={} time_ns_median={} time_ns_min={} ",
                 "time_ns_max={} alloc_calls_median={} alloc_bytes_median={}",
             ),
-            time_ns[mid], time_ns[0], time_ns[time_ns.len() - 1], allocs[mid], bytes[mid]
+            rows,
+            steps,
+            time_ns[mid],
+            time_ns[0],
+            time_ns[time_ns.len() - 1],
+            allocs[mid],
+            bytes[mid]
         );
     }
 }
@@ -929,19 +972,18 @@ fn measure_many_field_outline_expansion() {
     let (reset, read) = malloc_probe_functions().expect("MALLOC_PROBE preload must export counters");
     for (rows, steps, table_cells) in [(100usize, 20usize, 4usize), (400, 20, 4)] {
         let feature = many_field_outline_feature(rows, steps, table_cells);
-        let (temp, _) = write_feature(&feature).expect("probe feature writes");
-        crate::parsing::feature::clear_feature_cache();
-        let warm = expand_scenarios_tokens(scenarios_args(temp.path())).to_string();
+        let (warm_temp, warm_args) = fresh_args(&feature);
+        let warm = expand_scenarios_tokens(warm_args).to_string();
         assert!(
             warm.contains(&format!("many plan{} for item{}", rows - 1, rows - 1)),
             "warm-up expansion should render the last row"
         );
+        drop(warm_temp);
         let mut time_ns = Vec::new();
         let mut allocs = Vec::new();
         let mut bytes = Vec::new();
         for _ in 0..7 {
-            crate::parsing::feature::clear_feature_cache();
-            let args = scenarios_args(temp.path());
+            let (temp, args) = fresh_args(&feature);
             // SAFETY: counter reset takes no arguments and cannot alias Rust data.
             unsafe { reset() };
             let mut calls = 0_u64;
@@ -963,20 +1005,27 @@ fn measure_many_field_outline_expansion() {
             time_ns.push(elapsed.as_nanos());
             allocs.push(calls);
             bytes.push(size);
+            drop(temp);
         }
-        drop(temp);
         time_ns.sort_unstable();
         allocs.sort_unstable();
         bytes.sort_unstable();
         let mid = time_ns.len() / 2;
         eprintln!(
             concat!(
-                "PERF many_field rows={rows} steps={steps} table_cells={table_cells} ",
+                "PERF many_field rows={} steps={} table_cells={} ",
                 "fields={} time_ns_median={} time_ns_min={} time_ns_max={} ",
                 "alloc_calls_median={} alloc_bytes_median={}",
             ),
+            rows,
+            steps,
+            table_cells,
             1 + steps + steps / 2 + (steps - steps / 2) * 2 * table_cells,
-            time_ns[mid], time_ns[0], time_ns[time_ns.len() - 1], allocs[mid], bytes[mid]
+            time_ns[mid],
+            time_ns[0],
+            time_ns[time_ns.len() - 1],
+            allocs[mid],
+            bytes[mid]
         );
     }
 }
@@ -1026,4 +1075,14 @@ claim correction, compile-time scope statement, probe and interposer appendix,
 focused `cargo-mutants` pass over the second-round repairs (15 mutants: 13
 caught, 2 unviable, 0 missed). Remaining work: run gates on this tree, commit
 and push, renew the three assessments on the new head, verify hosted CI, and
+merge.
+
+2027-01-02: recorded the rebase onto `origin/main` `c3295a4c2` (three proof
+roots, `Arc<FeatureEntry>` loader, two-view `attached_attributes`), the
+post-rebase `make verus` / `make verus-negative` / `make verus-trust-audit` /
+bridge pytest / macros lib / check-fmt / markdownlint / Whitaker / typecheck
+results, the two test-module splits Whitaker's `module_max_lines` required, and
+the appendix probe's explicit-argument and `fresh_args` repair. Remaining work:
+run the full `make test` and remaining `make lint` stages on the rebased tree,
+force-push, renew the three assessments on the new head, verify hosted CI, and
 merge.

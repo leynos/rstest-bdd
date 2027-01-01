@@ -5146,11 +5146,12 @@ Verus owns the pure decision over every sequence length, and the classifier,
 code generation, and run-time contract stay covered by tables, snapshots,
 compile tests, and behavioural tests.
 
-`make verus` must report zero errors for all proof roots, and each root's
+`make verus` must report zero errors for every proof root, and each root's
 verified-function count is a revision measurement recorded in the ExecPlan's
 transcripts: a silent drop means part of the proof stopped being checked. The
 roots are named by `VERUS_PROOF_FILE` (`verus/harness_borrow/main.rs`),
-`VERUS_DOCSTRING_PROOF_FILE` (`verus/docstring_location/main.rs`), and
+`VERUS_DOCSTRING_PROOF_FILE` (`verus/docstring_location/main.rs`),
+`VERUS_OUTLINE_PROOF_FILE` (`verus/outline_substitution/main.rs`), and
 `VERUS_EXTRA_PROOF_FILES` (`verus/source_admission/main.rs`), which
 `VERUS_PROOF_FILES` combines for `make verus` and `make verus-trust-audit`.
 `VERUS_NEGATIVE_CONTROLS` lists every seeded control root and its named
@@ -5297,10 +5298,10 @@ scripts check the two branches and the docstring contracts mechanically.
 
 The single Scenario Outline substitution kernel in
 `crates/rstest-bdd-macros/src/parsing/outline_substitution/kernel.rs` and its
-child `kernel/fill.rs` is verified by the second registered proof root,
+child `kernel/fill.rs` is verified by the third registered proof root,
 `verus/outline_substitution/main.rs`, which imports the kernel with `#[path]`.
-`VERUS_PROOF_FILES` in the Makefile lists both roots, and `make verus` passes
-each to `prover-tools verus run` as a repeated `--proof-file`.
+`VERUS_PROOF_FILES` in the Makefile lists all three roots, and `make verus`
+passes each to `prover-tools verus run` as a repeated `--proof-file`.
 
 - `verus/outline_substitution/spec.rs` defines the ordered-splice model:
   `well_formed` (each reference in bounds, on UTF-8 character boundaries, and
