@@ -31,12 +31,11 @@ WORKFLOW = REPO_ROOT / ".github/workflows/proofs.yml"
 PROOF_ROOT = "verus/harness_borrow/main.rs"
 DOCSTRING_PROOF_ROOT = "verus/docstring_location/main.rs"
 EXTRA_PROOF_ROOT = "verus/source_admission/main.rs"
-REPORTING_PROOF_ROOT = "verus/reporting/main.rs"
 PROOF_ROOTS = (
     PROOF_ROOT,
     DOCSTRING_PROOF_ROOT,
     EXTRA_PROOF_ROOT,
-    REPORTING_PROOF_ROOT,
+    "verus/reporting/main.rs",
 )
 
 
