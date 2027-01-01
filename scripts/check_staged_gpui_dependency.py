@@ -41,6 +41,11 @@ class StagedManifestError(ValueError):
 def load_manifest(manifest_path: Path) -> dict[str, object]:
     """Load *manifest_path* as TOML.
 
+    Parameters
+    ----------
+    manifest_path : Path
+        The staged `Cargo.toml` to read.
+
     Returns
     -------
     dict[str, object]
@@ -61,6 +66,11 @@ def load_manifest(manifest_path: Path) -> dict[str, object]:
 
 def gpui_requirement(manifest: cabc.Mapping[str, object]) -> dict[str, object]:
     """Return the normalized `gpui` dependency table from *manifest*.
+
+    Parameters
+    ----------
+    manifest : collections.abc.Mapping of str to object
+        The parsed staged manifest.
 
     Returns
     -------
@@ -86,7 +96,20 @@ def gpui_requirement(manifest: cabc.Mapping[str, object]) -> dict[str, object]:
 def validate_gpui_requirement(
     manifest: cabc.Mapping[str, object], manifest_path: Path
 ) -> None:
-    """Raise `StagedManifestError` when the GPUI requirement is wrong."""
+    """Raise `StagedManifestError` when the GPUI requirement is wrong.
+
+    Parameters
+    ----------
+    manifest : collections.abc.Mapping of str to object
+        The parsed staged manifest.
+    manifest_path : Path
+        The manifest path named in the error message.
+
+    Raises
+    ------
+    StagedManifestError
+        The GPUI requirement differs from the registry contract.
+    """
     errors = staged_manifest_errors(manifest)
     if errors:
         detail = "; ".join(errors)
@@ -98,7 +121,15 @@ def validate_staged_manifest(manifest_path: Path) -> None:
     """Validate the staged manifest at *manifest_path*.
 
     Propagates the loader or requirement error when the file is unreadable or
-    violates the contract.
+    violates the contract: a missing or unparsable file surfaces as
+    `StagedManifestError` from :func:`load_manifest`, and an invalid GPUI
+    requirement surfaces as `StagedManifestError` from
+    :func:`validate_gpui_requirement`.
+
+    Parameters
+    ----------
+    manifest_path : Path
+        The staged `Cargo.toml` to read and validate.
     """
     validate_gpui_requirement(load_manifest(manifest_path), manifest_path)
 
@@ -111,7 +142,20 @@ def _parse_args(argv: list[str] | None = None) -> list[str]:
 def staged_manifest_errors(
     manifest: cabc.Mapping[str, object],
 ) -> list[str]:
-    """Return every way *manifest*'s GPUI requirement violates the contract."""
+    """Return every way *manifest*'s GPUI requirement violates the contract.
+
+    Parameters
+    ----------
+    manifest : collections.abc.Mapping of str to object
+        The parsed staged manifest.
+
+    Returns
+    -------
+    list of str
+        The violations; an empty list means the requirement is valid. A
+        missing table-form requirement is returned as a diagnostic rather than
+        raised, because this function does not raise.
+    """
     try:
         requirement = gpui_requirement(manifest)
     except StagedManifestError as error:
@@ -160,7 +204,19 @@ def _requirement_errors(requirement: cabc.Mapping[str, object]) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Validate one staged manifest and return the process status."""
+    """Validate one staged manifest and return the process status.
+
+    Parameters
+    ----------
+    argv : list of str or None
+        Command-line arguments after the script name; defaults to
+        ``sys.argv[1:]``.
+
+    Returns
+    -------
+    int
+        ``0`` when the manifest matches the registry contract, ``1`` otherwise.
+    """
     arguments = _parse_args(argv)
     if len(arguments) != 1:
         print(

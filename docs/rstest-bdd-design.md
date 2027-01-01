@@ -2373,13 +2373,15 @@ interaction.
 > [ADR-0044](adrs/adr-0044-retain-vendored-gpui-test-shims.md).
 
 The mapping table is necessary but not sufficient for downstream adoption. The
-gauss v0.6.0-beta3 trial confirmed that the harness and published `gpui 0.3.0`
+gauss v0.6.0-beta3 trial confirmed that the harness and published `gpui 0.2.2`
 share one compatible `TestAppContext` type, while translating the vendored-only
 `given` and `when` snippets still imposed avoidable work. Roadmap 10.2.8
 therefore adds compile-checked published variants for those steps. It also
 records that Clippy treats step functions and helpers as ordinary functions, so
 `allow-expect-in-tests` does not exempt them from `expect_used`; the lint-clean
-invariant form remains `let … else { panic!(…) }`.
+invariant form remains `let … else { panic!(…) }`. The v0.7.0 release
+revalidates the same compatibility against `gpui 0.3.0` through the published
+API fixture, the staged end-to-end fixture, and the component graph check.
 
 The recommended v0.6-compatible shape keeps only durable handles in resettable
 scenario state. In schematic form (vendored gpui API):

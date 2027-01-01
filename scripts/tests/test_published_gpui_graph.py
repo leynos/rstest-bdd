@@ -1,16 +1,57 @@
 """Unit tests for the pure published-GPUI component graph query."""
 
 import copy
+import typing as typ
 
 import pytest
 from published_gpui_graph import component_graph_violations
+
+CRATES_IO_SOURCE = "registry+https://github.com/rust-lang/crates.io-index"
+
+
+class PackageRecord(typ.TypedDict):
+    """One minimal package record in a synthetic metadata document."""
+
+    id: str
+    name: str
+    version: str
+    source: str | None
+
+
+class DependencyRecord(typ.TypedDict):
+    """One resolved dependency edge in a synthetic metadata document."""
+
+    name: str
+    pkg: str
+
+
+class ResolveNodeRecord(typ.TypedDict, total=False):
+    """One resolve node in a synthetic metadata document."""
+
+    id: str
+    deps: list[DependencyRecord]
+    features: list[str]
+
+
+class ResolveRecord(typ.TypedDict):
+    """The resolve object of a synthetic metadata document."""
+
+    root: str
+    nodes: list[ResolveNodeRecord]
+
+
+class MetadataRecord(typ.TypedDict):
+    """A synthetic metadata document shaped like `cargo metadata` output."""
+
+    packages: list[PackageRecord]
+    resolve: ResolveRecord
 
 
 def _package(
     name: str,
     version: str,
-    source: str | None = "registry+https://github.com/rust-lang/crates.io-index",
-) -> dict[str, object]:
+    source: str | None = CRATES_IO_SOURCE,
+) -> PackageRecord:
     """Build one minimal metadata package record."""
     return {
         "id": f"{name}@{version}",
@@ -20,16 +61,16 @@ def _package(
     }
 
 
-def _metadata() -> dict[str, object]:
+def _metadata() -> MetadataRecord:
     """Build a valid component consumer metadata document."""
-    packages = [
+    packages: list[PackageRecord] = [
         _package("published-gpui-e2e-fixture", "0.0.0", None),
         _package("rstest-bdd-harness-gpui", "0.7.0", None),
         _package("gpui-component", "1.0.0"),
         _package("gpui", "0.3.0"),
         _package("gpui-base", "1.2.0"),
     ]
-    resolve = {
+    resolve: ResolveRecord = {
         "root": "published-gpui-e2e-fixture@0.0.0",
         "nodes": [
             {
@@ -134,9 +175,34 @@ def test_bad_gpui_node_is_rejected(field: str, value: str, expected: str) -> Non
     metadata = _metadata()
     for package in metadata["packages"]:
         if package["name"] == "gpui":
-            package[field] = value
+            if field == "version":
+                package["version"] = value
+            else:
+                package["source"] = value
     violations = component_graph_violations(metadata)
     assert any(expected in v for v in violations), violations
+
+
+def test_component_from_alternate_registry_is_rejected() -> None:
+    """An alternate-registry component source is not crates.io."""
+    metadata = _metadata()
+    for package in metadata["packages"]:
+        if package["name"] == "gpui-component":
+            package["source"] = "registry+https://example.invalid/alternate-index"
+    violations = component_graph_violations(metadata)
+    assert any("gpui-component must come from crates.io" in v for v in violations), (
+        violations
+    )
+
+
+def test_component_below_version_floor_is_rejected() -> None:
+    """A pre-1.0 component version is reported."""
+    metadata = _metadata()
+    for package in metadata["packages"]:
+        if package["name"] == "gpui-component":
+            package["version"] = "0.9.0"
+    violations = component_graph_violations(metadata)
+    assert any("gpui-component must be >= 1.0.0" in v for v in violations), violations
 
 
 def test_fixture_not_reaching_gpui_is_rejected() -> None:
