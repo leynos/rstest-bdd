@@ -120,17 +120,22 @@ def _raw_variable(name: str) -> str:
     return " ".join(match.group("value").replace("\\\n", " ").split())
 
 
+def _expand_reference(match: re.Match[str], depth: int) -> str:
+    """Expand one `$(NAME)` reference found in a Makefile variable value."""
+    return make_variable_with_continuations(match.group(1), depth=depth + 1)
+
+
 def make_variable_with_continuations(name: str, *, depth: int = 0) -> str:
     """Return a Makefile variable value, joining lines and expanding references."""
     value = _raw_variable(name)
     if depth > MAX_EXPANSION_DEPTH:
         msg = f"recursive expansion of {name} did not terminate"
         raise ValueError(msg)
-
-    def expand(match: re.Match[str]) -> str:
-        return make_variable_with_continuations(match.group(1), depth=depth + 1)
-
-    return re.sub(r"\$\(([A-Za-z0-9_]+)\)", expand, value)
+    return re.sub(
+        r"\$\(([A-Za-z0-9_]+)\)",
+        lambda match: _expand_reference(match, depth),
+        value,
+    )
 
 
 @dc.dataclass(frozen=True, slots=True)
