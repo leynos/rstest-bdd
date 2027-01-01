@@ -210,6 +210,15 @@ the actual callers.
   `895b827de`, refreshed the #1134 evidence comment, and refreshed the
   ExecPlan; the strict-fixture limitation, shared-corpus gap and adapter
   mutation campaign remain recorded limits/follow-ups.
+- [x] (2027-01-01) Hosted lint on `948a9f285` failed Whitaker
+  `module_max_lines`: `crates/rstest-bdd-patterns/src/resolution_props.rs` had
+  grown to 406 lines against the 400-line module limit. Split the specificity
+  and rank ordering properties into the sibling
+  `crates/rstest-bdd-patterns/src/resolution_rank_props.rs` (121 lines),
+  declared in `lib.rs`, and moved `oracle_score_order` there as `pub(super)`;
+  `resolution_props.rs` is now 301 lines and no behaviour changed. Committed as
+  `bf693d680`; crate unit tests (101 passed), Clippy on the crate and
+  `cargo fmt --check` pass, and hosted CI and Proofs are re-run on the new head.
 - [ ] Focused adapter `cargo-mutants` campaign (changed adapter logic, about 95
   in-diff mutants across 12 files). This remains outstanding verification: the
   shared compile queue made each mutant rebuild take 90-180 s in the recorded
@@ -503,3 +512,9 @@ distinct scope library entries and a scope-order permutation property in
 `resolution_props.rs`, the raw-exact navigation assertion now checking the
 exact returned location, and refreshed #1134 tracker evidence, decision-table
 mutation note and this revision note.
+
+2027-01-01: Hosted lint on `948a9f285` flagged the 406-line
+`resolution_props.rs` module. Its specificity and rank ordering properties
+moved unchanged to the sibling `resolution_rank_props.rs`, leaving
+`resolution_props.rs` at 301 lines; committed as `bf693d680`. The plan
+revision changed only to record this repair.
