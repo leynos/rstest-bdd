@@ -5211,8 +5211,9 @@ compile tests, and behavioural tests.
 verified-function count is a revision measurement recorded in the ExecPlan's
 transcripts: a silent drop means part of the proof stopped being checked. The
 roots are named by `VERUS_PROOF_FILE` (`verus/harness_borrow/main.rs`),
-`VERUS_DOCSTRING_PROOF_FILE` (`verus/docstring_location/main.rs`), and
-`VERUS_EXTRA_PROOF_FILES` (`verus/source_admission/main.rs`), which
+`VERUS_DOCSTRING_PROOF_FILE` (`verus/docstring_location/main.rs`),
+`VERUS_EXTRA_PROOF_FILES` (`verus/source_admission/main.rs`), and
+`VERUS_REPORTING_PROOF_FILE` (`verus/reporting/main.rs`), which
 `VERUS_PROOF_FILES` combines for `make verus` and `make verus-trust-audit`.
 `VERUS_NEGATIVE_CONTROLS` lists every seeded control root and its named
 diagnostic region, and `VERUS_TRUST_ROOTS` is `VERUS_PROOF_FILES` plus each
@@ -5347,7 +5348,7 @@ failure in the named file and line region. The mapping lives in
 fails the target.
 
 The trust audit is `make verus-trust-audit`. It runs `prover-tools audit trust`
-over `VERUS_TRUST_ROOTS` (both proof roots and every control root) and requires
+over `VERUS_TRUST_ROOTS` (every proof root and every control root) and requires
 zero trusted items. It refuses wildcard imports, so the proof imports each
 `vstd` name explicitly, and the kernel declares `HarnessAccess` and
 `BorrowConflict` once per configuration branch rather than using
