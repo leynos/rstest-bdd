@@ -243,16 +243,29 @@ fn inconsistent_pairs_are_refused_with_a_typed_error() {
     );
 }
 
+/// Strategy for a plan spec paired with a different scenario name and tags.
+///
+/// The name must differ from the plan's own, so the property can tell a record
+/// that took the paired plan's label from one that kept the original. The
+/// filter is on the strategy rather than an assertion inside the body because
+/// the name strategy includes the original name.
+fn relabel_pair() -> impl proptest::strategy::Strategy<Value = (PlanSpec, (String, Vec<String>))> {
+    (
+        strategies::any_plan_spec(),
+        prop::collection::vec(strategies::any_tag(), 0..=3)
+            .prop_flat_map(|tags| (strategies::any_segment(), proptest::strategy::Just(tags))),
+    )
+        .prop_filter(
+            "the relabelled name must differ from the original",
+            |(spec, (new_name, _))| spec.name != *new_name,
+        )
+}
+
 #[test]
 fn relabelled_plans_supply_the_records_labels() {
     check(
-        (
-            strategies::any_plan_spec(),
-            prop::collection::vec(strategies::any_tag(), 0..=3)
-                .prop_flat_map(|tags| (strategies::any_segment(), proptest::strategy::Just(tags))),
-            proptest::prelude::any::<bool>(),
-        ),
-        |(mut spec, (new_name, new_tags), fail_on_skipped)| {
+        (relabel_pair(), proptest::prelude::any::<bool>()),
+        |((mut spec, (new_name, new_tags)), fail_on_skipped)| {
             spec.precondition = spec::Precondition::None;
             let outcome_plan = spec.build();
             let outcome = run(&spec, &outcome_plan, PolicySpec { fail_on_skipped });
