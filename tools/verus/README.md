@@ -61,7 +61,7 @@ verus/step_resolution/main.rs              proof root; imports score.rs and reso
 verus/step_resolution/spec.rs              rank and resolution model, cmp contracts
 verus/step_resolution/*_lemmas.rs          order, fold, maximal-index, and contract lemmas
 verus/step_resolution/witnesses.rs         concrete contract instantiations
-verus/step_resolution/negative/            five seeded negative controls
+verus/step_resolution/negative/            six seeded negative controls
 ```
 
 The first production kernel lives at

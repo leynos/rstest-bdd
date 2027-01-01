@@ -443,7 +443,11 @@ scope.
 This exact-text priority is a compatibility change where a literal definition
 and a regex match previously tied or scored differently: a raw exact definition
 now wins in compile-time validation and editor diagnostics as it always has at
-runtime. The full compatibility table, including how partial registries defer
+runtime. Because raw pattern text is the highest selection class, a definition
+whose compiled regex rejects its own literal text can still be selected by
+lookup and accepted by validation; execution then fails with a pattern-mismatch
+error rather than running another definition. The full compatibility table,
+including that execution consequence and how partial registries defer
 validation, is in the
 [step candidate resolution decision table](step-resolution-decision-table.md).
 

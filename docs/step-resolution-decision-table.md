@@ -87,18 +87,41 @@ the runtime inventory. Their current gates remain load-bearing:
   [user guide](users-guide.md#step-libraries).
 - A raw exact definition whose compiled regex does not match the same text is
   still selected in the runtime and now in adapters that have the exact text.
+  Selection and compile-time validation therefore accept that definition, but
+  execution reaches placeholder extraction and fails with a pattern-mismatch
+  error; the resolver never substitutes a lower-ranked definition. The runtime
+  fixture `crates/rstest-bdd/tests/raw_exact_execution.rs` and the macro test
+  `crates/rstest-bdd-macros/src/validation/steps/tests/raw_exact.rs` pin this
+  consequence, and the language-server fixture `resolution_parity_fixture.rs`
+  includes a raw-exact phrase whose regex rejects its own text.
 
-| Case                                | Runtime complete registry | Scoped macro (known libraries) | Unscoped macro                 | Language server                    |
-| ----------------------------------- | ------------------------- | ------------------------------ | ------------------------------ | ---------------------------------- |
-| Exact text plus regex match         | Exact wins                | Exact wins                     | Exact wins                     | Exact wins                         |
-| Typed vs generic, equal literals    | Typed wins                | Typed wins                     | Typed wins                     | Typed wins                         |
-| More literals                       | More literals wins        | Same                           | Same                           | Same                               |
-| Equal score, distinct identities    | Tie, retain all           | Tie error                      | Tie error                      | Ambiguous diagnostic               |
-| No eligible match                   | Missing (`Ok(None)`)      | Missing diagnostic             | Missing warning/error          | Unimplemented warning              |
-| Invalid scoring                     | Default score, warn       | Default score, warn            | Default score, warn            | Default score, warn/boundary error |
-| Absent library                      | No entries                | Defer if unknown               | N/A                            | Not selected, no contribution      |
-| Duplicate library name in scope     | Deduplicated              | Deduplicated                   | N/A                            | Deduplicated by scope              |
-| Same spelling in distinct libraries | Distinct tie              | Distinct tie                   | Distinct tie                   | Distinct tie                       |
-| Unknown crate/library               | N/A                       | Defer whole check              | Non-strict skip / strict error | Scope-index best effort            |
-| Scope conflict                      | N/A                       | N/A                            | N/A                            | No candidates; conflict reported   |
-| Navigation (implementation)         | N/A                       | N/A                            | N/A                            | All regex matches (unchanged)      |
+| Case                                | Runtime complete registry          | Scoped macro (known libraries) | Unscoped macro                 | Language server                              |
+| ----------------------------------- | ---------------------------------- | ------------------------------ | ------------------------------ | -------------------------------------------- |
+| Exact text plus regex match         | Exact wins                         | Exact wins                     | Exact wins                     | Exact wins                                   |
+| Raw exact, regex rejects its text   | Exact selected; execution mismatch | Exact accepted                 | Exact accepted                 | Exact accepted; not a regex navigation match |
+| Typed vs generic, equal literals    | Typed wins                         | Typed wins                     | Typed wins                     | Typed wins                                   |
+| More literals                       | More literals wins                 | Same                           | Same                           | Same                                         |
+| Equal score, distinct identities    | Tie, retain all                    | Tie error                      | Tie error                      | Ambiguous diagnostic                         |
+| No eligible match                   | Missing (`Ok(None)`)               | Missing diagnostic             | Missing warning/error          | Unimplemented warning                        |
+| Invalid scoring                     | Default score, warn                | Default score, warn            | Default score, warn            | Default score, warn/boundary error           |
+| Absent library                      | No entries                         | Defer if unknown               | N/A                            | Not selected, no contribution                |
+| Duplicate library name in scope     | Deduplicated                       | Deduplicated                   | N/A                            | Deduplicated by scope                        |
+| Same spelling in distinct libraries | Distinct tie                       | Distinct tie                   | Distinct tie                   | Distinct tie                                 |
+| Unknown crate/library               | N/A                                | Defer whole check              | Non-strict skip / strict error | Scope-index best effort                      |
+| Scope conflict                      | N/A                                | N/A                            | N/A                            | No candidates; conflict reported             |
+| Navigation (implementation)         | N/A                                | N/A                            | N/A                            | All regex matches (unchanged)                |
+
+## Evidence scope and fixture limits
+
+The runtime, macro-validation and language-server fixtures exercise equivalent
+candidate classes (overlapping literal, typed and generic definitions, reversed
+registration and scope order, repeated libraries, ties, absence and raw exact
+text), but they do not share one corpus. The server crate does not depend on
+the runtime or macro crates, and macro validation inspects its own registry, so
+each layer drives its production entry point with its own fixture. Strict
+compile-time validation is exercised through the macro crate's unit tests
+rather than a compiled `trybuild` fixture because of the feature-wiring
+limitation recorded as D8 in the ExecPlan. A single shared fixture crate that
+drives all three production entry points remains a follow-up; the shared fold
+itself is covered directly by the property tests and Verus proof in
+`rstest-bdd-patterns`.

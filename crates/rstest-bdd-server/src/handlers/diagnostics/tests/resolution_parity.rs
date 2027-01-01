@@ -1,11 +1,14 @@
-//! Resolution parity fixtures shared by the editor diagnostic tests.
+//! Resolution parity checks for editor diagnostics.
 //!
-//! The workspace fixture registers the same definitions in opposite orders
-//! and exposes the indexed server state, the feature and Rust paths, and the
-//! phrase constants the tests drive.
+//! The fixture registers overlapping definitions in opposite orders, and these
+//! tests assert the production diagnostic output for every phrase directly, so
+//! the editor outcome is read from the real handlers rather than a test-only
+//! resolver. A separate check drives the shared resolution fold over the same
+//! row shapes independently of editor presentation.
 
-use std::{collections::BTreeMap, path::Path, sync::Arc};
+use std::path::Path;
 
+use rstest::rstest;
 use rstest_bdd_patterns::{
     CandidateRank,
     CandidateResolution,
@@ -14,195 +17,22 @@ use rstest_bdd_patterns::{
 };
 
 use super::{resolution_parity_fixture::*, *};
-use crate::{indexing::CompiledStepDefinition, lsp::Diagnostic};
+use crate::lsp::Diagnostic;
 
-/// A server candidate's compiled definition paired with its cached score.
-type ScoredCandidate<'a> = (&'a Arc<CompiledStepDefinition>, SpecificityScore);
-
-/// Resolve one phrase through the shared fold over the server's eligible rows.
-fn resolve_server_phrase(candidates: &[ScoredCandidate<'_>], phrase: &str) -> Outcome {
-    let eligible: Vec<&Arc<CompiledStepDefinition>> = candidates
-        .iter()
-        .filter(|(compiled, _)| compiled.regex.is_match(phrase) || compiled.pattern == phrase)
-        .map(|(compiled, _)| *compiled)
-        .collect();
-    let ranks: Vec<CandidateRank> = candidates
-        .iter()
-        .filter(|(compiled, _)| compiled.regex.is_match(phrase) || compiled.pattern == phrase)
-        .map(|(compiled, score)| {
-            if compiled.pattern == phrase {
-                CandidateRank::exact(*score)
-            } else {
-                CandidateRank::regex(*score)
-            }
-        })
-        .collect();
-    match resolve_candidates(&ranks) {
-        CandidateResolution::Missing => Outcome::Missing,
-        CandidateResolution::Unique(index) => eligible.get(index).copied().map_or_else(
-            || {
-                panic!(
-                    "fold returned index {index} outside {} rows",
-                    eligible.len()
-                )
-            },
-            |compiled| Outcome::Unique(server_identity(compiled)),
-        ),
-        CandidateResolution::Tied(indices) => Outcome::Tied(
-            indices
-                .into_iter()
-                .filter_map(|index| eligible.get(index).copied())
-                .map(|compiled| server_identity(compiled))
-                .collect(),
-        ),
-    }
+/// Production diagnostics attributed to one fixture phrase.
+struct PhraseDiagnostics {
+    /// Diagnostic codes sorted for order-independent comparison.
+    codes: Vec<String>,
+    /// Message of the ambiguous-step diagnostic, when one is present.
+    ambiguous_message: Option<String>,
 }
 
-/// Return the ambiguous-step diagnostic when one is present.
-fn ambiguous_diagnostic(diagnostics: &[Diagnostic]) -> Option<&Diagnostic> {
-    diagnostics.iter().find(|diag| {
-        diag.code
-            == Some(rstest_bdd_server::lsp::NumberOrString::String(
-                CODE_AMBIGUOUS_STEP.to_owned(),
-            ))
-    })
-}
-
-/// Assert the unimplemented-step diagnostic agrees with one expected outcome.
-fn assert_unimplemented_matches(outcome: &Outcome, text: &str, unordered: &[Diagnostic]) {
-    let unimplemented = unordered.iter().any(|diag| {
-        diag.code
-            == Some(rstest_bdd_server::lsp::NumberOrString::String(
-                CODE_UNIMPLEMENTED_STEP.to_owned(),
-            ))
-            && diag.message.contains(text)
-    });
-    match outcome {
-        Outcome::Missing => assert!(unimplemented, "missing phrase must be flagged: {text}"),
-        Outcome::Tied(_) => {}
-        Outcome::Unique(_) => assert!(
-            !unimplemented,
-            "unique phrase must not be flagged missing: {text}"
-        ),
-    }
-}
-
-/// Resolve one phrase through the production language-server diagnostics.
-///
-/// The tie outcome is read back from the real ambiguous-step diagnostic; the
-/// remaining outcomes are read from the same eligibility and shared fold the
-/// unambiguous-hit diagnostics use.
-fn server_outcome(state: &ServerState, feature_path: &Path, text: &str) -> Outcome {
-    let Some(feature_index) = state.feature_index(feature_path) else {
-        panic!("fixture feature {feature_path:?} must be indexed");
-    };
-    let candidates =
-        match state.steps_for_feature_keyword_with_scores(feature_path, gherkin::StepType::Given) {
-            Ok(candidates) => candidates,
-            Err(error) => panic!("fixture scope must be non-conflicting: {error}"),
-        };
-    let table = compute_table_docstring_mismatch_diagnostics(state, feature_index);
-    let unordered = compute_unimplemented_step_diagnostics(state, feature_index);
-    let expected_by_phrase: BTreeMap<&str, Outcome> = feature_index
-        .steps
-        .iter()
-        .map(|step| {
-            (
-                step.text.as_str(),
-                resolve_server_phrase(&candidates, &step.text),
-            )
-        })
-        .collect();
-
-    let Some(outcome) = expected_by_phrase.get(text).cloned() else {
-        panic!("phrase {text} is not in the fixture feature");
-    };
-    assert_unimplemented_matches(&outcome, text, &unordered);
-    if let Outcome::Tied(expected) = &outcome {
-        let Some(diag) = ambiguous_diagnostic(&table) else {
-            panic!("tied phrase must be flagged as ambiguous: {text}");
-        };
-        let reported = tied_definitions_from_message(&diag.message);
-        assert_eq!(
-            &reported, expected,
-            "the ambiguity diagnostic must name exactly the tied definitions"
-        );
-    }
-    outcome
-}
-
-#[rstest]
-fn lsp_resolution_matches_shared_policy_for_fixture_scope(
-    indexed_fixture: FixtureResult<IndexedFixture>,
-) -> FixtureResult<()> {
-    let fixture = indexed_fixture?;
-    let state = &fixture.state;
-    let cases = [
-        (
-            &fixture.feature_path,
-            EXACT_STEP,
-            Outcome::Unique("resolution_filesystem:resolution exact".into()),
-        ),
-        (
-            &fixture.feature_path,
-            TYPED_STEP,
-            Outcome::Unique("resolution_filesystem:resolution {n:u32} value".into()),
-        ),
-        (
-            &fixture.feature_path,
-            TIE_STEP,
-            Outcome::Tied(vec![
-                "resolution_accounts:shared resolution literal".into(),
-                "resolution_filesystem:shared resolution literal".into(),
-            ]),
-        ),
-        (&fixture.feature_path, MISSING_STEP, Outcome::Missing),
-        (
-            &fixture.filesystem_feature,
-            EXACT_STEP,
-            Outcome::Unique("resolution_filesystem:resolution exact".into()),
-        ),
-        (
-            &fixture.filesystem_feature,
-            TIE_STEP,
-            Outcome::Unique("resolution_filesystem:shared resolution literal".into()),
-        ),
-        (
-            &fixture.feature_path,
-            TABLE_STEP,
-            Outcome::Unique("resolution_filesystem:resolution table {value:special}".into()),
-        ),
-        (
-            &fixture.feature_path,
-            DOCSTRING_STEP,
-            Outcome::Unique("resolution_filesystem:resolution attachment {value:special}".into()),
-        ),
-        (
-            &fixture.feature_path,
-            MISMATCH_STEP,
-            Outcome::Unique("resolution_filesystem:resolution mismatch {value:special}".into()),
-        ),
-    ];
-    for (feature, text, expected) in cases {
-        let outcome = server_outcome(state, feature, text);
-        assert_eq!(outcome, expected, "editor outcome for {text:?}");
-    }
-
-    assert_production_attachment_diagnostics(state, &fixture);
-    assert_production_attachment_selection(state, &fixture);
-    assert_unused_definitions(state, &fixture);
-    Ok(())
-}
-
-/// Attachment diagnostic codes expected for one fixture phrase.
-///
-/// The attachment diagnostics name no phrase in their message, so they are
-/// attributed to a phrase by the feature lines their span covers.
-fn attachment_codes_for_phrase(
+/// Collect the production diagnostics whose spans cover one feature step.
+fn production_diagnostics_for_phrase(
     state: &ServerState,
     feature_path: &Path,
     text: &str,
-) -> Vec<String> {
+) -> PhraseDiagnostics {
     let Some(feature_index) = state.feature_index(feature_path) else {
         panic!("fixture feature {feature_path:?} must be indexed");
     };
@@ -221,55 +51,159 @@ fn attachment_codes_for_phrase(
     if let Some(table) = &step.table {
         allowed.push(line_range(table.span));
     }
-    compute_table_docstring_mismatch_diagnostics(state, feature_index)
+
+    let mut codes = Vec::new();
+    let mut ambiguous_message = None;
+    for diagnostic in compute_unimplemented_step_diagnostics(state, feature_index)
         .into_iter()
-        .filter(|diag| {
-            allowed
-                .iter()
-                .any(|range| range.contains(&diag.range.start.line))
-        })
-        .filter_map(|diag| match diag.code {
-            Some(rstest_bdd_server::lsp::NumberOrString::String(code)) => Some(code),
-            _ => None,
-        })
-        .collect()
+        .chain(compute_table_docstring_mismatch_diagnostics(
+            state,
+            feature_index,
+        ))
+    {
+        if !allowed
+            .iter()
+            .any(|range| range.contains(&diagnostic.range.start.line))
+        {
+            continue;
+        }
+        let Some(rstest_bdd_server::lsp::NumberOrString::String(code)) = diagnostic.code.as_ref()
+        else {
+            continue;
+        };
+        if code.as_str() == CODE_AMBIGUOUS_STEP {
+            ambiguous_message = Some(diagnostic.message);
+        }
+        codes.push(code.clone());
+    }
+    codes.sort_unstable();
+    PhraseDiagnostics {
+        codes,
+        ambiguous_message,
+    }
 }
 
-/// Assert the production attachment selection for every fixture phrase.
-///
-/// The generic definitions expect a docstring while their exact or typed
-/// counterparts do not, so each phrase exposes which definition the
-/// production diagnostics path actually chose.
-fn assert_production_attachment_selection(state: &ServerState, fixture: &IndexedFixture) {
-    let path = fixture.feature_path.as_path();
-    let exact = attachment_codes_for_phrase(state, path, EXACT_STEP);
-    assert!(
-        !exact.contains(&CODE_DOCSTRING_EXPECTED.to_owned()),
-        "the exact literal winner expects no docstring, so the generic loser \
-         must not win: {exact:?}"
-    );
-    let typed = attachment_codes_for_phrase(state, path, TYPED_STEP);
-    assert!(
-        !typed.contains(&CODE_DOCSTRING_EXPECTED.to_owned()),
-        "the typed winner expects no docstring, so the generic loser must not \
-         win: {typed:?}"
-    );
-    let table = attachment_codes_for_phrase(state, path, TABLE_STEP);
-    assert!(
-        table.is_empty(),
-        "the table winner expects the supplied table, so no diagnostic is raised: {table:?}"
-    );
-    let docstring = attachment_codes_for_phrase(state, path, DOCSTRING_STEP);
-    assert!(
-        docstring.is_empty(),
-        "the docstring winner expects a docstring, so no diagnostic is raised: {docstring:?}"
-    );
-    let mismatch = attachment_codes_for_phrase(state, path, MISMATCH_STEP);
-    assert_eq!(
-        mismatch,
-        vec![CODE_DOCSTRING_NOT_EXPECTED.to_owned()],
-        "the mismatch winner expects no docstring"
-    );
+/// Expected production diagnostics for one fixture phrase.
+struct ExpectedProduction<'a> {
+    /// Feature file containing the phrase.
+    feature: &'a Path,
+    /// Step text to resolve.
+    text: &'a str,
+    /// Diagnostic codes the production handlers must emit for this phrase.
+    codes: &'a [&'a str],
+    /// Tied definition identities named by the ambiguity diagnostic, if any.
+    ambiguous: Option<&'a [&'a str]>,
+}
+
+#[rstest]
+fn lsp_resolution_matches_shared_policy_for_fixture_scope(
+    indexed_fixture: FixtureResult<IndexedFixture>,
+) -> FixtureResult<()> {
+    let fixture = indexed_fixture?;
+    let state = &fixture.state;
+    let cases = [
+        ExpectedProduction {
+            feature: fixture.feature_path.as_path(),
+            text: EXACT_STEP,
+            codes: &[],
+            ambiguous: None,
+        },
+        ExpectedProduction {
+            feature: fixture.feature_path.as_path(),
+            text: TYPED_STEP,
+            codes: &[],
+            ambiguous: None,
+        },
+        ExpectedProduction {
+            feature: fixture.feature_path.as_path(),
+            text: TIE_STEP,
+            codes: &[CODE_AMBIGUOUS_STEP],
+            ambiguous: Some(&[
+                "resolution_accounts:shared resolution literal",
+                "resolution_filesystem:shared resolution literal",
+            ]),
+        },
+        ExpectedProduction {
+            feature: fixture.feature_path.as_path(),
+            text: MISSING_STEP,
+            codes: &[CODE_UNIMPLEMENTED_STEP],
+            ambiguous: None,
+        },
+        ExpectedProduction {
+            feature: fixture.filesystem_feature.as_path(),
+            text: EXACT_STEP,
+            codes: &[],
+            ambiguous: None,
+        },
+        ExpectedProduction {
+            feature: fixture.filesystem_feature.as_path(),
+            text: TIE_STEP,
+            codes: &[],
+            ambiguous: None,
+        },
+        ExpectedProduction {
+            feature: fixture.feature_path.as_path(),
+            text: TABLE_STEP,
+            codes: &[],
+            ambiguous: None,
+        },
+        ExpectedProduction {
+            feature: fixture.feature_path.as_path(),
+            text: DOCSTRING_STEP,
+            codes: &[],
+            ambiguous: None,
+        },
+        ExpectedProduction {
+            feature: fixture.feature_path.as_path(),
+            text: MISMATCH_STEP,
+            codes: &[CODE_DOCSTRING_NOT_EXPECTED],
+            ambiguous: None,
+        },
+        ExpectedProduction {
+            feature: fixture.feature_path.as_path(),
+            text: RAW_EXACT_STEP,
+            codes: &[],
+            ambiguous: None,
+        },
+    ];
+    for case in cases {
+        let observed = production_diagnostics_for_phrase(state, case.feature, case.text);
+        let expected_codes: Vec<String> =
+            case.codes.iter().map(|code| (*code).to_owned()).collect();
+        assert_eq!(
+            observed.codes, expected_codes,
+            "production diagnostic codes for {:?}",
+            case.text
+        );
+        match case.ambiguous {
+            Some(expected) => {
+                let Some(message) = observed.ambiguous_message.as_deref() else {
+                    panic!(
+                        "tied phrase {:?} must report an ambiguous diagnostic",
+                        case.text
+                    );
+                };
+                let reported = tied_definitions_from_message(message);
+                let expected: Vec<String> =
+                    expected.iter().map(|entry| (*entry).to_owned()).collect();
+                assert_eq!(
+                    reported, expected,
+                    "ambiguity diagnostic must name exactly the tied definitions for {:?}",
+                    case.text
+                );
+            }
+            None => assert!(
+                observed.ambiguous_message.is_none(),
+                "phrase {:?} must not be ambiguous: {:?}",
+                case.text,
+                observed.ambiguous_message
+            ),
+        }
+    }
+
+    assert_production_attachment_diagnostics(state, &fixture);
+    assert_unused_definitions(state, &fixture);
+    Ok(())
 }
 
 /// Assert the exact unused-step diagnostic set for the fixture.
@@ -349,13 +283,13 @@ fn assert_production_attachment_diagnostics(state: &ServerState, fixture: &Index
 #[rstest]
 fn shared_policy_orders_fixture_rows() {
     let rows = [
-        CandidateRank::regex(rstest_bdd_patterns::SpecificityScore {
+        CandidateRank::regex(SpecificityScore {
             literal_chars: 10,
             placeholder_count: 1,
             typed_placeholder_count: 0,
         }),
-        CandidateRank::exact(rstest_bdd_patterns::SpecificityScore::default()),
-        CandidateRank::regex(rstest_bdd_patterns::SpecificityScore {
+        CandidateRank::exact(SpecificityScore::default()),
+        CandidateRank::regex(SpecificityScore {
             literal_chars: 10,
             placeholder_count: 1,
             typed_placeholder_count: 1,

@@ -14,6 +14,7 @@ use super::resolution_parity_fixture::{
     IndexedFixture,
     MISMATCH_STEP,
     MISSING_STEP,
+    RAW_EXACT_STEP,
     TABLE_STEP,
     TIE_STEP,
     TYPED_STEP,
@@ -124,6 +125,12 @@ fn implementation_navigation_returns_every_regex_match(
         count(MISSING_STEP),
         0,
         "a missing phrase has no implementation location"
+    );
+    assert_eq!(
+        count(RAW_EXACT_STEP),
+        1,
+        "navigation keeps regex matches, so a raw-exact pattern whose regex \
+         rejects the text is not a navigation target"
     );
     let expected_locations = |lines: &[u32]| {
         let mut expected: Vec<_> = lines

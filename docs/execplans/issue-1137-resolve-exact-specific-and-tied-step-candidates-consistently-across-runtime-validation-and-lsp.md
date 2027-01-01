@@ -137,9 +137,11 @@ the actual callers.
 - [x] (2026-12-31) Re-run the Verus proof evidence on the rebased tree:
   `make -B verus` reports 43 verified (0 errors) for `verus/harness_borrow` and
   45 verified (0 errors) for `verus/step_resolution`; `make -B verus-negative`
-  matches all 11 seeded negative-control regions; `make -B verus-trust-audit`
-  reports 0 trusted items for every root and negative control (13 roots); the
-  bridge checker `scripts/verus_step_resolution_bridge.py` exits 0.
+  matches all 11 seeded negative-control regions at that revision;
+  `make -B verus-trust-audit` reports 0 trusted items for every root and
+  negative control (13 roots); the bridge checker
+  `scripts/verus_step_resolution_bridge.py` exits 0. The control set was later
+  extended to 12 controls and 14 trust roots (see below).
 - [x] (2026-12-31) Run `cargo-mutants` over
   `crates/rstest-bdd-patterns/src/{resolution,score}.rs` (35 mutants, copy mode
   in a detached scratch worktree, offline nextest): 22 caught, 7 unviable, 3
@@ -162,13 +164,37 @@ the actual callers.
   the unchanged `test_fixture_cache_receipt_properties.py`. The same test and
   the full `pytest scripts/tests` suite (1161 passed) pass on rerun at the same
   revision. `make -B verus` reports 43 + 48 verified (0 errors),
-  `make -B verus-negative` matches all 11 seeded regions and
-  `make -B verus-trust-audit` reports 0 trusted items across 13 roots.
+  `make -B verus-negative` matches all 11 seeded regions at that revision and
+  `make -B verus-trust-audit` reports 0 trusted items across 13 roots (later
+  extended to 12 controls and 14 roots, below).
 - [x] (2027-01-01) Code-review remediation: two `coderabbit review --agent`
   passes produced 23 + 4 findings, all addressed in the tree (oracle
   independence, server scoring split, bridge contract split, parity assertion
   discriminators, enclosing multi-line item header detection, Python lint
   fixes). CodeScene check passed on the new head.
+- [x] (2027-01-01) Assessment follow-up on head `e36dbae0e`: added seeded
+  negative control S5 (reversed exact priority,
+  `verus/step_resolution/negative/s5_resolution.rs`) and strengthened the S0
+  vacuity probe with `requires is_resolution_of(rows, resolution)`, raising the
+  Verus control set to 12 and trust roots to 14; gave property-generated
+  definitions positional distinct identities; described the witnesses as
+  specification instantiations whose executable link is the production
+  contract; added raw-exact execution regression fixtures in the runtime
+  (`tests/raw_exact_execution.rs`), macro validation (`tests/raw_exact.rs`) and
+  server parity fixture, and documented the execution consequence in the user
+  guide and decision table; rewrote the server parity test to assert production
+  diagnostics directly instead of computing outcomes with a test-only resolver;
+  documented the strict-fixture limitation and cross-layer corpus gap in the
+  decision table.
+- [ ] Focused adapter `cargo-mutants` campaign (changed adapter logic, about 95
+  in-diff mutants across 12 files). This remains outstanding verification: the
+  shared compile queue made each mutant rebuild take 90-180 s in the recorded
+  fold run, so a full adapter campaign would take many hours and would overlap
+  the candidate worktree's sequential gate ownership. Compensating evidence is
+  the shared-fold mutation run, Verus proof and 12 negative controls, property
+  tests, and per-adapter production-entry-point fixtures; the follow-up is to
+  run the adapter campaign in a detached scratch worktree with per-file test
+  selection and record survivor dispositions under #1134.
 
 ## Surprises & discoveries
 
@@ -247,6 +273,27 @@ the actual callers.
   `specificity::SpecificityScore` path, and was regenerated with
   `make update-public-api`.
 
+- Raw exact priority has a concrete execution consequence that the earlier
+  fixtures did not expose: a definition whose literal pattern text equals the
+  step text but whose compiled regex rejects that text is selected and accepted
+  by validation, then fails at placeholder extraction with a pattern-mismatch
+  error instead of falling through to another definition. The new runtime,
+  macro and server regression fixtures pin this behaviour.
+- The server parity test originally recomputed each phrase's outcome with a
+  test-only eligibility-and-fold resolver; it now reads the production
+  unimplemented and attachment/ambiguity diagnostics directly, so the editor
+  evidence no longer depends on a parallel implementation of the selection rule.
+- The Verus witnesses instantiate the specification predicate rather than
+  calling the executable resolver, and the tied witness constrains its index
+  vectors by view equality. The executable correspondence is carried by the
+  production contract in `resolution.rs`; the witness docs and ExecPlan now
+  state this division explicitly.
+- Adapter mutation testing is recorded as outstanding verification rather than
+  claimed: the fold campaign completed, but the roughly 95 in-diff adapter
+  mutants across 12 files need a detached scratch-worktree campaign under the
+  shared compile queue. Per-adapter fixtures and the seeded negative controls
+  are the compensating evidence, and the follow-up is tracked under #1134.
+
 ## Decision log
 
 - D1 (2026-12-30): Treat runtime semantics as the precedence of record for
@@ -298,6 +345,23 @@ the actual callers.
   re-computing them when that work merges; score construction stays in
   `SpecificityScore::calculate` and the existing compile entry points.
 
+- D10 (2027-01-01): Keep raw-exact priority aligned across layers rather than
+  adding an execution-viability diagnostic or suppressing the exact match when
+  its regex rejects the text. Document the execution consequence in the user
+  guide and decision table and pin it with runtime, macro and server regression
+  fixtures. This preserves the runtime's existing fast-path semantics and
+  avoids inventing a second eligibility rule.
+- D11 (2027-01-01): Record the focused adapter mutation campaign as outstanding
+  verification with its obstacle and follow-up rather than claiming coverage
+  from the shared-fold run. The fold campaign, Verus proof, seeded negative
+  controls and per-adapter production-entry-point fixtures are the compensating
+  evidence; the adapter campaign runs separately in a detached scratch worktree.
+- D12 (2027-01-01): Keep the three layer fixtures separate and record the
+  cross-layer corpus gap in the decision table. A single shared fixture crate
+  would add a workspace member and dependency edges solely for tests; the
+  decision table maps the equivalent candidate classes and names the shared
+  fold's property and proof evidence instead.
+
 ## Outcomes & retrospective
 
 The shared resolution operation lives in `rstest-bdd-patterns` (`CandidateRank`,
@@ -305,12 +369,16 @@ The shared resolution operation lives in `rstest-bdd-patterns` (`CandidateRank`,
 scoped macro validation, and the language server's attachment and unimplemented
 diagnostics consume it. The behavioural compatibility change (raw exact
 spelling eligibility aligned across macro validation and the editor prefilter)
-is recorded in the decision table and user guide. Property tests compare the
-production fold against an independent filter-and-sort oracle; the Verus proof
-verifies the executable fold with no trusted items and eleven seeded negative
-controls; mutations prompted two property-test commits. Cross-layer fixtures
-compare strict validation, executed steps (including usage tracking) and editor
-diagnostics and navigation.
+is recorded in the decision table and user guide, including the execution
+consequence when a raw-exact definition's regex rejects its own text. Property
+tests compare the production fold against an independent filter-and-sort
+oracle; the Verus proof verifies the executable fold with no trusted items and
+twelve seeded negative controls (including reversed exact priority and a
+strengthened S0 probe); mutations prompted two property-test commits.
+Cross-layer fixtures compare strict validation, executed steps (including usage
+tracking), raw-exact execution failure, and editor diagnostics and navigation.
+The focused adapter mutation campaign remains outstanding with its obstacle and
+follow-up recorded above.
 
 Remaining work is the PR review/merge flow; the `pytest` timing flake is a
 host-contention artefact of an unchanged test, recorded above with its rerun
@@ -351,15 +419,20 @@ Obligations:
    unique winner, ties, absence and error deferral for equivalent candidate
    sets. Methods: end-to-end fixtures with overlapping literal, typed and
    generic definitions, reversed registration and scope order, repeated
-   libraries, same-spelling distinct libraries, a tie and misses; compare
-   strict validation, executed handler and editor evidence; keep all-match
-   navigation intact.
+   libraries, same-spelling distinct libraries, a tie, misses and raw-exact
+   text whose regex rejects itself; compare strict validation, executed handler
+   evidence (including the raw-exact execution failure), and production editor
+   diagnostics and navigation; keep all-match navigation intact. The three
+   fixtures are equivalent in candidate classes but not one shared corpus; the
+   decision table records that gap and the follow-up.
 
 3. Negative controls and hygiene: run focused `cargo-mutants` over the fold and
    changed adapter logic, disposition survivors, run Verus proof, negative
    controls and trust audit (paired with #1147 multi-root support where
    available), and run repository formatting, lint, typecheck, test and
-   documentation gates.
+   documentation gates. Status: the fold campaign is complete (35 mutants,
+   dispositions recorded); the adapter campaign is outstanding with its
+   obstacle and follow-up recorded in Progress and Decision log D11.
 
 Expected evidence: focused crate tests and proptest output, cross-layer test
 results, Verus transcripts with witnesses and zero trusted items, mutation
@@ -386,3 +459,15 @@ Hosted CI for `74e58b5b4` failed on three independent defects — stale
 published-GPUI fixture sources from the restored cache, Windows `#[path]`
 separators in the bridge test fixture, and the unregenerated public-API record
 — each repaired above with no change to the production resolution behaviour.
+
+2027-01-01: Assessment follow-up on head `e36dbae0e`. Added the S5 reversed
+exact-priority negative control and strengthened the S0 vacuity probe (12
+controls, 14 trust roots); made property definition identities positionally
+distinct; clarified that the witnesses instantiate the specification while the
+production contract links it to executable code; documented and regression
+tested the raw-exact execution consequence across runtime, macro and server
+fixtures; rewrote the server parity test to assert production diagnostics
+directly; documented the strict-fixture limitation and cross-layer fixture gap
+in the decision table; and recorded the focused adapter mutation campaign as
+outstanding verification with its obstacle, compensating evidence and
+follow-up. Status remains COMPLETE pending the merge flow.

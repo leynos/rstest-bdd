@@ -7,10 +7,7 @@
 use rstest::fixture;
 
 use super::*;
-use crate::{
-    indexing::CompiledStepDefinition,
-    test_support::{index_file, write_workspace_file},
-};
+use crate::test_support::{index_file, write_workspace_file};
 
 /// Error type returned by the shared parity fixture.
 pub(super) type FixtureResult<T> = Result<T, Box<dyn std::error::Error>>;
@@ -29,6 +26,8 @@ pub(super) const TABLE_STEP: &str = "resolution table payload";
 pub(super) const DOCSTRING_STEP: &str = "resolution attachment payload";
 /// Step whose winning typed definition expects no docstring.
 pub(super) const MISMATCH_STEP: &str = "resolution mismatch payload";
+/// Step text equal to a typed pattern whose regex rejects that literal text.
+pub(super) const RAW_EXACT_STEP: &str = "resolution raw {n:u32}";
 
 /// Second feature in the same workspace whose binding selects only the
 /// filesystem library.
@@ -74,6 +73,8 @@ const FEATURE: &str = concat!(
     "      \"\"\"\n",
     "  Scenario: miss\n",
     "    Given nothing resolves here\n",
+    "  Scenario: raw exact with rejecting regex\n",
+    "    Given resolution raw {n:u32}\n",
 );
 
 /// Rust source indexed by the language-server half.
@@ -110,6 +111,8 @@ const RUST_SOURCE: &str = concat!(
     "    fn filesystem_mismatch_generic(_value: String, docstring: String) {}\n",
     "    #[given(\"resolution mismatch {value:special}\")]\n",
     "    fn filesystem_mismatch_typed(_value: String) {}\n",
+    "    #[given(\"resolution raw {n:u32}\")]\n",
+    "    fn filesystem_raw_exact(_n: u32) {}\n",
     "}\n",
     "#[step_library]\n",
     "mod resolution_accounts {\n",
@@ -138,17 +141,6 @@ const GLOBAL_TIE_FEATURE: &str = concat!(
     "  Scenario: tied global definitions\n",
     "    Given global tie phrase\n",
 );
-
-/// Shared outcome vocabulary for both layers.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Outcome {
-    /// Unique winner identified by `library:pattern`.
-    Unique(String),
-    /// Every tied candidate identity in the order the layer reports them.
-    Tied(Vec<String>),
-    /// No candidate matched.
-    Missing,
-}
 
 /// Indexed workspace shared by the resolution parity tests.
 pub(super) struct IndexedFixture {
@@ -200,11 +192,6 @@ pub(super) fn indexed_fixture() -> FixtureResult<IndexedFixture> {
         global_tie_feature,
         global_tie_rust,
     })
-}
-
-/// Identify a server candidate by library and pattern text.
-pub(super) fn server_identity(candidate: &CompiledStepDefinition) -> String {
-    format!("{}:{}", candidate.library, candidate.pattern)
 }
 
 /// Parse the comma-separated definitions of an ambiguous-step diagnostic.

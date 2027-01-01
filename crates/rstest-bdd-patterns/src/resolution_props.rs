@@ -59,7 +59,6 @@ fn scope_strategy() -> impl Strategy<Value = Vec<(usize, bool)>> {
 
 fn definition_strategy() -> impl Strategy<Value = Definition> {
     (
-        0usize..8usize,
         0usize..3usize,
         any::<bool>(),
         any::<bool>(),
@@ -67,8 +66,8 @@ fn definition_strategy() -> impl Strategy<Value = Definition> {
         any::<bool>(),
     )
         .prop_map(
-            |(id, library, keyword_matches, _in_scope, facts, matches)| Definition {
-                id,
+            |(library, keyword_matches, _in_scope, facts, matches)| Definition {
+                id: 0,
                 library,
                 keyword_matches,
                 rank: if facts.is_exact {
@@ -90,7 +89,17 @@ fn definition_strategy() -> impl Strategy<Value = Definition> {
 }
 
 fn definitions_strategy() -> impl Strategy<Value = Vec<Definition>> {
-    prop::collection::vec(definition_strategy(), 0..12)
+    // IDs are assigned positionally so every generated definition has a
+    // distinct identity; a repeated label could hide a wrong identity pick.
+    prop::collection::vec(definition_strategy(), 0..12).prop_map(|rows| {
+        rows.into_iter()
+            .enumerate()
+            .map(|(id, mut definition)| {
+                definition.id = id;
+                definition
+            })
+            .collect()
+    })
 }
 
 /// Apply keyword and scope eligibility, deduplicating repeated library

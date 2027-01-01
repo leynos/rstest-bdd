@@ -1,11 +1,20 @@
 //! Non-vacuity witnesses for the resolution contracts.
 //!
-//! Each witness instantiates `is_resolution_of` on a concrete row sequence and
-//! shows the only result it permits, covering the empty, unique, tied and
-//! exact-over-regex classes. The negative assertions show the contract refuses
-//! a plausible wrong result for each class, so a passing proof cannot be
-//! vacuous. The witnesses unfold `max_indices` step by step because Verus's
-//! `compute` evaluator cannot reduce a `Vec`'s view.
+//! Each witness instantiates the specification predicate `is_resolution_of` on
+//! a concrete row sequence and shows the only result it permits, covering the
+//! empty, unique, tied and exact-over-regex classes. The negative assertions
+//! show the specification refuses a plausible wrong result for each class, so
+//! a passing proof cannot be vacuous.
+//!
+//! These witnesses exercise the specification directly; they do not call the
+//! executable resolver. The connection to executable code is the production
+//! contract proved in `resolution.rs` (with its supporting lemmas), which
+//! establishes that the executable `resolve_candidates` returns exactly a
+//! resolution satisfying `is_resolution_of`. The witnesses unfold
+//! `max_indices` step by step because Verus's `compute` evaluator cannot
+//! reduce a `Vec`'s view, and the tied witness takes its index vectors with
+//! explicit view constraints so it can name the expected tie set without
+//! `compute`.
 
 use std::cmp::Ordering;
 
