@@ -116,6 +116,64 @@ fn an_annotated_source_is_parsed_twice_and_cached() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn cache_aliases_share_one_snapshot_and_ast() {
+    use std::os::unix::fs::symlink;
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let targets = dir.path().join("targets");
+    let links = dir.path().join("links");
+    std::fs::create_dir_all(&targets).expect("create target dir");
+    std::fs::create_dir_all(&links).expect("create link dir");
+    let target = targets.join("aliased.feature");
+    std::fs::write(
+        &target,
+        concat!(
+            "Feature: aliased\n",
+            "  Scenario: s\n",
+            "    Given a step\n",
+            "      \"\"\"\n",
+            "      body\n",
+            "      \"\"\"\n",
+        ),
+    )
+    .expect("write feature");
+    let link = links.join("aliased.feature");
+    symlink(&target, &link).expect("create symlink");
+
+    // Load through the symlink first, so the entry is cached under the
+    // canonical target plus the link spelling.
+    let (first, first_calls) = crate::parsing::feature::count_parser_calls(|| {
+        crate::parsing::feature::parse_and_load_feature(&link).expect("linked feature loads")
+    });
+    assert_eq!(first_calls, 1, "the first load of an alias parses once");
+    // Remove the target to prove the canonical spelling hits the cache
+    // without validating or re-reading the file.
+    std::fs::remove_file(&target).expect("remove the target after caching");
+    let (second, second_calls) = crate::parsing::feature::count_parser_calls(|| {
+        crate::parsing::feature::parse_and_load_feature(&target)
+            .expect("the canonical alias hits the cache")
+    });
+    assert_eq!(
+        second_calls, 0,
+        "the canonical spelling of a cached alias must not parse again"
+    );
+    assert!(
+        std::sync::Arc::ptr_eq(&first, &second),
+        "both aliases must share one cache entry"
+    );
+    assert!(
+        std::sync::Arc::ptr_eq(&first.feature, &second.feature),
+        "both aliases must share one parsed AST"
+    );
+    assert_eq!(
+        first.source(),
+        second.source(),
+        "both aliases must share one source snapshot"
+    );
+}
+
 #[path = "loader_bench.rs"]
 mod bench;
 #[path = "loader_errors.rs"]

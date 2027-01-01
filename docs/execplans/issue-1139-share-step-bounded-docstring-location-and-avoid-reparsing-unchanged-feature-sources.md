@@ -637,11 +637,13 @@ Outstanding claims:
   open and its shared API is not on this branch; the macro loader retains its
   own `Arc<FeatureEntry>` (source snapshot plus `Arc<Feature>`) so a hit reuses
   both, and the server indexes each saved document's own normalized buffer.
-  Compensating evidence: cache-alias tests prove canonical and relative
-  spellings share one entry, AST and snapshot without re-reading or re-parsing;
-  server save tests prove a replacement document refreshes the snapshot and its
-  spans. Follow-up: adopt the `#1138` snapshot contract in the loader and
-  server when it lands; this ExecPlan does not claim `#1138` delivered.
+  Compensating evidence: `cache_aliases_share_one_snapshot_and_ast` proves a
+  symlink spelling and its canonical target share one cache entry, AST and
+  snapshot without re-reading or re-parsing (the target is removed before the
+  second load); server save tests prove a replacement document refreshes the
+  snapshot and its spans. Follow-up: adopt the `#1138` snapshot contract in the
+  loader and server when it lands; this ExecPlan does not claim `#1138`
+  delivered.
 - Scanner progress, delimiter-family agreement and byte preservation are not
   Verus-proved (the Verus root covers only the pure arithmetic kernel).
   Obstacle: the scanner is a string loop over `&str` with no small integer
