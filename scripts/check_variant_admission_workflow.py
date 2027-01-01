@@ -79,6 +79,7 @@ import typing as typ
 from pathlib import Path
 
 from prepared_fixture_tree import TreeSurvivedError, abandon_pipes, terminate_tree
+from variant_admission_workflow_controls import UnknownTerminationError
 from variant_admission_workflow_execution import run_step, start_step
 from variant_admission_workflow_interrupt import (
     _require_interrupted_fixture_command_leaves_attempt,
@@ -115,6 +116,7 @@ __all__ = [
     "FOCUSED_REMEDY",
     "Runner",
     "StepFailureError",
+    "UnknownTerminationError",
     "expect_assertion_pass_without_commands",
     "expect_preparation_commands",
     "expect_refusal",
@@ -292,6 +294,14 @@ def main(argv: list[str] | None = None) -> int:
     keep = args.keep
     try:
         run_workflow(Runner(target_dir))
+    except UnknownTerminationError as error:
+        keep = True
+        report(
+            sys.stderr,
+            f"FAILED: a started process could not be confirmed gone, so the "
+            f"isolated target root is kept: {error}",
+        )
+        return 1
     except (StepFailureError, RuntimeError) as error:
         report(sys.stderr, f"FAILED: {error}")
         return 1

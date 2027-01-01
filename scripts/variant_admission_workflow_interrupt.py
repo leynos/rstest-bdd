@@ -34,13 +34,44 @@ from variant_admission_workflow_standin import (
 )
 
 if typ.TYPE_CHECKING:
+    from pathlib import Path
+
     import check_variant_admission_workflow as driver
+    from variant_admission_workflow_report import CommandReport
 
 
 def _assert_no_new_reports(runner: driver.Runner, before: int, message: str) -> None:
     """Fail with *message* when the boundary recorded commands after *before*."""
     if len(runner.reports()) != before:
         raise StepFailureError(message)
+
+
+def _require_unpublished_after_fixture_interruption(record: Path) -> None:
+    """Require the interrupted fixture command to have left no current record."""
+    if record.exists():
+        msg = (
+            "an interrupted preparation left a current record behind; a "
+            "preparation interrupted during a fixture command must leave none"
+        )
+        raise StepFailureError(msg)
+
+
+def _require_unpaired_fixture_attempt(added: list[CommandReport]) -> None:
+    """Require *added* reports to hold a started attempt and no completion."""
+    started = [report for report in added if report.phase == "started"]
+    finished = [report for report in added if report.phase == "finished"]
+    if not started:
+        msg = (
+            "an interrupted fixture command left no started attempt in the "
+            f"command report; the report read {added}"
+        )
+        raise StepFailureError(msg)
+    if finished:
+        msg = (
+            "a fixture command interrupted while running must not carry a "
+            f"finished line; the report read {added}"
+        )
+        raise StepFailureError(msg)
 
 
 def _require_interrupted_fixture_command_leaves_attempt(
@@ -57,12 +88,6 @@ def _require_interrupted_fixture_command_leaves_attempt(
     have been discarded and not republished. The stand-in's own process is
     terminated and verified separately, because the preparation's Make group
     does not include it when an ambient compiler wrapper launched it.
-
-    Raises
-    ------
-    StepFailureError
-        If no compilation is announced, the attempt is missing or completed,
-        a record is present, or the stand-in survived.
     """
     runner.note(
         "step 15/15: an interrupted fixture command must leave its started attempt"
@@ -74,27 +99,8 @@ def _require_interrupted_fixture_command_leaves_attempt(
         stand_in = await_control(runner, control, is_compile_record)
         runner.interrupt(control.process)
         require_stand_in_gone(stand_in, what)
-        if control.record.exists():
-            msg = (
-                "an interrupted preparation left a current record behind; a "
-                "preparation interrupted during a fixture command must leave none"
-            )
-            raise StepFailureError(msg)
-        added = runner.reports()[control.before :]
-        started = [report for report in added if report.phase == "started"]
-        finished = [report for report in added if report.phase == "finished"]
-        if not started:
-            msg = (
-                "an interrupted fixture command left no started attempt in the "
-                f"command report; the report read {added}"
-            )
-            raise StepFailureError(msg)
-        if finished:
-            msg = (
-                "a fixture command interrupted while running must not carry a "
-                f"finished line; the report read {added}"
-            )
-            raise StepFailureError(msg)
+        _require_unpublished_after_fixture_interruption(control.record)
+        _require_unpaired_fixture_attempt(runner.reports()[control.before :])
         _remove_scratch_config(control.config)
         _require_refusal_without_commands(
             runner,

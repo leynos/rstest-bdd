@@ -38,6 +38,7 @@ use super::record::RECORD_FILE;
 mod cargo;
 
 pub(super) use cargo::{
+    Invocation,
     cargo_within,
     clean_package_within,
     fixture_command,

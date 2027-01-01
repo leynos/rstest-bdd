@@ -19,6 +19,7 @@ from variant_admission_workflow_report import report_path
 if typ.TYPE_CHECKING:
     import subprocess
 
+    import pytest
     from variant_admission_workflow_report import CommandReport
 
 from variant_admission_workflow_test_support import (
@@ -207,3 +208,30 @@ def test_the_driver_runs_every_route_and_requires_clean_refusals(
     )
     assert fake.interrupted, "the interrupt controls must terminate their preparation"
     assert fake.starts == 2, "both interruption controls must start a preparation"
+
+
+def test_the_driver_keeps_its_target_root_when_a_process_cannot_be_stopped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unconfirmed termination must not delete the tree it may write to."""
+    removed: list[Path] = []
+
+    def rmtree(path: Path, *, ignore_errors: bool = False) -> None:
+        """Record a removal attempt instead of deleting anything."""
+        del ignore_errors
+        removed.append(path)
+
+    def run_workflow(runner: object) -> None:
+        """Fail the way an unconfirmed termination does."""
+        del runner
+        msg = "the stand-in compiler's `-vV` probe process survived interruption"
+        raise driver.UnknownTerminationError(msg)
+
+    isolated = tmp_path / "isolated"
+    isolated.mkdir()
+    monkeypatch.setattr(driver, "run_workflow", run_workflow)
+    monkeypatch.setattr(driver.shutil, "rmtree", rmtree)
+    monkeypatch.setattr(driver.tempfile, "mkdtemp", lambda **kwargs: str(isolated))
+    assert driver.main([]) == 1, "an unconfirmed termination must fail the check"
+    assert not removed, "the target root must not be removed while a process may run"
+    assert isolated.is_dir(), "the isolated root must be kept for inspection"

@@ -1953,10 +1953,14 @@ not reach a stand-in; the controls terminate the recorded stand-in by its own
 group when it leads that group (`pgid == pid`) and by process id otherwise, and
 require it to be gone. Each control's cleanup runs on every failure path: once
 the preparation has started, any raised error, including a failed assertion,
-terminates the started process and the stand-in before the files the control
-seeded are restored. The driver's `Runner.interrupt` is bounded too: when the
-preparation's tree cannot be confirmed empty it abandons the pipes and raises
-rather than waiting for a survivor with no bound.
+attempts both terminations — the started process tree and the recorded stand-in
+— even when the first raises, and the seeded files are restored on every path.
+When either process cannot be confirmed gone the control raises
+`UnknownTerminationError`, which the driver does not treat as an ordinary step
+failure: it keeps the isolated target root, because a process that may still be
+running may still be writing into it. The driver's `Runner.interrupt` is
+bounded too: when the preparation's tree cannot be confirmed empty it abandons
+the pipes and raises rather than waiting for a survivor with no bound.
 
 Each fixture command records its working directory and manifest path the same
 way the record key resolves them: the command runs from the stable scratch root

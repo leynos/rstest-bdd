@@ -49,6 +49,9 @@ FIXTURE_CRATE_NAME = "variant_fixture"
 #: The probe flag the probe stand-in must be acknowledged for.
 PROBE_FLAG = "-vV"
 
+#: The identity fields every acknowledgement must carry.
+REQUIRED_IDENTITY_FIELDS = ("pid", "pgid", "sid")
+
 
 class StandInRecord(typ.NamedTuple):
     """What a stand-in recorded when it started.
@@ -171,19 +174,9 @@ def read_record(ack: Path) -> StandInRecord:
         or ``sid=`` line. The caller treats this as a step failure or keeps
         polling while a stand-in is starting.
     """
-    if not ack.exists():
-        msg = f"the stand-in compiler wrote no acknowledgement file at {ack}"
-        raise RuntimeError(msg)
-    lines = ack.read_text(encoding="utf-8").splitlines()
-    if not lines:
-        msg = f"the stand-in compiler wrote an empty acknowledgement at {ack}"
-        raise RuntimeError(msg)
-    fields: dict[str, int] = {}
-    for line in lines[1:]:
-        name, separator, value = line.partition("=")
-        if separator and value.isdigit():
-            fields[name] = int(value)
-    missing = [name for name in ("pid", "pgid", "sid") if name not in fields]
+    lines = _read_acknowledgement_lines(ack)
+    fields = _parse_identity_fields(lines)
+    missing = [name for name in REQUIRED_IDENTITY_FIELDS if name not in fields]
     if missing:
         msg = (
             "the stand-in compiler's acknowledgement lacked "
@@ -196,6 +189,28 @@ def read_record(ack: Path) -> StandInRecord:
         pgid=fields["pgid"],
         sid=fields["sid"],
     )
+
+
+def _read_acknowledgement_lines(ack: Path) -> list[str]:
+    """Return the non-empty acknowledgement lines, raising if absent."""
+    if not ack.exists():
+        msg = f"the stand-in compiler wrote no acknowledgement file at {ack}"
+        raise RuntimeError(msg)
+    lines = ack.read_text(encoding="utf-8").splitlines()
+    if not lines:
+        msg = f"the stand-in compiler wrote an empty acknowledgement at {ack}"
+        raise RuntimeError(msg)
+    return lines
+
+
+def _parse_identity_fields(lines: list[str]) -> dict[str, int]:
+    """Return the numeric ``name=value`` fields recorded after the arguments."""
+    fields: dict[str, int] = {}
+    for line in lines[1:]:
+        name, separator, value = line.partition("=")
+        if separator and value.isdigit():
+            fields[name] = int(value)
+    return fields
 
 
 def try_read_record(ack: Path) -> StandInRecord | None:

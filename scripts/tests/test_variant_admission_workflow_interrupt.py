@@ -171,6 +171,80 @@ def test_a_control_that_meets_an_unexpected_invocation_stops_everything(
     assert runner.interrupted, "a mismatched invocation must still stop the process"
 
 
+def test_a_failed_stop_still_attempts_the_stand_in_termination(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A preparation that will not stop must not skip the stand-in check."""
+    stopped: list[str] = []
+
+    class _RefusingRunner:
+        """A runner whose preparation interrupt raises after a survivor."""
+
+        def interrupt(self, process: subprocess.Popen[str]) -> None:
+            """Record the attempt and raise as a surviving tree would."""
+            del process
+            stopped.append("preparation")
+            msg = "process group 7 still has a member"
+            raise tree.TreeSurvivedError(msg)
+
+    def terminate_recorded(record: standin.StandInRecord) -> bool:
+        """Record that the stand-in was checked and report it gone."""
+        stopped.append(f"stand-in {record.pid}")
+        return True
+
+    monkeypatch.setattr(controls, "terminate_recorded", terminate_recorded)
+    with pytest.raises(tree.TreeSurvivedError):
+        controls.stop_failed_control(
+            typ.cast("driver.Runner", _RefusingRunner()),
+            typ.cast("subprocess.Popen[str]", _FakeProcess()),
+            standin.StandInRecord("-vV", 4242, 4242, 1),
+            "`-vV` probe",
+        )
+    assert stopped == ["preparation", "stand-in 4242"], (
+        f"both terminations must be attempted: {stopped}"
+    )
+
+
+def test_a_surviving_stand_in_is_not_suppressed_and_keeps_its_files_restored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stand-in that outlives SIGKILL fails the control and restores files."""
+    record = _seed_record(tmp_path)
+    config = tmp_path / "tmp" / ".cargo" / "config.toml"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text("[build]\n", encoding="utf-8")
+    ack = tmp_path / "tmp" / standin.STAND_IN_ACK_NAME
+    ack.write_text("-vV\n", encoding="utf-8")
+    script = tmp_path / "tmp" / standin.STAND_IN_SCRIPT_NAME
+    script.write_text("#!/bin/sh\n", encoding="utf-8")
+    monkeypatch.setattr(controls, "terminate_recorded", lambda record: False)
+    runner = _ControlRunner(
+        tmp_path,
+        ack_name=standin.STAND_IN_ACK_NAME,
+        ack_text="-vV\npid=999999999\npgid=999999999\nsid=1\n",
+    )
+    control = controls.StandInControl(
+        record,
+        record.read_bytes(),
+        config,
+        ack,
+        script,
+        0,
+        tmp_path / "log",
+        typ.cast("subprocess.Popen[str]", _FakeProcess()),
+        "`-vV` probe",
+    )
+    with pytest.raises(controls.UnknownTerminationError):
+        controls.finish_control(
+            typ.cast("driver.Runner", runner),
+            control,
+            standin.StandInRecord("-vV", 4242, 4242, 1),
+        )
+    assert not config.exists(), "the seeded config must be removed"
+    assert not ack.exists(), "the seeded acknowledgement must be removed"
+    assert not script.exists(), "the seeded stand-in script must be removed"
+
+
 def test_an_unconfirmed_termination_does_not_wait_for_the_process(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

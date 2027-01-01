@@ -53,27 +53,41 @@ pub(crate) fn fixture_command(
     command
 }
 
+/// One fixture Cargo invocation: the fixture it builds, the preparation it
+/// runs under, and the step label its report lines carry.
+///
+/// Grouping the three keeps [`cargo_within`]'s parameters within the
+/// repository's argument limit while making the report label explicit at the
+/// call site.
+pub(crate) struct Invocation<'a> {
+    /// The scratch fixture whose manifest the command names.
+    pub(crate) fixture: &'a Fixture,
+    /// The preparation whose environment and working directory the command
+    /// runs with.
+    pub(crate) preparation: &'a Preparation,
+    /// The step name the command-boundary report records.
+    pub(crate) step: &'a str,
+}
+
 /// Run one bounded `cargo` command with the preparation's environment.
 ///
 /// Every spawn is capped by `deadline`: the smaller of the shared
 /// [`PREPARATION_COMMAND_TIMEOUT`] and what is left of the 75-minute budget
 /// across both experiments. A spent budget refuses to spawn and returns
 /// `TimedOut`, so a wedged build is reported by name with its captured output
-/// rather than as a runner slow-timeout. `step` only labels the command in the
-/// optional report channel; it never changes the command. The attempt is
-/// recorded before the bounded wait and the completion after it, so a process
-/// interrupted while a fixture command runs still leaves the attempt in the
-/// report.
+/// rather than as a runner slow-timeout. The invocation's step only labels the
+/// command in the optional report channel; it never changes the command. The
+/// attempt is recorded before the bounded wait and the completion after it, so
+/// a process interrupted while a fixture command runs still leaves the attempt
+/// in the report.
 pub(crate) fn cargo_within(
-    fixture: &Fixture,
-    preparation: &Preparation,
-    step: &str,
+    invocation: &Invocation<'_>,
     args: &[&str],
     deadline: Deadline,
 ) -> io::Result<CapturedOutput> {
     let bound = spawn_bound(deadline, &format!("cargo {}", args.join(" ")))?;
-    let mut command = fixture_command(fixture, preparation, args);
-    record_attempt(step, args);
+    let mut command = fixture_command(invocation.fixture, invocation.preparation, args);
+    record_attempt(invocation.step, args);
     let attempt = run_bounded_with_timeout(&mut command, bound);
     let (captured, attempt_error) = match attempt {
         Ok(output) => (CapturedOutput::from(output), None),
@@ -86,7 +100,7 @@ pub(crate) fn cargo_within(
             Some(error),
         ),
     };
-    record_command(step, args, &captured);
+    record_command(invocation.step, args, &captured);
     if let Some(error) = attempt_error {
         return Err(error);
     }
@@ -116,13 +130,12 @@ pub(crate) fn prepare_within(
             if let Some(feature) = features.as_deref() {
                 args.extend(["--features", feature]);
             }
-            let output = cargo_within(
+            let invocation = Invocation {
                 fixture,
                 preparation,
-                &format!("prepare-{features:?}"),
-                &args,
-                deadline,
-            )?;
+                step: &format!("prepare-{features:?}"),
+            };
+            let output = cargo_within(&invocation, &args, deadline)?;
             compiled = count_compiling(output.stderr.as_bytes());
             Ok(PreparationSummary {
                 compiled_units: compiled,
@@ -138,10 +151,13 @@ pub(crate) fn clean_package_within(
     preparation: &Preparation,
     deadline: Deadline,
 ) -> io::Result<CapturedOutput> {
-    cargo_within(
+    let invocation = Invocation {
         fixture,
         preparation,
-        "control-clean",
+        step: "control-clean",
+    };
+    cargo_within(
+        &invocation,
         &["clean", "--offline", "-p", PACKAGE],
         deadline,
     )

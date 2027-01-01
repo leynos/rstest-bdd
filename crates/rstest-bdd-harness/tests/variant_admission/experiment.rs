@@ -24,6 +24,7 @@ use super::{
     support::{
         FEATURE,
         Fixture,
+        Invocation,
         admission,
         cargo_within,
         clean_package_within,
@@ -199,9 +200,11 @@ fn run_variants(deadline: Deadline) -> io::Result<ExperimentA> {
         .is_some_and(|name| refusal.to_string().contains(name.as_str()));
 
     let rebuilt = cargo_within(
-        &fixture,
-        &first,
-        "first-rebuild",
+        &Invocation {
+            fixture: &fixture,
+            preparation: &first,
+            step: "first-rebuild",
+        },
         &["build", "--offline"],
         deadline,
     )?;
@@ -286,9 +289,11 @@ fn run_rebuild(deadline: Deadline) -> io::Result<ExperimentB> {
     let clean_compiling =
         rstest_bdd_harness::nested_cargo::count_compiling(cleaned.stderr.as_bytes());
     let rebuilt = cargo_within(
-        &fixture,
-        &family,
-        "control-rebuild",
+        &Invocation {
+            fixture: &fixture,
+            preparation: &family,
+            step: "control-rebuild",
+        },
         &["build", "--offline"],
         deadline,
     )?;

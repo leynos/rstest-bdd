@@ -410,6 +410,29 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
   same tree (`/tmp/lint-issue1129-r7b.log`, exit 0). `make test`, hosted CI and
   fresh assessments on the repair head are pending.
 
+- [x] (2027-01-01 07:10Z) Close the fourth assessment round's two findings and
+  rebase onto `b70efb1a5` (`cap_std` preparation refactor, #1036) to clear the
+  PR conflict (decision D14). The interruption controls now attempt both
+  terminations even when the first raises and raise `UnknownTerminationError`
+  for an unconfirmed survivor, which makes the driver keep its isolated target
+  root; the five CodeScene advisory findings were cleared by decomposition (all
+  five files now score 10.0 under `cs review`) with no suppression; and the
+  Files tolerance escalation is recorded in D8 (43 files against `1bf8d5eab`,
+  46 against `b70efb1a5`, 6,214 net lines). On the rebased tree the input-hash
+  `CACHEDIR.TAG` skip was reapplied to the new capability-scoped walk and its
+  tests moved to `input_hash/cache_tests.rs` to stay under 400 lines. Evidence
+  on the rebased tree: the 40 `input_hash` unit tests (including the four
+  cache-tag cases and the relative-home config case), Clippy on the harness
+  crate with all targets and features and `-D warnings` (pass), the full
+  `scripts/tests` suite (1,195 passed), the 566-test `tests/workflow_contracts`
+  suite, `make lint-python`, `make check-fmt`, `make markdownlint` (0 errors)
+  and `make -B spelling` all pass, and `cs review` scores all six changed files
+  10.0; the targeted interrupt/driver/process tests (9 passed) cover a
+  preparation stop that raises before the stand-in check, a surviving stand-in
+  that is not suppressed, and the driver keeping its root. Full `make lint`,
+  another run of the workflow check, hosted CI and fresh assessments on the
+  rebased head are pending, so the status stays `IN PROGRESS`.
+
 ## Surprises & discoveries
 
 - Observation: the preparation's original record key hashed the probe
@@ -626,10 +649,27 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
   and record the measured figure. Option (c) was chosen; the comparison base
   remains `1bf8d5eab` and the ExecPlan is excluded from the count. The files,
   configuration, documentation, interface and dependency tolerances are
-  unchanged. Measured after the review repairs: 3,188 net lines across
-  `crates/**`, `scripts/**` and `tests/**` (`git diff 1bf8d5eab --numstat`
-  summing to +3,461 / -273), with 22 non-ExecPlan files against the 40-file
-  tolerance. Date/Author: 2026-12-31, agent implementing issue 1129.
+  unchanged. Measured after the review repairs on the pre-rebase branch: 3,188
+  net lines across `crates/**`, `scripts/**` and `tests/**`
+  (`git diff 1bf8d5eab --numstat` summing to +3,461 / -273), with 22 non-
+  ExecPlan files at that point. After the third and fourth assessment rounds
+  the file-count tolerance is exceeded too: the change modifies 43 non-ExecPlan
+  files against the pre-rebase branch point `1bf8d5eab` and 46 against the
+  current rebase base `b70efb1a5`, because the rebase onto the `cap_std`
+  refactor added `input_hash/markers.rs`, `walk.rs`, `walk/entry.rs` and the
+  split-out `cache_tests.rs`, replacing the single `input_hash.rs` diff. Net
+  lines across `crates/**`, `scripts/**`, `tests/**` and executable Makefile
+  recipes measured 6,214 against `b70efb1a5` (`git diff b70efb1a5 --numstat`
+  summing to +6,537 / -323) and 6,141 against `1bf8d5eab`. A fourth assessment
+  round flagged that the file tolerance was exceeded without an escalation.
+  Decision: accept the Files tolerance escalation with the same rationale and
+  option set as the Code tolerance — every added file is a review-demanded
+  repair (the `cap_std` rebase's split of the input walk, the
+  stand-in/process/control modules needed to keep each file under 400 lines)
+  and no scope beyond issue #1129 is added; options (a), (b) and (c) are the
+  same. The configuration, documentation, interface and dependency tolerances
+  remain unchanged, and the ExecPlan is excluded from both counts. Date/Author:
+  2027-01-01, agent implementing issue 1129.
 
 - D9. Decision: address the second formal review round with four changes.
   (a) A preparation run is restricted to an explicit pass: the
@@ -725,6 +765,33 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
   cover the new seam. Rejected alternative: checking only Make's process group,
   which misses a stand-in started in its own group by the bounded runner or by
   an ambient wrapper. Date/Author: 2027-01-01, agent implementing issue 1129.
+- D14. Decision: close the fourth assessment round's failure-path cleanup gap
+  and clear the five CodeScene advisory findings, then rebase onto `b70efb1a5`
+  (the `cap_std` preparation refactor, #1036) so the PR is no longer
+  conflicting. `stop_failed_control` and `finish_control` now attempt both
+  terminations even when the first raises, and a survivor raises
+  `UnknownTerminationError` (a `StepFailureError` subclass) instead of being
+  suppressed; `check_variant_admission_workflow.main` keeps the isolated target
+  root when it catches one. The five CodeScene advisory findings were fixed by
+  decomposition rather than suppression: `_require_preparation_shape` was split
+  (`_require_rebuilds_compiled`, `_require_preparation_builds`),
+  `_require_interrupted_fixture_command_leaves_attempt` was split
+  (`_require_unpublished_after_fixture_interruption`,
+  `_require_unpaired_fixture_attempt`), `read_record` was split
+  (`_read_acknowledgement_lines`, `_parse_identity_fields`), `cargo_within`'s
+  four parameters were grouped into `Invocation`, and the duplicated
+  group-leader/non-leader tests were parameterized. On rebase, the input-hash
+  `CACHEDIR.TAG` skip was reapplied to the new capability-scoped walk
+  (`markers.rs` helpers, `walk.rs` `hash_named`/`hash_sorted`, `walk/entry.rs`
+  directory and link targets) and the cache-tag tests moved to
+  `input_hash/cache_tests.rs` to stay under 400 lines. New tests:
+  `test_a_failed_stop_still_attempts_the_stand_in_termination`,
+  `test_a_surviving_stand_in_is_not_suppressed_and_keeps_its_files_restored` and
+  `test_the_driver_keeps_its_target_root_when_a_process_cannot_be_stopped`.
+  Rejected alternative: suppressing `StepFailureError` from the stand-in check
+  as before, which let cleanup failures turn into ordinary step failures and
+  deleted the target root. Date/Author: 2027-01-01, agent implementing issue
+  1129.
 
 ## Outcomes & retrospective
 
@@ -1294,5 +1361,14 @@ not recorded in `tools/public-api/rstest-bdd-harness.api`, or a stand-in
   rerun and the local Python and Rust gates pass on `c549ad158`; status remains
   `IN PROGRESS` pending `make test`, hosted CI and fresh assessments on the
   repair head.
+
+- 2027-01-01: Fourth assessment round (decision D14) and rebase onto
+  `b70efb1a5`. Both failure-path cleanup gaps were closed with new tests and
+  the five CodeScene advisory findings cleared by decomposition; the Files
+  tolerance escalation is recorded in D8. The branch was rebased onto the
+  `cap_std` preparation refactor, reapplying the `CACHEDIR.TAG` skip to the new
+  capability-scoped walk and moving its tests to `input_hash/cache_tests.rs`.
+  Status remains `IN PROGRESS` pending hosted CI and fresh assessments on the
+  rebased head.
 
 [^issue]: <https://github.com/leynos/rstest-bdd/issues/1129>

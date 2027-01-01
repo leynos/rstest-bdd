@@ -51,10 +51,13 @@ fn a_spent_deadline_refuses_before_spawning_cargo() {
     )
     .expect("preparation");
     let fixture = Fixture::new().expect("a fixture manifest");
+    let invocation = Invocation {
+        fixture: &fixture,
+        preparation: &preparation,
+        step: "spent-deadline",
+    };
     let error = cargo_within(
-        &fixture,
-        &preparation,
-        "spent-deadline",
+        &invocation,
         &["build", "--offline"],
         Deadline::starting_now(Duration::ZERO),
     )

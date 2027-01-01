@@ -14,7 +14,6 @@ wrapper starts in a group of its own is not reached by signalling Make's
 group.
 """
 
-import contextlib
 import os
 import time
 import typing as typ
@@ -78,6 +77,16 @@ class StandInControl(typ.NamedTuple):
     log_path: Path
     process: subprocess.Popen[str]
     what: str
+
+
+class UnknownTerminationError(StepFailureError):
+    """A preparation or stand-in process could not be confirmed gone.
+
+    Raised when a control's cleanup cannot confirm that every process it
+    started has exited. The driver keeps the isolated target root when it
+    catches this, because a process that may still be running may still be
+    writing into that tree.
+    """
 
 
 def log_tail(log_path: Path, limit: int = 4000) -> str:
@@ -165,7 +174,7 @@ def require_stand_in_gone(record: StandInRecord, what: str) -> None:
 
     Raises
     ------
-    StepFailureError
+    UnknownTerminationError
         If the stand-in's process or its own process group outlived the
         bounded termination after ``SIGKILL``.
     """
@@ -175,7 +184,7 @@ def require_stand_in_gone(record: StandInRecord, what: str) -> None:
             f"{record.pgid}) survived interruption; the preparation's Make group "
             "was terminated, so the stand-in group must be verified separately"
         )
-        raise StepFailureError(msg)
+        raise UnknownTerminationError(msg)
 
 
 def stop_failed_control(
@@ -186,15 +195,18 @@ def stop_failed_control(
 ) -> None:
     """Stop a control that raised before its normal interruption.
 
-    The started preparation is terminated first, then the recorded stand-in is
-    terminated and verified, and only then does the original error propagate.
-    A termination failure is reported as the step failure: a surviving
-    process means the target root must be kept, which outranks the original
-    assertion.
+    The started preparation is terminated first and the recorded stand-in is
+    terminated and verified in a ``finally`` clause, so both terminations are
+    attempted even when the first raises. A survivor raises
+    ``UnknownTerminationError``, which the driver treats as a reason to keep
+    the target root; the original error propagates unchanged when both
+    terminations succeed.
     """
-    stop_tree(runner, process)
-    if record is not None:
-        require_stand_in_gone(record, what)
+    try:
+        stop_tree(runner, process)
+    finally:
+        if record is not None:
+            require_stand_in_gone(record, what)
 
 
 def _install_compile_stand_in(scratch: Path) -> tuple[Path, Path, Path]:
@@ -284,12 +296,31 @@ def finish_control(
     control: StandInControl,
     stand_in: StandInRecord | None,
 ) -> None:
-    """Stop the preparation and stand-in and restore the seeded files."""
-    stop_tree(runner, control.process)
-    if stand_in is not None:
-        with contextlib.suppress(StepFailureError):
+    """Stop the preparation and stand-in and restore the seeded files.
+
+    The seeded files are restored on every path, including when a process
+    cannot be confirmed gone. A survivor is reported as
+    ``UnknownTerminationError`` instead of being suppressed, so the driver
+    keeps the target root it may still be writing into. The stand-in is
+    stopped in a ``finally`` clause so a failed preparation stop does not skip
+    it.
+    """
+    try:
+        stop_tree(runner, control.process)
+    finally:
+        _stop_stand_in_and_restore(control, stand_in)
+
+
+def _stop_stand_in_and_restore(
+    control: StandInControl,
+    stand_in: StandInRecord | None,
+) -> None:
+    """Stop the recorded stand-in, then restore the seeded files."""
+    try:
+        if stand_in is not None:
             require_stand_in_gone(stand_in, control.what)
-    for path in (control.ack, control.config, control.script):
-        path.unlink(missing_ok=True)
-    control.record.parent.mkdir(parents=True, exist_ok=True)
-    control.record.write_bytes(control.original)
+    finally:
+        for path in (control.ack, control.config, control.script):
+            path.unlink(missing_ok=True)
+        control.record.parent.mkdir(parents=True, exist_ok=True)
+        control.record.write_bytes(control.original)

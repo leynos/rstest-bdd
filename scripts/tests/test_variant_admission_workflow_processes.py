@@ -13,10 +13,11 @@ import sys
 import typing as typ
 from pathlib import Path
 
+import pytest
+
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
-    import pytest
     from variant_admission_workflow_standin import StandInRecord
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -78,34 +79,33 @@ def _signals_sent(signals: _Signals) -> list[tuple[str, int, int]]:
     return [entry for entry in signals.sent if entry[2] != 0]
 
 
-def test_a_group_leader_is_terminated_as_a_group(
+@pytest.mark.parametrize(
+    ("pgid", "kind", "description"),
+    [
+        (123, "group", "a leader must be signalled through its own group"),
+        (456, "pid", "a wrapper's group must never be signalled"),
+    ],
+)
+def test_a_stand_in_is_terminated_by_the_process_it_owns(
     monkeypatch: pytest.MonkeyPatch,
+    pgid: int,
+    kind: str,
+    description: str,
 ) -> None:
-    """A stand-in that leads its group is killed through the group."""
+    """A leader is killed through its group; a wrapper's child by pid alone."""
     signals = _Signals()
     _install(monkeypatch, signals)
-    assert processes.terminate_recorded(_record(123, 123), bound=0.0), (
-        "a leader must be reported gone only after its group empties"
+    assert processes.terminate_recorded(_record(123, pgid), bound=0.0), (
+        f"{description}: a stand-in must be reported gone only after its "
+        f"{kind} is confirmed empty"
     )
-    assert _signals_sent(signals) == [
-        ("group", 123, signal.SIGTERM),
-        ("group", 123, signal.SIGKILL),
-    ], f"a leader must be signalled through its own group: {_signals_sent(signals)}"
-
-
-def test_a_non_leader_is_terminated_by_pid_only(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A stand-in sharing a wrapper's group must not signal that group."""
-    signals = _Signals()
-    _install(monkeypatch, signals)
-    assert processes.terminate_recorded(_record(123, 456), bound=0.0), (
-        "a non-leader must be reported gone only after its process exits"
+    expected = [
+        (kind, 123, signal.SIGTERM),
+        (kind, 123, signal.SIGKILL),
+    ]
+    assert _signals_sent(signals) == expected, (
+        f"{description}: {_signals_sent(signals)}"
     )
-    assert _signals_sent(signals) == [
-        ("pid", 123, signal.SIGTERM),
-        ("pid", 123, signal.SIGKILL),
-    ], f"a wrapper's group must never be signalled: {_signals_sent(signals)}"
 
 
 def test_a_survivor_is_reported_not_gone(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -153,18 +153,23 @@ def _require_preparation_shape(added: list[CommandReport]) -> None:
     preparation build, one ``cargo clean -p`` and a direct ``control-rebuild``;
     the stamp refresh after invalidation adds one more preparation build, six
     builds in all. Both deliberate rebuilds must report compiling units.
+    """
+    _require_paired_attempts(added)
+    builds = fixture_builds(added)
+    _require_minimum_builds(builds, added)
+    _require_single_clean(fixture_cleans(added), added)
+    _require_rebuilds_compiled(builds)
+    _require_preparation_builds(builds)
+
+
+def _require_rebuilds_compiled(builds: list[CommandReport]) -> None:
+    """Require both deliberate rebuilds to report compiled units.
 
     Raises
     ------
     StepFailureError
-        If any required command is missing, lacks a matching attempt or
-        completion, or carries the wrong count.
+        If a named rebuild is missing or compiled nothing.
     """
-    _require_paired_attempts(added)
-    builds = fixture_builds(added)
-    cleans = fixture_cleans(added)
-    _require_minimum_builds(builds, added)
-    _require_single_clean(cleans, added)
     compiling_steps = [report.step for report in builds if (report.compiling or 0) > 0]
     rebuild_descriptions = {
         "first-rebuild": (
@@ -179,6 +184,16 @@ def _require_preparation_shape(added: list[CommandReport]) -> None:
         if step not in compiling_steps:
             msg = f"{description}; compiling steps were {compiling_steps}"
             raise StepFailureError(msg)
+
+
+def _require_preparation_builds(builds: list[CommandReport]) -> None:
+    """Require at least one preparation build recorded through the helper.
+
+    Raises
+    ------
+    StepFailureError
+        If no build's step names a preparation run.
+    """
     if not any(report.step.startswith("prepare-") for report in builds):
         msg = (
             "the preparation must record its preparation builds through the "
