@@ -4338,16 +4338,21 @@ collision suffixes at `_1`. Because one allocator spans the whole expansion,
 the reservation pass runs before any rule-owned name is assigned: every
 tag-eligible feature-level name across all discovered files is reserved first,
 so a rule-owned name can only take a numeric suffix and cannot rename an
-existing feature-level test. The shared kernel lives in
-`utils/name_allocation/kernel.rs` and is the verified unit for the
-`verus/name_allocation/` proof root (see "Proof inventory"); only generated
-scenario identifiers and outline row labels may call it, and the two namespaces
-must never share one allocator instance. The test-only slow first-free oracle
-and shared generators live in `utils/name_allocation/oracle.rs`; they are
-compiled under `cfg(test)` and must stay out of shipped code. `with_max_suffix`
-bounds the eligible suffix range for tests and bounded harnesses, while
-production adapters pass `usize::MAX` and an exhausted range returns
-`NameAllocationError::Exhausted` without wrapping the cursor.
+existing feature-level test. The reservation pass iterates the flattened
+scenario view once and passes each borrowed `ScenarioEntry` to
+`extract_entry_steps`, instead of re-walking the feature to reach an index. The
+shared kernel lives in `utils/name_allocation/kernel.rs` and is the verified
+unit for the `verus/name_allocation/` proof root (see "Proof inventory"); only
+generated scenario identifiers and outline row labels may call it, and the two
+namespaces must never share one allocator instance. The test-only slow
+first-free oracle and shared generators live in
+`utils/name_allocation/oracle.rs`; they are compiled under `cfg(test)` and must
+stay out of shipped code. `with_max_suffix` bounds the eligible suffix range
+for tests and bounded harnesses, while production adapters pass `usize::MAX`.
+An exhausted range returns `NameAllocationError::Exhausted` and records the
+stem as terminally exhausted (`None` in the per-stem cursor), so a repeated
+request probes no candidate again and no counter wraps; the used set and other
+stems' cursors are unchanged by that error.
 
 ### Wrapper argument model
 
@@ -5204,20 +5209,27 @@ control root.
   `#[path]`, and `spec.rs` defines the decimal rendering, the allocator
   invariant, the least-free-suffix predicate, and the allocation contract.
   `witnesses.rs` instantiates the contract on concrete states.
-- `verus/name_allocation/spec.rs` proves the three allocation properties over
-  arbitrary sequences of bases, collision stems, and used sets: freshness (the
-  emitted name is absent from the prior used set and the post state adds
-  exactly that name), preservation (the post state extends the prior used set
-  and every other cursor is unchanged), and least-eligible-suffix selection
-  (the emitted suffix is the least free suffix from the stem's cursor onward,
-  and the cursor advances to just past it, clamped at `max_suffix`); exhaustion
-  returns `Exhausted` with both the used set and the cursors unchanged and
-  never wraps the counter.
-- `verus/name_allocation/negative/` holds five committed roots: A0 is a
-  vacuity probe, and A1–A4 each replace exactly one defect in a copied
+- `verus/name_allocation/spec.rs` defines the allocator invariant (each stored
+  cursor covers the used suffixes below it, and `None` means every eligible
+  suffix is used) and proves the allocation contract over arbitrary inputs:
+  freshness (the emitted name is absent from the prior used set and the post
+  state adds exactly that name), preservation (the post state extends the prior
+  used set and every other cursor is unchanged), least-eligible-suffix
+  selection (the emitted suffix is the least free suffix from the stem's cursor
+  onward), and explicit exhaustion (`Exhausted`, recording `None` for the stem
+  without wrapping the counter). `preserve.rs` proves that a successful call
+  and an exhausted call both preserve the allocator invariant, and the kernel's
+  `ensures` clause states the unchanged bounds, the post-state invariant, and
+  the allocation contract; `witnesses.rs` chains a concrete allocation sequence
+  and a terminal-exhaustion repeat.
+- `verus/name_allocation/negative/` holds six committed roots: A0 is a
+  vacuity probe, and A1–A5 each replace exactly one defect in a copied
   allocator body (A1 omits recording the minted name, A2 discards prior
   reservations, A3 leaves the cursor on the minted suffix, A4 reports success
-  when the suffix range is full). Each must be rejected at its named region.
+  when the suffix range is full, and A5 skips the least free candidate). Each
+  must be rejected at its named region. A1–A5 carry no fault-specific proof
+  assertion; each fault is exposed at the original `allocate_contract`
+  postcondition (line 203 of the copied kernel).
 
 The name-allocation proof covers the production kernel body through
 `scripts/check_verus_kernel_bridge.py`, which refuses a copied kernel, a drifted

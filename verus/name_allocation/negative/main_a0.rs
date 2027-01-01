@@ -6,11 +6,13 @@
 
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 
-#[path = "../../../crates/rstest-bdd-macros/src/utils/name_allocation/kernel.rs"]
-mod kernel;
-#[path = "../spec.rs"]
-mod spec;
 #[path = "a0_probe.rs"]
 mod a0_probe;
+#[path = "../../../crates/rstest-bdd-macros/src/utils/name_allocation/kernel.rs"]
+mod kernel;
+#[path = "../preserve.rs"]
+mod preserve;
+#[path = "../spec.rs"]
+mod spec;
 
 fn main() {}

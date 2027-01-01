@@ -13,6 +13,166 @@ use proptest::prelude::*;
 
 use super::{NameAllocationError, OutlineRowNameAllocator, ScenarioNameAllocator};
 
+/// Memoized collision candidates used by the legacy scenario probe model.
+///
+/// The original `dedupe_name` formats `{stem}_{suffix}` on every probe, which
+/// at 10,000 identical requests means 50 million formatting allocations. The
+/// probe model memoizes candidates per stem so the same probe counts and
+/// outputs stay measurable in test time; [`LegacyScenarioAllocator`] keeps
+/// the exact allocate-per-probe behaviour for heap measurements at smaller
+/// sizes.
+#[derive(Default)]
+struct ProbeTable {
+    /// Candidate strings per stem, indexed by suffix.
+    candidates: std::collections::HashMap<String, Vec<String>>,
+    /// Count of membership probes against this table.
+    probes: usize,
+}
+
+impl ProbeTable {
+    /// Return the candidate at `suffix` for `stem`, counting one membership
+    /// probe per call, including repeats from an earlier search.
+    fn probe(&mut self, stem: &str, suffix: usize) -> &str {
+        self.probes += 1;
+        let candidates = self.candidates.entry(stem.to_owned()).or_default();
+        while candidates.len() <= suffix {
+            let next = candidates.len();
+            candidates.push(format!("{stem}_{next}"));
+        }
+        candidates.last().map_or("", String::as_str)
+    }
+}
+
+/// The original scenario-only allocator from before issue 1142, verbatim.
+///
+/// Every collision restarts at suffix `1` and formats each candidate on every
+/// probe, so probe counts and heap allocations grow quadratically. Probe
+/// counts separate raw-base membership checks from collision-candidate checks.
+#[derive(Default)]
+pub(super) struct LegacyScenarioAllocator {
+    /// Names already handed out.
+    used: HashSet<String>,
+    /// Count of raw-base membership checks.
+    base_probes: usize,
+    /// Candidate probes over the suffix sequence.
+    suffix_probes: usize,
+}
+
+impl LegacyScenarioAllocator {
+    /// Allocate the legacy scenario name for `base` and record both probe
+    /// counters.
+    pub(super) fn allocate(&mut self, base: &str) -> String {
+        self.base_probes += 1;
+        let mut name = base.to_owned();
+        let mut counter = 1usize;
+        while self.used.contains(&name) {
+            name = format!("{base}_{counter}");
+            self.suffix_probes += 1;
+            counter += 1;
+        }
+        self.used.insert(name.clone());
+        name
+    }
+
+    /// Raw-base membership checks performed so far.
+    pub(super) fn base_probes(&self) -> usize { self.base_probes }
+
+    /// Suffix-candidate membership checks performed so far.
+    pub(super) fn suffix_probes(&self) -> usize { self.suffix_probes }
+}
+
+/// Memoized probe model of the legacy scenario allocator's search.
+///
+/// It performs the same raw-base check and the same restarted candidate
+/// probes as [`LegacyScenarioAllocator`], but reuses memoized candidate
+/// strings so 10,000-request runs stay bounded.
+#[derive(Default)]
+pub(super) struct LegacyScenarioProbeModel {
+    /// Names already handed out.
+    used: HashSet<String>,
+    /// Count of raw-base membership checks.
+    base_probes: usize,
+    /// Candidate probes over the suffix sequence.
+    suffix: ProbeTable,
+}
+
+impl LegacyScenarioProbeModel {
+    /// Allocate through the restarted-search model and record probe counts.
+    pub(super) fn allocate(&mut self, base: &str) -> String {
+        self.base_probes += 1;
+        if !self.used.contains(base) {
+            self.used.insert(base.to_owned());
+            return base.to_owned();
+        }
+        let Self {
+            used,
+            suffix: table,
+            ..
+        } = self;
+        let mut counter = 1usize;
+        loop {
+            let candidate = table.probe(base, counter);
+            if !used.contains(candidate) {
+                let name = candidate.to_owned();
+                used.insert(name.clone());
+                return name;
+            }
+            counter += 1;
+        }
+    }
+
+    /// Raw-base membership checks performed so far.
+    pub(super) fn base_probes(&self) -> usize { self.base_probes }
+
+    /// Suffix-candidate membership checks performed so far.
+    pub(super) fn suffix_probes(&self) -> usize { self.suffix.probes }
+}
+
+/// The original outline-row allocator (`CaseNamer`) from before issue 1142.
+///
+/// It shares the monotone cursor policy with the outline adapter, so its
+/// probe counts match the shared allocator; the reference keeps the original
+/// formatting behaviour to compare outputs, probes, and allocations.
+#[derive(Default)]
+pub(super) struct LegacyOutlineAllocator {
+    /// Names already handed out.
+    used: HashSet<String>,
+    /// Next suffix per trimmed stem.
+    next_suffix: std::collections::HashMap<String, usize>,
+    /// Count of raw-base membership checks.
+    base_probes: usize,
+    /// Candidate probes over the suffix sequence.
+    suffix_probes: usize,
+}
+
+impl LegacyOutlineAllocator {
+    /// Allocate the legacy row label for `base` and record both probe
+    /// counters.
+    pub(super) fn allocate(&mut self, base: &str) -> String {
+        self.base_probes += 1;
+        if self.used.insert(base.to_owned()) {
+            return base.to_owned();
+        }
+        let stem = base.trim_end_matches('_').to_owned();
+        let mut suffix = self.next_suffix.get(&stem).copied().unwrap_or(2);
+        loop {
+            let candidate = format!("{stem}_{suffix}");
+            self.suffix_probes += 1;
+            suffix += 1;
+            if self.used.insert(candidate.clone()) {
+                self.next_suffix.insert(stem, suffix);
+                return candidate;
+            }
+        }
+    }
+
+    /// Raw-base membership checks performed so far.
+    pub(super) fn base_probes(&self) -> usize { self.base_probes }
+
+    /// Suffix-candidate membership checks performed so far.
+    pub(super) fn suffix_probes(&self) -> usize { self.suffix_probes }
+}
+
 /// One name-allocation policy expressed as initial suffix plus stem rule.
 #[derive(Clone, Copy)]
 pub(super) struct Policy {

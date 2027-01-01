@@ -292,7 +292,17 @@ pub(crate) fn extract_scenario_steps(
         let err = syn::Error::new(proc_macro2::Span::call_site(), msg);
         return Err(error_to_tokens(&err));
     };
+    extract_entry_steps(entry)
+}
 
+/// Extract the scenario data for a borrowed flattened scenario entry.
+///
+/// Callers that already iterate `scenario_view::iter_scenarios` pass the entry
+/// directly, so each entry is visited once instead of re-traversing the
+/// feature to reach a flattened index.
+pub(crate) fn extract_entry_steps(
+    entry: ScenarioEntry<'_>,
+) -> Result<ScenarioData, proc_macro2::TokenStream> {
     let scenario = entry.scenario();
     let scenario_name = scenario.name.clone();
     let scenario_line = u32::try_from(scenario.position.line).map_err(|_| {

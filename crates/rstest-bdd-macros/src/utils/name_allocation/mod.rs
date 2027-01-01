@@ -16,8 +16,9 @@
 //!
 //! Exhaustion is explicit: a counter never wraps. When the suffix search
 //! reaches the eligible bound without finding a free name, allocation returns
-//! [`NameAllocationError::Exhausted`] and leaves the allocator unchanged for
-//! that call.
+//! [`NameAllocationError::Exhausted`] and records the stem as terminally
+//! exhausted, so later requests for that stem probe no candidate again. The
+//! used-name set and every other stem's cursor are unchanged by that call.
 
 mod kernel;
 
@@ -92,14 +93,28 @@ impl ScenarioNameAllocator {
     /// Number of candidate names probed by this adapter's allocations.
     #[cfg(test)]
     pub(crate) fn probe_count(&self) -> usize { self.inner.probes }
+
+    /// Number of raw-base membership checks performed by this adapter.
+    #[cfg(test)]
+    pub(crate) fn base_probe_count(&self) -> usize { self.inner.base_probes }
 }
 
 #[cfg(test)]
 mod adapter_tests;
 #[cfg(test)]
+pub(crate) mod alloc_counter;
+#[cfg(test)]
+mod isolated_measurements;
+#[cfg(test)]
 mod measurements;
 #[cfg(test)]
+mod mixed_measurements;
+#[cfg(test)]
 mod oracle;
+#[cfg(test)]
+mod probe_measurements;
+#[cfg(test)]
+mod terminal_exhaustion_tests;
 #[cfg(test)]
 mod tests;
 
@@ -166,6 +181,10 @@ impl OutlineRowNameAllocator {
     /// Number of candidate names probed by this adapter's allocations.
     #[cfg(test)]
     pub(crate) fn probe_count(&self) -> usize { self.inner.probes }
+
+    /// Number of raw-base membership checks performed by this adapter.
+    #[cfg(test)]
+    pub(crate) fn base_probe_count(&self) -> usize { self.inner.base_probes }
 
     /// Inclusive suffix ceiling configured for this adapter.
     #[cfg(test)]

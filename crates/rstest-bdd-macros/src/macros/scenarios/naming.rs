@@ -22,7 +22,11 @@ use proc_macro2::{Span, TokenStream as TokenStream2};
 
 use crate::{
     parsing::{
-        feature::{extract_scenario_steps, parse_and_load_feature, scenario_view::iter_scenarios},
+        feature::{
+            extract_entry_steps,
+            parse_and_load_feature,
+            scenario_view::{ScenarioEntry, iter_scenarios},
+        },
         tags::TagExpression,
     },
     utils::{
@@ -89,8 +93,6 @@ pub(super) fn feature_stem(rel_path: &Path) -> String {
 
 /// The per-feature context shared by every feature-level reservation.
 struct FeatureReservation<'a> {
-    /// Parsed feature whose entries are reserved.
-    feature: &'a gherkin::Feature,
     /// Sanitized feature stem used in generated names.
     stem: &'a str,
     /// Optional tag expression deciding which entries reserve a name.
@@ -106,16 +108,13 @@ impl FeatureReservation<'_> {
     /// reserved name.
     fn reserve_entry(
         &self,
-        index: usize,
+        entry: ScenarioEntry<'_>,
         names: &mut ScenarioNameAllocator,
     ) -> Result<Option<String>, TokenStream2> {
-        let Some(entry) = iter_scenarios(self.feature).nth(index) else {
-            return Ok(None);
-        };
         if entry.rule_name().is_some() {
             return Ok(None);
         }
-        let Ok(mut data) = extract_scenario_steps(self.feature, Some(index)) else {
+        let Ok(mut data) = extract_entry_steps(entry) else {
             return Ok(None);
         };
         let matches = self
@@ -161,12 +160,11 @@ pub(super) fn reserve_feature_level_names(
         let feature = &entry.feature;
         let stem = feature_stem(&rel_path);
         let reservation = FeatureReservation {
-            feature,
             stem: &stem,
             tag_filter,
         };
-        let entries = (0..iter_scenarios(feature).count())
-            .map(|index| reservation.reserve_entry(index, names))
+        let entries = iter_scenarios(feature)
+            .map(|entry| reservation.reserve_entry(entry, names))
             .collect::<Result<Vec<_>, _>>()?;
         reserved.insert(rel_path, entries);
     }

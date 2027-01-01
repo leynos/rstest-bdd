@@ -664,11 +664,12 @@ VERUS_NEGATIVE_CONTROLS ?= \
 	verus/source_admission/negative/main_n1.rs:verus/source_admission/negative/n1_kernel.rs:193-199 \
 	verus/source_admission/negative/main_n2.rs:verus/source_admission/negative/n2_kernel.rs:316-316 \
 	verus/source_admission/negative/main_n3.rs:verus/source_admission/negative/n3_kernel.rs:316-316 \
-	verus/name_allocation/negative/main_a0.rs:verus/name_allocation/negative/a0_probe.rs:19-19 \
-	verus/name_allocation/negative/main_a1.rs:verus/name_allocation/negative/a1_kernel.rs:240-240 \
-	verus/name_allocation/negative/main_a2.rs:verus/name_allocation/negative/a2_kernel.rs:202-202 \
-	verus/name_allocation/negative/main_a3.rs:verus/name_allocation/negative/a3_kernel.rs:240-240 \
-	verus/name_allocation/negative/main_a4.rs:verus/name_allocation/negative/a4_kernel.rs:257-257
+	verus/name_allocation/negative/main_a0.rs:verus/name_allocation/negative/a0_probe.rs:23-23 \
+	verus/name_allocation/negative/main_a1.rs:verus/name_allocation/negative/a1_kernel.rs:203-203 \
+	verus/name_allocation/negative/main_a2.rs:verus/name_allocation/negative/a2_kernel.rs:203-203 \
+	verus/name_allocation/negative/main_a3.rs:verus/name_allocation/negative/a3_kernel.rs:203-203 \
+	verus/name_allocation/negative/main_a4.rs:verus/name_allocation/negative/a4_kernel.rs:203-203 \
+	verus/name_allocation/negative/main_a5.rs:verus/name_allocation/negative/a5_kernel.rs:203-203
 VERUS_TRUST_ROOTS ?= $(VERUS_PROOF_FILES) $(foreach control,$(VERUS_NEGATIVE_CONTROLS),$(firstword $(subst :, ,$(control))))
 
 # The prover-tools runner accepts `VERUS_BIN`/`INPUT_VERUS_BIN` as an override

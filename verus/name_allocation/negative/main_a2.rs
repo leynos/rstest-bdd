@@ -4,6 +4,8 @@
 
 #[path = "a2_kernel.rs"]
 mod kernel;
+#[path = "../preserve.rs"]
+mod preserve;
 #[path = "../spec.rs"]
 mod spec;
 

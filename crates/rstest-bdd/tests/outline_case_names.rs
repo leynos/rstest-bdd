@@ -246,6 +246,14 @@ fn libtest_lists_readable_names_for_both_macros() {
         TestName("outline_case_names_scenarios::placeholder_running_rows::case_4_repeated_same_2"),
         TestName("outline_case_names_scenarios::regular_rows_without_placeholders::case_1_type_"),
         TestName("outline_case_names_scenarios::regular_rows_without_placeholders::case_2_v_5"),
+        TestName("outline_case_names_scenarios::occupied_scenario_pay"),
+        TestName("outline_case_names_scenarios::occupied_scenario_pay_1"),
+        TestName("outline_case_names_scenarios::occupied_scenario_pay_2"),
+        TestName("outline_case_names_scenarios::billing_late_pay"),
+        TestName("outline_case_names_scenarios::billing_late_pay_1"),
+        TestName("outline_case_names_scenarios::occupied_rows::case_1_same_2"),
+        TestName("outline_case_names_scenarios::occupied_rows::case_2_same"),
+        TestName("outline_case_names_scenarios::occupied_rows::case_3_same_3"),
     ] {
         assert!(
             is_listed(&names, case),
@@ -282,6 +290,29 @@ fn a_filtered_row_keeps_its_collision_suffix() {
 fn the_regular_path_names_keywords_and_digits() {
     assert_child_run(ChildRun::passing(TestName("regular_rows::case_1_type_")));
     assert_child_run(ChildRun::passing(TestName("regular_rows::case_2_v_5")));
+}
+
+#[test]
+fn cross_file_rule_feature_collision_keeps_feature_level_names() {
+    for case in [
+        TestName("outline_case_names_scenarios::occupied_scenario_pay"),
+        TestName("outline_case_names_scenarios::occupied_scenario_pay_1"),
+        TestName("outline_case_names_scenarios::occupied_scenario_pay_2"),
+        TestName("outline_case_names_scenarios::billing_late_pay"),
+        TestName("outline_case_names_scenarios::billing_late_pay_1"),
+    ] {
+        assert_child_run(ChildRun::passing(case));
+    }
+}
+
+#[test]
+fn occupied_literal_suffix_outline_keeps_first_free_names() {
+    assert_child_run(ChildRun::passing(TestName(
+        "outline_case_names_scenarios::occupied_rows::case_2_same",
+    )));
+    assert_child_run(ChildRun::passing(TestName(
+        "outline_case_names_scenarios::occupied_rows::case_3_same_3",
+    )));
 }
 
 #[test]

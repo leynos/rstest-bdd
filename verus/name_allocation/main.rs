@@ -15,6 +15,7 @@
 
 #[path = "../../crates/rstest-bdd-macros/src/utils/name_allocation/kernel.rs"]
 mod kernel;
+mod preserve;
 mod spec;
 mod witnesses;
 

@@ -1,29 +1,42 @@
 //! Specifications for the shared first-free name allocator.
 //!
 //! The allocator state is a set of used names plus a per-stem cursor over the
-//! eligible suffix range `[initial, max]`. `allocator_invariant` states the
-//! invariant every public operation preserves:
+//! eligible suffix range `[initial, max]`. A cursor is `Some(next)` while
+//! suffix search continues, or `None` once the stem is terminally exhausted.
+//! `allocator_invariant` states the invariant every public operation preserves:
 //!
 //! * the suffix range is non-empty;
-//! * every stored cursor lies in the eligible range;
-//! * every suffix strictly below a stored cursor is already in the used set as
-//!   a full candidate name.
+//! * every stored `Some` cursor lies in the eligible range, and every suffix strictly below it is
+//!   already used as a full candidate name;
+//! * every stored `None` cursor means every suffix in the range is used.
 //!
 //! `allocate_contract` states what `NameAllocator::allocate` promises: a fresh
 //! base name is claimed unchanged with cursors untouched; a colliding request
 //! returns the least eligible free candidate from the cursor onward, preserving
-//! every prior reservation, or reports exhaustion with both the used set and
-//! the cursors unchanged. In the successful collision case the stem's cursor
-//! advances only to just above the minted suffix (clamped at `max`), so the
-//! next request for that stem never re-probes a suffix below the candidate it
-//! already skipped.
+//! every prior reservation and the allocator invariant, or reports exhaustion
+//! with the used set unchanged, the exhausted stem recorded as `None`, and no
+//! counter wrap.
 
-use vstd::prelude::{SpecAdd, SpecEq, SpecEuclideanMod, SpecEuclideanOrRealDiv, SpecOrd, SpecSub, int, nat, old, proof, verus, verus_spec};
-use vstd::seq::{Seq, seq};
-use vstd::set::Set;
-use vstd::map::Map;
-use vstd::view::View;
-
+use vstd::{
+    map::Map,
+    prelude::{
+        SpecAdd,
+        SpecEq,
+        SpecEuclideanMod,
+        SpecEuclideanOrRealDiv,
+        SpecOrd,
+        SpecSub,
+        int,
+        nat,
+        old,
+        proof,
+        verus,
+        verus_spec,
+    },
+    seq::{Seq, seq},
+    set::Set,
+    view::View,
+};
 
 verus! {
 
@@ -43,20 +56,37 @@ pub open spec fn candidate(stem: Seq<char>, s: usize) -> Seq<char> {
     stem + seq!['_' as char] + decimal(s as nat)
 }
 
+/// Whether one stored cursor is consistent with the used set.
+pub open spec fn cursor_state_valid(
+    initial: usize,
+    max: usize,
+    used: Set<Seq<char>>,
+    stem: Seq<char>,
+    cursor: Option<usize>,
+) -> bool {
+    match cursor {
+        Some(next) => {
+            initial <= next
+            && next <= max
+            && (forall|s: usize| initial <= s && s < next
+                ==> #[trigger] used.contains(candidate(stem, s)))
+        }
+        None => forall|s: usize| initial <= s && s <= max
+            ==> #[trigger] used.contains(candidate(stem, s)),
+    }
+}
+
 /// The invariant every public allocator operation preserves.
 pub open spec fn allocator_invariant(
     initial: usize,
     max: usize,
     used: Set<Seq<char>>,
-    cursors: Map<Seq<char>, usize>,
+    cursors: Map<Seq<char>, Option<usize>>,
 ) -> bool {
     initial >= 1
     && initial <= max
     && (forall|k: Seq<char>| #[trigger] cursors.contains_key(k) ==>
-        initial <= cursors[k] && cursors[k] <= max)
-    && (forall|k: Seq<char>, s: usize|
-        cursors.contains_key(k) && initial <= s && s < cursors[k]
-        ==> #[trigger] used.contains(candidate(k, s)))
+        cursor_state_valid(initial, max, used, k, cursors[k]))
 }
 
 /// Whether a candidate name was already handed out.
@@ -87,33 +117,33 @@ pub open spec fn least_free_suffix(
 
 /// The full postcondition of one allocation call.
 ///
-/// When `result` is `Ok(name)`, `name` is fresh against `before_used` and the
-/// post state adds exactly that one name:
+/// When `result` is `Ok(name)`, `name` is fresh against `before_used`, the
+/// post state adds exactly that one name, and the allocator invariant holds:
 ///
 /// * if `base` itself was unused, `name == base` and the cursors are unchanged;
 /// * otherwise `name == candidate(stem, s)` for the least eligible free suffix
 ///   `s` from the stem's cursor onward, and the stem's cursor advances to
-///   `min(s + 1, max_suffix)` while every other cursor is unchanged.
+///   `Some(min(s + 1, max_suffix))`, or `None` when `s == max_suffix`.
 ///
 /// When `result` is `Err((err_stem, err_last_suffix))`, `err_stem` equals
-/// `stem`, `err_last_suffix` equals `max_suffix`, every eligible suffix from
-/// the stem's cursor through `max_suffix` was already used, and both the used
-/// set and the cursors are unchanged.
+/// `stem`, `err_last_suffix` equals `max_suffix`, the used set is unchanged,
+/// no free suffix remains, and the stem is recorded as terminally exhausted
+/// (`None`) without wrapping.
 pub open spec fn allocate_contract(
     initial: usize,
     max_suffix: usize,
     before_used: Set<Seq<char>>,
-    before_cursors: Map<Seq<char>, usize>,
+    before_cursors: Map<Seq<char>, Option<usize>>,
     base: Seq<char>,
     stem: Seq<char>,
     result: Result<Seq<char>, (Seq<char>, usize)>,
     after_used: Set<Seq<char>>,
-    after_cursors: Map<Seq<char>, usize>,
+    after_cursors: Map<Seq<char>, Option<usize>>,
 ) -> bool {
-    let start = if before_cursors.contains_key(stem) {
+    let start: Option<usize> = if before_cursors.contains_key(stem) {
         before_cursors[stem]
     } else {
-        initial
+        Some(initial)
     };
     match result {
         Ok(name) => {
@@ -123,58 +153,68 @@ pub open spec fn allocate_contract(
                 name == base
                 && after_cursors == before_cursors
             } else {
-                match least_free_suffix(before_used, stem, start, max_suffix) {
-                    Some(sv) => {
-                        name == candidate(stem, sv)
-                        && after_cursors == before_cursors.insert(
-                            stem,
-                            if sv < max_suffix { (sv + 1) as usize } else { max_suffix },
-                        )
-                    }
+                match start {
+                    Some(from) => match least_free_suffix(before_used, stem, from, max_suffix) {
+                        Some(sv) => {
+                            name == candidate(stem, sv)
+                            && after_cursors == before_cursors.insert(
+                                stem,
+                                if sv < max_suffix { Some((sv + 1) as usize) } else { None },
+                            )
+                        }
+                        None => false,
+                    },
                     None => false,
                 }
             })
+            && allocator_invariant(initial, max_suffix, after_used, after_cursors)
         }
         Err((err_stem, err_last_suffix)) => {
             err_stem == stem
             && err_last_suffix == max_suffix
-            && match least_free_suffix(before_used, stem, start, max_suffix) {
+            && (match start {
                 None => {
                     is_used(before_used, base)
                     && after_used == before_used
                     && after_cursors == before_cursors
+                    && least_free_suffix(before_used, stem, initial, max_suffix) is None
                 }
-                Some(_) => false,
-            }
+                Some(from) => match least_free_suffix(before_used, stem, from, max_suffix) {
+                    None => is_used(before_used, base)
+                        && after_used == before_used
+                        && after_cursors == before_cursors.insert(stem, None),
+                    Some(_) => false,
+                },
+            })
+            && allocator_invariant(initial, max_suffix, after_used, after_cursors)
         }
     }
 }
-
 
 /// Loop invariant for the collision search of [`allocate_contract`].
 ///
 /// It combines the allocator invariant with the search state: the saved
 /// `start` suffix matches the stem's cursor (or `initial`), `suffix` has not
 /// passed `max`, the used set and cursors are still the pre-call state, the
-/// requested `base` is already used, and every suffix strictly below `suffix`
-/// from `start` onward is used as a full candidate name.
+/// requested `base` is already used, and every suffix from `initial` up to
+/// `suffix` is used as a full candidate name.
 pub open spec fn allocate_loop_invariant(
     initial: usize,
     max: usize,
     before_used: Set<Seq<char>>,
-    before_cursors: Map<Seq<char>, usize>,
+    before_cursors: Map<Seq<char>, Option<usize>>,
     used: Set<Seq<char>>,
-    cursors: Map<Seq<char>, usize>,
+    cursors: Map<Seq<char>, Option<usize>>,
     stem: Seq<char>,
     base: Seq<char>,
     start: usize,
     suffix: usize,
 ) -> bool {
     allocator_invariant(initial, max, used, cursors)
-    && start == (if before_cursors.contains_key(stem) {
-        before_cursors[stem]
+    && (if before_cursors.contains_key(stem) {
+        before_cursors[stem] == Some(start)
     } else {
-        initial
+        start == initial
     })
     && initial <= start && start <= suffix && suffix <= max
     && used == before_used
@@ -183,6 +223,27 @@ pub open spec fn allocate_loop_invariant(
     && (forall|s: usize|
         initial <= s && s < suffix
         ==> #[trigger] used.contains(candidate(stem, s)))
+}
+
+/// A terminally exhausted cursor admits no free suffix.
+pub proof fn lemma_exhausted_cursor_no_free(
+    initial: usize,
+    max: usize,
+    used: Set<Seq<char>>,
+    cursors: Map<Seq<char>, Option<usize>>,
+    stem: Seq<char>,
+)
+    requires
+        allocator_invariant(initial, max, used, cursors),
+        cursors.contains_key(stem),
+        cursors[stem] is None,
+    ensures
+        forall|s: usize| initial <= s && s <= max ==> #[trigger] used.contains(candidate(stem, s)),
+        least_free_suffix(used, stem, initial, max) is None,
+{
+    assert(cursor_state_valid(initial, max, used, stem, cursors[stem]));
+    assert(forall|s: usize| initial <= s && s <= max ==> #[trigger] used.contains(candidate(stem, s)));
+    lemma_all_used_no_suffix(used, stem, initial, max);
 }
 
 /// A free candidate at `suffix` is the least free suffix from `start`.
