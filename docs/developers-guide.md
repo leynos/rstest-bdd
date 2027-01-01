@@ -4827,10 +4827,10 @@ transcripts: a silent drop means part of the proof stopped being checked.
 - `verus/harness_borrow/negative/` holds six committed roots: five replace one
   item with a seeded fault, and N0 adds a vacuity probe. N0–N5 must each be
   rejected at its named region.
-- `verus/scenario_fold/main.rs` is the scenario-fold proof root. It imports the production kernel
-  `crates/rstest-bdd/src/runner/engine/fold_kernel.rs` by `#[path]`, the same
-  way the harness-borrow root imports its kernel, and the same bridge check
-  verifies its four `verus_spec` contracts (`terminal_of`,
+- `verus/scenario_fold/main.rs` is the scenario-fold proof root. It imports the
+  production kernel `crates/rstest-bdd/src/runner/engine/fold_kernel.rs` by
+  `#[path]`, the same way the harness-borrow root imports its kernel, and the
+  same bridge check verifies its four `verus_spec` contracts (`terminal_of`,
   `first_terminal_index`, `resolve_skip_policy`, `fold_harness_result`).
 - `verus/scenario_fold/spec.rs` states those contracts and the inductive driver
   model `expected_prefix`: the statuses a driver records when it breaks at the
@@ -4850,11 +4850,10 @@ transcripts: a silent drop means part of the proof stopped being checked.
 
 `VERUS_PROOF_FILES` in the Makefile lists every proof root; `make verus` runs
 all of them, and the negative controls, trust audit, and bridge check cover
-every root. The
-scenario-fold proof covers the decision kernel only: the drivers, the registry
-lookup, and the conversion are covered by the sequence properties, the
-reference-interpreter oracle, and the macro differential fixtures described in
-`docs/testing-strategy.md`.
+every root. The scenario-fold proof covers the decision kernel only: the
+drivers, the registry lookup, and the conversion are covered by the sequence
+properties, the reference-interpreter oracle, and the macro differential
+fixtures described in `docs/testing-strategy.md`.
 
 The harness-borrow properties are:
 

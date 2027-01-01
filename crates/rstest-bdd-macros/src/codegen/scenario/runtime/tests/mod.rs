@@ -40,8 +40,8 @@ fn regular_declarations_keep_the_step_scope_and_step_sources() {
         "the scenario step scope must be declared: {rendered}"
     );
     assert!(
-        rendered.contains("__RSTEST_BDD_STEP_LINES"),
-        "the step lines must be declared: {rendered}"
+        rendered.contains("Some (4)"),
+        "the step line must be folded into the five-tuple row: {rendered}"
     );
     assert!(
         rendered.contains("__RSTEST_BDD_STEP_SOURCES"),
@@ -65,8 +65,8 @@ fn plan_binding_calls_macro_plan_with_the_declared_steps() {
         "the plan must borrow the selected row's declared steps: {rendered}"
     );
     assert!(
-        rendered.contains("__RSTEST_BDD_STEP_LINES"),
-        "the plan must borrow the declared step lines: {rendered}"
+        rendered.contains("MacroPlanSpec"),
+        "the plan must be built from a named-field spec: {rendered}"
     );
     assert!(
         rendered.contains("__RSTEST_BDD_STEP_SCOPE"),

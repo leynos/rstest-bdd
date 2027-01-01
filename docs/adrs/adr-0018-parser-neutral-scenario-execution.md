@@ -483,7 +483,7 @@ in issue #1144: `#[scenario]` and `scenarios!` generate a plan with
 which go through `run_scenario` or `run_scenario_async`. The generated step
 loop, skip handler, and report guard are gone; the macros keep fixture setup,
 harness selection, outline values, return-shape handling, and the final panic.
-Record publication still goes through the conversion of ADR 0042.
+Record publication still goes through the conversion of ADR 0043.
 
 The verification strategy's statement that "the runner does not need formal
 verification at introduction" was revisited for the outcome fold: the pure

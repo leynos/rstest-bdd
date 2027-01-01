@@ -143,23 +143,22 @@ fn passed_outcome(plan: &ScenarioPlan) -> ScenarioOutcome {
 ///
 /// ```
 /// use rstest_bdd::{
-///     __macro_support::{FailureReporting, macro_plan, run_plan_sync},
+///     __macro_support::{FailureReporting, MacroPlanSpec, macro_plan, run_plan_sync},
 ///     StepContext,
 ///     StepKeyword,
 ///     StepScope,
 /// };
 ///
 /// let tags: rstest_bdd::reporting::ScenarioTags = Vec::new().into();
-/// let plan = macro_plan(
-///     "demo",
-///     "tests/demo.feature",
-///     1,
-///     StepScope::global(),
-///     &tags,
-///     false,
-///     &[(StepKeyword::Given, "an undefined step", None, None)],
-///     &[Some(2)],
-/// );
+/// let plan = macro_plan(MacroPlanSpec {
+///     scenario_name: "demo",
+///     feature_path: "tests/demo.feature",
+///     scenario_line: 1,
+///     scope: StepScope::global(),
+///     tags: &tags,
+///     allow_skipped: false,
+///     steps: &[(StepKeyword::Given, "an undefined step", None, None, Some(2))],
+/// });
 /// let mut ctx = StepContext::default();
 /// let reporting = FailureReporting {
 ///     rule_name: None,

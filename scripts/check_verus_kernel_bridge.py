@@ -328,11 +328,18 @@ def _require_kernel_contract(text: str) -> None:
 
 
 def _require_fold_contracts(text: str) -> None:
-    """Check each fold kernel function carries its verified contract.
+    """
+    Check each fold kernel function carries its verified contract.
 
     Every function named in ``FOLD_CONTRACTS`` must be defined once and carry
     a ``cfg_attr(verus_keep_ghost, verus_spec(..ensures crate::spec::<name>..))``
     attribute attached directly to it.
+
+    Raises
+    ------
+    BridgeError
+        Raised when a fold kernel function is missing, duplicated, or lacks its
+        ``verus_spec`` contract.
     """
     active = strip_comments(text)
     for function, contract in FOLD_CONTRACTS.items():
@@ -361,7 +368,25 @@ def _require_fold_contracts(text: str) -> None:
 
 
 def _require_fold_import(root: Path) -> Path:
-    """Return the fold kernel the scenario-fold proof root imports, after checking it."""
+    """
+    Return the fold kernel the scenario-fold proof root imports, after checking it.
+
+    Parameters
+    ----------
+    root : Path
+        Repository root.
+
+    Returns
+    -------
+    Path
+        The imported fold kernel file.
+
+    Raises
+    ------
+    BridgeError
+        Raised when the proof root is absent or does not import the expected
+        kernel file by an unconditional ``#[path]``.
+    """
     proof_root = root / FOLD_PROOF_ROOT
     _require_proof_root(proof_root, FOLD_PROOF_ROOT)
     active = strip_comments(proof_root.read_text(encoding="utf-8"))

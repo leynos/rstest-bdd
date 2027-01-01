@@ -224,6 +224,19 @@ retained for this item; the survey below sets initial budgets.
   `proofs.yml` filters the fold kernel; `check_verus_kernel_bridge.py` checks
   the fold root's import and the four verified contracts (25 bridge tests, 11
   Makefile contract tests pass).
+- [x] (2027-01-01) Rebased the 15 commits onto the updated #1143 head
+  `50ee66491` (D20). Conflicts were confined to the shared seams
+  (`context/outcome_publisher.rs`, `context/__macro_support.rs`, the macro
+  runtime generators deleted by the cutover, the four assembly snapshots,
+  `Makefile`, `proofs.yml`, `scripts/tests/test_verus_makefile_contract.py`,
+  and the documentation both branches edited). The branch adopted #1143's
+  `MacroPlanSpec`/five-tuple `MacroStepMetadata`, `SkipPolicy::into_record`,
+  `assemble_terminated`, the ADR renumbering (runner-to-report is ADR-0043),
+  and the three-root `VERUS_PROOF_FILES`/negative-controls/audit set.
+  `generators/plan.rs` emits the five-tuple rows and the `MacroPlanSpec`
+  literal, `policy_tests/rows.rs` reads `into_record().allow_skipped`/
+  `.forced_failure`, and
+  `cargo check -p rstest-bdd --all-features --all-targets` passes.
 - [ ] `EP-M5` Documentation, roadmap tick, PR, CodeRabbit, merge.
 
 ## Surprises & discoveries
@@ -381,10 +394,59 @@ retained for this item; the survey below sets initial budgets.
   generated binding is not `mut` and an infallible scenario body does not trip
   `unused_mut`. `mark_recorded` and `complete` take `&self`. Date: 2026-12-31,
   implementing agent.
+- D20. Decision: rebased the branch onto #1143's new head `50ee66491` (which
+  renumbered the ADRs: runner-to-report is now ADR-0043 and ADR-0042 covers the
+  documentation-examples scope) and adopted its API changes rather than keeping
+  the branch's older copies: `macro_plan` now takes a named-field
+  `MacroPlanSpec` and a five-tuple `MacroStepMetadata` carrying the optional
+  source line, `SkipPolicy::record() -> (bool, bool)` became
+  `into_record() -> SkipPolicyRecord`, and `assemble` factors its terminal
+  branches through `assemble_terminated`. The five-tuple row removes the
+  separate `__RSTEST_BDD_STEP_LINES` const, so `generators/plan.rs` emits the
+  line in the tuple and `macro_plan` reads it from there. `VERUS_PROOF_FILES`
+  now lists the base's `verus/reporting/main.rs` root beside
+  `verus/harness_borrow/main.rs` and `verus/scenario_fold/main.rs`, the Makefile
+  `verus` recipe uses the base's single `prover-tools verus run` call with
+  repeated `--proof-file` flags (the base's recipe and contract test are
+  multi-root), and the negative controls are the union of all three roots'
+  controls. `proofs.yml`, `scripts/check_verus_kernel_bridge.py` and the
+  contract tests were merged against the base's Kani/reporting additions. Date:
+  2027-01-01, implementing agent.
 
 ## Outcomes & retrospective
 
-Pending.
+The generated code is now a thin adapter: each generated test emits static
+five-tuple step declarations, builds one `ScenarioPlan` with `macro_plan` over a
+`MacroPlanSpec`, and calls `run_plan_sync`, `run_plan_async` or
+`run_plan_harness` from `context/runner_bridge.rs`. The bridge runs the plan
+through `run_scenario`/`run_scenario_async`, records bypassed steps for skipped
+runs, publishes exactly one record through
+`reporting::conversion::record_from`, and turns the canonical fold failure into
+the pre-migration panic text. The generated executor wrappers, step loop, skip
+extractor, skip handler, deferred failure handler and report guard are gone;
+`context/precondition_bypassed.rs` is gone too, because the bridge records both
+step and precondition bypasses. Fixture setup, harness selection, outline value
+substitution, Rust test return-shape handling and the final panic stay at the
+macro boundary, as roadmap 13.2.1 requires.
+
+Verification rests on four independent surfaces: the sequence properties and
+reference-interpreter oracle (`runner_sequence_props`), the macro differential
+fixtures (`macro_differential`), the multi-poll cleanup tests, the
+`cargo-mutants` sweep over `runner/engine/` (findings recorded in
+`docs/testing-strategy.md`), and the Verus proof of the production fold kernel
+(`verus/scenario_fold`) with its six negative controls and zero-trust audit.
+The proof covers the pure decision kernel; the drivers, registry lookup and
+conversion are covered by the oracle, differential fixtures and mutation run.
+
+Lessons: the second `#1143` rewrite (MacroPlanSpec, `into_record`,
+`assemble_terminated`, ADR renumbering) showed how much of the branch's adopted
+interface came from the prerequisite; rebasing before the final gates was the
+right order because the rebase changed the very helpers the macro emits and the
+tests call. The debug first-terminal assertion needed a direct
+`#[should_panic]` test: no generated fixture feeds `assemble` a mismatched
+terminal, so the two `debug_terminal_matches` survivors would otherwise have
+been recorded as equivalents. The release-mode stub became unnecessary once the
+`debug_assert!` elides the call.
 
 ## Context and orientation
 
@@ -628,3 +690,9 @@ checkpoint commit; every commit is independently gated.
 - 2026-12-31 01:42Z: #1143 committed (`7a781adce`); branch rebased onto it,
   temporary port dropped (D11), bridge implemented over `macro_plan` and
   `record_from`, unit tests pass. Next: macro cutover.
+- 2027-01-01: Rebased onto the updated #1143 head `50ee66491` (D20), adopted
+  `MacroPlanSpec`/five-tuple step rows/`into_record`/`assemble_terminated` and
+  the three-root Verus layout, recorded the mutation findings in
+  `docs/testing-strategy.md`, and wrote `Outcomes & retrospective`. Remaining:
+  run the full local gate set, tick roadmap 13.2.1, post the #1134 evidence
+  comment, open the draft PR and babysit it to merge.

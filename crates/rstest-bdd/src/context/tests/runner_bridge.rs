@@ -8,7 +8,7 @@
 use serial_test::serial;
 
 use crate::{
-    __macro_support::{macro_plan, publish_outcome},
+    __macro_support::{MacroPlanSpec, macro_plan, publish_outcome},
     StepContext,
     StepKeyword,
     StepScope,
@@ -22,16 +22,21 @@ fn clear_reports() { let _ = drain(); }
 /// Plan with one undefined step at line 6 under a scenario at line 5.
 fn undefined_plan() -> ScenarioPlan {
     let tags = ["@smoke".to_owned()].into();
-    macro_plan(
-        "bridge demo",
-        "tests/features/bridge.feature",
-        5,
-        StepScope::global(),
-        &tags,
-        false,
-        &[(StepKeyword::Given, "an undefined bridge step", None, None)],
-        &[Some(6)],
-    )
+    macro_plan(MacroPlanSpec {
+        scenario_name: "bridge demo",
+        feature_path: "tests/features/bridge.feature",
+        scenario_line: 5,
+        scope: StepScope::global(),
+        tags: &tags,
+        allow_skipped: false,
+        steps: &[(
+            StepKeyword::Given,
+            "an undefined bridge step",
+            None,
+            None,
+            Some(6),
+        )],
+    })
 }
 
 #[test]
@@ -70,16 +75,15 @@ fn macro_plan_carries_identity_scope_and_step_lines() {
 #[test]
 fn zero_scenario_line_is_absent_rather_than_fabricated() {
     let tags = Vec::new().into();
-    let plan = macro_plan(
-        "no line",
-        "tests/no_line.feature",
-        0,
-        StepScope::global(),
-        &tags,
-        false,
-        &[(StepKeyword::Given, "a step", None, None)],
-        &[None],
-    );
+    let plan = macro_plan(MacroPlanSpec {
+        scenario_name: "no line",
+        feature_path: "tests/no_line.feature",
+        scenario_line: 0,
+        scope: StepScope::global(),
+        tags: &tags,
+        allow_skipped: false,
+        steps: &[(StepKeyword::Given, "a step", None, None, None)],
+    });
     assert_eq!(
         plan.source_line(),
         None,
@@ -140,17 +144,23 @@ fn precondition_skip_publishes_the_effective_skip_record() {
 ///
 /// The report collector is process-global, so each recorder test names its
 /// scenario distinctly and drains only its own records.
-fn pass_plan(name: &str) -> ScenarioPlan {
-    macro_plan(
-        name,
-        "tests/features/pass.feature",
-        3,
-        StepScope::global(),
-        &Vec::new().into(),
-        false,
-        &[(StepKeyword::Given, "a passing bridge step", None, None)],
-        &[Some(4)],
-    )
+fn pass_plan(name: &'static str) -> ScenarioPlan {
+    let tags = Vec::new().into();
+    macro_plan(MacroPlanSpec {
+        scenario_name: name,
+        feature_path: "tests/features/pass.feature",
+        scenario_line: 3,
+        scope: StepScope::global(),
+        tags: &tags,
+        allow_skipped: false,
+        steps: &[(
+            StepKeyword::Given,
+            "a passing bridge step",
+            None,
+            None,
+            Some(4),
+        )],
+    })
 }
 
 /// Drain the collector and return records naming `demo`.

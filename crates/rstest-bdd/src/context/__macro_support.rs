@@ -59,7 +59,7 @@ impl<'a, T: ?Sized> HarnessView for crate::context::HarnessMut<'a, T> {
 
 pub use super::{
     failure_context::FailureReporting,
-    outcome_publisher::{macro_plan, publish_outcome, publish_outcome_and_fold},
+    outcome_publisher::{MacroPlanSpec, macro_plan, publish_outcome, publish_outcome_and_fold},
     runner_bridge::{
         PassRecorder,
         ScenarioRunMode,

@@ -24,8 +24,9 @@ fn resolved_policy_accessors_follow_the_four_rows() {
             (allow, fail_echo),
             "resolve({plan_allows}, {fail}) must keep both flags",
         );
+        let record = policy.into_record();
         assert_eq!(
-            policy.record(),
+            (record.allow_skipped, record.forced_failure),
             (allow, forced),
             "resolve({plan_allows}, {fail}) records (allow_skipped, forced_failure)",
         );

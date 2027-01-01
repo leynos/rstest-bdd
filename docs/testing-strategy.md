@@ -513,6 +513,57 @@ a manual negative control is still acceptable — but it must be recorded as
 such, with the fault it injected and the test that caught it, so a reader can
 tell it apart from a generated one.
 
+### Scenario-fold engine mutation run (issue #1144)
+
+The scenario outcome decisions live in `crates/rstest-bdd/src/runner/engine/`
+(`policy.rs`, `fold_kernel.rs`, `drive.rs`, `drive_sync.rs`, `drive_async.rs`,
+`mod.rs`). `cargo-mutants 27.1.0` generated 66 mutants there: 25 in
+`policy.rs`, 20 in `fold_kernel.rs`, 13 in `drive.rs`, 4 in `drive_async.rs`, 3
+in `drive_sync.rs` and 1 in `mod.rs`. The mutants were run in place with
+`--lib` plus the runner-relevant integration targets (`runner_sequence_props`,
+`runner_sources`, `runner_wire`, `runner_multi_poll`, `parser_neutral_runner`,
+`conversion_integration`, `macro_differential`, `modes`, `skip_parity`,
+`completeness`, `skip_precondition_props`, `runner_panics`, `runner_cancel`,
+`reporting_reporter` and `runner_instrumentation`). The nested-Cargo
+`prelude_fixture` binaries were excluded from that selection because their
+child builds exceed the 300 s test timeout while queued on a contended host;
+the engine is reached by those targets only through the `rstest-bdd` lib, and
+the scheduled `mutation-testing.yml` lane runs the workspace suite on hosted
+runners, which is the compensating evidence for that exclusion.
+
+Disposition of the 66 mutants:
+
+- 42 caught by the selected suite: 41 on the first full pass and one more
+  (`SkipPolicy::forced_failure -> false`) after the row table in
+  `policy_tests/rows.rs` was added.
+- 22 unviable: all `Default::default()` replacements for types that do not
+  implement `Default`, rejected by the compiler before any test ran.
+- 1 timeout: `fold_kernel.rs:144:15` `replace += with *=` in
+  `first_terminal_index`. The mutant makes `index *= 1` never advance, so the
+  loop does not terminate; it is an equivalent non-terminating loop, not a
+  surviving defect, and no finite test can kill it.
+- 2 missed on the first pass, both in the debug first-terminal assertion of
+  `policy.rs`: `debug_terminal_matches -> true` and the release-mode stub
+  `-> false`. A third survivor of the same function, `==` replaced with `!=`,
+  was found when that function was re-tested. The release stub was deleted (the
+  `debug_assert!` in `assemble` elides the call when debug assertions are off,
+  so the single function needs no stub), and
+  `policy_tests/assemble.rs::a_mismatched_terminal_trips_the_debug_assertion`
+  is a `#[should_panic]` test that feeds `assemble` a terminal that does not
+  match the recorded statuses. Re-running all three mutants for the function
+  caught all three.
+
+After the follow-up commits and the rebase onto #1143's updated head the tree
+has 63 mutants: the deleted release stub removed one, the four tuple mutants of
+`SkipPolicy::record` became one `Default::default()` mutant of
+`SkipPolicy::into_record`, and the rebased `assemble_terminated` adds one. Not
+re-run after the rebase; the scheduled mutation lane is the follow-up to
+confirm the count on the merged tree.
+
+The survivors and the changes that killed them are recorded in the issue #1134
+comment "Issue #1144 verification evidence" and in
+[the issue #1144 ExecPlan](../execplans/issue-1144-route-both-gherkin-macro-frontends-through-the-parser-neutral-scenario-runner.md).
+
 ## Assertion posture
 
 This repository adopted `googletest` and `pretty_assertions` in roadmap 10.3.3

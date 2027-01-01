@@ -1,11 +1,12 @@
 //! Scenario plan emission: static step declarations and the lowered plan.
 //!
-//! A generated scenario test carries its steps as static data — keyword,
-//! executed text, optional docstring, optional table — plus one optional
-//! source line per step. The runtime bridge's `macro_plan` turns those
-//! declarations into the owned `ScenarioPlan` the runner executes. This module
-//! emits the declarations once per scenario shape, so the plan the runner runs
-//! and the plan the precondition branch builds are the same shape.
+//! A generated scenario test carries its steps as static five-tuple rows —
+//! keyword, executed text, optional docstring, optional table, and the step's
+//! optional source line. The runtime bridge's `macro_plan` turns a
+//! `MacroPlanSpec` over those rows into the owned `ScenarioPlan` the runner
+//! executes. This module emits the declarations once per scenario shape, so
+//! the plan the runner runs and the plan the precondition branch builds are
+//! the same shape.
 //!
 //! The plan is built inside the test body (or the harness body) rather than
 //! as a `static`, because `ScenarioPlan` owns cloned strings and `ScenarioTags`
@@ -20,7 +21,8 @@ use crate::codegen::scenario::helpers::ProcessedStepTokens;
 ///
 /// The declarations are `const` items, so they are visible in the generated
 /// function body after the policy bindings and can be borrowed by
-/// `macro_plan`. `step_lines` is one `Option<u32>` token per step.
+/// `macro_plan`. `step_lines` is one `Option<u32>` token per step, folded
+/// into the five-tuple row that `MacroStepMetadata` names.
 pub(in crate::codegen::scenario::runtime) fn generate_regular_plan_declarations(
     keyword_tokens: &[TokenStream2],
     values: &[TokenStream2],
@@ -33,10 +35,9 @@ pub(in crate::codegen::scenario::runtime) fn generate_regular_plan_declarations(
     let path = crate::codegen::rstest_bdd_path();
     quote! {
         const __RSTEST_BDD_STEP_SCOPE: #path::StepScope = #scope;
-        const __RSTEST_BDD_STEP_LINES: &[Option<u32>] = &[#(#step_lines),*];
         const __RSTEST_BDD_STEPS: &[
-            (#path::StepKeyword, &str, Option<&str>, Option<&[&[&str]]>)
-        ] = &[#((#keyword_tokens, #values, #docstrings, #tables)),*];
+            (#path::StepKeyword, &str, Option<&str>, Option<&[&[&str]]>, Option<u32>)
+        ] = &[#((#keyword_tokens, #values, #docstrings, #tables, #step_lines)),*];
         const __RSTEST_BDD_STEP_SOURCES: &[(&str, &str)] = &[#(#step_sources),*];
     }
 }
@@ -63,7 +64,9 @@ pub(in crate::codegen::scenario::runtime) fn generate_outline_plan_declarations(
                 tables,
                 ..
             } = steps;
-            quote! { &[#((#keyword_tokens, #values, #docstrings, #tables)),*] }
+            quote! {
+                &[#((#keyword_tokens, #values, #docstrings, #tables, #step_lines)),*]
+            }
         })
         .collect();
     let sources: Vec<TokenStream2> = all_rows_steps
@@ -75,10 +78,9 @@ pub(in crate::codegen::scenario::runtime) fn generate_outline_plan_declarations(
         .collect();
     quote! {
         const __RSTEST_BDD_STEP_SCOPE: #path::StepScope = #scope;
-        const __RSTEST_BDD_STEP_LINES: &[Option<u32>] = &[#(#step_lines),*];
         const __RSTEST_BDD_ALL_STEP_SOURCES: &[&[(&str, &str)]] = &[#(#sources),*];
         const __RSTEST_BDD_ALL_STEPS: &[
-            &[(#path::StepKeyword, &str, Option<&str>, Option<&[&[&str]]>)]
+            &[(#path::StepKeyword, &str, Option<&str>, Option<&[&[&str]]>, Option<u32>)]
         ] = &[#(#rows),*];
     }
 }
@@ -165,15 +167,14 @@ pub(in crate::codegen::scenario::runtime) fn generate_plan_binding() -> TokenStr
     let path = crate::codegen::rstest_bdd_path();
     quote! {
         let __rstest_bdd_plan: #path::runner::ScenarioPlan =
-            #path::__macro_support::macro_plan(
-                __rstest_bdd_scenario_name,
-                __RSTEST_BDD_FEATURE_PATH,
-                __RSTEST_BDD_SCENARIO_LINE,
-                __RSTEST_BDD_STEP_SCOPE,
-                &__rstest_bdd_tags,
-                __rstest_bdd_allow_skipped,
-                __rstest_bdd_steps,
-                __RSTEST_BDD_STEP_LINES,
-            );
+            #path::__macro_support::macro_plan(#path::__macro_support::MacroPlanSpec {
+                scenario_name: __rstest_bdd_scenario_name,
+                feature_path: __RSTEST_BDD_FEATURE_PATH,
+                scenario_line: __RSTEST_BDD_SCENARIO_LINE,
+                scope: __RSTEST_BDD_STEP_SCOPE,
+                tags: &__rstest_bdd_tags,
+                allow_skipped: __rstest_bdd_allow_skipped,
+                steps: __rstest_bdd_steps,
+            });
     }
 }

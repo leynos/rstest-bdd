@@ -205,9 +205,6 @@ def test_verus_runs_the_registered_proof(tmp_path: Path) -> None:
     invocation = run_make("verus", tmp_path)
 
     assert invocation.result.returncode == 0, invocation.result.stdout
-    runs = [
-        call for call in recorded_arguments(invocation) if call[:2] == ("verus", "run")
-    ]
     assert list(recorded_arguments(invocation)) == EXPECTED_VERUS_ARGUMENTS, (
         invocation.records
     )
@@ -222,9 +219,6 @@ def test_proof_targets_clear_verus_binary_overrides(tmp_path: Path) -> None:
     invocation = run_make("verus", tmp_path, environment_extra=overrides)
 
     assert invocation.result.returncode == 0, invocation.result.stdout
-    runs = [
-        call for call in recorded_arguments(invocation) if call[:2] == ("verus", "run")
-    ]
     assert list(recorded_arguments(invocation)) == EXPECTED_VERUS_ARGUMENTS, (
         invocation.records
     )
