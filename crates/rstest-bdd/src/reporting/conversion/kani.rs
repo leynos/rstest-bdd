@@ -11,9 +11,11 @@
 //!   [`ConversionError::EmptyPlan`] and never becomes a pass, because the record's status mapping
 //!   can otherwise represent a false success.
 //! - `conversion_decision_is_total`: the production decision kernel that [`record_from`] delegates
-//!   to (`reporting::conversion::decision`) is total, never projects a failed outcome to a pass,
-//!   keeps every skip policy rule and, for every failure site and symbolic policy combination,
-//!   yields a failed record or a typed error rather than a pass.
+//!   to (`reporting::conversion::decision`) returns exactly the independently written decision
+//!   table for every status shape, failure site, failure kind, and symbolic policy combination: the
+//!   exact `Decision` (including the `allow_skipped` and `forced_failure` output flags and the
+//!   preserved failure kind) for a valid shape, and the exact typed error variant and detail for an
+//!   inconsistent shape.
 //!
 //! # What is not proved here, and why
 //!
@@ -36,11 +38,15 @@
 //!
 //! # Bounds
 //!
-//! Symbolic booleans for the status shape and policy flags, and a symbolic
-//! step count of `0..=3` for the failure-index comparison; one concrete empty
-//! plan for the false-success guard, whose result is leaked rather than
-//! dropped. No heap collection is built or dropped by the symbolic harnesses.
+//! Symbolic booleans for the status shape and policy flags, a symbolic step
+//! count of `0..=3` for the failure-index comparison, and a symbolic failure
+//! kind over all six [`FailureKind`] variants; one concrete empty plan for the
+//! false-success guard, whose result is leaked rather than dropped. No heap
+//! collection is built or dropped by the symbolic harnesses.
 
+mod expected;
+
+use self::expected::{expected_decision, refusal_matches};
 use crate::{
     reporting::{
         ScenarioStatus,
@@ -148,21 +154,21 @@ fn an_empty_pass_is_not_converted() {
 }
 
 /// One symbolic input to the decision kernel.
-struct KernelInput {
+pub(super) struct KernelInput {
     /// Whether the plan itself permits skipping.
-    plan_allows: bool,
+    pub(super) plan_allows: bool,
     /// The outcome's effective skip permission.
-    effective_allows: bool,
+    pub(super) effective_allows: bool,
     /// Whether policy forces the skip to fail.
-    forced: bool,
+    pub(super) forced: bool,
     /// The failure classification for a step failure, when present.
-    kind: Option<FailureKind>,
+    pub(super) kind: Option<FailureKind>,
     /// The failure site, with its index and plan step count where applicable.
-    site: KernelSite,
+    pub(super) site: KernelSite,
 }
 
 /// The shape a kernel input's outcome takes.
-enum KernelSite {
+pub(super) enum KernelSite {
     /// A pass with a symbolic step count and payload flag.
     Passed {
         step_count: usize,
@@ -185,14 +191,15 @@ enum KernelSite {
 /// Bounds the kernel's symbolic step count and failure index to `0..=3`.
 fn bounded_index() -> usize { kani::any::<u8>() as usize % 4 }
 
-/// A symbolic failure classification from the five runner kinds.
+/// A symbolic failure classification over every runner kind.
 fn symbolic_failure_kind() -> FailureKind {
-    match kani::any::<u8>() % 5 {
+    match kani::any::<u8>() % 6 {
         0 => FailureKind::Undefined,
         1 => FailureKind::MissingFixture,
         2 => FailureKind::Assertion,
         3 => FailureKind::Panic,
-        _ => FailureKind::Other,
+        4 => FailureKind::Other,
+        _ => FailureKind::EmptyPlan,
     }
 }
 
@@ -286,64 +293,54 @@ impl KernelInput {
     }
 }
 
-/// A failed outcome never converts to a pass or a skip.
-fn assert_failure_stays_failed(shape: OutcomeShape, result: &Result<Decision, ConversionError>) {
-    if let OutcomeShape::Failed { .. } = shape {
-        kani::assert(
-            !matches!(result, Ok(Decision::Passed | Decision::Skipped { .. })),
-            "a failed outcome must convert to a failed record or a typed error",
-        );
-    }
-}
-
-/// A permitted skip can never be forced to fail.
-fn assert_skip_policy_holds(shape: OutcomeShape, result: &Result<Decision, ConversionError>) {
-    if let OutcomeShape::Skipped {
-        skip: Some(ref skip),
-        ..
-    } = shape
-    {
-        if result.is_ok() {
-            kani::assert(
-                !skip.forced_failure || !skip.effective_allows_skipped,
-                "a permitted skip can never be forced to fail",
-            );
-        }
-    }
-}
-
-/// A failing index outside the plan must be refused as a step mismatch.
-fn assert_index_in_plan(shape: OutcomeShape, result: &Result<Decision, ConversionError>) {
-    if let OutcomeShape::Failed {
-        failure: Some(FailureShape::Step {
-            index, step_count, ..
-        }),
-        ..
-    } = shape
-    {
-        if index >= step_count {
-            kani::assert(
-                matches!(result, Err(ConversionError::StepMismatch { .. })),
-                "a failing index outside the plan must be refused",
-            );
-        }
-    }
-}
-
-/// The decision kernel is total, policy-faithful and never turns a failure
-/// into a pass.
+/// The decision kernel matches the documented decision table exactly.
 ///
 /// The kernel is the whole decision `record_from` makes; the outcome shape,
-/// failure site, policy flags, plan permission and step count are symbolic
-/// (step counts of `0..=3`, which covers every index comparison the kernel
-/// makes). The harness asserts that a failed outcome never yields a pass, that
-/// every skip-policy rule is enforced, and that the step-index check holds.
+/// failure site, policy flags, plan permission, failure kind, and step count
+/// are symbolic (step counts of `0..=3`, which covers every index comparison
+/// the kernel makes). The harness asserts exact equality with the independent
+/// table above, including the output `allow_skipped` and `forced_failure`
+/// flags, the preserved failure kind, and every typed refusal's detail.
 #[kani::proof]
 fn conversion_decision_is_total() {
     let input = symbolic_kernel_input();
-    let shape = input.outcome_shape();
-    let result = decide(shape);
-    assert_failure_stays_failed(shape, &result);
-    assert_skip_policy_holds(shape, &result);
-    assert_index_in_plan(shape, &result);
+    verify_decision_matches_table(&input);
+}
+
+/// Assert `decide` matches the documented table for one input.
+///
+/// The decisions are compared by an explicit pattern match rather than
+/// `Result`/`Decision` equality: CBMC lowers `FailureKind`'s derived `PartialEq`
+/// through a loop CBMC unrolls without a bound, while matching the variants
+/// decides the same relation directly.
+fn verify_decision_matches_table(input: &KernelInput) {
+    let result = decide(input.outcome_shape());
+    match expected_decision(input) {
+        Ok(Decision::Passed) => kani::assert(
+            matches!(result, Ok(Decision::Passed)),
+            "a passing input must decide Passed",
+        ),
+        Ok(Decision::Skipped {
+            allow_skipped,
+            forced_failure,
+        }) => kani::assert(
+            matches!(
+                result,
+                Ok(Decision::Skipped {
+                    allow_skipped: actual_allow_skipped,
+                    forced_failure: actual_forced_failure,
+                }) if actual_allow_skipped == allow_skipped
+                    && actual_forced_failure == forced_failure
+            ),
+            "a skipped input must decide the documented skip flags",
+        ),
+        Ok(Decision::Failed { kind }) => kani::assert(
+            matches!(result, Ok(Decision::Failed { kind: actual }) if actual == kind),
+            "a failed input must preserve the documented failure kind",
+        ),
+        Err(expected_refusal) => kani::assert(
+            refusal_matches(&result, expected_refusal),
+            "an inconsistent input must be refused with the documented error",
+        ),
+    }
 }

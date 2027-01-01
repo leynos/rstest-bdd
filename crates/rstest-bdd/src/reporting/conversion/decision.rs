@@ -193,7 +193,7 @@ fn decide_failed(
             decide_forced_skip_failure(plan_allows_skipped, skip)
         }
         FailureShape::EmptyPlan => Ok(Decision::Failed {
-            kind: FailureKind::Other,
+            kind: FailureKind::EmptyPlan,
         }),
     }
 }

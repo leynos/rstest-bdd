@@ -32,6 +32,7 @@
 mod engine;
 mod outcome;
 mod plan;
+mod plan_labels;
 mod source;
 
 #[cfg(test)]
@@ -56,6 +57,7 @@ pub use outcome::{
     ValueFate,
 };
 pub use plan::{ScenarioPlan, StepInvocation, builder::ScenarioPlanBuilder};
+pub(crate) use plan_labels::StepLabels;
 pub use scope::{NoHooks, ScenarioScope};
 pub(crate) use source::ScenarioIdentity;
 

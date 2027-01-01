@@ -11,18 +11,21 @@
 //! A converted record is a total projection of a supported runner outcome:
 //! a pass, a permitted skip, an ordinary skip that policy forces to fail, a
 //! step that failed, a precondition skip, and an empty plan all yield a
-//! record. Every recorded step is checked against the planned invocation at
-//! the same index, so an outcome produced by a different plan with the same
-//! path and line is refused rather than relabelled. The status and policy
-//! decision is the heap-free kernel in `decision`, which Kani explores
-//! symbolically; this module only extracts its `Copy` inputs and builds the
-//! record from the runner's payloads. The runner is authoritative for status,
-//! the forced-failure consequence, terminal source, and failure kind; the plan
-//! is authoritative for the scenario's name, path, optional line, tags,
-//! step-library scope, and its own `allow_skipped` permission. The runner's effective skip
-//! permission folds in the ambient `fail_on_skipped` setting, so copying it into a report
-//! would make a record's `allow_skipped` change with process configuration
-//! rather than with the scenario.
+//! record. The plan and outcome must be the executed pair: conversion checks
+//! the source coordinates, the scenario labels the outcome's identity snapshot
+//! carries (name, tags, and scope), every recorded step's identity, and the
+//! step payload labels (docstring and table) that the recorded steps cannot
+//! reconstruct. An outcome paired with a different plan at the same path and
+//! line is refused rather than relabelled. The status and policy decision is
+//! the heap-free kernel in `decision`, which Kani explores symbolically; this
+//! module extracts its `Copy` inputs through `validate` and builds the record
+//! from the runner's payloads. The runner is authoritative for status, the
+//! forced-failure consequence, terminal source, and failure kind; the plan is
+//! authoritative for the scenario's name, path, optional line, tags,
+//! step-library scope, and its own `allow_skipped` permission. The runner's
+//! effective skip permission folds in the ambient `fail_on_skipped` setting,
+//! so copying it into a report would make a record's `allow_skipped` change
+//! with process configuration rather than with the scenario.
 //!
 //! # The empty plan is never a pass
 //!
@@ -36,15 +39,20 @@
 //!
 //! # Why the conversion takes a plan as well as an outcome
 //!
-//! A [`ScenarioOutcome`] carries the scenario's *source identity* — its path
-//! and optional declared line — but not its name, tags, or step-library scope,
-//! which are labels rather than coordinates and stay on the plan. The
-//! conversion copies those from the plan and takes the identity-bearing fields
-//! from the outcome, then checks that the two agree wherever both carry a
-//! fact. Mismatched pairs are rejected with a typed error rather than
-//! silently relabelling a run.
+//! A [`ScenarioOutcome`] exposes the scenario's source coordinates — its path
+//! and optional declared line — while the name, tags, and step-library scope
+//! are labels rather than coordinates and stay on the plan. The outcome also
+//! carries a private snapshot of those labels and of each step's docstring and
+//! table, so the conversion can reject a plan other than the one the run
+//! executed instead of silently relabelling it. The conversion copies the
+//! labels from the plan and takes the identity-bearing fields from the
+//! outcome, then checks that the two agree wherever both carry a fact.
+//! Mismatched pairs are rejected with a typed error.
 
-use self::decision::{Decision, FailureShape, OutcomeShape, SkipShape, decide};
+use self::{
+    decision::{Decision, decide},
+    validate::{outcome_shape, validate_identity, validate_steps},
+};
 use crate::{
     reporting::{
         FailedScenario,
@@ -53,10 +61,11 @@ use crate::{
         ScenarioStatus,
         SkippedScenario,
     },
-    runner::{FailureKind, ScenarioOutcome, ScenarioPlan, ScenarioStatus as RunnerStatus},
+    runner::{ScenarioOutcome, ScenarioPlan},
 };
 
 mod decision;
+mod validate;
 
 /// A plan and outcome pair that has no `reporting` representation.
 ///
@@ -153,10 +162,10 @@ impl std::error::Error for ConversionError {}
 /// Returns a [`ConversionError`] when:
 ///
 /// - the run passed with no planned steps ([`ConversionError::EmptyPlan`]);
-/// - the plan and outcome disagree on the scenario's path or line
-///   ([`ConversionError::IdentityMismatch`]);
+/// - the plan and outcome disagree on the scenario's path, line, name, tags, or scope, or the
+///   failure record names another identity ([`ConversionError::IdentityMismatch`]);
 /// - the outcome records a different number of steps, or any recorded step's index, keyword, text,
-///   or source differs from the planned invocation at that position
+///   source, docstring, or table differs from the planned invocation at that position
 ///   ([`ConversionError::StepMismatch`]);
 /// - a skip, failure, or pass carries a payload its status contradicts
 ///   ([`ConversionError::InconsistentSkip`], [`ConversionError::InconsistentFailure`],
@@ -236,112 +245,6 @@ pub fn record_from(
     }
     .with_scope(plan.scope());
     Ok(ScenarioRecord::from_metadata(metadata, status))
-}
-
-/// Check the scenario identity fields both the plan and the outcome carry.
-fn validate_identity(
-    plan: &ScenarioPlan,
-    outcome: &ScenarioOutcome,
-) -> Result<(), ConversionError> {
-    if plan.source() != outcome.scenario_path() {
-        return Err(ConversionError::IdentityMismatch {
-            field: "source path",
-        });
-    }
-    if plan.source_line() != outcome.scenario_line() {
-        return Err(ConversionError::IdentityMismatch {
-            field: "scenario line",
-        });
-    }
-    Ok(())
-}
-
-/// Check that every recorded step names the planned invocation at its index.
-///
-/// The count check alone would accept an outcome produced by a different plan
-/// with the same path, line and step count. Each recorded step carries the
-/// index, keyword, text, and source it was recorded against, so all four are
-/// compared for every status, not only for a failed one.
-fn validate_steps(plan: &ScenarioPlan, outcome: &ScenarioOutcome) -> Result<(), ConversionError> {
-    if plan.steps().len() != outcome.steps().len() {
-        return Err(ConversionError::StepMismatch {
-            detail: "outcome step count differs from the plan",
-        });
-    }
-    for (index, (invocation, recorded)) in plan.steps().iter().zip(outcome.steps()).enumerate() {
-        if recorded.index() != index {
-            return Err(ConversionError::StepMismatch {
-                detail: "the recorded step index differs from the plan",
-            });
-        }
-        if recorded.keyword() != invocation.keyword() {
-            return Err(ConversionError::StepMismatch {
-                detail: "the recorded step keyword differs from the plan",
-            });
-        }
-        if recorded.text() != invocation.text() {
-            return Err(ConversionError::StepMismatch {
-                detail: "the recorded step text differs from the plan",
-            });
-        }
-        if recorded.source() != invocation.source() {
-            return Err(ConversionError::StepMismatch {
-                detail: "the recorded step source differs from the plan",
-            });
-        }
-    }
-    Ok(())
-}
-
-/// Reduce a plan and outcome to the `Copy` shape the decision kernel reads.
-///
-/// No heap collection is cloned or built here: the per-step identities were
-/// checked by [`validate_steps`], so the decision only needs the status, the
-/// policy flags, the failure site and the plan's permission and step count.
-fn outcome_shape(plan: &ScenarioPlan, outcome: &ScenarioOutcome) -> OutcomeShape {
-    let step_count = plan.steps().len();
-    match outcome.status() {
-        RunnerStatus::Passed => OutcomeShape::Passed {
-            step_count,
-            has_extra_payload: outcome.skip().is_some() || outcome.failure().is_some(),
-        },
-        RunnerStatus::Skipped => OutcomeShape::Skipped {
-            plan_allows_skipped: plan.allow_skipped(),
-            skip: outcome
-                .skip()
-                .map(|skip| SkipShape::new(skip.allow_skipped(), skip.forced_failure())),
-        },
-        RunnerStatus::Failed => OutcomeShape::Failed {
-            plan_allows_skipped: plan.allow_skipped(),
-            failure: outcome
-                .failure()
-                .map(|failure| failure_shape(failure, step_count)),
-        },
-    }
-}
-
-/// Reduce one payload to the decision kernel's failure shape.
-fn failure_shape(failure: &crate::runner::ScenarioFailure, step_count: usize) -> FailureShape {
-    match failure.site() {
-        crate::runner::FailureSite::Step(index) => FailureShape::Step {
-            index,
-            kind: failure.error().map(FailureKind::of),
-            step_count,
-        },
-        crate::runner::FailureSite::ForcedSkip(_) => FailureShape::ForcedSkip {
-            skip: failure
-                .skip()
-                .map(|skip| SkipShape::new(skip.allow_skipped(), skip.forced_failure())),
-        },
-        crate::runner::FailureSite::ForcedPreconditionSkip => {
-            FailureShape::ForcedPreconditionSkip {
-                skip: failure
-                    .skip()
-                    .map(|skip| SkipShape::new(skip.allow_skipped(), skip.forced_failure())),
-            }
-        }
-        crate::runner::FailureSite::EmptyPlan => FailureShape::EmptyPlan,
-    }
 }
 
 #[cfg(test)]

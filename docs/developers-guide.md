@@ -7745,13 +7745,16 @@ The plan is authoritative for the scenario's name, source path, optional line,
 tags, step-library scope, and its own `allow_skipped` permission. The outcome
 is authoritative for status, the forced-failure consequence, the failure kind,
 and the terminal coordinates. The conversion first checks the identity fields
-both models carry, then checks that the outcome's step count and every recorded
-step's index, keyword, text and source match the planned invocation at that
-position, for every status rather than only a failure. It reduces the status,
-skip-policy flags, failure site and plan permission to the heap-free `Copy`
-shapes in `reporting::conversion::decision` and asks `decide` for the record
-status; `record_from` then builds the record from the runner's payloads and the
-plan's labels.
+both models carry — path, line, and the scenario name, tags and scope carried
+in the outcome's private plan-label snapshot — and that any failure record
+names the same identity, then checks that the outcome's step count and every
+recorded step's index, keyword, text, source, docstring and data table match
+the planned invocation at that position, for every status rather than only a
+failure. It reduces the status, skip-policy flags, failure site and plan
+permission to the heap-free `Copy` shapes in `reporting::conversion::decision`
+and asks `decide` for the record status; `record_from` then builds the record
+from the runner's payloads and the plan's labels. The extraction and validation
+checks live in `reporting/conversion/validate.rs`.
 
 `decide` records `plan.allow_skipped()`, not the outcome's effective permission
 (which folds in `fail_on_skipped`), and rejects a forced skip that is
@@ -7782,9 +7785,16 @@ making the completion call unreachable code.
 Each reporter owns serialization only. `reporting::junit::counts` is the single
 count mapping for the suite header and its tests; the JSON and registry dump
 writers copy the failure kind label from
-`reporting::status::failure_kind_label`. `cargo-bdd`'s registry reader accepts
-both old dumps (no `line` key) and new ones (`line` nullable, `failed` status,
-optional terminal coordinates).
+`reporting::status::failure_kind_label`, including `empty_plan` for
+`FailureKind::EmptyPlan`. `cargo-bdd`'s registry reader accepts both old dumps
+(no `line` key) and new ones (`line` nullable, `failed` status, optional
+terminal coordinates). The conversion's extraction and validation layer lives in
+`reporting/conversion/validate.rs`; it compares the outcome's private
+plan-label snapshot (scenario name, tags, and step-library scope) and each
+step's docstring and data table with the plan before reducing the pair to the
+decision kernel's `Copy` inputs. An empty plan rejected by a `skip_unless`
+precondition publishes a `Failed` record and panics with the empty-plan
+diagnostic, not the `fail_on_skipped` skip message.
 
 ### Verification harness inventory
 
@@ -7796,13 +7806,18 @@ the heap-free decision kernel `reporting::conversion::decision::decide` over
 finite symbolic inputs. None builds a heap-backed `Vec` whose drop path CBMC
 must unwind; the empty-pass harness leaks its single `ScenarioRecord` result so
 CBMC does not model the `Vec<String>` tag drop glue of a variant it cannot
-resolve. Each verifies in about a second.
+resolve. Under Kani 0.67.0 and CBMC 6.8.0 the count harness verifies in about 2
+s, the empty-pass harness in about 8 s, and the full decision-table harness in
+about 95 s: comparing symbolic refusal details directly makes CBMC lower
+`memcmp` over a symbolic length, so the harness maps refusals to a `Copy` code
+whose details it compares through a constant-bound byte loop against a concrete
+literal.
 
-| Harness                          | Module                         | Bounds                                                                                                                             | Required covers | Proves                                                                                                                                                                                                                                                      | Does not prove                                                                                   |
-| -------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `junit_counts_are_total`         | `reporting/conversion/kani.rs` | symbolic status shape (passed, skipped, failed) and, for a skip, symbolic `allow_skipped` and `forced_failure`                     | none            | `counts` is total over every record status, contributes exactly one test, counts a JUnit skip iff the record skipped, and counts a JUnit failure iff the record failed or is a forced-failure skip                                                          | Whether a status is reachable from the runner                                                    |
-| `an_empty_pass_is_not_converted` | `reporting/conversion/kani.rs` | one concrete empty plan and a hand-built zero-step `Passed` outcome                                                                | none            | A zero-step passing outcome is refused as `ConversionError::EmptyPlan`, never a pass; the `ScenarioRecord` result is leaked, not dropped                                                                                                                    | Other `ConversionError` variants (covered by the kernel harness and unit/property tests)         |
-| `conversion_decision_is_total`   | `reporting/conversion/kani.rs` | symbolic plan permission, effective skip permission, forced flag, failure kind, failure site, step count and failure index `0..=3` | none            | The production decision kernel is total over every shape, never yields a pass or skip for a failed outcome, enforces every skip-policy rejection, refuses a permitted forced skip and a failing index outside the plan, and keeps every failure kind intact | The extraction of the kernel's inputs in `record_from` (per-step validation and payload copying) |
+| Harness                          | Module                         | Bounds                                                                                                                                                | Required covers | Proves                                                                                                                                                                                                                                                                                                 | Does not prove                                                                           |
+| -------------------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| `junit_counts_are_total`         | `reporting/conversion/kani.rs` | symbolic status shape (passed, skipped, failed) and, for a skip, symbolic `allow_skipped` and `forced_failure`                                        | none            | `counts` is total over every record status, contributes exactly one test, counts a JUnit skip iff the record skipped, and counts a JUnit failure iff the record failed or is a forced-failure skip                                                                                                     | Whether a status is reachable from the runner                                            |
+| `an_empty_pass_is_not_converted` | `reporting/conversion/kani.rs` | one concrete empty plan and a hand-built zero-step `Passed` outcome                                                                                   | none            | A zero-step passing outcome is refused as `ConversionError::EmptyPlan`, never a pass; the `ScenarioRecord` result is leaked, not dropped                                                                                                                                                               | Other `ConversionError` variants (covered by the kernel harness and unit/property tests) |
+| `conversion_decision_is_total`   | `reporting/conversion/kani.rs` | symbolic plan permission, effective skip permission, forced flag, failure kind (all six variants), failure site, step count and failure index `0..=3` | none            | The production decision kernel matches an independently written decision table exactly over every shape: the exact `Decision` including the `allow_skipped` and `forced_failure` output flags and the preserved failure kind, or the exact typed error variant and detail for every inconsistent shape | The extraction of the kernel's inputs in `record_from` (`validate.rs`, tracked by #1180) |
 
 #### Measured-intractable policy matrix
 
@@ -7823,10 +7838,11 @@ that single result removes the drop glue from the proof.
 
 The decision was therefore split in two: `reporting::conversion::decision` is
 the heap-free kernel that Kani explores over every symbolic policy combination,
-and `record_from` is the extractor that validates identities, reduces payloads
-to `Copy` shapes, calls the kernel, and builds the record. The extraction layer
-remains unproved by Kani; a follow-up issue tracks closing that gap (for
-example with a refined abstraction or a bounded model of the payloads).
+and `record_from` is the extractor that validates identities in
+`reporting/conversion/validate.rs`, reduces payloads to `Copy` shapes, calls
+the kernel, and builds the record. The extraction layer remains unproved by
+Kani; #1180 tracks closing that gap (for example with a refined abstraction or
+a bounded model of the payloads).
 
 Compensating evidence for the unproved extraction layer: the `proptest`
 decision-table oracle in

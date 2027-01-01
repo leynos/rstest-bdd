@@ -170,7 +170,7 @@ impl Oracle {
         match self.status {
             RecordStatus::Passed | RecordStatus::Skipped { .. } => None,
             RecordStatus::Failed(FailedCause::Step(_, kind)) => Some(kind),
-            RecordStatus::Failed(FailedCause::EmptyPlan) => Some(FailureKind::Other),
+            RecordStatus::Failed(FailedCause::EmptyPlan) => Some(FailureKind::EmptyPlan),
         }
     }
 
@@ -335,6 +335,7 @@ impl Oracle {
             FailureKind::Assertion => "assertion",
             FailureKind::Panic => "panic",
             FailureKind::Other => "other",
+            FailureKind::EmptyPlan => "empty_plan",
             other => panic!("the oracle has no label for failure kind {other:?}"),
         }
     }

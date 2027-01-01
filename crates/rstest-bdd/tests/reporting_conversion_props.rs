@@ -245,10 +245,10 @@ fn inconsistent_pairs_are_refused_with_a_typed_error() {
 
 /// Strategy for a plan spec paired with a different scenario name and tags.
 ///
-/// The name must differ from the plan's own, so the property can tell a record
-/// that took the paired plan's label from one that kept the original. The
-/// filter is on the strategy rather than an assertion inside the body because
-/// the name strategy includes the original name.
+/// The name must differ from the plan's own, so the property exercises a plan
+/// that shares the executed plan's document and line but would relabel the
+/// record. The filter is on the strategy rather than an assertion inside the
+/// body because the name strategy includes the original name.
 fn relabel_pair() -> impl proptest::strategy::Strategy<Value = (PlanSpec, (String, Vec<String>))> {
     (
         strategies::any_plan_spec(),
@@ -262,23 +262,24 @@ fn relabel_pair() -> impl proptest::strategy::Strategy<Value = (PlanSpec, (Strin
 }
 
 #[test]
-fn relabelled_plans_supply_the_records_labels() {
+fn relabelled_plans_are_refused_as_identity_mismatches() {
     check(
         (relabel_pair(), proptest::prelude::any::<bool>()),
         |((mut spec, (new_name, new_tags)), fail_on_skipped)| {
             spec.precondition = spec::Precondition::None;
             let outcome_plan = spec.build();
             let outcome = run(&spec, &outcome_plan, PolicySpec { fail_on_skipped });
-            let old_name = spec.name.clone();
             spec.name.clone_from(&new_name);
             spec.tags.clone_from(&new_tags);
             let paired = spec.build();
-            let record = record_from(&paired, &outcome).unwrap_or_else(|error| {
-                panic!("a relabelled plan with the same identity converts: {error:?}")
-            });
-            proptest::prop_assert_eq!(record.scenario_name(), new_name.as_str());
-            proptest::prop_assert_eq!(record.tags(), new_tags.as_slice());
-            proptest::prop_assert_ne!(record.scenario_name(), old_name.as_str());
+            let result = record_from(&paired, &outcome);
+            proptest::prop_assert!(
+                matches!(
+                    &result,
+                    Err(ConversionError::IdentityMismatch { field }) if *field == "scenario name"
+                ),
+                "a plan with a different name at the same location must be refused: {result:?}",
+            );
             Ok(())
         },
     );

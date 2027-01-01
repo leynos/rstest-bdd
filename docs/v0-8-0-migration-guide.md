@@ -407,6 +407,12 @@ or a `null` line, and a newer `cargo-bdd` reads both old dumps (a missing line
 is absent) and the new fields. The record's `allow_skipped` is the scenario's
 own `@allow_skipped` decision, not the ambient `fail_on_skipped` setting;
 `forced_failure` still reports whether the policy forced a failure.
+`FailureKind` gains an `EmptyPlan` variant with wire label `empty_plan`, so an
+empty-plan failure is distinguishable from an `Other` step failure without
+terminal coordinates; the enum stays `#[non_exhaustive]`, so a wildcard arm is
+unaffected. `record_from` now also rejects a plan paired with an outcome from a
+different executed plan at the same location when the scenario name, tags,
+step-library scope, or a step's docstring or data table differs.
 
 ## What does not need to change
 

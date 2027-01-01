@@ -156,27 +156,33 @@ fn json_reports_failure_kind_and_terminal_coordinates() {
     );
 }
 
-/// A failed record with no terminal omits its optional failure fields.
+/// A failed record with no terminal omits its optional failure fields, and
+/// the empty-plan kind has its own wire label.
 #[test]
 fn json_omits_absent_failure_coordinates() {
-    let failed = ScenarioStatus::Failed(FailedScenario::new(FailureKind::Other));
-    let entry = Entry::new("notes/cases.toml", "empty plan", None);
-    let Ok(json) = json::to_string(&[entry.record(failed)]) else {
-        panic!("JSON serialization must succeed");
-    };
-    let scenario = single_scenario(&json);
-    assert_eq!(
-        scenario.get("line"),
-        Some(&Value::Null),
-        "an unknown line must serialize as null: {scenario}",
-    );
-    let failure = object_member(as_object(&scenario), "failure");
-    assert_string(failure, "kind", "other");
-    for key in ["terminal_path", "terminal_line", "terminal_column"] {
-        assert!(
-            failure.get(key).is_none(),
-            "optional field {key} must be omitted when absent: {failure:?}",
+    for (kind, label) in [
+        (FailureKind::Other, "other"),
+        (FailureKind::EmptyPlan, "empty_plan"),
+    ] {
+        let failed = ScenarioStatus::Failed(FailedScenario::new(kind));
+        let entry = Entry::new("notes/cases.toml", "empty plan", None);
+        let Ok(json) = json::to_string(&[entry.record(failed)]) else {
+            panic!("JSON serialization must succeed");
+        };
+        let scenario = single_scenario(&json);
+        assert_eq!(
+            scenario.get("line"),
+            Some(&Value::Null),
+            "an unknown line must serialize as null: {scenario}",
         );
+        let failure = object_member(as_object(&scenario), "failure");
+        assert_string(failure, "kind", label);
+        for key in ["terminal_path", "terminal_line", "terminal_column"] {
+            assert!(
+                failure.get(key).is_none(),
+                "optional field {key} must be omitted when absent: {failure:?}",
+            );
+        }
     }
 }
 
@@ -282,6 +288,22 @@ fn junit_renders_failed_testcase_with_escaped_location() {
         &output,
         "<testcase name=\"name &lt;x&gt;\" classname=\"features/a&amp;b.feature\">",
         "the escaped testcase attributes",
+    );
+}
+
+/// An empty-plan failure renders its distinct `empty_plan` failure type with
+/// no location text.
+#[test]
+fn junit_renders_empty_plan_kind() {
+    let failed = ScenarioStatus::Failed(
+        FailedScenario::new(FailureKind::EmptyPlan).with_scenario("notes/cases.toml", Some(4)),
+    );
+    let entry = Entry::new("notes/cases.toml", "empty plan", Some(4));
+    let output = render_junit(&entry, failed);
+    assert_contains(
+        &output,
+        "<failure type=\"empty_plan\"></failure>",
+        "the empty-plan failure element",
     );
 }
 

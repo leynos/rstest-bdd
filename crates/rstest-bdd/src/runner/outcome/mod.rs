@@ -147,6 +147,13 @@ impl ScenarioOutcome {
     #[must_use]
     pub const fn scenario_line(&self) -> Option<u32> { self.scenario.line() }
 
+    /// Borrow the scenario identity the outcome was assembled with.
+    ///
+    /// Crate-private: conversion uses the private label snapshot it carries to
+    /// reject a plan other than the one this outcome executed.
+    #[must_use]
+    pub(crate) const fn scenario_identity(&self) -> &ScenarioIdentity { &self.scenario }
+
     /// Borrow the source of the invocation that ended the run.
     ///
     /// This is the step-level identity and nothing else: a failure's own

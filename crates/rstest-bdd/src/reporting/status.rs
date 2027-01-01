@@ -366,5 +366,6 @@ pub(crate) const fn failure_kind_label(kind: FailureKind) -> &'static str {
         FailureKind::Assertion => "assertion",
         FailureKind::Panic => "panic",
         FailureKind::Other => "other",
+        FailureKind::EmptyPlan => "empty_plan",
     }
 }

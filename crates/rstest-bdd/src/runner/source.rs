@@ -10,7 +10,7 @@ use std::{
     sync::Arc,
 };
 
-use super::plan::ScenarioPlan;
+use super::{plan::ScenarioPlan, plan_labels::PlanLabels};
 
 /// A source path that is `const`-constructible on the macro path and shared on
 /// the dynamic path.
@@ -116,16 +116,20 @@ impl From<String> for SourcePath {
 /// every folded failure, so a caller that only sees the outcome can still name
 /// the document.
 ///
-/// The scenario *name* is deliberately absent: it is a label, not a source
-/// coordinate, and it stays on the plan. No column is carried: the plan
-/// accepts none, and adding one here would be an API extension this item does
-/// not need.
+/// The public coordinates are the document path and optional line. The
+/// scenario name, tags, scope, and each step's docstring and table are carried
+/// only as a private label snapshot, so conversion can reject a same-location
+/// plan that would relabel the run without exposing labels as source
+/// coordinates. No column is carried: the plan accepts none, and adding one
+/// here would be an API extension this item does not need.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ScenarioIdentity {
     /// The frontend's own identifier for the document.
     path: SourcePath,
     /// Where the scenario is declared, when the frontend recorded it.
     line: Option<u32>,
+    /// The executed plan's labels, shared across clones of this identity.
+    labels: Option<Arc<PlanLabels>>,
 }
 
 impl ScenarioIdentity {
@@ -135,18 +139,27 @@ impl ScenarioIdentity {
         Self {
             path: plan.source_path().clone(),
             line: plan.source_line(),
+            labels: Some(Arc::new(PlanLabels::of(plan))),
         }
     }
 
-    /// Build an identity from its parts, for the in-crate tests.
+    /// Build an identity from its source coordinates, for the in-crate tests.
     ///
     /// Constructor-shaped rather than a literal so the tests state the
     /// identity they give an outcome in one place. It is test-only because the
     /// production path goes through [`of`](Self::of), which makes the plan the
-    /// single source of a run's identity.
+    /// single source of a run's identity. The identity carries no label
+    /// snapshot, so it matches no plan and conversion refuses to pair it with
+    /// one.
     #[cfg(test)]
     #[must_use]
-    pub(crate) const fn new(path: SourcePath, line: Option<u32>) -> Self { Self { path, line } }
+    pub(crate) fn new(path: SourcePath, line: Option<u32>) -> Self {
+        Self {
+            path,
+            line,
+            labels: None,
+        }
+    }
 
     /// Borrow the document's path.
     #[must_use]
@@ -155,6 +168,22 @@ impl ScenarioIdentity {
     /// Return the scenario's one-based line, when one was recorded.
     #[must_use]
     pub(crate) const fn line(&self) -> Option<u32> { self.line }
+
+    /// Borrow the executed plan's label snapshot, when this identity has one.
+    #[must_use]
+    pub(crate) fn labels(&self) -> Option<&PlanLabels> { self.labels.as_deref() }
+
+    /// Return the first scenario label that differs from `plan`.
+    ///
+    /// An identity built by [`new`](Self::new) carries no snapshot and
+    /// therefore matches no plan.
+    pub(crate) fn labels_mismatch(&self, plan: &ScenarioPlan) -> Option<&'static str> {
+        self.labels
+            .as_deref()
+            .map_or(Some("plan identity"), |labels| {
+                labels.scenario_mismatch(plan)
+            })
+    }
 }
 
 /// A one-based position in a frontend's own source text.

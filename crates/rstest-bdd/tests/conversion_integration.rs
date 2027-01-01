@@ -296,7 +296,7 @@ fn an_empty_precondition_plan_fails_as_an_empty_plan() {
             details.terminal_path(),
             details.scenario_path(),
         ),
-        (FailureKind::Other, None, Some("spec/cases.toml")),
+        (FailureKind::EmptyPlan, None, Some("spec/cases.toml")),
         "an empty plan failure keeps the scenario document and no terminal",
     );
 }
