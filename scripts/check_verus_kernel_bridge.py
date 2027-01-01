@@ -63,10 +63,24 @@ FOLD_CONTRACTS: dict[str, str] = {
 
 
 def _kernel_declaration_path(
-    active: str, declaration: re.Match[str], depths: list[int]
+    active: str,
+    declaration: re.Match[str],
+    depths: list[int],
+    proof_root: Path = PROOF_ROOT,
 ) -> str | None:
     """
     Return the `#[path]` of one kernel module declaration.
+
+    Parameters
+    ----------
+    active : str
+        Comment-free proof root text.
+    declaration : re.Match[str]
+        The `mod kernel;` declaration being inspected.
+    depths : list[int]
+        Brace depth at every character of ``active``.
+    proof_root : Path
+        Repository-relative proof root to name in errors.
 
     Returns
     -------
@@ -83,12 +97,12 @@ def _kernel_declaration_path(
         re.match(r"#\[\s*cfg(?:_attr)?\s*\(", attribute) for attribute in attributes
     ):
         msg = (
-            f"{PROOF_ROOT} imports kernel conditionally; the proof build "
+            f"{proof_root} imports kernel conditionally; the proof build "
             "import must be unconditional"
         )
         raise BridgeError(msg)
     if depths[declaration.start()] != 0:
-        msg = f"{PROOF_ROOT} imports kernel inside a nested scope"
+        msg = f"{proof_root} imports kernel inside a nested scope"
         raise BridgeError(msg)
     for attribute in attributes:
         candidate = re.fullmatch(r'#\[\s*path\s*=\s*"([^"]+)"\s*\]', attribute)
@@ -118,7 +132,7 @@ def _require_proof_root(proof_root: Path, display: Path = PROOF_ROOT) -> None:
         raise BridgeError(msg)
 
 
-def _single_kernel_declaration(active: str) -> str:
+def _single_kernel_declaration(active: str, proof_root: Path = PROOF_ROOT) -> str:
     """
     Return the declared path of the proof root's one kernel import.
 
@@ -126,6 +140,8 @@ def _single_kernel_declaration(active: str) -> str:
     ----------
     active : str
         Comment-free proof root text.
+    proof_root : Path
+        Repository-relative proof root to name in errors.
 
     Returns
     -------
@@ -140,23 +156,23 @@ def _single_kernel_declaration(active: str) -> str:
     """
     matches = list(re.finditer(r"\bmod\s+kernel\s*;", active))
     if not matches:
-        msg = f"{PROOF_ROOT} does not import a module named kernel by #[path]"
+        msg = f"{proof_root} does not import a module named kernel by #[path]"
         raise BridgeError(msg)
     depths = brace_depths(active)
     declared_paths = [
-        _kernel_declaration_path(active, match, depths) for match in matches
+        _kernel_declaration_path(active, match, depths, proof_root) for match in matches
     ]
     if len(matches) > 1:
-        msg = f"{PROOF_ROOT} has multiple kernel module declarations"
+        msg = f"{proof_root} has multiple kernel module declarations"
         raise BridgeError(msg)
     declared_path = declared_paths[0]
     if declared_path is None:
-        msg = f"{PROOF_ROOT} does not import a module named kernel by #[path]"
+        msg = f"{proof_root} does not import a module named kernel by #[path]"
         raise BridgeError(msg)
     return declared_path
 
 
-def proof_module_path(root: Path) -> Path:
+def proof_module_path(root: Path, proof_root_rel: Path = PROOF_ROOT) -> Path:
     """
     Return the kernel file named by the proof root's `#[path]`.
 
@@ -169,20 +185,26 @@ def proof_module_path(root: Path) -> Path:
     ----------
     root : Path
         Repository root.
+    proof_root_rel : Path
+        Repository-relative proof root to inspect.
 
     Returns
     -------
     Path
         Absolute path of the imported kernel file.
     """
-    proof_root = root / PROOF_ROOT
-    _require_proof_root(proof_root)
+    proof_root = root / proof_root_rel
+    _require_proof_root(proof_root, proof_root_rel)
     active = strip_comments(proof_root.read_text(encoding="utf-8"))
-    declared_path = _single_kernel_declaration(active)
+    declared_path = _single_kernel_declaration(active, proof_root_rel)
     return (proof_root.parent / declared_path).resolve()
 
 
-def _require_imported_kernel(root: Path) -> Path:
+def _require_imported_kernel(
+    root: Path,
+    proof_root_rel: Path = PROOF_ROOT,
+    kernel_rel: Path = KERNEL_PATH,
+) -> Path:
     """
     Return the kernel file the proof root imports, after checking it.
 
@@ -190,6 +212,10 @@ def _require_imported_kernel(root: Path) -> Path:
     ----------
     root : Path
         Repository root.
+    proof_root_rel : Path
+        Repository-relative proof root to inspect.
+    kernel_rel : Path
+        Repository-relative production kernel the proof must import.
 
     Returns
     -------
@@ -201,8 +227,8 @@ def _require_imported_kernel(root: Path) -> Path:
     BridgeError
         Raised when the proof root imports another file or it is missing.
     """
-    imported = proof_module_path(root)
-    expected = (root / KERNEL_PATH).resolve()
+    imported = proof_module_path(root, proof_root_rel)
+    expected = (root / kernel_rel).resolve()
     if imported != expected:
         msg = f"proof root imports {imported}, expected {expected}"
         raise BridgeError(msg)
@@ -367,49 +393,6 @@ def _require_fold_contracts(text: str) -> None:
             raise BridgeError(msg)
 
 
-def _require_fold_import(root: Path) -> Path:
-    """
-    Return the fold kernel the scenario-fold proof root imports, after checking it.
-
-    Parameters
-    ----------
-    root : Path
-        Repository root.
-
-    Returns
-    -------
-    Path
-        The imported fold kernel file.
-
-    Raises
-    ------
-    BridgeError
-        Raised when the proof root is absent or does not import the expected
-        kernel file by an unconditional ``#[path]``.
-    """
-    proof_root = root / FOLD_PROOF_ROOT
-    _require_proof_root(proof_root, FOLD_PROOF_ROOT)
-    active = strip_comments(proof_root.read_text(encoding="utf-8"))
-    matches = list(re.finditer(r"\bmod\s+kernel\s*;", active))
-    if len(matches) != 1:
-        msg = f"{FOLD_PROOF_ROOT} does not import a module named kernel by #[path]"
-        raise BridgeError(msg)
-    depths = brace_depths(active)
-    declared_path = _kernel_declaration_path(active, matches[0], depths)
-    if declared_path is None:
-        msg = f"{FOLD_PROOF_ROOT} does not import a module named kernel by #[path]"
-        raise BridgeError(msg)
-    imported = (proof_root.parent / declared_path).resolve()
-    expected = (root / FOLD_KERNEL_PATH).resolve()
-    if imported != expected:
-        msg = f"{FOLD_PROOF_ROOT} imports {imported}, expected {expected}"
-        raise BridgeError(msg)
-    if not imported.is_file():
-        msg = f"imported kernel file does not exist: {imported}"
-        raise BridgeError(msg)
-    return imported
-
-
 def check_bridge(root: Path) -> None:
     """
     Run every bridge and declaration check.
@@ -428,7 +411,7 @@ def check_bridge(root: Path) -> None:
     declarations: DeclarationSet = parse_declarations(text)
     for name in ("HarnessAccess", "BorrowConflict"):
         check_declaration_pair(declarations, name)
-    fold_kernel = _require_fold_import(root)
+    fold_kernel = _require_imported_kernel(root, FOLD_PROOF_ROOT, FOLD_KERNEL_PATH)
     _require_fold_contracts(fold_kernel.read_text(encoding="utf-8"))
 
 

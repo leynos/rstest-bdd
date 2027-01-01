@@ -7,8 +7,8 @@
 use rstest_bdd::StepKeyword;
 
 use crate::{
-    oracle::{Expected, PlannedStep},
-    sequence::{Arrangement, Kind, located::Shape},
+    oracle::{Expected, PlannedStep, RunFacts},
+    sequence::{Kind, located::Shape},
 };
 
 /// One invocation's kind, keyword, text, and coordinate shape.
@@ -25,13 +25,7 @@ pub(crate) struct TextStep {
 }
 
 /// Derive the expected run of a plan whose invocations carry their own text.
-pub(crate) fn predict_text_steps(
-    steps: &[TextStep],
-    arrangement: Arrangement,
-    scenario_line: Option<u32>,
-    allow_skipped: bool,
-    fail_on_skipped: bool,
-) -> Expected {
+pub(crate) fn predict_text_steps(steps: &[TextStep], facts: RunFacts) -> Expected {
     let planned: Vec<(PlannedStep, String)> = steps
         .iter()
         .map(|step| {
@@ -50,10 +44,7 @@ pub(crate) fn predict_text_steps(
             .iter()
             .map(|(planned, _)| *planned)
             .collect::<Vec<_>>(),
-        arrangement,
-        scenario_line,
-        allow_skipped,
-        fail_on_skipped,
+        facts,
     );
     for (record, (_, text)) in expected.steps.iter_mut().zip(&planned) {
         record.text.clone_from(text);

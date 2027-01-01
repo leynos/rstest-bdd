@@ -19,29 +19,52 @@ use crate::{
 /// Drain records so a test starts and ends with an empty collector.
 fn clear_reports() { let _ = drain(); }
 
-/// Plan with one undefined step at line 6 under a scenario at line 5.
-fn undefined_plan() -> ScenarioPlan {
-    let tags = ["@smoke".to_owned()].into();
+/// The varying parts of a one-step bridge plan.
+#[derive(Clone, Copy)]
+struct OneStepPlan<'a> {
+    scenario_name: &'static str,
+    feature_path: &'static str,
+    scenario_line: u32,
+    tags: &'a [&'a str],
+    step_text: &'a str,
+    step_line: u32,
+}
+
+/// Lower a one-step plan through `macro_plan`, the generated-code seam.
+fn one_step_plan(spec: OneStepPlan<'_>) -> ScenarioPlan {
+    let tags: crate::reporting::ScenarioTags = spec
+        .tags
+        .iter()
+        .map(|tag| (*tag).to_owned())
+        .collect::<Vec<_>>()
+        .into();
     macro_plan(MacroPlanSpec {
-        scenario_name: "bridge demo",
-        feature_path: "tests/features/bridge.feature",
-        scenario_line: 5,
+        scenario_name: spec.scenario_name,
+        feature_path: spec.feature_path,
+        scenario_line: spec.scenario_line,
         scope: StepScope::global(),
         tags: &tags,
         allow_skipped: false,
         steps: &[(
             StepKeyword::Given,
-            "an undefined bridge step",
+            spec.step_text,
             None,
             None,
-            Some(6),
+            Some(spec.step_line),
         )],
     })
 }
 
 #[test]
 fn macro_plan_carries_identity_scope_and_step_lines() {
-    let plan = undefined_plan();
+    let plan = one_step_plan(OneStepPlan {
+        scenario_name: "bridge demo",
+        feature_path: "tests/features/bridge.feature",
+        scenario_line: 5,
+        tags: &["@smoke"],
+        step_text: "an undefined bridge step",
+        step_line: 6,
+    });
     assert_eq!(
         plan.name(),
         "bridge demo",
@@ -145,21 +168,13 @@ fn precondition_skip_publishes_the_effective_skip_record() {
 /// The report collector is process-global, so each recorder test names its
 /// scenario distinctly and drains only its own records.
 fn pass_plan(name: &'static str) -> ScenarioPlan {
-    let tags = Vec::new().into();
-    macro_plan(MacroPlanSpec {
+    one_step_plan(OneStepPlan {
         scenario_name: name,
         feature_path: "tests/features/pass.feature",
         scenario_line: 3,
-        scope: StepScope::global(),
-        tags: &tags,
-        allow_skipped: false,
-        steps: &[(
-            StepKeyword::Given,
-            "a passing bridge step",
-            None,
-            None,
-            Some(4),
-        )],
+        tags: &[],
+        step_text: "a passing bridge step",
+        step_line: 4,
     })
 }
 

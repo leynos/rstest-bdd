@@ -61,6 +61,113 @@ impl Drop for PolicyGuard {
     fn drop(&mut self) { rstest_bdd::config::clear_fail_on_skipped_override(); }
 }
 
+/// A described plan: each row is a step kind, the keyword it is invoked
+/// under, and the feature's own step text.
+pub(super) type PlanRow = (Kind, StepKeyword, &'static str);
+
+/// The value-return scenario's described plan.
+pub(super) const VALUE_PLAN: &[PlanRow] = &[
+    (
+        Kind::Pass,
+        StepKeyword::Given,
+        "the differential log is empty",
+    ),
+    (
+        Kind::Pass,
+        StepKeyword::Given,
+        "the differential log records given",
+    ),
+    (
+        Kind::ReturnValue,
+        StepKeyword::When,
+        "the differential value 7 is returned",
+    ),
+    (
+        Kind::Pass,
+        StepKeyword::Then,
+        "the differential log is [given, returned:7]",
+    ),
+];
+
+/// The rule scenario's described plan: two background steps then the scenario.
+pub(super) const RULE_PLAN: &[PlanRow] = &[
+    (
+        Kind::Pass,
+        StepKeyword::Given,
+        "the differential log is empty",
+    ),
+    (
+        Kind::Pass,
+        StepKeyword::Given,
+        "the differential log records ruled",
+    ),
+    (
+        Kind::Pass,
+        StepKeyword::Then,
+        "the differential log is [ruled]",
+    ),
+];
+
+/// The failing scenario's described plan.
+pub(super) const FAILING_PLAN: &[PlanRow] = &[
+    (
+        Kind::Pass,
+        StepKeyword::Given,
+        "the differential log is empty",
+    ),
+    (
+        Kind::Pass,
+        StepKeyword::Given,
+        "the differential log records before-failure",
+    ),
+    (
+        Kind::HandlerError,
+        StepKeyword::When,
+        "the differential step fails",
+    ),
+];
+
+/// The allowed-skip scenario's described plan.
+pub(super) const ALLOWED_SKIP_PLAN: &[PlanRow] = &[
+    (
+        Kind::Pass,
+        StepKeyword::Given,
+        "the differential log is empty",
+    ),
+    (
+        Kind::Pass,
+        StepKeyword::Given,
+        "the differential log records before-skip",
+    ),
+    (
+        Kind::Skip,
+        StepKeyword::Given,
+        "the differential allowed skip step",
+    ),
+];
+
+/// The unattributed-skip scenario's described plan.
+pub(super) const UNATTRIBUTED_SKIP_PLAN: &[PlanRow] = &[
+    (
+        Kind::Pass,
+        StepKeyword::Given,
+        "the differential log is empty",
+    ),
+    (
+        Kind::Pass,
+        StepKeyword::Given,
+        "the differential log records before-skip",
+    ),
+    (Kind::Skip, StepKeyword::Given, "the differential skip step"),
+];
+
+/// Describe a plan as the text-carrying steps the oracle reads.
+pub(super) fn describe(rows: &[PlanRow]) -> Vec<oracle_text::TextStep> {
+    rows.iter()
+        .map(|&(kind, keyword, text)| step(kind, keyword, text))
+        .collect()
+}
+
 /// A step in a described plan, carrying its own text.
 fn step(kind: Kind, keyword: StepKeyword, text: &str) -> oracle_text::TextStep {
     oracle_text::TextStep {
@@ -69,110 +176,4 @@ fn step(kind: Kind, keyword: StepKeyword, text: &str) -> oracle_text::TextStep {
         text: text.to_owned(),
         shape: Shape::LineAndColumn,
     }
-}
-
-/// The value-return scenario's described plan.
-pub(super) fn value_plan() -> Vec<oracle_text::TextStep> {
-    vec![
-        step(
-            Kind::Pass,
-            StepKeyword::Given,
-            "the differential log is empty",
-        ),
-        step(
-            Kind::Pass,
-            StepKeyword::Given,
-            "the differential log records given",
-        ),
-        step(
-            Kind::ReturnValue,
-            StepKeyword::When,
-            "the differential value 7 is returned",
-        ),
-        step(
-            Kind::Pass,
-            StepKeyword::Then,
-            "the differential log is [given, returned:7]",
-        ),
-    ]
-}
-
-/// The rule scenario's described plan: two background steps then the scenario.
-pub(super) fn rule_plan() -> Vec<oracle_text::TextStep> {
-    vec![
-        step(
-            Kind::Pass,
-            StepKeyword::Given,
-            "the differential log is empty",
-        ),
-        step(
-            Kind::Pass,
-            StepKeyword::Given,
-            "the differential log records ruled",
-        ),
-        step(
-            Kind::Pass,
-            StepKeyword::Then,
-            "the differential log is [ruled]",
-        ),
-    ]
-}
-
-/// The failing scenario's described plan.
-pub(super) fn failing_plan() -> Vec<oracle_text::TextStep> {
-    vec![
-        step(
-            Kind::Pass,
-            StepKeyword::Given,
-            "the differential log is empty",
-        ),
-        step(
-            Kind::Pass,
-            StepKeyword::Given,
-            "the differential log records before-failure",
-        ),
-        step(
-            Kind::HandlerError,
-            StepKeyword::When,
-            "the differential step fails",
-        ),
-    ]
-}
-
-/// The allowed-skip scenario's described plan.
-pub(super) fn allowed_skip_plan() -> Vec<oracle_text::TextStep> {
-    vec![
-        step(
-            Kind::Pass,
-            StepKeyword::Given,
-            "the differential log is empty",
-        ),
-        step(
-            Kind::Pass,
-            StepKeyword::Given,
-            "the differential log records before-skip",
-        ),
-        step(
-            Kind::Skip,
-            StepKeyword::Given,
-            "the differential allowed skip step",
-        ),
-    ]
-}
-
-/// The unattributed-skip scenario's described plan.
-pub(super) fn unattributed_skip_plan() -> Vec<oracle_text::TextStep> {
-    vec![
-        step(
-            Kind::Pass,
-            StepKeyword::Given,
-            "the differential log is empty",
-        ),
-        step(
-            Kind::Pass,
-            StepKeyword::Given,
-            "the differential log records before-skip",
-        ),
-        step(Kind::Skip, StepKeyword::Given, "the differential skip step"),
-    ]
 }

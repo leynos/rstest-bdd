@@ -7,13 +7,17 @@
 
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
+use rstest::rstest;
 
-use super::generators::{
-    RunShape,
-    generate_plan_binding,
-    generate_regular_plan_declarations,
-    generate_reporting_binding,
-    generate_run_call,
+use super::{
+    generators::{
+        RunShape,
+        generate_plan_binding,
+        generate_regular_plan_declarations,
+        generate_reporting_binding,
+        generate_run_call,
+    },
+    types::ProcessedSteps,
 };
 use crate::codegen::scenario::ScenarioReturnKind;
 
@@ -25,15 +29,15 @@ fn rendered(tokens: &TokenStream2) -> String { tokens.to_string() }
 #[test]
 fn regular_declarations_keep_the_step_scope_and_step_sources() {
     let scope = quote!(::rstest_bdd::StepScope::global());
-    let tokens = generate_regular_plan_declarations(
-        &[quote!(::rstest_bdd::StepKeyword::Given)],
-        &[quote!("a step")],
-        &[quote!(None)],
-        &[quote!(None)],
-        &[quote!(Some(4))],
-        &[quote!(("Given", "a step"))],
-        &scope,
-    );
+    let steps = ProcessedSteps {
+        keyword_tokens: vec![quote!(::rstest_bdd::StepKeyword::Given)],
+        values: vec![quote!("a step")],
+        docstrings: vec![quote!(None)],
+        tables: vec![quote!(None)],
+        step_lines: vec![quote!(Some(4))],
+        step_sources: vec![quote!(("Given", "a step"))],
+    };
+    let tokens = generate_regular_plan_declarations(&steps, &scope);
     let rendered = rendered(&tokens);
     assert!(
         rendered.contains("__RSTEST_BDD_STEP_SCOPE"),
@@ -74,29 +78,28 @@ fn plan_binding_calls_macro_plan_with_the_declared_steps() {
     );
 }
 
-#[test]
-fn sync_run_call_uses_run_plan_sync_without_await() {
-    let rendered = rendered(&generate_run_call(RunShape::Blocking));
+#[rstest]
+#[case::sync(RunShape::Blocking, "run_plan_sync", false)]
+#[case::async_run(RunShape::Awaited, "run_plan_async", true)]
+fn run_call_matches_the_execution_shape(
+    #[case] shape: RunShape,
+    #[case] bridge: &str,
+    #[case] awaits: bool,
+) {
+    let rendered = rendered(&generate_run_call(shape));
     assert!(
-        rendered.contains("run_plan_sync"),
-        "a synchronous scenario must call the sync bridge: {rendered}"
+        rendered.contains(bridge),
+        "the scenario must call the {bridge} bridge: {rendered}"
     );
-    assert!(
-        !rendered.contains("await"),
-        "a synchronous scenario must not await its runner call: {rendered}"
+    assert_eq!(
+        rendered.contains("await"),
+        awaits,
+        "only an awaited scenario awaits its runner call: {rendered}"
     );
-}
-
-#[test]
-fn async_run_call_awaits_run_plan_async() {
-    let rendered = rendered(&generate_run_call(RunShape::Awaited));
-    assert!(
-        rendered.contains("run_plan_async"),
-        "an async scenario must call the async bridge: {rendered}"
-    );
-    assert!(
+    assert_eq!(
         rendered.ends_with(". await"),
-        "an async scenario must await its runner call: {rendered}"
+        awaits,
+        "only an awaited scenario ends in an awaited call: {rendered}"
     );
 }
 

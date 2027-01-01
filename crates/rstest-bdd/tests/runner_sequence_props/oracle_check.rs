@@ -178,77 +178,116 @@ fn actual_failure(failure: &ScenarioFailure) -> ActualFailure {
 /// see all of them rather than fixing the first and re-running.
 pub(crate) fn compare(expected: &Expected, actual: &Actual) -> Result<(), String> {
     let mut mismatches = Vec::new();
+    compare_status(&mut mismatches, expected, actual);
+    compare_steps(&mut mismatches, expected, actual);
+    compare_skip(&mut mismatches, expected, actual);
+    compare_failure(&mut mismatches, expected, actual);
+    compare_identity(&mut mismatches, expected, actual);
+    compare_trace(&mut mismatches, expected, actual);
+    compare_fold(&mut mismatches, expected, actual);
+    if mismatches.is_empty() {
+        Ok(())
+    } else {
+        Err(mismatches.join("; "))
+    }
+}
+
+/// Push a status disagreement, if any.
+fn compare_status(mismatches: &mut Vec<String>, expected: &Expected, actual: &Actual) {
     if expected.status != actual.status {
         mismatches.push(format!(
             "status: expected {:?}, got {:?}",
             expected.status, actual.status
         ));
     }
+}
+
+/// Push a step-list disagreement, if any.
+fn compare_steps(mismatches: &mut Vec<String>, expected: &Expected, actual: &Actual) {
     if !zip_eq(&expected.steps, &actual.steps) {
         mismatches.push(format!(
             "steps: expected {:?}, got {:?}",
             expected.steps, actual.steps
         ));
     }
+}
+
+/// Push a skip-record disagreement, if any.
+fn compare_skip(mismatches: &mut Vec<String>, expected: &Expected, actual: &Actual) {
     if !optional_skip_eq(expected.skip.as_ref(), actual.skip.as_ref()) {
         mismatches.push(format!(
             "skip: expected {:?}, got {:?}",
             expected.skip, actual.skip
         ));
     }
+}
+
+/// Push a failure-record disagreement, if any.
+fn compare_failure(mismatches: &mut Vec<String>, expected: &Expected, actual: &Actual) {
     if !optional_failure_eq(expected.failure.as_ref(), actual.failure.as_ref()) {
         mismatches.push(format!(
             "failure: expected {:?}, got {:?}",
             expected.failure, actual.failure
         ));
     }
+}
+
+/// Push scenario identity disagreements, if any.
+fn compare_identity(mismatches: &mut Vec<String>, expected: &Expected, actual: &Actual) {
     compare_scalar(
-        &mut mismatches,
+        mismatches,
         "scenario path",
         &expected.scenario_path,
         &actual.scenario_path,
     );
     compare_scalar(
-        &mut mismatches,
+        mismatches,
         "scenario line",
         &expected.scenario_line,
         &actual.scenario_line,
     );
+}
+
+/// Push execution-trace disagreements, if any.
+fn compare_trace(mismatches: &mut Vec<String>, expected: &Expected, actual: &Actual) {
     compare_scalar(
-        &mut mismatches,
+        mismatches,
         "executed log",
         &expected.executed,
         &actual.executed,
     );
     compare_scalar(
-        &mut mismatches,
+        mismatches,
         "observer readings",
         &expected.readings,
         &actual.readings,
     );
     compare_scalar(
-        &mut mismatches,
+        mismatches,
         "bypassed set",
         &expected.bypassed,
         &actual.bypassed,
     );
-    let fold_agrees = match (&expected.fold, &actual.fold) {
-        (ExpectedFold::Pass, ActualFold::Pass) => true,
-        (ExpectedFold::Fail(predicted), ActualFold::Fail(recorded)) => {
-            expected_failure_eq(predicted, recorded)
-        }
-        _ => false,
-    };
-    if !fold_agrees {
+}
+
+/// Push a folded-result disagreement, if any.
+fn compare_fold(mismatches: &mut Vec<String>, expected: &Expected, actual: &Actual) {
+    if !fold_agrees(expected, actual) {
         mismatches.push(format!(
             "fold: expected {:?}, got {:?}",
             expected.fold, actual.fold
         ));
     }
-    if mismatches.is_empty() {
-        Ok(())
-    } else {
-        Err(mismatches.join("; "))
+}
+
+/// Whether two folds name the same failure, or both pass.
+fn fold_agrees(expected: &Expected, actual: &Actual) -> bool {
+    match (&expected.fold, &actual.fold) {
+        (ExpectedFold::Pass, ActualFold::Pass) => true,
+        (ExpectedFold::Fail(predicted), ActualFold::Fail(recorded)) => {
+            expected_failure_eq(predicted, recorded)
+        }
+        _ => false,
     }
 }
 
@@ -261,13 +300,22 @@ fn zip_eq(predicted: &[ExpectedStep], recorded: &[ActualStep]) -> bool {
             .all(|(predicted, recorded)| recorded == predicted)
 }
 
-/// Whether two optional skip records agree on every field.
-fn optional_skip_eq(predicted: Option<&ExpectedSkip>, recorded: Option<&ActualSkip>) -> bool {
+/// Whether two optional records are both absent or both agree.
+fn optional_agrees<T, U>(
+    predicted: Option<&T>,
+    recorded: Option<&U>,
+    agrees: fn(&T, &U) -> bool,
+) -> bool {
     match (predicted, recorded) {
         (None, None) => true,
-        (Some(predicted), Some(recorded)) => recorded == predicted,
+        (Some(predicted), Some(recorded)) => agrees(predicted, recorded),
         _ => false,
     }
+}
+
+/// Whether two optional skip records agree on every field.
+fn optional_skip_eq(predicted: Option<&ExpectedSkip>, recorded: Option<&ActualSkip>) -> bool {
+    optional_agrees(predicted, recorded, |p, r| r == p)
 }
 
 /// Compare two optional failure records for agreement on every field.
@@ -275,11 +323,7 @@ fn optional_failure_eq(
     predicted: Option<&ExpectedFailure>,
     recorded: Option<&ActualFailure>,
 ) -> bool {
-    match (predicted, recorded) {
-        (None, None) => true,
-        (Some(predicted), Some(recorded)) => expected_failure_eq(predicted, recorded),
-        _ => false,
-    }
+    optional_agrees(predicted, recorded, expected_failure_eq)
 }
 
 /// Compare a predicted failure record with a recorded one, field by field.

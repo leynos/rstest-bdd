@@ -93,26 +93,10 @@ pub(super) fn generate_code_components(
     processed_steps: &ProcessedSteps,
     config: &ComponentConfig<'_>,
 ) -> CodeComponents {
-    let ProcessedSteps {
-        keyword_tokens,
-        values,
-        docstrings,
-        tables,
-        step_lines,
-        step_sources,
-    } = processed_steps;
     assemble_components(
         config,
         ShapeParts {
-            declarations: generate_regular_plan_declarations(
-                keyword_tokens,
-                values,
-                docstrings,
-                tables,
-                step_lines,
-                step_sources,
-                config.scope,
-            ),
+            declarations: generate_regular_plan_declarations(processed_steps, config.scope),
             row_binding: generate_regular_row_binding(),
         },
     )

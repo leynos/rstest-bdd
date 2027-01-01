@@ -15,24 +15,27 @@
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 
-use crate::codegen::scenario::helpers::ProcessedStepTokens;
+use crate::codegen::scenario::{helpers::ProcessedStepTokens, runtime::types::ProcessedSteps};
 
 /// Declarations for a regular scenario's static steps and step scope.
 ///
 /// The declarations are `const` items, so they are visible in the generated
 /// function body after the policy bindings and can be borrowed by
-/// `macro_plan`. `step_lines` is one `Option<u32>` token per step, folded
-/// into the five-tuple row that `MacroStepMetadata` names.
+/// `macro_plan`. Each step's `Option<u32>` line is folded into the five-tuple
+/// row that `MacroStepMetadata` names.
 pub(in crate::codegen::scenario::runtime) fn generate_regular_plan_declarations(
-    keyword_tokens: &[TokenStream2],
-    values: &[TokenStream2],
-    docstrings: &[TokenStream2],
-    tables: &[TokenStream2],
-    step_lines: &[TokenStream2],
-    step_sources: &[TokenStream2],
+    steps: &ProcessedSteps,
     scope: &TokenStream2,
 ) -> TokenStream2 {
     let path = crate::codegen::rstest_bdd_path();
+    let ProcessedSteps {
+        keyword_tokens,
+        values,
+        docstrings,
+        tables,
+        step_lines,
+        step_sources,
+    } = steps;
     quote! {
         const __RSTEST_BDD_STEP_SCOPE: #path::StepScope = #scope;
         const __RSTEST_BDD_STEPS: &[

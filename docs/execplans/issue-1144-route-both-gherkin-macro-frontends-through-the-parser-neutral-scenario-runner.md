@@ -259,6 +259,18 @@ retained for this item; the survey below sets initial budgets.
   runner-relevant integration targets; ruff 0.16.4
   `check scripts tests/workflow_contracts`; the bridge/Makefile Python contract
   tests (36 passed); `scripts/check_*.py`.
+- [x] (2027-01-01) Cleared the CodeScene PR #1172 delta findings without
+  suppressions (D22): folded the oracle's run facts into `RunFacts`, decomposed
+  `predict` and `compare`, collapsed the duplicated differential plans and skip
+  cases into table-driven data, shared the one-step bridge plan builder,
+  parameterized the Verus bridge checker's proof-root helpers, and passed
+  `ProcessedSteps` to `generate_regular_plan_declarations` instead of six
+  parallel slices. Every previously flagged file scores 10.0 under `cs review`.
+  Evidence on the final tree: `cargo test -p rstest-bdd-macros --lib` (946
+  passed), `cargo test -p rstest-bdd --lib --all-features` (268 passed),
+  `runner_sequence_props` (33 passed), `macro_differential` (21 passed, 1
+  ignored), Clippy on both crates with `-D warnings`, ruff 0.16.4 and the
+  bridge/Makefile contract tests (36 passed).
 - [ ] `EP-M5` remaining: open the draft PR, run `coderabbit review --agent`,
   clear findings, babysit CI to merge.
 
@@ -443,6 +455,18 @@ retained for this item; the survey below sets initial budgets.
   cutover had deleted. No conflicts arose. ADR references the renumbering
   invalidated were updated: the ADR-0018 amendment and this ExecPlan's D20 and
   EP-M5 entries now name ADR-0044. Date: 2027-01-01, implementing agent.
+- D22. Decision: cleared the CodeScene delta findings on PR #1172 by
+  refactoring rather than suppressing. The oracle now takes a `RunFacts` struct
+  and per-step `Expected` helpers so `predict` stays small;
+  `oracle_check::compare` delegates to per-field comparators;
+  `oracle_text::predict_text_steps` delegates to the located oracle and then
+  replaces step texts; the macro differential plans are `const` row slices
+  described by one function, and the two skip scenarios share one table test;
+  the bridge tests build plans through one `OneStepPlan` spec;
+  `generate_regular_plan_declarations` takes `ProcessedSteps` instead of six
+  parallel slices; and `scripts/check_verus_kernel_bridge.py` parameterizes the
+  proof-root helpers instead of duplicating the fold-kernel import check. Date:
+  2027-01-01, implementing agent.
 
 ## Outcomes & retrospective
 
@@ -730,3 +754,5 @@ checkpoint commit; every commit is independently gated.
 - 2027-01-01: Second rebase onto #1143's updated head `beed71561` (D21);
   ADR-0018 and the plan's earlier ADR citations moved to ADR-0044. Draft PR
   #1172 targets the #1143 branch.
+- 2027-01-01: Cleared the CodeScene delta findings on PR #1172 by
+  refactoring (D22); the PR body cites ADR-0044 and the second rebase.

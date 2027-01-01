@@ -9,21 +9,24 @@
 //! generated tests in the same binary; their presence in the suite is the
 //! evidence that the macro-form path also executes the vocabulary.
 
+use rstest::rstest;
 use rstest_bdd::reporting::{ScenarioRecord, ScenarioStatus};
 use serial_test::serial;
 
 use super::{
     cases::{
-        allowed_skip_plan,
-        failing_plan,
-        rule_plan,
+        ALLOWED_SKIP_PLAN,
+        FAILING_PLAN,
+        PlanRow,
+        RULE_PLAN,
+        UNATTRIBUTED_SKIP_PLAN,
+        VALUE_PLAN,
+        describe,
         run_case,
-        unattributed_skip_plan,
-        value_plan,
     },
     macros,
-    oracle::{Expected, ExpectedFold},
-    oracle_text,
+    oracle::{Expected, ExpectedFold, RunFacts},
+    oracle_text::{self, TextStep},
     sequence::Arrangement,
     steps::{
         ALLOWED_SKIP_MESSAGE,
@@ -34,36 +37,64 @@ use super::{
     },
 };
 
+/// How one macro differential case differs from the oracle's defaults: the
+/// feature document it belongs to, the policy it runs under, and the skip
+/// message its own skip step supplies.
+struct CaseShape<'a> {
+    /// The policy and plan-wide facts every case starts from.
+    facts: RunFacts,
+    /// The feature document the record must name.
+    feature_path: &'a str,
+    /// The scenario's own skip reason, when its skip step supplies one.
+    skip_message: Option<&'a str>,
+}
+
+impl<'a> CaseShape<'a> {
+    /// The facts of a passing case in `feature_path` with no custom skip.
+    const fn plain(feature_path: &'a str) -> Self {
+        Self {
+            facts: RunFacts {
+                arrangement: Arrangement::NoProbe,
+                scenario_line: None,
+                allow_skipped: false,
+                fail_on_skipped: false,
+            },
+            feature_path,
+            skip_message: None,
+        }
+    }
+}
+
 /// Predict a run; `skip_message` replaces the oracle's single skip reason
 /// with the message the scenario's own skip step supplies.
-fn predict(
-    steps: &[oracle_text::TextStep],
-    arrangement: Arrangement,
-    fail_on_skipped: bool,
-    allow_skipped: bool,
-    skip_message: Option<&str>,
-    feature_path: &str,
-) -> Expected {
-    let mut expected =
-        oracle_text::predict_text_steps(steps, arrangement, None, allow_skipped, fail_on_skipped);
-    feature_path.clone_into(&mut expected.scenario_path);
+fn predict(steps: &[TextStep], shape: &CaseShape<'_>) -> Expected {
+    let mut expected = oracle_text::predict_text_steps(steps, shape.facts);
+    rewrite_path(&mut expected.scenario_path, shape.feature_path);
     if let Some(failure) = expected.failure.as_mut() {
-        feature_path.clone_into(&mut failure.scenario_path);
+        rewrite_path(&mut failure.scenario_path, shape.feature_path);
     }
     if let ExpectedFold::Fail(failure) = &mut expected.fold {
-        feature_path.clone_into(&mut failure.scenario_path);
+        rewrite_path(&mut failure.scenario_path, shape.feature_path);
     }
-    if let Some(message) = skip_message {
-        if let Some(skip) = expected.skip.as_mut() {
-            skip.message = Some(message.to_owned());
-        }
-        for record in &mut expected.steps {
-            if record.status == rstest_bdd::runner::StepStatus::Skipped {
-                record.skip_message = Some(message.to_owned());
-            }
-        }
+    if let Some(message) = shape.skip_message {
+        apply_skip_message(&mut expected, message);
     }
     expected
+}
+
+/// Point one predicted scenario path at the case's feature document.
+fn rewrite_path(path: &mut String, feature_path: &str) { feature_path.clone_into(path); }
+
+/// Replace the oracle's default skip reason with the case's own message.
+fn apply_skip_message(expected: &mut Expected, message: &str) {
+    if let Some(skip) = expected.skip.as_mut() {
+        skip.message = Some(message.to_owned());
+    }
+    for record in &mut expected.steps {
+        if record.status == rstest_bdd::runner::StepStatus::Skipped {
+            record.skip_message = Some(message.to_owned());
+        }
+    }
 }
 
 /// Compare the handlers' actual log against the handlers the oracle ran.
@@ -149,15 +180,8 @@ pub(super) fn assert_record(expected: &Expected, record: &ScenarioRecord, name: 
 #[test]
 #[serial(differential)]
 fn the_value_scenario_matches_the_oracle() {
-    let plan = value_plan();
-    let expected = predict(
-        &plan,
-        Arrangement::NoProbe,
-        false,
-        false,
-        None,
-        FEATURE_PATH,
-    );
+    let plan = describe(VALUE_PLAN);
+    let expected = predict(&plan, &CaseShape::plain(FEATURE_PATH));
     let (panicked, record) = run_case(
         macros::regular::VALUE,
         "Regular passing scenario with a value return",
@@ -182,15 +206,8 @@ fn the_value_scenario_matches_the_oracle() {
 #[test]
 #[serial(differential)]
 fn the_rule_scenario_matches_the_oracle() {
-    let plan = rule_plan();
-    let expected = predict(
-        &plan,
-        Arrangement::NoProbe,
-        false,
-        false,
-        None,
-        FEATURE_PATH,
-    );
+    let plan = describe(RULE_PLAN);
+    let expected = predict(&plan, &CaseShape::plain(FEATURE_PATH));
     let (panicked, record) = run_case(
         macros::regular::RULE,
         "Rule background precedes its scenario steps",
@@ -220,15 +237,8 @@ fn the_rule_scenario_matches_the_oracle() {
 #[test]
 #[serial(differential)]
 fn the_failing_scenario_matches_the_oracle() {
-    let plan = failing_plan();
-    let expected = predict(
-        &plan,
-        Arrangement::NoProbe,
-        false,
-        false,
-        None,
-        POLICY_FEATURE_PATH,
-    );
+    let plan = describe(FAILING_PLAN);
+    let expected = predict(&plan, &CaseShape::plain(POLICY_FEATURE_PATH));
     let (panicked, record) = run_case(
         macros::failing::RUN,
         "A failing step stops the scenario",
@@ -249,74 +259,78 @@ fn the_failing_scenario_matches_the_oracle() {
     );
 }
 
-/// The permitted skip scenario records a skip and never runs past it.
-#[test]
-#[serial(differential)]
-fn the_permitted_skip_scenario_matches_the_oracle() {
-    let plan = allowed_skip_plan();
-    for fail_on_skipped in [false, true] {
-        let expected = predict(
-            &plan,
-            Arrangement::NoProbe,
-            fail_on_skipped,
-            true,
-            Some(ALLOWED_SKIP_MESSAGE),
-            POLICY_FEATURE_PATH,
-        );
-        let (panicked, record) = run_case(
-            macros::regular::ALLOWED_SKIP,
-            "A permitted skip stops the scenario",
-            fail_on_skipped,
-            None,
-        );
-        assert!(
-            !panicked,
-            "an @allow_skipped scenario must not panic under fail_on_skipped={fail_on_skipped}"
-        );
-        assert_eq!(
-            snapshot_log(),
-            ["before-skip", "allowed-skip"],
-            "the step after the skip must not run",
-        );
-        assert_log(&expected, &snapshot_log());
-        assert_record(&expected, &record, "A permitted skip stops the scenario");
-    }
+/// One skip scenario's shared data: the plan builder, the callable binding,
+/// the scenario name, whether the plan permits the skip, the skip reason, the
+/// log up to the skip, and whether the skip is permitted under any policy.
+type SkipRow = (
+    &'static [PlanRow],
+    fn(),
+    &'static str,
+    bool,
+    &'static str,
+    &'static [&'static str],
+    bool,
+);
+
+/// The permitted skip scenario's row.
+const PERMITTED_SKIP: SkipRow = (
+    ALLOWED_SKIP_PLAN,
+    macros::regular::ALLOWED_SKIP,
+    "A permitted skip stops the scenario",
+    true,
+    ALLOWED_SKIP_MESSAGE,
+    &["before-skip", "allowed-skip"],
+    true,
+);
+
+/// The unattributed skip scenario's row.
+const UNATTRIBUTED_SKIP: SkipRow = (
+    UNATTRIBUTED_SKIP_PLAN,
+    macros::unattributed_skip::RUN,
+    "An unattributed skip obeys the fail_on_skipped policy",
+    false,
+    UNATTRIBUTED_SKIP_MESSAGE,
+    &["before-skip", "skip"],
+    false,
+);
+
+/// A skipped scenario logs its steps up to the skip and nothing after it.
+fn assert_skip_stops_log(expected_log: &[&str]) {
+    let actual = snapshot_log();
+    assert_eq!(
+        actual, expected_log,
+        "the logged steps must stop before the skipped step"
+    );
 }
 
-/// The unattributed skip obeys the `fail_on_skipped` policy in both directions.
-#[test]
+/// Every skip scenario agrees with the oracle under both `fail_on_skipped`
+/// directions; an `@allow_skipped` plan never panics, an unattributed skip
+/// panics exactly when policy forces it.
+#[rstest]
+#[case::permitted_skip_policy_off(PERMITTED_SKIP, false)]
+#[case::permitted_skip_policy_on(PERMITTED_SKIP, true)]
+#[case::unattributed_skip_policy_off(UNATTRIBUTED_SKIP, false)]
+#[case::unattributed_skip_policy_on(UNATTRIBUTED_SKIP, true)]
 #[serial(differential)]
-fn the_unattributed_skip_scenario_matches_the_oracle() {
-    let plan = unattributed_skip_plan();
-    for fail_on_skipped in [false, true] {
-        let expected = predict(
-            &plan,
-            Arrangement::NoProbe,
+fn the_skip_scenarios_match_the_oracle(#[case] row: SkipRow, #[case] fail_on_skipped: bool) {
+    let (plan_rows, run, name, allow_skipped, message, log, always_permitted) = row;
+    let shape = CaseShape {
+        facts: RunFacts {
+            allow_skipped,
             fail_on_skipped,
-            false,
-            Some(UNATTRIBUTED_SKIP_MESSAGE),
-            POLICY_FEATURE_PATH,
-        );
-        let (panicked, record) = run_case(
-            macros::unattributed_skip::RUN,
-            "An unattributed skip obeys the fail_on_skipped policy",
-            fail_on_skipped,
-            None,
-        );
-        assert_eq!(
-            panicked, fail_on_skipped,
-            "the unattributed skip must fail exactly when fail_on_skipped is enabled",
-        );
-        assert_eq!(
-            snapshot_log(),
-            ["before-skip", "skip"],
-            "the step after the skip must not run",
-        );
-        assert_log(&expected, &snapshot_log());
-        assert_record(
-            &expected,
-            &record,
-            "An unattributed skip obeys the fail_on_skipped policy",
-        );
-    }
+            ..CaseShape::plain(POLICY_FEATURE_PATH).facts
+        },
+        skip_message: Some(message),
+        ..CaseShape::plain(POLICY_FEATURE_PATH)
+    };
+    let expected = predict(&describe(plan_rows), &shape);
+    let (panicked, record) = run_case(run, name, fail_on_skipped, None);
+    let should_panic = fail_on_skipped && !always_permitted;
+    assert_eq!(
+        panicked, should_panic,
+        "{name}: the skip must panic exactly when policy forces it (fail_on_skipped={fail_on_skipped})",
+    );
+    assert_skip_stops_log(log);
+    assert_log(&expected, &snapshot_log());
+    assert_record(&expected, &record, name);
 }

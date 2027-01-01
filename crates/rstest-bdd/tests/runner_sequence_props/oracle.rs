@@ -143,6 +143,30 @@ pub(crate) struct PlannedStep {
     pub(crate) shape: Shape,
 }
 
+/// The plan-wide inputs one predicted run is derived from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct RunFacts {
+    /// The probe arrangement the context is built with.
+    pub(crate) arrangement: Arrangement,
+    /// The scenario line, when the plan records one.
+    pub(crate) scenario_line: Option<u32>,
+    /// Whether the plan itself permits a skip.
+    pub(crate) allow_skipped: bool,
+    /// Whether policy fails on a skip the plan does not permit.
+    pub(crate) fail_on_skipped: bool,
+}
+
+impl RunFacts {
+    /// The effective permission the rules state: a run permits a skip when the
+    /// plan permits it or policy does not fail on skips.
+    pub(crate) const fn effective_allow(self) -> bool {
+        self.allow_skipped || !self.fail_on_skipped
+    }
+
+    /// Whether policy forces a skip to fold to a failure.
+    pub(crate) const fn forced(self) -> bool { !self.effective_allow() && self.fail_on_skipped }
+}
+
 /// Derive the expected run of a located case.
 ///
 /// The inputs are the data that decide the run — never the production
@@ -160,10 +184,12 @@ pub(crate) fn predict_located(case: &LocatedCase) -> Expected {
         .collect();
     predict(
         &steps,
-        case.arrangement,
-        case.scenario_line,
-        case.allow_skipped,
-        case.fail_on_skipped,
+        RunFacts {
+            arrangement: case.arrangement,
+            scenario_line: case.scenario_line,
+            allow_skipped: case.allow_skipped,
+            fail_on_skipped: case.fail_on_skipped,
+        },
     )
 }
 
@@ -177,114 +203,175 @@ pub(crate) fn predict_located(case: &LocatedCase) -> Expected {
 /// bypassed, the policy decides whether a skip folds to a failure — in one
 /// pass. Those rules are what the drivers and the assembler implement, and
 /// they are stated here independently of them.
-pub(crate) fn predict(
-    steps: &[PlannedStep],
-    arrangement: Arrangement,
-    scenario_line: Option<u32>,
-    allow_skipped: bool,
-    fail_on_skipped: bool,
-) -> Expected {
-    // The effective policy the rules state: a run permits a skip when the plan
-    // permits it or policy does not fail on skips, and policy forces a failure
-    // exactly when the skip is not permitted and fail_on_skipped is enabled.
-    let effective_allow = allow_skipped || !fail_on_skipped;
-    let forced = !effective_allow && fail_on_skipped;
+pub(crate) fn predict(steps: &[PlannedStep], facts: RunFacts) -> Expected {
     let mut expected = Expected {
         status: ScenarioStatus::Passed,
         steps: Vec::with_capacity(steps.len()),
         skip: None,
         failure: None,
         scenario_path: SOURCE.to_owned(),
-        scenario_line,
+        scenario_line: facts.scenario_line,
         executed: Vec::new(),
         readings: Vec::new(),
         bypassed: Vec::new(),
         fold: ExpectedFold::Pass,
     };
     if steps.is_empty() {
-        expected.status = ScenarioStatus::Failed;
-        expected.failure = Some(empty_failure(scenario_line));
-        expected.fold = ExpectedFold::Fail(empty_failure(scenario_line));
-        return expected;
+        return fold_empty_plan(expected, facts.scenario_line);
     }
     let mut visible = SENTINEL;
     let mut stopped = false;
     for (index, planned) in steps.iter().enumerate() {
-        let source = planned.shape.location(index);
         if stopped {
-            expected.bypassed.push(index);
-            expected.steps.push(ExpectedStep {
-                index,
-                keyword: planned.keyword,
-                text: planned.kind.text(index),
-                source,
-                status: StepStatus::Bypassed,
-                skip_message: None,
-                failure: None,
-                value: None,
-            });
+            expected.record_bypassed(index, *planned);
             continue;
         }
-        let (record, stop) = step_outcome(index, planned.kind, arrangement, &mut visible);
-        if planned.kind.logs_its_position() {
-            expected.executed.push(index);
-        }
-        if planned.kind == Kind::Observe && planned.keyword == StepKeyword::When {
-            expected.readings.push(ExpectedReading {
-                observer: index,
-                value: if arrangement == Arrangement::NoProbe {
-                    None
-                } else {
-                    Some(visible)
-                },
-            });
-        }
-        expected.steps.push(ExpectedStep {
-            index,
-            keyword: planned.keyword,
-            text: planned.kind.text(index),
-            source: source.clone(),
-            status: record.status,
-            skip_message: record.skip_message,
-            failure: record.failure,
-            value: record.value,
-        });
-        match stop {
-            Some(Stop::Skip { message }) => {
-                expected.status = ScenarioStatus::Skipped;
-                expected.skip = Some(ExpectedSkip {
-                    index,
-                    message,
-                    source: source.clone(),
-                    allow_skipped: effective_allow,
-                    forced_failure: forced,
-                });
-                if forced {
-                    expected.fold = ExpectedFold::Fail(ExpectedFailure {
-                        site: FailureSite::ForcedSkip(index),
-                        kind: None,
-                        step_source: source,
-                        scenario_path: SOURCE.to_owned(),
-                        scenario_line,
-                    });
-                }
-                stopped = true;
-            }
-            Some(Stop::Fail { kind }) => {
-                let failure = ExpectedFailure {
-                    site: FailureSite::Step(index),
-                    kind: Some(kind),
-                    step_source: source,
-                    scenario_path: SOURCE.to_owned(),
-                    scenario_line,
-                };
-                expected.status = ScenarioStatus::Failed;
-                expected.fold = ExpectedFold::Fail(failure.clone());
-                expected.failure = Some(failure);
-                stopped = true;
-            }
-            None => {}
+        let (record, stop) = (*planned).record(index, facts.arrangement, &mut visible);
+        let reading = planned.reading(visible, facts.arrangement);
+        expected.observe(index, *planned, reading);
+        expected.steps.push(record);
+        stopped = stop.is_some();
+        if let Some(stop) = stop {
+            expected.apply_stop(stop, index, facts);
         }
     }
     expected
+}
+
+/// The expected outcome of a plan with no steps: the runner records an
+/// empty-plan failure rather than a pass.
+fn fold_empty_plan(mut expected: Expected, scenario_line: Option<u32>) -> Expected {
+    expected.status = ScenarioStatus::Failed;
+    expected.failure = Some(empty_failure(scenario_line));
+    expected.fold = ExpectedFold::Fail(empty_failure(scenario_line));
+    expected
+}
+
+/// What an executed invocation contributes to the observer readings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Observation {
+    /// The invocation records no reading.
+    None,
+    /// The invocation records a reading, `None` when no probe was arranged.
+    Recorded(Option<usize>),
+}
+
+impl PlannedStep {
+    /// The invocation's expected record and why it stopped the run, if it did.
+    fn record(
+        self,
+        index: usize,
+        arrangement: Arrangement,
+        visible: &mut usize,
+    ) -> (ExpectedStep, Option<Stop>) {
+        let (outcome, stop) = step_outcome(index, self.kind, arrangement, visible);
+        let expected = ExpectedStep {
+            index,
+            keyword: self.keyword,
+            text: self.kind.text(index),
+            source: self.shape.location(index),
+            status: outcome.status,
+            skip_message: outcome.skip_message,
+            failure: outcome.failure,
+            value: outcome.value,
+        };
+        (expected, stop)
+    }
+
+    /// What this invocation contributes to the observer readings.
+    const fn reading(self, visible: usize, arrangement: Arrangement) -> Observation {
+        if !matches!(
+            (self.kind, self.keyword),
+            (Kind::Observe, StepKeyword::When)
+        ) {
+            return Observation::None;
+        }
+        match arrangement {
+            Arrangement::NoProbe => Observation::Recorded(None),
+            _ => Observation::Recorded(Some(visible)),
+        }
+    }
+}
+
+impl Expected {
+    /// Add the post-terminal bypass record for invocation `index`.
+    fn record_bypassed(&mut self, index: usize, planned: PlannedStep) {
+        self.bypassed.push(index);
+        self.steps.push(ExpectedStep {
+            index,
+            keyword: planned.keyword,
+            text: planned.kind.text(index),
+            source: planned.shape.location(index),
+            status: StepStatus::Bypassed,
+            skip_message: None,
+            failure: None,
+            value: None,
+        });
+    }
+
+    /// Fold one executed invocation's observation into `executed`/`readings`.
+    fn observe(&mut self, index: usize, planned: PlannedStep, reading: Observation) {
+        if planned.kind.logs_its_position() {
+            self.executed.push(index);
+        }
+        let Observation::Recorded(value) = reading else {
+            return;
+        };
+        self.readings.push(ExpectedReading {
+            observer: index,
+            value,
+        });
+    }
+
+    /// The location the record at `index` carries.
+    ///
+    /// The engine records one step per planned invocation before any terminal
+    /// runs, so the terminal's index always addresses the record just pushed.
+    fn recorded_source(&self, index: usize) -> Option<SourceLocation> {
+        self.steps.get(index).and_then(|step| step.source.clone())
+    }
+
+    /// Apply the run-level rules for the terminal at `index`.
+    fn apply_stop(&mut self, stop: Stop, index: usize, facts: RunFacts) {
+        match stop {
+            Stop::Skip { message } => self.apply_skip(index, message, facts),
+            Stop::Fail { kind } => self.apply_fail(index, kind, facts),
+        }
+    }
+
+    /// A skip ends the run; under a forcing policy it also folds to a failure.
+    fn apply_skip(&mut self, index: usize, message: Option<String>, facts: RunFacts) {
+        let source = self.recorded_source(index);
+        self.status = ScenarioStatus::Skipped;
+        self.skip = Some(ExpectedSkip {
+            index,
+            message,
+            source: source.clone(),
+            allow_skipped: facts.effective_allow(),
+            forced_failure: facts.forced(),
+        });
+        if facts.forced() {
+            self.fold = ExpectedFold::Fail(ExpectedFailure {
+                site: FailureSite::ForcedSkip(index),
+                kind: None,
+                step_source: source,
+                scenario_path: SOURCE.to_owned(),
+                scenario_line: facts.scenario_line,
+            });
+        }
+    }
+
+    /// A step failure ends the run and occupies both failure channels.
+    fn apply_fail(&mut self, index: usize, kind: FailureKind, facts: RunFacts) {
+        let failure = ExpectedFailure {
+            site: FailureSite::Step(index),
+            kind: Some(kind),
+            step_source: self.recorded_source(index),
+            scenario_path: SOURCE.to_owned(),
+            scenario_line: facts.scenario_line,
+        };
+        self.status = ScenarioStatus::Failed;
+        self.fold = ExpectedFold::Fail(failure.clone());
+        self.failure = Some(failure);
+    }
 }

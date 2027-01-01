@@ -19,7 +19,8 @@ use rstest_bdd_harness::{HarnessAdapter, HarnessError, StdScenarioRunRequest};
 use serial_test::serial;
 
 use super::{
-    cases::{run_case, value_plan},
+    cases::{VALUE_PLAN, describe, run_case},
+    oracle::RunFacts,
     oracle_text,
     props::assert_log,
     sequence::Arrangement,
@@ -171,8 +172,15 @@ fn check_harnessed(run: fn(), polled_as_future: bool) {
         Some(7),
     );
     assert!(!panicked, "the value scenario must pass under the harness");
-    let expected =
-        oracle_text::predict_text_steps(&value_plan(), Arrangement::NoProbe, None, false, false);
+    let expected = oracle_text::predict_text_steps(
+        &describe(VALUE_PLAN),
+        RunFacts {
+            arrangement: Arrangement::NoProbe,
+            scenario_line: None,
+            allow_skipped: false,
+            fail_on_skipped: false,
+        },
+    );
     assert_eq!(
         snapshot_log(),
         ["given", "returned:7"],
