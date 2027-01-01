@@ -125,3 +125,9 @@ limitation recorded as D8 in the ExecPlan. A single shared fixture crate that
 drives all three production entry points remains a follow-up; the shared fold
 itself is covered directly by the property tests and Verus proof in
 `rstest-bdd-patterns`.
+
+The focused adapter mutation campaign is likewise recorded as outstanding in
+the ExecPlan (Progress and Decision log D11): the shared-fold run finished, but
+the roughly 95 in-diff adapter mutants across 12 files need a detached
+scratch-worktree campaign under the shared compile queue, with survivor
+dispositions recorded under #1134.

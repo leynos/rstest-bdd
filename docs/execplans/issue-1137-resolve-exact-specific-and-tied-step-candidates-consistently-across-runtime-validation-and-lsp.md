@@ -198,6 +198,18 @@ the actual callers.
   roots; the bridge checker exits 0 under the repository Python 3.14. Clippy
   `--workspace --all-targets --all-features -- -D warnings`, rustdoc, Python
   lints, `make check-fmt`, `make spelling` and `make markdownlint` exit 0.
+- [x] (2027-01-01) Second assessment round on head `2f48b50cc`: the proof
+  follow-up cleared (`proof-1137-2f48b50cc-1`, verdict satisfactory). The
+  ExecPlan follow-up accepted the four prior dispositions and raised three
+  remaining gaps: scope permutation and consistent scope-library generation in
+  the property tests, the tracker evidence comment still naming an older head,
+  and the raw-exact navigation assertion checking only a count. Addressed the
+  property generator (unique library entries in the scope, scope-order
+  permutation in the permutation property) and the navigation assertion (exact
+  location of the single regex match, line 9, for the raw-exact phrase) in
+  `895b827de`, refreshed the #1134 evidence comment, and refreshed the
+  ExecPlan; the strict-fixture limitation, shared-corpus gap and adapter
+  mutation campaign remain recorded limits/follow-ups.
 - [ ] Focused adapter `cargo-mutants` campaign (changed adapter logic, about 95
   in-diff mutants across 12 files). This remains outstanding verification: the
   shared compile queue made each mutant rebuild take 90-180 s in the recorded
@@ -483,3 +495,11 @@ directly; documented the strict-fixture limitation and cross-layer fixture gap
 in the decision table; and recorded the focused adapter mutation campaign as
 outstanding verification with its obstacle, compensating evidence and
 follow-up. Status remains COMPLETE pending the merge flow.
+
+2027-01-01: Second assessment round on head `2f48b50cc`. The proof assessment
+cleared (`proof-1137-2f48b50cc-1`). The ExecPlan follow-up accepted the four
+prior dispositions and raised three remaining gaps, addressed by `895b827de`:
+distinct scope library entries and a scope-order permutation property in
+`resolution_props.rs`, the raw-exact navigation assertion now checking the
+exact returned location, and refreshed #1134 tracker evidence, decision-table
+mutation note and this revision note.
