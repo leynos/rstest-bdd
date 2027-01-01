@@ -206,10 +206,16 @@ Obligations and methods:
      `crates/rstest-bdd-patterns/tests/support/pattern_props_ranges.rs`
      reconstructs every token's byte range from the source (escapes, doubled
      braces, stray braces and multibyte literals included) and asserts the
-     ranges are contiguous, in token order and end at the source length; the
-     named test `token_ranges_tile_the_source_and_reject_a_dropped_token` shows
-     a dropped token is reported. The vstd iterator-model obstacle and
-     follow-up under #1134 are recorded in the decision log;
+     ranges are contiguous, in token order and end at the source length. The
+     coverage check runs for every generated pattern that compiles and for
+     every lexable error pattern (for example unmatched braces); a pattern the
+     lexer itself rejects has no token stream to locate. The model also rejects
+     a literal token that consumes a single unescaped brace or backslash, so a
+     contiguous but misclassified stream is reported. The named controls
+     `token_ranges_tile_the_source_and_reject_a_dropped_token` and
+     `token_ranges_reject_an_unescaped_brace_in_a_literal` exercise those
+     rejections. The vstd iterator-model obstacle and follow-up under #1134
+     are recorded in the decision log;
    - order/multiplicity preservation: the projection of placeholders equals the
      filtered token sequence and distinct names are exactly the deduplicated
      occurrence names in first-seen order;
@@ -238,10 +244,11 @@ Obligations and methods:
    diagnostics tests.
 
 Non-vacuity: the proptest strategies generate both valid and malformed trees
-and assert class coverage counts; the Verus witnesses instantiate the contract
-on concrete patterns (`{x} and {x}`, `a {n:u32}`, `\{`, `{outer {inner}}`);
-negative controls are committed proof roots and must fail in their named
-regions.
+and assert class coverage counts; the Verus witnesses assert contract instances
+on concrete pattern values (`{x} and {x}`, `a {n:u32}`, `\{`,
+`{outer {inner}}`) to show the contracts are satisfiable, without executing the
+kernel; negative controls are committed proof roots and must fail in their
+named regions.
 
 External assumptions: `regex` crate matching and compilation semantics;
 `proc_macro2` span behaviour; `gherkin` outline parsing (untouched).
@@ -307,9 +314,12 @@ External assumptions: `regex` crate matching and compilation semantics;
   property `projection_matches_grammar_oracle` now asserts every token tiles
   the source without gaps, adjacent tokens meet, the last token ends at the
   source length, and literal ranges account for escapes, doubled braces and
-  multibyte literals. `pattern_props.rs` has 17 tests, and the named control
-  `token_ranges_tile_the_source_and_reject_a_dropped_token` lives in
-  `tests/patterns.rs` (19 tests) because the range helper is compiled into both
+  multibyte literals; the check runs for every generated pattern that compiles
+  and every lexable error pattern. The model rejects a literal containing an
+  unescaped brace or backslash. `pattern_props.rs` has 17 tests, and the named
+  controls `token_ranges_tile_the_source_and_reject_a_dropped_token` and
+  `token_ranges_reject_an_unescaped_brace_in_a_literal` live in
+  `tests/patterns.rs` (20 tests) because the range helper is compiled into both
   integration tests.
 - [x] (2026-12-31) EP-M5: PROOF. Add Verus proof tree
   (`verus/step_pattern/`), negative controls (`verus/step_pattern/negative/`:
@@ -346,9 +356,9 @@ External assumptions: `regex` crate matching and compilation semantics;
   linters, the script checks including `check_verus_step_pattern_bridge.py`,
   and the 400-line check), and `make markdownlint` rc=0 (spelling and
   markdownlint). `cargo test -p rstest-bdd-patterns --all-features` passes 94
-  lib, 3 integration, 17 property, 19 pattern and 27 doctest cases (the pattern
-  count rose from 18 with the token-range control); the bridge Python suites
-  pass 22 tests, and the server projection and diagnostics tests pass.
+  lib, 3 integration, 17 property, 20 pattern and 27 doctest cases (the pattern
+  count rose from 18 with the two token-range controls); the bridge Python
+  suites pass 22 tests, and the server projection and diagnostics tests pass.
 - [ ] EP-M6: MUTATION AND EVIDENCE. Run focused `cargo-mutants`, record
   survivors, link results under #1134. Progress at 2026-12-31 18:48:
   `cargo-mutants --no-config --workspace -j 1 --timeout 600

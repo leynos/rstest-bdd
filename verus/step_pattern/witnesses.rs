@@ -1,7 +1,9 @@
 //! Non-vacuity witnesses for the placeholder scan and projection contracts.
 //!
-//! Each witness instantiates a contract on a concrete pattern and shows that
-//! the result the kernel produces is one the contract permits.
+//! Each witness instantiates a contract on a concrete pattern and asserts the
+//! contract's spec on concrete values, showing the contract is satisfiable.
+//! The witnesses do not execute the kernel; the kernel is verified against
+//! these contracts in `verified.rs` and `verified_projection.rs`.
 
 use vstd::prelude::{int, arbitrary, verus, SpecAdd, SpecEq, SpecOrd, SpecSub};
 use vstd::seq::{Seq, seq};
