@@ -265,9 +265,9 @@ External assumptions: `regex` crate matching and compilation semantics;
   `CompiledPattern`; a seeded generator-coverage test samples 4096 trees and
   asserts every segment and outcome class is reached. Named `rstest` cases pin
   malformed hints and nested bodies. At that point the oracle did not yet
-  assert literal token ranges or contiguity; that gap was closed by the
-  EP-M2 follow-up below, and earlier claims in this plan that proptest
-  already established contiguity were premature.
+  assert literal token ranges or contiguity; that gap was closed by the EP-M2
+  follow-up below, and earlier claims in this plan that proptest already
+  established contiguity were premature.
 - [x] (2026-12-31) EP-M3: MACRO MIGRATION. Replace the private macro byte
       scanner
   and `MacroPattern` regex assembly; update macro unit tests. Trybuild
@@ -309,12 +309,12 @@ External assumptions: `regex` crate matching and compilation semantics;
   source length, and literal ranges account for escapes, doubled braces and
   multibyte literals. `pattern_props.rs` has 17 tests, and the named control
   `token_ranges_tile_the_source_and_reject_a_dropped_token` lives in
-  `tests/patterns.rs` (19 tests) because the range helper is compiled into
-  both integration tests.
+  `tests/patterns.rs` (19 tests) because the range helper is compiled into both
+  integration tests.
 - [x] (2026-12-31) EP-M5: PROOF. Add Verus proof tree
   (`verus/step_pattern/`), negative controls (`verus/step_pattern/negative/`:
-  N0 vacuity probe, N1 lost duplicate projection, N2 hint-escape scan fault,
-  N3 hint-close off-by-one), bridge checker
+  N0 vacuity probe, N1 lost duplicate projection, N2 hint-escape scan fault, N3
+  hint-close off-by-one), bridge checker
   `scripts/check_verus_step_pattern_bridge.py` wired into `make lint`,
   `make verus-step-pattern`, and a bounded Kani harness
   `crates/rstest-bdd-patterns/tests/kani/step_pattern.rs`. Evidence on this
@@ -346,9 +346,9 @@ External assumptions: `regex` crate matching and compilation semantics;
   linters, the script checks including `check_verus_step_pattern_bridge.py`,
   and the 400-line check), and `make markdownlint` rc=0 (spelling and
   markdownlint). `cargo test -p rstest-bdd-patterns --all-features` passes 94
-  lib, 3 integration, 17 property, 19 pattern and 27 doctest cases (the
-  pattern count rose from 18 with the token-range control); the bridge Python
-  suites pass 22 tests, and the server projection and diagnostics tests pass.
+  lib, 3 integration, 17 property, 19 pattern and 27 doctest cases (the pattern
+  count rose from 18 with the token-range control); the bridge Python suites
+  pass 22 tests, and the server projection and diagnostics tests pass.
 - [ ] EP-M6: MUTATION AND EVIDENCE. Run focused `cargo-mutants`, record
   survivors, link results under #1134. Progress at 2026-12-31 18:48:
   `cargo-mutants --no-config --workspace -j 1 --timeout 600
@@ -703,15 +703,15 @@ and four step-pattern) fail in their pinned regions; the trust audit reports 0
 trusted items. The Kani harness cross-checks six bounded properties, the
 proptest oracle checks the grammar and span properties against an independent
 segment model plus a seeded generator-coverage test and a token-range model
-asserting source contiguity and order, and the bridge checker locks the
-shipped kernel, the shipped projection module, the shared types and the brace
-constants to their Verus twins statement for statement. The UTF-8 boundary
-proof covers every scan-reported position; the lexer's `char_indices`-driven
-token contiguity is covered by proptest because vstd does not model that
-iterator, and the residual gap is recorded as a follow-up under issue #1134.
-The seeded negative controls N0-N3 execute the proof twins and the kernel
-scan, not `lex_pattern`; N2 is a hint-escape control and is not a full-lexer
-escape control.
+asserting source contiguity and order, and the bridge checker locks the shipped
+kernel, the shipped projection module, the shared types and the brace constants
+to their Verus twins statement for statement. The UTF-8 boundary proof covers
+every scan-reported position; the lexer's `char_indices`-driven token
+contiguity is covered by proptest because vstd does not model that iterator,
+and the residual gap is recorded as a follow-up under issue #1134. The seeded
+negative controls N0-N3 execute the proof twins and the kernel scan, not
+`lex_pattern`; N2 is a hint-escape control and is not a full-lexer escape
+control.
 
 Lessons learned:
 

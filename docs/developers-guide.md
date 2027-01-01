@@ -5350,9 +5350,8 @@ with `#[path]`, so the functions verified there are the ones the crate ships.
   the token-range model in
   `crates/rstest-bdd-patterns/tests/support/pattern_props_ranges.rs`
   reconstructs each token's byte range from the source (escapes, doubled
-  braces, stray braces and multibyte literals) and checks contiguity and
-  order, and `assume_specification` is not used because it would add a trusted
-  item.
+  braces, stray braces and multibyte literals) and checks contiguity and order,
+  and `assume_specification` is not used because it would add a trusted item.
 - `verus/step_pattern/witnesses.rs` instantiates the scan and projection
   contracts on concrete patterns, including repeated placeholder names.
 - `verus/step_pattern/negative/` holds four committed roots: N0 is a vacuity
@@ -5360,8 +5359,8 @@ with `#[path]`, so the functions verified there are the ones the crate ships.
   occurrence in the projection (copying the `project_occurrences` twin), N2
   accepts an escaped `}` in a hint (a hint-escape scan control, not a
   full-lexer escape control), and N3 reports the hint's closing brace one byte
-  late. The controls execute the proof twins and the kernel scan, not the
-  public `lex_pattern`.
+  late. The controls execute the proof twins and the kernel scan, not the public
+  `lex_pattern`.
 
 `scripts/check_verus_step_pattern_bridge.py` (run by `make lint`) is the bridge
 check for this tree. It verifies that the proof root imports the production
