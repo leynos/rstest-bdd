@@ -118,6 +118,24 @@ fn the_three_terminal_reasons_are_distinct() {
 }
 
 #[test]
+fn finishing_on_a_deadline_or_read_error_records_that_terminal() {
+    let mut deadline = Retention::new(4);
+    deadline.finish_deadline();
+    assert_eq!(
+        deadline.terminal(),
+        Some(Terminal::Deadline),
+        "a collection deadline is recorded as the terminal reason"
+    );
+    let mut errored = Retention::new(4);
+    errored.finish_read_error();
+    assert_eq!(
+        errored.terminal(),
+        Some(Terminal::ReadError),
+        "a read error is recorded as the terminal reason"
+    );
+}
+
+#[test]
 fn a_late_eof_is_recorded_as_a_deadline() {
     let mut retention = Retention::new(4);
     retention.admit(2);
@@ -186,14 +204,24 @@ proptest! {
             prop_assert_eq!(retention.retained_len(), expected);
             prop_assert_eq!(retention.discarded_excess(), discarded);
         }
-        match end {
-            End::Eof => retention.finish_eof(true),
-            End::ReadError => retention.finish_read_error(),
-            End::Deadline => retention.finish_deadline(),
-        }
+        let expected_terminal = match end {
+            End::Eof => {
+                retention.finish_eof(true);
+                Terminal::Eof
+            }
+            End::ReadError => {
+                retention.finish_read_error();
+                Terminal::ReadError
+            }
+            End::Deadline => {
+                retention.finish_deadline();
+                Terminal::Deadline
+            }
+        };
         let (retained, discarded, complete) = reference(&chunks, limit, end);
         prop_assert_eq!(retention.retained_len(), retained);
         prop_assert_eq!(retention.discarded_excess(), discarded);
+        prop_assert_eq!(retention.terminal(), Some(expected_terminal));
         prop_assert_eq!(retention.is_complete(), complete);
     }
 }

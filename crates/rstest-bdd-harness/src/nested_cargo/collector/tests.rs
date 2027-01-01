@@ -2,10 +2,14 @@
 
 use std::{
     io::{self, Read, Write},
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::{Duration, Instant},
 };
 
-use super::{Collector, StreamKind};
+use super::{Collector, ReadEvent, Shared, StreamKind, is_timely, publish};
 use crate::nested_cargo::capture::CollectionTerminal;
 
 struct InterruptThenBytes {
@@ -155,5 +159,64 @@ fn streams_are_independent_under_one_cutoff() {
         stderr.complete_bytes(),
         Some(&b"err"[..]),
         "stderr is complete"
+    );
+}
+
+#[test]
+fn an_observation_at_or_before_the_cutoff_is_timely() {
+    let now = Instant::now();
+    assert!(
+        is_timely(None, now),
+        "an observation before any cutoff is set is timely"
+    );
+    assert!(
+        is_timely(Some(now), now),
+        "an observation exactly at the cutoff is timely"
+    );
+    assert!(
+        !is_timely(Some(now), now + Duration::from_nanos(1)),
+        "an observation after the cutoff is late"
+    );
+}
+
+#[test]
+fn a_publish_after_a_terminal_does_not_append_bytes() {
+    let shared = Arc::new(Shared::new(16));
+    publish(&shared, StreamKind::Stdout, ReadEvent::Bytes(b"kept"));
+    publish(&shared, StreamKind::Stdout, ReadEvent::Eof);
+    publish(&shared, StreamKind::Stdout, ReadEvent::Bytes(b"late"));
+    let state = shared.lock(StreamKind::Stdout);
+    assert_eq!(
+        state.bytes,
+        b"kept",
+        "only the bytes published before the terminal are retained: {:?}",
+        String::from_utf8_lossy(&state.bytes)
+    );
+}
+
+#[test]
+fn readers_drain_with_an_eight_kib_scratch_buffer() {
+    struct RecordingReader {
+        observed: Arc<AtomicUsize>,
+    }
+    impl Read for RecordingReader {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            self.observed.store(buffer.len(), Ordering::SeqCst);
+            Ok(0)
+        }
+    }
+    let observed = Arc::new(AtomicUsize::new(0));
+    let (other_reader, other_writer) = std::io::pipe().expect("other pipe");
+    let reader = RecordingReader {
+        observed: Arc::clone(&observed),
+    };
+    let collector = Collector::spawn(reader, other_reader, 16);
+    drop(other_writer);
+    collector.set_cutoff(Instant::now() + Duration::from_secs(10));
+    let _ = collector.collect(StreamKind::Stdout);
+    assert_eq!(
+        observed.load(Ordering::SeqCst),
+        8 * 1024,
+        "the documented scratch buffer is 8 KiB, not the observed size"
     );
 }

@@ -261,9 +261,7 @@ fn publish(shared: &Arc<Shared>, kind: StreamKind, event: ReadEvent<'_>) {
                 return;
             }
             let accepted = state.retention.admit(chunk.len());
-            if accepted > 0
-                && let Some(prefix) = chunk.get(..accepted)
-            {
+            if let Some(prefix) = chunk.get(..accepted) {
                 state.bytes.extend_from_slice(prefix);
             }
             shared.condvar.notify_all();

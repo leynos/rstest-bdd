@@ -35,3 +35,36 @@ fn dropping_an_abandoned_collector_stops_reading_a_surviving_writer() {
     drop(stdout_writer);
     drop(stderr_writer);
 }
+
+#[test]
+fn dropping_a_collector_without_collecting_still_closes_both_read_ends() {
+    // A collector abandoned before either stream is collected must not leave
+    // its readers draining a surviving writer forever. Dropping closes the
+    // read ends only because `Drop` signals the readers to return at their next
+    // read; the `collect` path signals them too, so this exercises `Drop`
+    // alone.
+    let (stdout_reader, mut stdout_writer) = std::io::pipe().expect("stdout pipe");
+    let (stderr_reader, mut stderr_writer) = std::io::pipe().expect("stderr pipe");
+    let collector = Collector::spawn(stdout_reader, stderr_reader, 4);
+    drop(collector);
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut stdout_closed = false;
+    let mut stderr_closed = false;
+    while Instant::now() < deadline && !(stdout_closed && stderr_closed) {
+        if stdout_writer.write_all(&[0_u8; 4096]).is_err() {
+            stdout_closed = true;
+        }
+        if stderr_writer.write_all(&[0_u8; 4096]).is_err() {
+            stderr_closed = true;
+        }
+    }
+    assert!(
+        stdout_closed,
+        "an abandoned collector must close its stdout read end"
+    );
+    assert!(
+        stderr_closed,
+        "an abandoned collector must close its stderr read end"
+    );
+}

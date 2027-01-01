@@ -19,7 +19,7 @@ use std::{
 };
 
 use super::{
-    capture::{ChildOutcome, ProcessCapture},
+    capture::{ChildOutcome, ProcessCapture, StreamCapture},
     collector::{Collector, StreamKind},
 };
 
@@ -150,11 +150,7 @@ pub fn run_bounded_capture(
 
     match wait_bounded(&mut child, timeout) {
         Outcome::Exited(status) => {
-            // Measured from the exit, not from the spawn: the child may have
-            // used the whole bound, and its output is already buffered.
-            collector.set_cutoff(Instant::now() + DRAIN_GRACE);
-            let stdout = collector.collect(StreamKind::Stdout);
-            let stderr = collector.collect(StreamKind::Stderr);
+            let (stdout, stderr) = collect_after_stop(&collector);
             Ok(ProcessCapture::new(
                 ChildOutcome::Exited(status),
                 stdout,
@@ -163,19 +159,29 @@ pub fn run_bounded_capture(
         }
         Outcome::TimedOut => {
             child.terminate();
-            collector.set_cutoff(Instant::now() + DRAIN_GRACE);
-            let stdout = collector.collect(StreamKind::Stdout);
-            let stderr = collector.collect(StreamKind::Stderr);
+            let (stdout, stderr) = collect_after_stop(&collector);
             Err(ProcessCapture::timeout_error_from(timeout, stdout, stderr))
         }
         Outcome::Failed(err) => {
             child.terminate();
-            collector.set_cutoff(Instant::now() + DRAIN_GRACE);
-            let stdout = collector.collect(StreamKind::Stdout);
-            let stderr = collector.collect(StreamKind::Stderr);
+            let (stdout, stderr) = collect_after_stop(&collector);
             Err(ProcessCapture::wait_error_from(&err, &stdout, &stderr))
         }
     }
+}
+
+/// Freeze both streams at the shared post-termination collection deadline.
+///
+/// The deadline is measured from now, not from the spawn: the child may have
+/// used the whole bound, and output already buffered in the pipes must still
+/// be collected. A zero grace would stamp a deadline that has already passed,
+/// discarding buffered output and any timely EOF that arrives with it.
+fn collect_after_stop(collector: &Collector) -> (StreamCapture, StreamCapture) {
+    collector.set_cutoff(Instant::now() + DRAIN_GRACE);
+    (
+        collector.collect(StreamKind::Stdout),
+        collector.collect(StreamKind::Stderr),
+    )
 }
 
 /// Result of the bounded wait.
@@ -303,3 +309,7 @@ fn broken_pipe(stream: &str) -> io::Error {
 #[cfg(test)]
 #[path = "bounded/drain_tests.rs"]
 mod drain_tests;
+
+#[cfg(test)]
+#[path = "bounded/tests.rs"]
+mod tests;
