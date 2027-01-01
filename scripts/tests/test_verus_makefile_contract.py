@@ -1,191 +1,33 @@
-"""Integration coverage for the Verus Makefile proof targets."""
+"""Integration coverage for the registry-driven Verus Makefile targets."""
 
-import dataclasses as dc
-import os
 import re
 import shlex
 import shutil
-import stat
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - integration test invokes the trusted local Makefile.
 import typing as typ
-from pathlib import Path, PurePosixPath
 
 if typ.TYPE_CHECKING:
-    import collections.abc as cabc
+    from pathlib import Path
 
-from makefile_contract_support import (
-    is_native_windows_path,
-    msys_unix_path,
-    recipe_shell_environment,
-    shell_safe_executable_reference,
+from verus_makefile_contract_support import (
+    EXPECTED_VERUS_ARGUMENTS,
+    FAKE,
+    MAKEFILE,
+    PROOF_ROOTS,
+    REF_FILE,
+    REGISTRY,
+    REPO_ROOT,
+    SUMS_FILE,
+    VERSION_FILE,
+    MakeOptions,
+    _shell_path,
+    make_environment,
+    recorded_analyses,
+    recorded_arguments,
+    recorded_runs,
+    run_make,
+    write_executable,
 )
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
-MAKEFILE = REPO_ROOT / "Makefile"
-REF_FILE = REPO_ROOT / "tools/rust-prover-tools/REF"
-VERSION_FILE = REPO_ROOT / "tools/verus/VERSION"
-SUMS_FILE = REPO_ROOT / "tools/verus/SHA256SUMS"
-PROOF_ROOTS = (
-    "verus/harness_borrow/main.rs",
-    "verus/step_resolution/main.rs",
-)
-
-
-# Make hands recipe words to its recipe shell, which on MinGW/MSYS is a POSIX
-# shell that cannot read a drive-qualified Windows path. Convert every path
-# this module passes to make so the fake executables resolve on both hosts.
-# Probe lazily at call time and, on a Windows host, force the MSYS namespace
-# for any drive-qualified path the probe left native: recipes there always run
-# under a POSIX sh, and the probe can misread the shell during collection.
-def _shell_path(path: Path | str) -> str:
-    """Return *path* as the recipe shell will resolve it."""
-    reference = shell_safe_executable_reference(path, recipe_shell_environment())
-    if os.name == "nt" and is_native_windows_path(reference):
-        return msys_unix_path(reference)
-    return reference
-
-
-# The exact argument vectors `make verus` must hand to the pinned tool, one
-# per registered proof root in Makefile order.
-EXPECTED_VERUS_ARGUMENTS: list[tuple[str, ...]] = [
-    (
-        "verus",
-        "run",
-        "--repo-root",
-        ".",
-        "--z3",
-        "pinned",
-        "--proof-file",
-        proof_root,
-    )
-    for proof_root in PROOF_ROOTS
-]
-
-FAKE = """\
-#!/usr/bin/env sh
-if [ -n "${VERUS_BIN:-}" ] || [ -n "${INPUT_VERUS_BIN:-}" ]; then
-    printf 'inherited verifier override: %s %s\\n' \
-        "${VERUS_BIN:-}" "${INPUT_VERUS_BIN:-}" >&2
-    exit 97
-fi
-printf '%s' "$0" >> "$FAKE_PROVER_TOOLS_LOG"
-for argument in "$@"; do
-    printf '\\0%s' "$argument" >> "$FAKE_PROVER_TOOLS_LOG"
-done
-printf '\\n' >> "$FAKE_PROVER_TOOLS_LOG"
-previous=
-run_mode=0
-for argument in "$@"; do
-    if [ "$previous" = "--proof-file" ]; then
-        case "$argument" in
-            *main.rs) run_mode=0 ;;
-            *) run_mode=1 ;;
-        esac
-    fi
-    previous=$argument
-done
-if [ "$1" = "verus" ] && [ "$2" = "run" ]; then
-    exit "$run_mode"
-fi
-if [ "$1" = "verus" ] && [ "$2" = "analyse-log" ]; then
-    exit 0
-fi
-if [ "$1" = "audit" ]; then
-    printf '%s\\n' "audited 1 file, ${TRUSTED_ITEMS:-0} trusted items"
-    exit 0
-fi
-exit 0
-"""
-
-
-def make_variable_with_continuations(name: str) -> str:
-    """Return a Makefile variable value, joining continuation lines."""
-    text = MAKEFILE.read_text(encoding="utf-8")
-    match = re.search(
-        rf"^{re.escape(name)}\s*(?:\?=|:=|=)\s*(?P<value>(?:.*\\\n)*.*)$",
-        text,
-        flags=re.MULTILINE,
-    )
-    assert match is not None, f"{name} should be assigned in the Makefile"
-    return " ".join(match.group("value").replace("\\\n", " ").split())
-
-
-@dc.dataclass(frozen=True, slots=True)
-class MakeInvocation:
-    """A make run with the recording prover-tools fake."""
-
-    result: subprocess.CompletedProcess[str]
-    records: tuple[tuple[str, ...], ...]
-
-    @property
-    def calls(self) -> list[tuple[str, ...]]:
-        """The recorded argument vectors."""
-        return list(self.records)
-
-
-def write_executable(path: Path, content: str) -> Path:
-    """Write an executable script and return its path."""
-    path.write_text(content, encoding="utf-8")
-    path.chmod(path.stat().st_mode | stat.S_IXUSR)
-    return path
-
-
-def make_environment() -> dict[str, str]:
-    """Return the ambient environment without the contract-test seam."""
-    environment = os.environ.copy()
-    for key in ("PROVER_TOOLS", "PROVER_TOOLS_CONTRACT_TEST"):
-        environment.pop(key, None)
-    return environment
-
-
-def run_make(
-    target: str,
-    tmp_path: Path,
-    *,
-    environment_extra: dict[str, str] | None = None,
-    fake_extra: str = "",
-) -> MakeInvocation:
-    """Run one target with a recording prover-tools fake."""
-    fake = write_executable(tmp_path / "prover-tools", FAKE + fake_extra)
-    log = tmp_path / "prover-tools.log"
-    environment = make_environment()
-    environment["FAKE_PROVER_TOOLS_LOG"] = _shell_path(log)
-    if environment_extra:
-        environment.update(environment_extra)
-    executable = shutil.which("make")
-    assert executable is not None, "make executable should be available"
-    result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - the local Makefile is trusted.
-        [
-            executable,
-            "--no-print-directory",
-            target,
-            "PROVER_TOOLS_CONTRACT_TEST=1",
-            f"PROVER_TOOLS={shlex.quote(_shell_path(fake))}",
-        ],
-        cwd=REPO_ROOT,
-        env=environment,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        check=False,
-        timeout=60,
-    )
-    records: tuple[tuple[str, ...], ...] = ()
-    if log.exists():
-        records = tuple(
-            tuple(line.split("\0"))
-            for line in log.read_text(encoding="utf-8").splitlines()
-            if line
-        )
-    return MakeInvocation(result, records)
-
-
-def recorded_arguments(
-    invocation: MakeInvocation,
-) -> cabc.Iterator[tuple[str, ...]]:
-    """Yield each recorded argument vector without the executable field."""
-    for record in invocation.calls:
-        yield record[1:]
 
 
 def test_pin_files_are_well_formed() -> None:
@@ -199,14 +41,22 @@ def test_pin_files_are_well_formed() -> None:
     assert re.search(r"^[0-9a-f]{64}\s", sums, flags=re.MULTILINE), sums
 
 
-def test_verus_runs_the_registered_proof(tmp_path: Path) -> None:
-    """The proof target runs the registered root with the pinned solver."""
+def test_verus_runs_every_registered_root_and_keeps_evidence(tmp_path: Path) -> None:
+    """Every registered root runs and leaves per-root transcript evidence."""
     invocation = run_make("verus", tmp_path)
 
     assert invocation.result.returncode == 0, invocation.result.stdout
-    assert list(recorded_arguments(invocation)) == EXPECTED_VERUS_ARGUMENTS, (
-        invocation.records
+    assert recorded_runs(invocation) == EXPECTED_VERUS_ARGUMENTS, invocation.records
+    analyses = recorded_analyses(invocation)
+    assert len(analyses) == len(PROOF_ROOTS), invocation.records
+    assert all("--require-full" in call and "--format" in call for call in analyses), (
+        analyses
     )
+    evidence = list((tmp_path / "verus-run").glob("positive-*"))
+    assert len(evidence) == 1, evidence
+    for root in REGISTRY.roots:
+        assert (evidence[0] / root.id / "positive.log").is_file(), root.id
+        assert (evidence[0] / root.id / "positive-analysis.json").is_file(), root.id
 
 
 def test_proof_targets_clear_verus_binary_overrides(tmp_path: Path) -> None:
@@ -215,88 +65,130 @@ def test_proof_targets_clear_verus_binary_overrides(tmp_path: Path) -> None:
         "VERUS_BIN": "/nonexistent/verus",
         "INPUT_VERUS_BIN": "/nonexistent/verus",
     }
-    invocation = run_make("verus", tmp_path, environment_extra=overrides)
+    invocation = run_make("verus", tmp_path, MakeOptions(environment_extra=overrides))
 
     assert invocation.result.returncode == 0, invocation.result.stdout
-    assert list(recorded_arguments(invocation)) == EXPECTED_VERUS_ARGUMENTS, (
-        invocation.records
-    )
+    assert recorded_runs(invocation) == EXPECTED_VERUS_ARGUMENTS, invocation.records
 
 
-def test_verus_negative_runs_and_locates_every_control(tmp_path: Path) -> None:
-    """Every control is rejected and then located by the analyser."""
+def test_verus_negative_runs_and_locates_every_registered_control(
+    tmp_path: Path,
+) -> None:
+    """Every registered control fails and is located in its registered region."""
     invocation = run_make("verus-negative", tmp_path)
 
     assert invocation.result.returncode == 0, invocation.result.stdout
-    calls = list(recorded_arguments(invocation))
-    runs = [call for call in calls if call[:2] == ("verus", "run")]
-    analyses = [call for call in calls if call[:2] == ("verus", "analyse-log")]
-    controls = make_variable_with_continuations("VERUS_NEGATIVE_CONTROLS").split()
-    assert len(runs) == len(controls), calls
-    assert len(analyses) == len(controls), calls
-    for control, run, analysis in zip(controls, runs, analyses, strict=True):
-        root, region = control.split(":", 1)
-        assert run[-1] == root, run
-        assert "--expect-failure" in analysis, analysis
-        assert analysis[analysis.index("--expect-failure") + 1] == region, analysis
+    controls = [control for _, control in REGISTRY.controls]
+    runs = recorded_runs(invocation)
+    analyses = recorded_analyses(invocation)
+    assert [call[call.index("--proof-file") + 1] for call in runs] == [
+        control.entry for control in controls
+    ], f"negative runs drifted: {runs}"
+    assert [call[call.index("--expect-failure") + 1] for call in analyses] == [
+        control.region for control in controls
+    ], f"negative regions drifted: {analyses}"
+    evidence = list((tmp_path / "verus-run").glob("negative-*"))
+    assert len(evidence) == 1, evidence
+    for root, control in REGISTRY.controls:
+        base = evidence[0] / root.id / "negative" / control.id
+        assert (base / "run.log").is_file(), control.id
+        assert (base / "analysis.json").is_file(), control.id
 
 
-def test_every_registered_proof_root_has_negative_controls() -> None:
-    """Each proof root named by `make verus` is exercised by a control."""
-    roots = make_variable_with_continuations("VERUS_PROOF_FILES").split()
-    controls = make_variable_with_continuations("VERUS_NEGATIVE_CONTROLS").split()
-    control_roots = {control.split(":", 1)[0] for control in controls}
-    for root in roots:
-        prefix = PurePosixPath(root).parent / "negative"
-        assert any(
-            prefix in PurePosixPath(control_root).parents
-            for control_root in control_roots
-        ), f"{root} has no negative control under {prefix}"
+def test_harness_keeps_all_six_controls() -> None:
+    """The harness-borrow root retains its six seeded controls."""
+    harness = next(root for root in REGISTRY.roots if root.id == "harness_borrow")
+    assert [control.id for control in harness.controls] == [
+        "N0",
+        "N1",
+        "N2",
+        "N3",
+        "N4",
+        "N5",
+    ], f"harness controls changed: {[control.id for control in harness.controls]}"
+    for control in harness.controls:
+        assert "/negative/main_" in control.entry, control.entry
 
 
 def test_verus_negative_fails_when_a_control_verifies(tmp_path: Path) -> None:
     """A control that passes verification fails the target."""
-    fake = write_executable(
-        tmp_path / "prover-tools-ok",
-        FAKE.replace("*main.rs) run_mode=0 ;;", "*main.rs) run_mode=0 ;;"),
+    invocation = run_make(
+        "verus-negative",
+        tmp_path,
+        MakeOptions(environment_extra={"FAKE_VERIFY_NEGATIVE": "1"}),
     )
-    # Rewrite every proof-file branch to succeed, simulating a missed fault.
-    fake.write_text(
-        FAKE.replace(
-            "            *main.rs) run_mode=0 ;;\n            *) run_mode=1 ;;",
-            "            *) run_mode=0 ;;",
+
+    assert invocation.result.returncode != 0, invocation.result.stdout
+    assert "unexpectedly verified" in invocation.result.stdout, invocation.result.stdout
+
+
+def test_verus_negative_fails_on_wrong_region(tmp_path: Path) -> None:
+    """A failure outside the registered region does not pass a control."""
+    invocation = run_make(
+        "verus-negative",
+        tmp_path,
+        MakeOptions(environment_extra={"FAKE_WRONG_REGION": "1"}),
+    )
+
+    assert invocation.result.returncode != 0, invocation.result.stdout
+    assert "control N0" in invocation.result.stdout, invocation.result.stdout
+    assert "analyser rejected the control" in invocation.result.stdout, (
+        invocation.result.stdout
+    )
+
+
+def test_verus_negative_fails_on_timeout(tmp_path: Path) -> None:
+    """A timed-out negative control cannot be counted as a rejected control."""
+    invocation = run_make(
+        "verus-negative",
+        tmp_path,
+        MakeOptions(
+            environment_extra={"FAKE_SLEEP": "5"},
+            make_args=("VERUS_TIMEOUT_SECONDS=0.2",),
         ),
-        encoding="utf-8",
     )
-    log = tmp_path / "ok.log"
-    environment = make_environment()
-    environment["FAKE_PROVER_TOOLS_LOG"] = _shell_path(log)
-    executable = shutil.which("make")
-    assert executable is not None, "make executable should be available"
-    result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - trusted local Makefile.
-        [
-            executable,
-            "--no-print-directory",
-            "verus-negative",
-            "PROVER_TOOLS_CONTRACT_TEST=1",
-            f"PROVER_TOOLS={shlex.quote(_shell_path(fake))}",
-        ],
-        cwd=REPO_ROOT,
-        env=environment,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        check=False,
-        timeout=60,
+
+    assert invocation.result.returncode != 0, invocation.result.stdout
+    assert "timed out" in invocation.result.stdout, invocation.result.stdout
+
+
+def test_verus_negative_fails_when_tool_is_missing(tmp_path: Path) -> None:
+    """A missing prover-tools executable cannot pass a negative check."""
+    invocation = run_make(
+        "verus-negative",
+        tmp_path,
+        MakeOptions(prover_tools=tmp_path / "missing-prover-tools"),
     )
-    assert result.returncode != 0, result.stdout
-    assert "unexpectedly verified" in result.stdout, result.stdout
+
+    assert invocation.result.returncode != 0, invocation.result.stdout
+    assert "could not start prover-tools" in invocation.result.stdout, (
+        invocation.result.stdout
+    )
+
+
+def test_verus_trust_audit_covers_all_registered_targets(tmp_path: Path) -> None:
+    """The audit covers every registered proof root and negative control."""
+    invocation = run_make("verus-trust-audit", tmp_path)
+
+    assert invocation.result.returncode == 0, invocation.result.stdout
+    audited = [
+        call[-1]
+        for call in recorded_arguments(invocation)
+        if call[:2] == ("audit", "trust")
+    ]
+    expected = list(PROOF_ROOTS) + [control.entry for _, control in REGISTRY.controls]
+    assert audited == expected, invocation.records
+    evidence = list((tmp_path / "verus-run").glob("trust-audit-*"))
+    assert len(evidence) == 1, evidence
+    assert (evidence[0] / "summary.json").is_file(), "missing trust-audit summary"
 
 
 def test_verus_trust_audit_fails_on_a_trusted_item(tmp_path: Path) -> None:
-    """The audit target turns a non-zero count into a failure."""
+    """The audit target turns a non-zero item count into a failure."""
     invocation = run_make(
-        "verus-trust-audit", tmp_path, environment_extra={"TRUSTED_ITEMS": "2"}
+        "verus-trust-audit",
+        tmp_path,
+        MakeOptions(environment_extra={"TRUSTED_ITEMS": "2"}),
     )
 
     assert invocation.result.returncode != 0, invocation.result.stdout
@@ -330,7 +222,12 @@ exit 0
     executable = shutil.which("make")
     assert executable is not None, "make executable should be available"
     result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - trusted local Makefile.
-        [executable, "--no-print-directory", "verus"],
+        [
+            executable,
+            "--no-print-directory",
+            "verus",
+            f"VERUS_RUN_DIR={shlex.quote(_shell_path(tmp_path / 'verus-run'))}",
+        ],
         cwd=REPO_ROOT,
         env=environment,
         text=True,
@@ -360,6 +257,7 @@ def test_recipes_delegate_and_never_install_inline() -> None:
             end = len(text)
         recipe = text[start:end]
         assert "$(PROVER_TOOLS)" in recipe, recipe
+        assert "scripts/run_verus_proofs.py" in recipe, recipe
         for forbidden in ("curl", "unzip", "sha256sum", "rustup"):
             assert forbidden not in recipe, f"{target} runs {forbidden}"
     install_start = text.index("\ninstall-verus:")
@@ -367,3 +265,16 @@ def test_recipes_delegate_and_never_install_inline() -> None:
     install_recipe = text[install_start:install_end]
     assert "$(PROVER_TOOLS) verus install" in install_recipe, install_recipe
     assert "$(PROVER_TOOLS) z3 install" in install_recipe, install_recipe
+
+
+def test_makefile_defers_mapping_to_registry() -> None:
+    """The Makefile carries no duplicate root, control, or trust list."""
+    text = MAKEFILE.read_text(encoding="utf-8")
+    for stale in ("VERUS_PROOF_FILES", "VERUS_NEGATIVE_CONTROLS", "VERUS_TRUST_ROOTS"):
+        assert stale not in text, f"Makefile still defines {stale}"
+    assert "scripts/check_verus_proofs.py --repo-root ." in text, text
+    lint_start = text.index("\nlint:")
+    lint_end = text.index("\n\n", lint_start)
+    assert "scripts/check_verus_proofs.py --repo-root ." in text[lint_start:lint_end], (
+        "lint recipe must run the registry-driven proof checker"
+    )

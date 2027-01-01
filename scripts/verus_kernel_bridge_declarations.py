@@ -242,12 +242,15 @@ def parse_declarations(text: str) -> DeclarationSet:
 
 
 def _declaration(declarations: tuple[Declaration, ...], name: str) -> Declaration:
-    """Return the named declaration in one configuration branch."""
-    for declaration in declarations:
-        if declaration.name == name:
-            return declaration
-    msg = f"missing {name} declaration"
-    raise BridgeError(msg)
+    """Return the unique named declaration in one configuration branch."""
+    matches = [declaration for declaration in declarations if declaration.name == name]
+    if not matches:
+        msg = f"missing {name} declaration"
+        raise BridgeError(msg)
+    if len(matches) > 1:
+        msg = f"{name} is declared more than once in one configuration branch"
+        raise BridgeError(msg)
+    return matches[0]
 
 
 def check_declaration_pair(declarations: DeclarationSet, name: str) -> None:

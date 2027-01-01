@@ -13,6 +13,13 @@
   a Verus proof (`verus/step_resolution/`) verify the fold. See the step
   candidate resolution decision table. See issue 1137.
 
+- Verus proof infrastructure now uses one authoritative registry
+  (`tools/verus/roots.json`) for both production-linked proof roots, their
+  shared verifier helpers, negative controls, and CI trigger paths. The Make
+  targets validate linkage, run every registered root and control, retain
+  per-root evidence, and audit every registered target for zero trusted items.
+  See issue 1147.
+
 - Generated scenario tests now append a localized source block to deferred
   non-skip step-failure panics. After the existing `ExecutionError` prefix, the
   panic names the failing step's `at <feature path>:<line>`, the owning `rule:`

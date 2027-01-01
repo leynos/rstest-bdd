@@ -4540,14 +4540,15 @@ parameter and the first harness request as
 their recorded types.
 
 The kernel file is the verified unit. `verus/harness_borrow/main.rs` imports it
-with `#[path]`, and `scripts/check_verus_kernel_bridge.py` (run by `make lint`)
-checks that the import names the production kernel, that the single
-unconditional `first_harness_conflict` definition carries its `verus_spec`
-contract attribute (a duplicate or conditionally compiled definition is
-refused), and that the two `cfg(verus_keep_ghost)` type declarations agree. The
-bridge check does not run Verus; use `make verus` to validate the proofs. Any
-change to `HarnessAccess`, `BorrowConflict`, or the kernel contract must keep
-both green.
+with `#[path]`. `make lint` runs `scripts/check_verus_proofs.py`, which reads
+`tools/verus/roots.json` and dispatches both roots' bridge checks, including
+`scripts/check_verus_kernel_bridge.py`. That check verifies the import names
+the production kernel, that the single unconditional `first_harness_conflict`
+definition carries its `verus_spec` contract attribute (a duplicate or
+conditionally compiled definition is refused), and that the two
+`cfg(verus_keep_ghost)` type declarations agree. The linkage check does not run
+Verus; use `make verus` to validate the proofs. Any change to `HarnessAccess`,
+`BorrowConflict`, or the kernel contract must keep both green.
 
 The `ui_lints` lane carries both a positive and a negative control. The
 positive fixture,
@@ -4567,13 +4568,31 @@ green lane from being green because the lint never ran.
 The proof tree has no Cargo manifest, so `make test`, `make lint`, and
 `make all` never compile it, and the Verus toolchain never replaces the
 workspace's stable channel. The proof and the tests partition the obligations:
-Verus owns the pure decision over every sequence length, and the classifier,
-code generation, and run-time contract stay covered by tables, snapshots,
-compile tests, and behavioural tests.
+Verus owns the pure decisions over every sequence length, while candidate
+construction, regex matching, classifier wiring, code generation, runtime
+lookup, editor diagnostics, and user-facing errors stay covered by tables,
+snapshots, compile tests, property tests, and behavioural tests.
 
-`make verus` must report zero errors for the main root, and the
-verified-function count is a revision measurement recorded in the ExecPlan's
-transcripts: a silent drop means part of the proof stopped being checked.
+Two production-linked kernels are registered. `tools/verus/roots.json` is the
+single authoritative mapping of their production sources, proof roots, contract
+checks, witness symbols, proof inputs, and seeded negative controls.
+`make verus-check` validates that registry, checks that each production module
+resolves from its Cargo module entry and is imported by the proof root, rejects
+copied or disconnected proof inputs, verifies the witness module asserts the
+registered contract symbols, and checks every control region. The Make targets
+and proof workflow derive their inputs from this registry rather than carrying
+parallel lists.
+
+`make verus` must report zero errors for every registered root. Each run
+retains per-root `positive.log` and `positive-analysis.json` files beneath a
+fresh directory in `target/verus-run`, and the verified-function count is a
+revision measurement: a silent drop means part of a proof stopped being
+checked. On 2027-01-01 the pinned run reported 43 verified functions for
+`verus/harness_borrow/main.rs` and 48 for `verus/step_resolution/main.rs`. See
+`tools/verus/README.md` for the registry schema, execution and evidence layout,
+reproducible commands, and recorded limits.
+
+The harness-borrow proof contains:
 
 - `verus/harness_borrow/main.rs` is the proof root. It imports the production
   kernel with `#[path]` and assembles the modules; the verified-function count
@@ -4594,7 +4613,7 @@ transcripts: a silent drop means part of the proof stopped being checked.
   item with a seeded fault, and N0 adds a vacuity probe. N0–N5 must each be
   rejected at its named region.
 
-The five properties are:
+The five harness-borrow properties are:
 
 - T1: the modelled `RefCell` fold succeeds exactly when the counting rule
   accepts the sequence, and its final state reports the counts.
@@ -4607,7 +4626,7 @@ The five properties are:
 - T5: the reported conflict is the earliest incompatible parameter, names the
   first harness request as its witness, and the pair is itself incompatible.
 
-The six negative controls must each be rejected:
+The six harness-borrow negative controls must each be rejected:
 
 - N0 is a vacuity probe that asserts `false` after using T1–T3, so a passing
   probe would mean the proof context is contradictory.
@@ -4617,25 +4636,66 @@ The six negative controls must each be rejected:
 - N4 reports the most recent witness rather than the first.
 - N5 makes an exclusive transition succeed while readers are held.
 
-`make verus-negative` runs every control and uses
-`prover-tools verus analyse-log --expect-failure` to require exactly one
-failure in the named file and line region. The mapping lives in
-`VERUS_NEGATIVE_CONTROLS` in the Makefile, so a control that starts passing
-fails the target.
+The step-resolution proof contains:
 
-The trust audit is `make verus-trust-audit`. It runs `prover-tools audit trust`
-over the main root and every control root and requires zero trusted items. It
-refuses wildcard imports, so the proof imports each `vstd` name explicitly, and
-the kernel declares `HarnessAccess` and `BorrowConflict` once per configuration
-branch rather than using `external_type_specification`, which the audit treats
-as trust. The bridge script checks the two branches mechanically.
+- `verus/step_resolution/main.rs` is the proof root. It imports the shipped
+  `crates/rstest-bdd-patterns/src/score.rs` and `resolution.rs` with `#[path]`,
+  so the verified fold is the production implementation.
+- `verus/step_resolution/spec.rs` defines rank and resolution models and the
+  `cmp_score` and resolution contracts. `order_lemmas.rs`, `fold_lemmas.rs`,
+  `max_indices_lemmas.rs`, and `contract_lemmas.rs` prove the order, fold,
+  maximal-index, and contract obligations; `witnesses.rs` instantiates them.
+- `verus/step_resolution/negative/` holds five committed controls S0–S4: S0 is
+  a vacuity probe, S1 drops tied rows from the tie set, S2 fails to replace the
+  best with a strictly greater row, S3 inverts the typed-placeholder tie-break,
+  and S4 reverses the specificity order for regex rows.
+
+`make verus-negative` runs every control from the registry and uses
+`prover-tools verus analyse-log --require-full --expect-failure` to require
+exactly one failure in the named file and line region. A control that verifies,
+fails outside its region, times out, or invokes a missing tool fails the
+target. The mapping lives in `tools/verus/roots.json`, not in the Makefile, so
+adding a root or control requires updating one file and the registry validation
+refuses missing, duplicate, disconnected, or misrouted entries before Verus
+runs.
+
+The trust audit is `make verus-trust-audit`. It runs
+`prover-tools audit trust --prover verus --format json` over each registered
+proof root and each registered negative-control entry, writes one JSON report
+per target plus `summary.json`, and requires zero trusted items. Per-target
+invocation avoids module-path collisions in the pinned tool's multi-path audit
+mode while keeping attribution exact. The audit policy refuses wildcard
+imports, so the proofs import each `vstd` name explicitly, and the kernel
+declares `HarnessAccess` and `BorrowConflict` once per configuration branch
+rather than using `external_type_specification`, which the audit treats as
+trust. The bridge scripts check the declaration pairs mechanically.
+
+Production ownership is explicit. The harness-borrow kernel is owned by
+`crates/rstest-bdd-macros/src/codegen/wrapper/args/harness_borrow/kernel.rs`
+and called by `check_harness_borrows` in its sibling `mod.rs`. The
+step-resolution fold is owned by `crates/rstest-bdd-patterns/src/score.rs` and
+`resolution.rs`; its production callers are
+`crates/rstest-bdd/src/registry/selection.rs`,
+`crates/rstest-bdd-macros/src/validation/steps/{scoped,registration}.rs`, and
+`crates/rstest-bdd-server/src/handlers/diagnostics/table_docstring.rs`. The
+independent filter-and-sort oracle in
+`crates/rstest-bdd-patterns/src/resolution_props.rs` remains test-only, and no
+production code duplicates the fold.
 
 The other targets are `make install-verus`, which installs the pinned Verus
-release and Z3, and `make verus`, which runs the proof root. The pins live in
-`tools/verus/VERSION`, `tools/verus/SHA256SUMS`, and
-`tools/rust-prover-tools/REF`. CI runs the same three proof targets in
-`.github/workflows/proofs.yml`; that workflow is not a required check, because
-a path-filtered workflow that does not run reports no status.
+release and Z3, and `make verus-check`, which validates the registry and
+linkage without running Verus. The pins live in `tools/verus/VERSION`,
+`tools/verus/SHA256SUMS`, and `tools/rust-prover-tools/REF`. CI runs the
+linkage check and the three proof targets in `.github/workflows/proofs.yml` on
+push, pull request, weekly schedule, and manual dispatch; its path filters are
+derived from the registry so production-only changes, shared verifier helpers,
+tool pins, and manifests reach the lane. That workflow is not a required check,
+because a path-filtered workflow that does not run reports no status.
+
+Kani is not used for either proof root. A bounded Kani harness over these
+kernels would duplicate an already-unbounded Verus theorem rather than add
+assurance; any future bounded proof on another kernel must record its bounds
+and runnable command separately from these Verus claims.
 
 ## Shared policy crate (`rstest-bdd-policy`)
 
@@ -5788,9 +5848,10 @@ crates.
   [step candidate resolution decision table](step-resolution-decision-table.md).
 - The rule is verified by `proptest` cases in
   `crates/rstest-bdd-patterns/src/resolution_props.rs` and a Verus proof under
-  `verus/step_resolution/`; `scripts/verus_step_resolution_bridge.py` (run by
-  `make lint`) checks the proof imports the shipped files and that the shipped
-  and Verus-native declarations agree.
+  `verus/step_resolution/`; `make lint` runs `scripts/check_verus_proofs.py`,
+  which dispatches `scripts/verus_step_resolution_bridge.py` and the generic
+  linkage checks to verify the proof imports the shipped files and that the
+  shipped and Verus-native declarations agree.
 
 ## Canonical step-definition registry keying
 

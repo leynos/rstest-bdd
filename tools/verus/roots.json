@@ -1,0 +1,145 @@
+{
+  "schema_version": 1,
+  "shared_trigger_paths": [
+    "verus/**",
+    "tools/verus/**",
+    "tools/rust-prover-tools/**",
+    "scripts/verus_proof_registry.py",
+    "scripts/verus_registry_model.py",
+    "scripts/verus_registry_validation.py",
+    "scripts/check_verus_proofs.py",
+    "scripts/run_verus_proofs.py",
+    "scripts/verus_proof_runner.py",
+    "scripts/verus_proof_command.py",
+    "scripts/verus_bridge_common.py",
+    "scripts/verus_proof_linkage.py",
+    "scripts/check_verus_kernel_bridge.py",
+    "scripts/verus_kernel_bridge_declarations.py",
+    "scripts/verus_step_resolution_bridge.py",
+    "scripts/verus_step_resolution_contracts.py",
+    "scripts/public_api_bounded.py",
+    "scripts/public_api_process_start.py",
+    "scripts/public_api_timeout.py",
+    "scripts/public_api_windows.py",
+    "scripts/public_api_win32.py",
+    "scripts/public_api_win32_types.py",
+    "scripts/tests/verus_proof_fixtures.py",
+    "scripts/tests/verus_makefile_contract_support.py",
+    "scripts/tests/test_check_verus_proofs.py",
+    "scripts/tests/test_verus_proof_registry.py",
+    "scripts/tests/test_verus_proof_linkage.py",
+    "scripts/tests/test_run_verus_proofs.py",
+    "scripts/tests/test_check_verus_kernel_bridge.py",
+    "scripts/tests/test_verus_step_resolution_bridge.py",
+    "scripts/tests/test_verus_makefile_contract.py",
+    "scripts/tests/test_verus_makefile_fixture_contract.py",
+    "scripts/tests/test_verus_makefile_workflow_contract.py",
+    "Cargo.toml",
+    "Cargo.lock",
+    "crates/rstest-bdd-macros/Cargo.toml",
+    "crates/rstest-bdd-patterns/Cargo.toml",
+    "pyproject.toml",
+    "uv.lock",
+    "Makefile",
+    ".github/workflows/proofs.yml"
+  ],
+  "roots": [
+    {
+      "id": "harness_borrow",
+      "module_entry": "crates/rstest-bdd-macros/src/codegen/wrapper/args/harness_borrow/mod.rs",
+      "production_sources": [
+        "crates/rstest-bdd-macros/src/codegen/wrapper/args/harness_borrow/kernel.rs"
+      ],
+      "proof_root": "verus/harness_borrow/main.rs",
+      "bridge_check": "harness_borrow",
+      "witness_symbols": ["kernel_contract"],
+      "proof_inputs": [
+        "verus/harness_borrow/main.rs",
+        "verus/harness_borrow/spec.rs",
+        "verus/harness_borrow/kernel_lemmas.rs",
+        "verus/harness_borrow/model_lemmas.rs",
+        "verus/harness_borrow/neutrality_lemmas.rs",
+        "verus/harness_borrow/witnesses.rs"
+      ],
+      "controls": [
+        {
+          "id": "N0",
+          "entry": "verus/harness_borrow/negative/main_n0.rs",
+          "region": "verus/harness_borrow/negative/n0_probe.rs:14-22"
+        },
+        {
+          "id": "N1",
+          "entry": "verus/harness_borrow/negative/main_n1.rs",
+          "region": "verus/harness_borrow/negative/n1_kernel.rs:92-98"
+        },
+        {
+          "id": "N2",
+          "entry": "verus/harness_borrow/negative/main_n2.rs",
+          "region": "verus/harness_borrow/negative/n2_kernel.rs:111-117"
+        },
+        {
+          "id": "N3",
+          "entry": "verus/harness_borrow/negative/main_n3.rs",
+          "region": "verus/harness_borrow/negative/n3_kernel.rs:109-115"
+        },
+        {
+          "id": "N4",
+          "entry": "verus/harness_borrow/negative/main_n4.rs",
+          "region": "verus/harness_borrow/negative/n4_kernel.rs:82-88"
+        },
+        {
+          "id": "N5",
+          "entry": "verus/harness_borrow/negative/main_n5.rs",
+          "region": "verus/harness_borrow/negative/../model_lemmas.rs:88-98"
+        }
+      ]
+    },
+    {
+      "id": "step_resolution",
+      "module_entry": "crates/rstest-bdd-patterns/src/lib.rs",
+      "production_sources": [
+        "crates/rstest-bdd-patterns/src/score.rs",
+        "crates/rstest-bdd-patterns/src/resolution.rs"
+      ],
+      "proof_root": "verus/step_resolution/main.rs",
+      "bridge_check": "step_resolution",
+      "witness_symbols": ["is_resolution_of", "score_cmp"],
+      "proof_inputs": [
+        "verus/step_resolution/main.rs",
+        "verus/step_resolution/spec.rs",
+        "verus/step_resolution/order_lemmas.rs",
+        "verus/step_resolution/fold_lemmas.rs",
+        "verus/step_resolution/max_indices_lemmas.rs",
+        "verus/step_resolution/contract_lemmas.rs",
+        "verus/step_resolution/witnesses.rs"
+      ],
+      "controls": [
+        {
+          "id": "S0",
+          "entry": "verus/step_resolution/negative/main_s0.rs",
+          "region": "verus/step_resolution/negative/s0_probe.rs:16-21"
+        },
+        {
+          "id": "S1",
+          "entry": "verus/step_resolution/negative/main_s1.rs",
+          "region": "verus/step_resolution/negative/s1_resolution.rs:279-282"
+        },
+        {
+          "id": "S2",
+          "entry": "verus/step_resolution/negative/main_s2.rs",
+          "region": "verus/step_resolution/negative/s2_resolution.rs:219-222"
+        },
+        {
+          "id": "S3",
+          "entry": "verus/step_resolution/negative/main_s3.rs",
+          "region": "verus/step_resolution/negative/s3_score.rs:98-101"
+        },
+        {
+          "id": "S4",
+          "entry": "verus/step_resolution/negative/main_s4.rs",
+          "region": "verus/step_resolution/negative/s4_resolution.rs:168-171"
+        }
+      ]
+    }
+  ]
+}

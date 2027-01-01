@@ -1,0 +1,262 @@
+# Extend production-linked Verus checks beyond harness borrowing with a second real kernel (#1147)
+
+This ExecPlan (execution plan) is a living document. The sections `Constraints`,
+`Tolerances (exception triggers)`, `Risks`, `Progress`,
+`Surprises & discoveries`, `Decision log`, `Outcomes & retrospective`,
+`Conformance basis`, `Verification plan`, and `Assumptions and limits` must be
+kept up to date as work proceeds.
+
+Status: IN PROGRESS
+
+Branch:
+`issue-1147-extend-production-linked-verus-checks-beyond-harness-borrowing-with-a-second-real-kernel`
+
+Issue: [#1147](https://github.com/leynos/rstest-bdd/issues/1147). Parent
+programme tracker: [#1134](https://github.com/leynos/rstest-bdd/issues/1134).
+First additional proof owner:
+[#1137](https://github.com/leynos/rstest-bdd/issues/1137).
+
+## Purpose / big picture
+
+The first Verus proof verifies the production harness-borrow kernel, but the
+Makefile, lint bridge scripts, contract tests, and proof workflow each name
+that one root. This work makes proof infrastructure registry-driven so both the
+existing harness-borrow proof and the step-resolution production fold are
+verified, negatively controlled, trust-audited, and routed through CI from one
+authoritative mapping. It also makes copied or disconnected proofs, missing or
+duplicate registry entries, misrouted controls, wrong-region failures,
+timeouts, and missing tools fail visibly rather than passing as proof evidence.
+
+The proof implementations and theorem ownership stay with
+[#1137](https://github.com/leynos/rstest-bdd/issues/1137). This plan owns the
+proof registry, linkage checks, runner, Make delegation, workflow contract, and
+infrastructure fixtures.
+
+## Constraints
+
+- Reuse the pinned `rust-prover-tools` runner, Verus `0.2026.11.02.8bf68ee`,
+  Z3 4.16.0, and existing Make target names.
+- Keep one authoritative mapping in `tools/verus/roots.json`; the Makefile and
+  workflow must not carry parallel root, control, or trust lists.
+- Preserve the harness-specific bridge checks and all six harness-borrow
+  controls, and verify the shipped production declarations and executable
+  bodies rather than a copied proof implementation.
+- Attribution matters: a failure must name its root, control, or audit target;
+  a missing control, wrong-region failure, timeout, or missing tool cannot
+  count as a successful negative check.
+- Cover production-only changes, shared verifier helpers, tool pins, and
+  manifests in both CI event filters, and preserve scheduled and manual runs
+  and lint integration.
+- Do not add `[skip ci]` or similar markers to pull-request titles or
+  descriptions. Keep proof controls distinct from generated Rust mutations.
+- Keep Kani coverage explicitly bounded where used; do not add a second prover
+  merely to duplicate an existing Verus theorem.
+- Keep Python modules within the repository's 400-line limit and pass Ruff,
+  Pylint, docstring, type, formatting, and Markdown gates.
+
+## Tolerances (exception triggers)
+
+- If the pinned `prover-tools` runner cannot attribute a root or control without
+  introducing a second parser or weakening the zero-trust policy, stop and
+  record the exact limitation with evidence.
+- If a bridge check cannot establish that a production body is the imported
+  body, keep the universal linkage rule failing and record the repository shape
+  that needs support before widening it.
+- If CI routing or a fixture cannot be exercised deterministically as
+  infrastructure, record the command and log location rather than treating a
+  skipped or vacuous test as green.
+
+## Risks
+
+- The registry validation is syntactic. A changed production body can invalidate
+  a Verus proof while linkage still passes; per-root Verus transcripts remain
+  the authority.
+- The pinned `audit trust` command collided when several entry roots were passed
+  in one invocation, so the runner uses one target per invocation.
+- Hosted CI is path-filtered and not a required check; local pinned runs and
+  workflow contract tests provide evidence until the pull-request lane runs.
+
+## Progress
+
+- [x] (2027-01-01) Confirm the pinned `prover-tools` capabilities:
+  single and repeated `--proof-file` runs,
+  `verus analyse-log --require-full --format json --expect-failure`, and
+  `audit trust --prover verus --format json`.
+- [x] (2027-01-01) Add the authoritative schema version 1 registry in
+  `tools/verus/roots.json` for `harness_borrow` (N0–N5) and `step_resolution`
+  (S0–S4), including shared trigger paths.
+- [x] (2027-01-01) Add typed registry model, validation, generic linkage, and
+  bridge dispatch: `scripts/verus_registry_model.py`,
+  `scripts/verus_registry_validation.py`, `scripts/verus_proof_registry.py`,
+  `scripts/verus_bridge_common.py`, `scripts/verus_proof_linkage.py`, and
+  `scripts/check_verus_proofs.py`.
+- [x] (2027-01-01) Refactor the two bridge scripts onto shared import and
+  declaration helpers while preserving their exported checks and errors.
+- [x] (2027-01-01) Add the bounded runner and thin Make delegation:
+  `scripts/verus_proof_command.py`, `scripts/verus_proof_runner.py`,
+  `scripts/run_verus_proofs.py`, and the `verus-check`, `verus`,
+  `verus-negative`, and `verus-trust-audit` recipes in the Makefile.
+- [x] (2027-01-01) Add registry, linkage, runner, Make-contract, fixture,
+  workflow-contract, and bridge tests, including missing, duplicate,
+  disconnected, copied, and misrouted fixtures, timeout and missing-tool
+  failures, and a production-only edit that leaves the proof tree unchanged.
+- [x] (2027-01-01) Regenerate both workflow event path filters from the registry
+  (80 paths) and add `make build-python` and `make verus-check` to the proof
+  lane while retaining schedule, dispatch, permissions, and artefacts.
+- [x] (2027-01-01) Run the pinned positive gates on the worktree:
+  `make verus` reports 43 verified for `harness_borrow` and 48 for
+  `step_resolution`; `make verus-negative` rejects all 11 controls at their
+  registered regions; `make verus-trust-audit` audits 13 targets with zero
+  trusted items. Evidence is retained under `target/verus-run/`.
+- [x] (2027-01-01) Run `make lint-python` green and all 114 proof infrastructure
+  tests green before documentation and full repository gates.
+- [ ] Run Markdown, spelling, typecheck, and full repository gates, then commit,
+  push, open the draft pull request, clear review findings, and merge.
+
+## Surprises & discoveries
+
+- The pinned `verus run` accepts repeated `--proof-file` arguments, but runs
+  them as an ordered fail-fast batch. Per-root calls retain per-root
+  transcripts, analyser JSON, and failure attribution.
+- `audit trust` accepts multiple paths syntactically, but a combined invocation
+  over the checked-in roots collided on module path resolution. Per-target
+  invocations return schema version 1 reports with `provers: ["verus"]`,
+  positive `files_audited`, and an `items` list.
+- The analyser is authoritative for normalized control regions (for example
+  N5's `negative/../model_lemmas.rs:88-98`); evidence records both the
+  registered region and the analysed result.
+- The minimum proof fixture needed realistic gated/shipped declarations and a
+  contracted function so the existing harness bridge handler could operate
+  against a temporary `VERUS_REPO_ROOT`.
+
+## Decision log
+
+- D1 (2027-01-01): Use one JSON registry with schema version 1 rather than
+  Makefile variables or workflow-only lists. Validation and linkage run before
+  Verus so malformed mappings cannot silently narrow proof coverage.
+- D2 (2027-01-01): Keep the existing two bridge scripts as registry-dispatched
+  handlers, and move shared import/module/witness logic into
+  `scripts/verus_bridge_common.py` rather than duplicating condition and
+  duplicate checks.
+- D3 (2027-01-01): Invoke the pinned runner once per registered root, control,
+  and trust-audit target. Batch `verus run` is fail-fast, and combined
+  `audit trust` collided on module paths.
+- D4 (2027-01-01): Derive workflow path filters from `registry.trigger_paths()`
+  and assert exact equality for both `push` and `pull_request` in the workflow
+  contract test, rather than maintaining a second path list.
+- D5 (2027-01-01): Treat a negative control as successful only when it exits
+  non-zero and `verus analyse-log --require-full --expect-failure` returns
+  schema version 1 JSON with `outcome: "errors"`, `run_mode: "full"`,
+  `passed: true`, and `expectation.matched: true`.
+- D6 (2027-01-01): Reject trust reports unless `provers == ["verus"]`,
+  `files_audited > 0`, and `items` is empty; write one report per target and a
+  summary rather than accepting an aggregate command's unchecked exit code.
+- D7 (2027-01-01): Do not add Kani harnesses for these kernels. The existing
+  Verus theorems are unbounded; bounded Kani enumeration would duplicate them,
+  and any future use must document bounds and commands separately.
+- D8 (2027-01-01): Group runner CLI options into `ProofGateOptions` and Make
+  invocation options into `MakeOptions` to keep CLI, helper, and lint parameter
+  surfaces small without suppressions.
+
+## Outcomes & retrospective
+
+Implementation and pin-level verification are complete; repository-wide gates
+and pull-request delivery are in progress. The proof evidence is reproducible
+with `make verus-check`, `make verus`, `make verus-negative`, and
+`make verus-trust-audit` using the pins in `tools/`; evidence directories are
+retained under `target/verus-run/`. The missing, duplicate, disconnected,
+copied, misrouted, timeout, missing-tool, wrong-region, and production-only
+change cases are covered by the new Python tests.
+
+This change set modifies no Rust production code, so it adds no mutation
+targets of its own. The domain mutation evidence remains the `cargo-mutants`
+run recorded for the step-resolution fold in the #1137 ExecPlan: 35 mutants over
+`resolution.rs` and `score.rs` (22 caught, 7 unviable, 3 equivalent missed
+inside an outer `!=` guard, and 3 timeouts, two non-terminating loop-counter
+mutants and one build-lock timeout subsequently caught in isolation). The new
+proof infrastructure preserves the distinction between those generated Rust
+mutations and the 11 seeded Verus proof controls.
+
+## Conformance basis
+
+Upstream requirements are issue #1147's acceptance criteria and verification
+section, the #1134 programme criteria, and #1137's ownership of the
+step-resolution kernel and theorem. Architecture references are
+[ADR-0041](../adrs/adr-0041-typed-harness-context-extractors.md) for the first
+proof and
+[ADR-0043](../adrs/adr-0043-registry-driven-verus-proof-infrastructure.md) for
+the registry and runner decision. Documentation references are
+`tools/verus/README.md`, `docs/developers-guide.md` proof inventory,
+`docs/testing-strategy.md` negative-control and proof-limit sections, and
+`docs/repository-layout.md` formal verification section.
+
+## Verification plan
+
+Obligations and evidence:
+
+1. Registry and linkage: load the real registry and both roots; accept a
+   minimal linked fixture; reject missing, duplicate, disconnected,
+   unregistered, conditional, copied, and misrouted entries through both unit
+   and Make contract tests. Evidence:
+   `scripts/tests/test_verus_proof_registry.py`,
+   `scripts/tests/test_verus_proof_linkage.py`,
+   `scripts/tests/test_check_verus_proofs.py`, and
+   `scripts/tests/test_verus_makefile_fixture_contract.py`.
+2. Pinned execution and attribution: run both positive roots, all 11 controls,
+   and all 13 trust-audit targets with the pinned tools; require per-root and
+   per-control evidence; exercise wrong-region, unexpectedly verified, timeout,
+   missing-tool, missing-control, and trusted-item failures with deterministic
+   stand-ins. Evidence: `make verus`, `make verus-negative`,
+   `make verus-trust-audit`, `scripts/tests/test_run_verus_proofs.py`, and
+   `scripts/tests/test_verus_makefile_contract.py`.
+3. CI routing as infrastructure: assert both event path filters exactly match
+   the registry, cover production-only sources, module entries, shared helpers,
+   pins, manifests, and workflow, and preserve schedule, dispatch, permissions,
+   and uploaded evidence. Evidence:
+   `scripts/tests/test_verus_makefile_workflow_contract.py` and YAML parsing.
+4. Production-only change: edit only a fixture production source while keeping
+   the proof tree byte-identical, then run `make verus` and confirm the proof
+   root still executes and retains evidence. Evidence:
+   `test_production_only_change_still_runs_the_unchanged_proof`.
+5. Repository gates: run Python lint, typecheck, formatting, Markdown,
+   spelling, and full test gates as required by the branch, then publish the
+   draft pull request for hosted CI and review.
+
+## Assumptions and limits
+
+- Assumption: the Cargo module entry and production source paths in the
+  registry identify the files compiled by the workspace; `make verus-check`
+  checks module declaration resolution and proof-root imports.
+- Assumption: the pinned tool's analyser and audit JSON schema version 1 is
+  stable for Verus `0.2026.11.02.8bf68ee`; any bump follows the documented
+  release-bump procedure and re-runs all gates.
+- Boundary: the proofs are unbounded over the modelled sequences but establish
+  only the imported pure kernels. Adapter candidate construction, regex
+  matching, runtime selection wiring, editor diagnostics, and mutation parity
+  remain with property, parity, behavioural, and mutation tests owned by the
+  domain work.
+- Boundary: the trust audit's zero-trusted-items result applies to the
+  registered Verus files under the current policy; it does not audit the
+  production Rust bodies or their conventional test suite.
+- Boundary: `VERUS_TIMEOUT_SECONDS` bounds each child process tree (default
+  900 s) and evidence directories are fresh per invocation; pinned archives are
+  Linux x86_64. The workflow is path-filtered and not a required check.
+- Outstanding claim: hosted pull-request CI has not yet run on the final
+  candidate. Obstacle: delivery requires commit, push, and draft PR creation.
+  Compensating evidence: local pinned runs and contract tests are green.
+  Follow-up: inspect the draft PR's CI run before marking ready.
+- Outstanding claim: Kani does not cover either kernel. Obstacle: both kernels
+  have unbounded Verus proofs; a bounded harness would duplicate rather than
+  strengthen them. Compensating evidence: the Verus theorem, witnesses, seeded
+  controls, and trust audit. Follow-up: any future Kani work must state its
+  explicit bounds and runnable command separately.
+- Outstanding claim: the best-candidate fold's independent proptest oracle is
+  test-only. Compensating evidence: `resolution_props.rs` comparison and the
+  production import in `verus/step_resolution/main.rs`; follow-up: keep any
+  reference implementation test-only.
+
+## Revision note
+
+2027-01-01: Created the living plan while implementing #1147 on the stacked
+branch from #1137's proof work; recorded the registry, linkage, runner,
+fixture, workflow, and pinned proof results.
