@@ -276,6 +276,17 @@ inventory below and include contingency.
       wins. A targeted rerun (`-F 'parse_metadata|Collector::admit'`) gives 4
       caught and 2 unviable. `cargo test -p cargo-bdd --bin cargo-bdd` gives 89
       passed (46 `registry` tests); Clippy, rustfmt and Whitaker are clean.
+- [x] (2027-01-01) Rebased onto the updated #1145 branch head `566687f3d`,
+      which added its own lint, rustdoc-link and capability-filesystem fixes
+      for the harness files this branch had also patched. Replaying only the
+      commits after the merge base `997aa20c7`, every conflict was in a
+      #1145-owned file (`nested_cargo/{bounded,collector,capture}.rs`, the
+      harness capture tests, `localization_poison.rs`, `outline_case_names.rs`,
+      `failure_capture.rs`, `test_verus_pipe_capture_makefile_contract.py`), and
+      each was resolved by taking #1145's version (D7). The rebased cargo-bdd
+      and ExecPlan files are byte-identical to `2e76d48e0`. The pull request
+      base conflict is cleared; its diff from the #1145 head is the cargo-bdd
+      registry change, the developers' guide sentence and this ExecPlan.
 - [ ] M4 remaining: the no-default-features leg and the timed-out trybuild
       test of `make test`, and review to merge.
 
@@ -373,8 +384,10 @@ before owned allocation (dump preflight measures each raw entry with
 - **D2: Stack on #1145's commit.** The process-path migration cannot be correct
   without #1145's per-stream completeness evidence; the pure admission work is
   developed first and the harness integration lands on top of #1145's published
-  commit. (See `Risks` for the escalation trigger.) The integration is stacked
-  on `59f30cacf` (the #1145 harness branch).
+  commit. (See `Risks` for the escalation trigger.) The integration was first
+  stacked on `997aa20c7` (the then-published #1145 harness tip) and is now
+  rebased onto `566687f3d`, the #1145 branch head that carries its own lint and
+  documentation fixes.
 - **D3: Metadata is bounded by the stream limit, not the entry limit.** The
   metadata JSON spans the whole stdout, so the 8 MiB stream cap bounds the
   document; the 256 KiB entry limit is enforced on individual build-message
@@ -400,6 +413,14 @@ before owned allocation (dump preflight measures each raw entry with
   (`5013d7064`), where both resolver modes pass. Follow-up: re-run
   `uv run python scripts/rc_release_train.py qualify --graph-only` once #1115
   merges and this branch is rebased onto it.
+- **D7: Overlapping harness lint fixes defer to #1145.** While this branch was
+  stacked on the #1145 branch, it carried eight small fix-up commits for lint,
+  rustdoc-link and capability-filesystem findings in #1145-owned files. #1145
+  has since fixed the same files on its own branch. The rebase onto `566687f3d`
+  therefore resolves every conflict in those files by taking #1145's version,
+  dropping the now-empty duplicate fix-up commits. Keeping our versions would
+  both duplicate ownership and risk reintroducing a style #1145 has already
+  settled; the cargo-bdd registry change is the only subject of this branch.
 
 ## Conformance basis
 
@@ -507,8 +528,11 @@ on stream completion.
   0 (Clippy with `-D warnings`, rustdoc with `--cfg docsrs -D warnings`,
   Whitaker Dylint suite, Python linters, file-length and script checks).
 - **Floors** — `cargo +1.89.0 check --locked -p cargo-bdd --bins` passed with
-  stable `RUSTFLAGS`; the workspace 1.88 check is re-run after the mutation
-  survey (see Progress).
+  stable `RUSTFLAGS`, and
+  `cargo +1.88.0 check --locked --offline --workspace
+  --exclude cargo-bdd --lib --bins`
+  passed in 8 m 17 s (`/tmp/1146-floor-188.out`). The active dependency graphs
+  were audited with #1115's `too_new_active` at both floors with zero offenders.
 - **#1115 feature qualification (graph only, floor 1.89)** — this branch's
   packaged candidate resolves `process-wrap 9.1.1` and `serde_json 1.0.158` on
   the active CLI graph; the only resolver-2 floor offender is the pre-existing
