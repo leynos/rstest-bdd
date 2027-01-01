@@ -185,6 +185,8 @@ fn plan_is_clone_and_static() {
 fn plan_scope_defaults_to_global_and_keeps_the_selection() {
     use crate::{StepLibraryId, StepScope};
 
+    static SELECTED: &[StepLibraryId] = &[StepLibraryId::new("selected::library")];
+
     let default = ScenarioPlanBuilder::new("demo", "notes/demo.md").build();
     assert_eq!(
         default.scope(),
@@ -192,7 +194,6 @@ fn plan_scope_defaults_to_global_and_keeps_the_selection() {
         "a plan that names no libraries must resolve against the global library",
     );
 
-    static SELECTED: &[StepLibraryId] = &[StepLibraryId::new("selected::library")];
     let scoped = ScenarioPlanBuilder::new("demo", "notes/demo.md")
         .scope(StepScope::new(SELECTED))
         .build();

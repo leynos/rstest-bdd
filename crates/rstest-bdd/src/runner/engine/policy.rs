@@ -292,8 +292,9 @@ pub(crate) fn step_outcome(
 ///
 /// A debug-only check: the proof in `verus/scenario_fold` establishes that a
 /// driver's records always satisfy this, and checking it here catches a
-/// driver that breaks or skips an invocation out of order in development.
-#[cfg(debug_assertions)]
+/// driver that breaks or skips an invocation out of order in development. The
+/// `debug_assert!` in [`assemble`] elides the call when debug assertions are
+/// off, so the function needs no separate release stub.
 fn debug_terminal_matches(details: &[StepOutcome], terminal: Option<&Terminal>) -> bool {
     use crate::runner::outcome::StepStatus;
     let statuses: Vec<StepStatus> = details.iter().map(StepOutcome::status).collect();
@@ -304,9 +305,6 @@ fn debug_terminal_matches(details: &[StepOutcome], terminal: Option<&Terminal>) 
     };
     first == expected
 }
-
-#[cfg(not(debug_assertions))]
-fn debug_terminal_matches(_details: &[StepOutcome], _terminal: Option<&Terminal>) -> bool { true }
 
 /// Assemble the terminal outcome from the recorded details and the terminal.
 ///
