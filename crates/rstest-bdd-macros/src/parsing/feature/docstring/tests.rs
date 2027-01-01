@@ -44,6 +44,11 @@ fn annotated_docstrings_match_their_bare_form(#[case] open: &str, #[case] close:
     let annotated_contents = lowered_contents(&annotated).expect("annotated feature parses");
     let bare_contents = lowered_contents(&bare).expect("bare feature parses");
     assert_eq!(
+        annotated_contents,
+        vec!["\n{\n  \"a\": 1\n}\n".to_owned()],
+        "the lowered body must preserve relative indentation"
+    );
+    assert_eq!(
         annotated_contents, bare_contents,
         "removing the opening annotation must not change the body"
     );

@@ -94,7 +94,10 @@ impl StepInvocation {
         self
     }
 
-    /// Attach a body-only doc string, replacing any attributed argument.
+    /// Attach an attributed doc string, replacing any previous doc string.
+    ///
+    /// Replacing an attributed argument clears its previous annotation and
+    /// source metadata unless the new `DocString` supplies them.
     ///
     /// # Examples
     ///
@@ -106,7 +109,8 @@ impl StepInvocation {
     ///     .with_attributed_docstring(DocString::new("plain"));
     /// assert_eq!(
     ///     step.docstring_argument().and_then(|doc| doc.media_type()),
-    ///     None
+    ///     None,
+    ///     "replacing the argument must clear its previous annotation"
     /// );
     /// ```
     #[must_use]
@@ -206,7 +210,11 @@ impl StepInvocation {
     /// let argument = step
     ///     .docstring_argument()
     ///     .expect("the step has a doc string");
-    /// assert_eq!(argument.media_type(), Some("application/json"));
+    /// assert_eq!(
+    ///     argument.media_type(),
+    ///     Some("application/json"),
+    ///     "borrowing the argument must preserve the supplied annotation"
+    /// );
     /// ```
     #[must_use]
     pub fn docstring_argument(&self) -> Option<DocStringRef<'_>> {

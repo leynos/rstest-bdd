@@ -145,17 +145,30 @@ fn every_locale_defines_the_docstring_failure_context_keys() {
         catalogues.len()
     );
     for path in catalogues {
-        let Some(asset) = Localizations::get(&path) else {
-            panic!("missing embedded catalogue {path}");
+        let Some(locale) = path.strip_suffix("/rstest-bdd.ftl") else {
+            panic!("unexpected catalogue path {path}");
         };
-        let contents =
-            std::str::from_utf8(&asset.data).expect("embedded translations should be UTF-8");
+        let language = match locale.parse::<unic_langid::LanguageIdentifier>() {
+            Ok(language) => language,
+            Err(error) => panic!("catalogue path {path} names an invalid locale: {error}"),
+        };
+        // A loader whose fallback is the locale itself loads only that
+        // catalogue, so a missing message cannot be satisfied by English.
+        let loader = rstest_bdd::FluentLanguageLoader::new("rstest-bdd", language.clone());
+        if let Err(error) =
+            i18n_embed::select(&loader, &Localizations, std::slice::from_ref(&language))
+        {
+            panic!("failed to load {path}: {error}");
+        }
         for key in [
             "failure-context-docstring-at",
             "failure-context-docstring-relative",
             "step-error-docstring-decode",
         ] {
-            assert!(contents.contains(key), "{path} must define {key}");
+            let has_value = loader
+                .with_fluent_message(key, |message| message.value().is_some())
+                .unwrap_or(false);
+            assert!(has_value, "{path} must define a message value for {key}");
         }
     }
 }
