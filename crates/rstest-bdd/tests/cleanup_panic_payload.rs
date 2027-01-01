@@ -177,11 +177,12 @@ fn public_runner_disposes_a_hostile_payload_without_unwinding() {
 /// The generated-test scope disposes both hostile payloads without aborting.
 #[test]
 fn generated_scope_disposes_two_hostile_payloads_without_aborting() {
-    let combined = run_child("hostile_payload_two_override_scenario");
+    let (status, combined) = run_child("hostile_payload_two_override_scenario");
     assert!(
         !child_aborted(&combined),
         "the child must not abort while disposing hostile payloads; got: {combined}",
     );
+    assert_normal_test_failure(status, &combined);
     assert!(
         combined.contains("first hostile payload destructor")
             && combined.contains("second hostile payload destructor"),
@@ -192,11 +193,12 @@ fn generated_scope_disposes_two_hostile_payloads_without_aborting() {
 /// A failing scenario keeps its step failure while a hostile payload unwinds.
 #[test]
 fn failing_scenario_keeps_its_step_failure_with_a_hostile_payload() {
-    let combined = run_child("hostile_payload_failing_scenario");
+    let (status, combined) = run_child("hostile_payload_failing_scenario");
     assert!(
         !child_aborted(&combined),
         "the child must not abort while a hostile payload unwinds with the step failure; got: {combined}",
     );
+    assert_normal_test_failure(status, &combined);
     assert!(
         combined.contains("the hostile payload step failed"),
         "the child must report the step failure rather than the payload destructor; got: {combined}",
@@ -241,8 +243,32 @@ fn child_aborted(combined: &str) -> bool {
         || combined.contains("core dumped")
 }
 
-/// Run one ignored generated test in a child test binary and return its output.
-fn run_child(test_name: &str) -> String {
+/// Assert the child exited as a normal failing test, not as success or a signal.
+///
+/// The output text alone cannot tell a failing test from a process killed by a
+/// signal: a signal-terminated child prints nothing about its exit. The test
+/// harness normally exits with status 101 when a test fails; a child that exits
+/// 0 would mean the panic was swallowed, and one terminated by a signal means
+/// the process aborted or was killed. Only a non-zero normal exit is accepted.
+fn assert_normal_test_failure(status: std::process::ExitStatus, combined: &str) {
+    assert!(
+        !status.success(),
+        "the child test must fail rather than exit successfully; status: {status}, got: {combined}",
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        assert!(
+            status.signal().is_none(),
+            "the child must exit normally with a failure status, not by signal; status: {status}, got: {combined}",
+        );
+    }
+}
+
+/// Run one ignored generated test in a child test binary.
+///
+/// Returns the child's exit status and its combined standard output and error.
+fn run_child(test_name: &str) -> (std::process::ExitStatus, String) {
     let Ok(executable) = std::env::current_exe() else {
         panic!("the test binary path must be available");
     };
@@ -254,9 +280,10 @@ fn run_child(test_name: &str) -> String {
     let Ok(output) = run_bounded(&mut command) else {
         panic!("the hostile payload child must finish");
     };
-    format!(
+    let combined = format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr),
-    )
+    );
+    (output.status, combined)
 }

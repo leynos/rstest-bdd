@@ -398,6 +398,11 @@ retained for this item; the survey below sets initial budgets.
   mutants were confirmed unviable by a direct run; a fresh full pass on this
   head was started and stopped after its baseline under the shared compile
   queue.
+- [x] (2027-01-01) Fourth assessment repairs (D43): the hostile-payload child
+  tests assert a normal failing exit status, and the `drop_guarded_payload`
+  comment matches the D40 resume contract. Evidence: `cleanup_panic_payload` 4
+  passed/2 ignored; Clippy `-D warnings` clean on the crate; `rustfmt --check`
+  clean on the changed files.
 - [ ] `EP-M5` remaining: clear the remaining review findings and babysit CI and
   the stacked base PR #1166 to merge.
 
@@ -862,6 +867,19 @@ retained for this item; the survey below sets initial budgets.
   stash entry `cb8a47e03dc9bbe41c3ef1058e6dccc72b9c3a48` was dropped after
   confirming its contents had already been applied. Date: 2027-01-01,
   implementing agent.
+- D43. Decision: strengthen the hostile-payload child tests and correct the
+  stale payload-resume comment (fourth PR #1172 assessment round). The two
+  `cleanup_panic_payload.rs` child tests now assert the child exited as a
+  normal failing test: a non-zero exit that is not a signal termination
+  (`assert_normal_test_failure`), because output text alone cannot distinguish
+  a failing test from a process killed by a signal. `panic_support.rs`'s
+  `drop_guarded_payload` comment now says the generated-test scope disposes the
+  original payload through `dispose_panic_payload` and resumes a fresh owned
+  payload, matching D40. The earlier hosted `check-fmt` failure on `96683dbca`
+  was the ExecPlan paragraph mdtablefix reflowed, fixed in `70ffa3924`; `lint`
+  passed on that head. Evidence: `cleanup_panic_payload` 4 passed/2 ignored;
+  `cargo clippy -p rstest-bdd --all-features --all-targets -- -D warnings`
+  clean; formatting checked. Date: 2027-01-01, implementing agent.
 
 ## Outcomes & retrospective
 

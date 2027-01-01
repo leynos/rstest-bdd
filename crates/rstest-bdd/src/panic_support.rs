@@ -78,8 +78,9 @@ pub(crate) fn drop_guarded<T>(value: T) -> Option<String> {
 /// The raw-payload counterpart of [`drop_guarded`]. Most drop sites only need
 /// the rendered message, but run-end cleanup in a generated scenario test
 /// resumes the first destructor panic to match the pre-migration test
-/// behaviour, and `resume_unwind` needs the original payload rather than a
-/// re-rendered string.
+/// behaviour. That scope disposes of the original payload through
+/// [`dispose_panic_payload`] and resumes the rendered message as a fresh owned
+/// payload, so the test harness never drops an arbitrary user payload.
 ///
 /// `pub(crate)` for the same reason as [`drop_guarded`]: this crate's public
 /// surface is permanent.
