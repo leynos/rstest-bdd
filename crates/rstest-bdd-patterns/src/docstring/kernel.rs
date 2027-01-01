@@ -152,7 +152,7 @@ fn pair_starts_after_previous(pairs: &[(usize, usize)], index: usize) -> bool {
     result => requires 0 < index < pairs.len(),
         ensures result == crate::spec::pair_does_not_overlap(pairs@, index as int),
 ))]
-fn pair_does_not_overlap(pairs: &[(usize, usize)], index: usize) -> bool {
+pub(super) fn pair_does_not_overlap(pairs: &[(usize, usize)], index: usize) -> bool {
     #[expect(
         clippy::indexing_slicing,
         reason = "index is below pairs.len() by the caller's loop invariant"

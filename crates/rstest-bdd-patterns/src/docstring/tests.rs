@@ -325,3 +325,4 @@ mod closing;
 mod edges;
 mod followers;
 mod scan;
+mod sequence;
