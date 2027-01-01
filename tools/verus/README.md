@@ -52,9 +52,9 @@ verus/harness_borrow/neutrality_lemmas.rs  T3 and the insertion shift
 verus/harness_borrow/witnesses.rs          concrete contract instantiations
 verus/harness_borrow/negative/             six seeded negative controls
 verus/source_admission/main.rs             second proof root for source admission
-verus/source_admission/spec.rs             byte model and contracts
+verus/source_admission/spec.rs             checked-length model and contracts
 verus/source_admission/kernel_lemmas.rs    arithmetic and transitions
-verus/source_admission/model_lemmas.rs     stream-fold theorem over read events
+verus/source_admission/model_lemmas.rs     count-and-EOF stream-fold theorem
 verus/source_admission/witnesses.rs        witnesses and boundaries
 verus/source_admission/negative/           four seeded negative controls
 ```
@@ -73,6 +73,16 @@ proof root imports that file by `#[path]`, that every proved function carries
 its exact `verus_spec` contract unconditionally, and that the
 `cfg(verus_keep_ghost)` and shipped declarations of `ByteDomain`,
 `AdmissionExcess`, `ReadEvent`, and `ReaderState` agree.
+
+The source-admission proof covers the pure kernel functions and a count-and-EOF
+fold model whose events carry byte counts rather than byte sequences. It does
+not prove that `observe_reading` preserves observed byte contents, that
+`read_source_with` refines the fold, that `finish` decodes UTF-8 or checks the
+normalized ceiling correctly, or that the `Read` implementation is stable; the
+standard-library `Read` contract and source stability at the zero-byte
+observation are trusted premises. The ExecPlan records these as outstanding
+claims with the whole-buffer `proptest` oracle, boundary tests, mutation sweeps
+and inspection as compensating evidence.
 
 `read_transition` separates the two transition shapes into the proved
 `zero_transition` and `positive_transition` helpers so the dispatch ladder

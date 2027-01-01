@@ -1,4 +1,4 @@
-//! Negative control N3: integer overflow saturates into acceptance.
+//! Negative control N3: saturating addition accepts an overflowing count at a maximal raw limit.
 
 //! Pure checked byte-admission arithmetic and completion decisions.
 //!
@@ -145,7 +145,7 @@ pub fn checked_add(a: usize, b: usize) -> Option<usize> { a.checked_add(b) }
 ))]
 #[must_use]
 pub fn normalized_len(raw_len: usize, ends_with_lf: bool) -> Option<usize> {
-    if ends_with_lf {
+    if raw_len > 0 && ends_with_lf {
         Some(raw_len)
     } else {
         checked_add(raw_len, 1)

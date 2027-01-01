@@ -1,12 +1,15 @@
-//! Stream-fold theorem for source admission.
+//! Count-and-EOF stream-fold theorem for source admission.
 //!
-//! The fold models a bounded reader as a sequence of observed read events.
-//! A valid trace is one where every event except the last continues the loop
-//! (a positive read within budget or `Interrupted`); the final event decides
-//! the outcome. Under that premise, a completed fold exposes exactly the
-//! bytes the reader returned, stays within the raw limit, and ends in an
-//! observed zero-byte read. The reader's standard-library contract is the
-//! sole trusted premise: the kernel does not prove what `Read::read` returns.
+//! The fold models a bounded reader as a sequence of observed read events, each
+//! carrying only a byte count. A valid trace is one where every event except
+//! the last continues the loop (a positive read within budget or `Interrupted`);
+//! the final event decides the outcome. Under that premise, a completed fold
+//! accounts for exactly the observed byte count, stays within the raw limit,
+//! and ends in an observed zero-byte read. The theorem does not prove byte
+//! preservation, `read_source_with` refinement, UTF-8 decoding, or normalized
+//! checks; the standard-library `Read` contract and source stability at the
+//! zero-byte observation are trusted premises, and the ExecPlan records the
+//! remaining claim and its compensating evidence.
 
 use vstd::{
     prelude::{int, nat, proof, verus, SpecAdd, SpecEq, SpecOrd, SpecSub},
@@ -124,8 +127,8 @@ pub proof fn lemma_fold_from(
     }
 }
 
-/// A completed fold exposes exactly the observed input, within the raw limit,
-/// and ends in an observed zero-byte read.
+/// A completed fold accounts for exactly the observed byte count, within the
+/// raw limit, and ends in an observed zero-byte read.
 pub proof fn lemma_completed_fold(
     events: Seq<crate::spec::ModelEvent>,
     raw_limit: nat,

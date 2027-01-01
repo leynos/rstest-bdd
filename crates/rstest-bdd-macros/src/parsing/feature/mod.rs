@@ -175,6 +175,9 @@ pub(crate) fn parse_and_load_feature(
     let canonical = std::fs::canonicalize(&requested_path).ok();
     let keys = cache_keys(&requested_path, canonical.as_deref());
     if let Some(feature) = cached_feature(&keys) {
+        // A hit under one alias must record the other keys too, so a later
+        // lookup after the file is removed still finds the shared AST.
+        cache_feature(&keys, &feature);
         return Ok(feature);
     }
 

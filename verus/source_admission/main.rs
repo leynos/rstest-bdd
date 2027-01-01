@@ -4,9 +4,10 @@
 //! verified here are the functions `rstest-bdd-patterns` ships. `spec.rs`
 //! defines the independent mathematical model of byte admission and the
 //! per-function contracts; `kernel_lemmas.rs` proves the arithmetic and
-//! transition lemmas; `model_lemmas.rs` proves the stream-fold theorem from a
-//! sequence of read events; `witnesses.rs` shows the contracts are satisfiable
-//! and falsifiable; `negative/` holds seeded faults. `vstd::prelude::*` is not used.
+//! transition lemmas; `model_lemmas.rs` proves the count-and-EOF stream-fold
+//! theorem from a sequence of read events (counts, not byte sequences);
+//! `witnesses.rs` shows the contracts are satisfiable and falsifiable;
+//! `negative/` holds seeded faults. `vstd::prelude::*` is not used.
 
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 

@@ -1,10 +1,17 @@
 //! Independent mathematical model and contracts for source admission.
 //!
-//! Raw lengths are mathematical naturals: the exact bytes observed from a
+//! Raw lengths are mathematical naturals: the number of bytes observed from a
 //! reader. A normalized feature length adds one iff the last byte is not a
 //! line feed (or the input is empty). Raw limits are inclusive and normalized
 //! ceilings are exclusive. An `AdmissionExcess` records the first rejected
 //! length or observed lower bound and the limit that rejected it.
+//!
+//! The stream-fold model reasons about event counts and EOF events, not byte
+//! sequences: `ModelEvent::Positive` carries a count, not the bytes returned.
+//! It therefore does not prove that `observe_reading` preserves observed byte
+//! contents or that `read_source_with` refines the fold. Those properties are
+//! recorded as outstanding claims in the ExecPlan and are covered by the
+//! whole-buffer `proptest` oracle and boundary tests rather than by Verus.
 
 use vstd::{
     prelude::{int, nat, verus, SpecAdd, SpecEq, SpecOrd, SpecSub},
@@ -18,9 +25,14 @@ verus! {
 /// Whether `raw_len` fits the inclusive raw limit.
 pub open spec fn within_raw(raw_len: nat, raw_limit: nat) -> bool { raw_len <= raw_limit }
 
-/// Mathematical normalized feature length.
+/// Mathematical normalized feature length: an empty input always gains the
+/// synthetic line feed, whatever the supplied trailing-LF flag says.
 pub open spec fn normalized_length(raw_len: nat, ends_with_lf: bool) -> int {
-    if ends_with_lf { raw_len as int } else { raw_len as int + 1int }
+    if raw_len > 0 && ends_with_lf {
+        raw_len as int
+    } else {
+        raw_len as int + 1int
+    }
 }
 
 /// Whether `raw_len` is strictly below the exclusive normalized ceiling.
@@ -303,10 +315,10 @@ pub open spec fn fold_model(events: Seq<ModelEvent>, raw_limit: nat) -> ReaderSt
 }
 
 /// Properties promised by the model fold when the reader observes a valid
-/// trace: a completed source exposes exactly the observed bytes within the
-/// raw limit and ends in a zero-byte read; any rejection is a raw-domain
-/// rejection; an unfinished reading state has accepted only observed bytes
-/// within the limit.
+/// trace: a completed source accounts for exactly the observed byte count
+/// within the raw limit and ends in a zero-byte read; any rejection is a
+/// raw-domain rejection; an unfinished reading state has accepted only the
+/// observed byte count within the limit. Byte contents are not modelled.
 pub open spec fn fold_contract(
     events: Seq<ModelEvent>,
     raw_limit: nat,

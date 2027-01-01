@@ -167,10 +167,14 @@ pub fn checked_add(a: usize, b: usize) -> Option<usize> { a.checked_add(b) }
 /// The feature normalized length: raw length plus one byte when the source is
 /// empty or does not end with a line feed, returned only when representable.
 ///
+/// `normalized_len(0, true)` is `Some(1)` as well: an empty source always gains
+/// the synthetic line feed, regardless of the supplied flag.
+///
 /// # Examples
 /// ```
 /// use rstest_bdd_patterns::source::normalized_len;
 /// assert_eq!(normalized_len(0, false), Some(1), "empty text gains one LF");
+/// assert_eq!(normalized_len(0, true), Some(1), "empty text gains one LF");
 /// assert_eq!(normalized_len(5, true), Some(5), "terminal LF adds nothing");
 /// assert_eq!(normalized_len(5, false), Some(6), "missing LF adds a byte");
 /// ```
@@ -180,7 +184,7 @@ pub fn checked_add(a: usize, b: usize) -> Option<usize> { a.checked_add(b) }
 ))]
 #[must_use]
 pub fn normalized_len(raw_len: usize, ends_with_lf: bool) -> Option<usize> {
-    if ends_with_lf {
+    if raw_len > 0 && ends_with_lf {
         Some(raw_len)
     } else {
         checked_add(raw_len, 1)

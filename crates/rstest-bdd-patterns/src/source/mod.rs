@@ -255,14 +255,13 @@ pub fn read_feature_source<R: std::io::Read>(
 
 /// Read one complete source from `reader` under `limits`.
 ///
-/// Positive reads extend only while the checked raw count fits
-/// `limits.raw_limit()`; at exact fit a one-byte probe must observe a
-/// zero-byte read to complete, and a positive probe rejects without appending.
-/// Completion always requires an observed zero-byte read, so a later reader
-/// failure is preserved. `Interrupted` is retried and never completes. Metadata
-/// is never used as proof of length. [`LineFeedPolicy::Feature`] checks the
-/// optional exclusive normalized ceiling after UTF-8 decoding; raw excess
-/// takes precedence over malformed UTF-8.
+/// Positive reads extend while the checked raw count fits `limits.raw_limit()`;
+/// at exact fit one byte probes EOF and a positive probe rejects without
+/// appending. Completion requires an observed zero-byte read while the source
+/// is stable; appended data is outside the revision, and a later reader failure
+/// is preserved. `Interrupted` is retried and never completes. Metadata is
+/// never proof of length. [`LineFeedPolicy::Feature`] checks the exclusive
+/// normalized ceiling after UTF-8 decoding; raw excess precedes malformed UTF-8.
 ///
 /// # Errors
 /// Returns [`AdmissionError::TooLarge`], [`AdmissionError::InvalidUtf8`], or
@@ -294,7 +293,9 @@ pub fn read_source_with<R: std::io::Read>(
     loop {
         let chunk = raw_limit.saturating_sub(raw_len).min(scratch.len()).max(1);
         let Some(buffer) = scratch.get_mut(..chunk) else {
-            break;
+            return Err(AdmissionError::Io(std::io::Error::other(
+                "scratch cannot hold a chunk",
+            )));
         };
         let event = next_event(reader, buffer)?;
         match read_transition(raw_len, event, raw_limit) {
@@ -313,7 +314,6 @@ pub fn read_source_with<R: std::io::Read>(
             }
         }
     }
-    finish(bytes, limits, policy, ends_with_lf)
 }
 
 /// Append one positive read to the admitted prefix and return its length.

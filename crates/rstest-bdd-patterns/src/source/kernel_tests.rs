@@ -44,7 +44,12 @@ fn first_rejected_len_saturates_at_the_maximum() {
 }
 
 #[rstest]
-#[case::trailing_lf_empty(0, true, Some(0), "a trailing LF adds nothing")]
+#[case::empty_with_trailing_lf_flag(
+    0,
+    true,
+    Some(1),
+    "empty text gains one LF even if the flag claims LF"
+)]
 #[case::empty_without_lf(0, false, Some(1), "an empty non-LF input normalizes to one byte")]
 #[case::trailing_lf(5, true, Some(5), "a trailing LF adds nothing")]
 #[case::missing_lf(5, false, Some(6), "a missing LF adds one")]
@@ -54,7 +59,7 @@ fn first_rejected_len_saturates_at_the_maximum() {
     None,
     "overflowing normalization is rejected rather than wrapped"
 )]
-fn normalized_len_adds_one_only_without_a_line_feed(
+fn normalized_len_adds_one_for_empty_or_missing_line_feed(
     #[case] raw_len: usize,
     #[case] ends_with_lf: bool,
     #[case] expected: Option<usize>,

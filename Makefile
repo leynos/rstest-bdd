@@ -640,8 +640,10 @@ VERUS_INSTALL_FLAGS ?=
 # Each entry is `<proof root>:<diagnostic region>`; the region names the file
 # and lines the analyser must report the single seeded failure in. The
 # harness-borrow controls come first, then the source-admission controls
-# (vacuity probe, off-by-one acceptance, completion without EOF, wrapping
-# overflow).
+# (N0 vacuity probe over the real proof tree, N1 accepts one byte over the
+# inclusive raw limit in `admit_feature_len`, N2 completes a positive read
+# without an observed EOF, N3 saturating addition accepts an overflowing
+# count at a maximal raw limit).
 VERUS_NEGATIVE_CONTROLS ?= \
 	verus/harness_borrow/negative/main_n0.rs:verus/harness_borrow/negative/n0_probe.rs:14-22 \
 	verus/harness_borrow/negative/main_n1.rs:verus/harness_borrow/negative/n1_kernel.rs:92-98 \

@@ -1,4 +1,4 @@
-//! Negative control N2: a positive read completes without an observed EOF.
+//! Negative control N2: `positive_transition` completes a positive read without an observed EOF.
 
 //! Pure checked byte-admission arithmetic and completion decisions.
 //!
@@ -145,7 +145,7 @@ pub fn checked_add(a: usize, b: usize) -> Option<usize> { a.checked_add(b) }
 ))]
 #[must_use]
 pub fn normalized_len(raw_len: usize, ends_with_lf: bool) -> Option<usize> {
-    if ends_with_lf {
+    if raw_len > 0 && ends_with_lf {
         Some(raw_len)
     } else {
         checked_add(raw_len, 1)

@@ -4720,10 +4720,11 @@ as a `cap_std::fs_utf8::Dir` capability, opens the file name through it, and
 reads it with the shared bounded reader in `rstest_bdd_patterns::source` under
 `FEATURE_SOURCE_LIMITS` (an inclusive raw cap of 1 MiB, no normalized ceiling).
 The reader retries `Interrupted`, reads through a fixed scratch buffer limited
-to the remaining raw budget, and requires an observed zero-byte read before
-accepting the complete source. Over the cap, malformed UTF-8, and I/O failures
-are distinct `AdmissionError` values; the loader never parses a truncated
-prefix.
+to the remaining raw budget, and requires an observed zero-byte read while the
+source is stable before accepting the complete source; appending data after
+that observation is outside the admitted revision, and completion is not an
+atomic filesystem snapshot. Over the cap, malformed UTF-8, and I/O failures are
+distinct `AdmissionError` values; the loader never parses a truncated prefix.
 
 Resolution happens before the parent capability is chosen: a feature symlink
 whose target lies outside the link's own directory remains readable, because
@@ -4988,7 +4989,7 @@ Verus owns the pure decision over every sequence length, and the classifier,
 code generation, and run-time contract stay covered by tables, snapshots,
 compile tests, and behavioural tests.
 
-`make verus` must report zero errors for the main root, and the
+`make verus` must report zero errors for both roots, and each root's
 verified-function count is a revision measurement recorded in the ExecPlan's
 transcripts: a silent drop means part of the proof stopped being checked.
 
@@ -5010,6 +5011,24 @@ transcripts: a silent drop means part of the proof stopped being checked.
 - `verus/harness_borrow/negative/` holds six committed roots: five replace one
   item with a seeded fault, and N0 adds a vacuity probe. N0–N5 must each be
   rejected at its named region.
+- `verus/source_admission/main.rs` is the second proof root. It imports the
+  production admission kernel `crates/rstest-bdd-patterns/src/source/kernel.rs`
+  by `#[path]`. `spec.rs` restates the admissible lengths, limits and reader
+  transitions; `kernel_lemmas.rs` proves their consequences; `model_lemmas.rs`
+  proves a count-and-EOF stream-fold theorem over read events; `witnesses.rs`
+  exhibits satisfiable and falsifiable cases; and `negative/` holds four
+  controls (N0 vacuity probe over the real proof tree, N1 accepts one byte over
+  the inclusive raw limit in `admit_feature_len`, N2 completes a positive read
+  without an observed EOF, and N3 saturating addition accepts an overflowing
+  count at a maximal raw limit). `scripts/check_source_admission_bridge.py`
+  pins the kernel import, the eight unconditional contract attributes, and the
+  paired `cfg(verus_keep_ghost)` type declarations. The root and the bridge
+  checker do not verify the production reader loop in `source/mod.rs`
+  (`observe_reading`, `finish`, UTF-8 decoding, normalized post-decode checks)
+  and the fold model counts bytes without modelling their contents; byte
+  preservation and reader refinement are recorded as outstanding claims in the
+  ExecPlan, with the whole-buffer `proptest` oracle, boundary tests, mutation
+  sweeps and code inspection as compensating evidence.
 
 The five properties are:
 
@@ -6623,11 +6642,13 @@ together.
   (`MAX_FEATURE_RAW_BYTES`) and, in the language server, the exclusive
   normalized ceiling `MAX_LINE_INDEX_SOURCE_LEN` (`u32::MAX`); Rust indexing
   uses an independent inclusive raw cap of 2 MiB (`MAX_RUST_RAW_BYTES`) with no
-  newline policy. The pure arithmetic and completion kernel is in
-  `source/kernel.rs` and is verified by Verus. Entry points check in-memory
-  text before copying or reserving; stream reads require an observed zero-byte
-  read and reject raw excess before UTF-8 validation, with the normalized
-  ceiling checked after decode. Excess maps to
+  newline policy. The pure arithmetic and completion functions in
+  `source/kernel.rs` carry Verus contracts; the reader loop, byte retention and
+  UTF-8 decoding in `source/mod.rs` are not proved, and the proof boundary and
+  compensating evidence are recorded in the ExecPlan. Entry points check
+  in-memory text before copying or reserving; stream reads require an observed
+  zero-byte read while the source is stable and reject raw excess before UTF-8
+  validation, with the normalized ceiling checked after decode. Excess maps to
   `FeatureIndexError::SourceTooLarge { len, max }` (first rejected length in
   the domain, or the observed lower bound on disk; `max` is the inclusive raw
   cap or exclusive ceiling), malformed UTF-8 to
