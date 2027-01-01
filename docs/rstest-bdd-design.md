@@ -959,23 +959,27 @@ sequenceDiagram
   autonumber
   actor Dev as Developer
   participant SP as StepPattern
-  participant LX as lex_pattern (pub(crate))
+  participant CP as CompiledPattern::compile
+  participant LX as lex_pattern
   participant PP as parse_placeholder (pub(crate))
-  participant CP as build_regex_from_pattern (pub(crate))
+  participant KN as kernel::scan_placeholder
   participant RX as regex::Regex
 
   Dev->>SP: compile()
-  SP->>CP: build_regex_from_pattern(text)
+  SP->>CP: CompiledPattern::compile(text)
   CP->>LX: lex_pattern(text)
   loop over pattern bytes
     alt doubled brace or escape
       LX-->>CP: Token::Literal("{" | "}")
     else placeholder start
       LX->>PP: parse_placeholder(bytes, index)
-      alt OK
+      PP->>KN: scan_placeholder(bytes, index)
+      alt closed
+        KN-->>PP: PlaceholderScan::Closed
         PP-->>LX: PlaceholderSpec
         LX-->>CP: Token::Placeholder
       else malformed
+        KN-->>PP: InvalidHint / Unterminated
         PP-->>LX: PatternError
         LX-->>CP: Err(PatternError)
         CP-->>SP: Err(PatternError)
@@ -987,21 +991,27 @@ sequenceDiagram
       LX-->>CP: Token::Literal
     end
   end
+  CP->>CP: SpecificityScore::from_tokens
+  CP->>CP: kernel::placeholder_indices -> PlaceholderOccurrence projection
+  CP->>CP: build_regex_from_tokens(text, tokens)
   alt stray depth != 0
     CP-->>SP: Err(PatternError)
     SP-->>Dev: Err
   else balanced
-    CP-->>SP: Ok(src)
-    SP->>RX: Regex::new(src)
-    RX-->>SP: Ok(Regex)
+    CP->>RX: Regex::new(src)
+    RX-->>CP: Ok(Regex)
+    CP-->>SP: Ok(CompiledPattern)
     SP-->>Dev: Ok(())
   end
 ```
 
-Figure: `compile` delegates to the lexer–compiler pipeline. At compile time,
-`StepPattern::compile` returns a `Result<(), regex::Error>`, and
-`extract_placeholders` wraps any compile error as
-`PlaceholderError::InvalidPattern` at runtime.
+Figure: `StepPattern::compile` delegates to `CompiledPattern::compile`, which
+lexes the pattern once, projects the ordered placeholder occurrences, scores
+specificity and builds the regex source. `StepPattern::compile` returns
+`Result<(), StepPatternError>`; syntax errors are
+`StepPatternError::PlaceholderSyntax` and regex failures are
+`StepPatternError::InvalidPattern`, which `extract_placeholders` maps to
+`PlaceholderError::InvalidPlaceholder` and `PlaceholderError::InvalidPattern`.
 
 Runtime placeholder extraction reuses the same parser. The sequence below
 summarizes the call path when placeholders are resolved at runtime.
@@ -1010,22 +1020,31 @@ summarizes the call path when placeholders are resolved at runtime.
 sequenceDiagram
   autonumber
   participant Runtime as rstest-bdd::extract_placeholders
-  participant Patterns as rstest-bdd-patterns
+  participant SP as StepPattern
+  participant CP as CompiledPattern
+  participant Capture as extract_captured_values
 
-  Runtime->>Patterns: build_regex_from_pattern(pattern_text)
-  Patterns->>Patterns: Regex::new(src)
-  Patterns->>Patterns: extract_captured_values(&regex, input)
+  Runtime->>SP: compiled_regex()
+  alt cached
+    SP-->>Runtime: &Regex
+  else first use
+    SP->>CP: CompiledPattern::compile(pattern_text)
+    CP-->>SP: CompiledPattern (cached in OnceLock)
+    SP-->>Runtime: &Regex
+  end
+  Runtime->>Capture: extract_captured_values(re, input)
   alt match
-    Patterns-->>Runtime: Some(Vec<String>)
+    Capture-->>Runtime: Some(Vec<String>)
     Runtime-->>Caller: Ok(Vec)
   else no match
-    Patterns-->>Runtime: None
+    Capture-->>Runtime: None
     Runtime-->>Caller: Err(PlaceholderError::PatternMismatch)
   end
 ```
 
-Figure: Runtime placeholder extraction delegates to `rstest-bdd-patterns` to
-compile a regex and report matches or errors to the caller.
+Figure: Runtime placeholder extraction compiles through `CompiledPattern` on
+first use, caches the result on `StepPattern`, and delegates capture extraction
+to `rstest-bdd-patterns`.
 
 Duplicate step definitions are rejected when the registry is built. Attempting
 to register the same keyword and pattern combination twice results in a panic
@@ -4262,9 +4281,29 @@ Public APIs are re‑exported from `lib.rs`, so consumers continue to import fro
   - `StepPattern::new`
   - `compile`
   - `regex`
+  - `StepPattern` caches a `rstest-bdd-patterns::CompiledPattern` in a
+    `OnceLock`
+
+- `pattern::compiled` — Validated pattern projection:
+  - `CompiledPattern`
+  - `PlaceholderOccurrence`
+  - `occurrences`
+  - `occurrence_count`
+  - `distinct_names`
+  - `specificity`
+  - `regex`
+
+- `pattern::kernel` — Pure byte scans and occurrence selection (`pub(crate)`):
+  - `PlaceholderScan`
+  - `HintScan`
+  - `scan_placeholder`
+  - `scan_name`
+  - `skip_whitespace`
+  - `placeholder_indices`
 
 - `pattern::compiler` — Token-to-regex translation:
   - `build_regex_from_pattern`
+  - `build_regex_from_tokens` (`pub(crate)`)
 
 - `pattern::lexer` — Token stream generation:
   - `Token`

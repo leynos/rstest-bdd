@@ -943,22 +943,24 @@ an existing non-publishable example/test harness. Do not add a reverse
 dev-dependency to a lower-level crate to host integration coverage.
 
 Use the existing dependency-load-bearing crates before introducing or widening
-edges. `rstest-bdd-patterns` owns shared pattern parsing, `rstest-bdd-policy`
-owns shared runtime and attribute-policy classification, and
-`rstest-bdd-harness` owns adapter contracts, test-staging helpers, and the
-shared Fluent catalogue behind its optional `localization` feature. With that
-feature the harness exposes `rstest_bdd_harness::panic_message` and the
-`rstest_bdd_harness::localization` module; the runtime re-exports both at their
-existing paths. The module's documented `language_loader()` constructor builds
-a loader from the embedded `i18n.toml`, and the runtime's tests and doctests
-use it instead of keeping a duplicate runtime configuration. A harness adapter
-that reports panic diagnostics therefore enables `features = ["localization"]`
-on `rstest-bdd-harness` and must not add `rstest-bdd` to its normal
-dependencies. The catalogue and `i18n.toml` live under
-`crates/rstest-bdd-harness/`, and the shipped `rstest-bdd-harness-gpui` adapter
-demonstrates the boundary. The procedural macro crate may depend on those
-shared crates, but it must not depend on `rstest-bdd`; macro/runtime
-integration tests live under `rstest-bdd` instead.
+edges. `rstest-bdd-patterns` owns shared step-pattern lexing, brace validation,
+placeholder metadata, occurrence projection and regex construction through
+`CompiledPattern` and `PlaceholderOccurrence`, `rstest-bdd-policy` owns shared
+runtime and attribute-policy classification, and `rstest-bdd-harness` owns
+adapter contracts, test-staging helpers, and the shared Fluent catalogue behind
+its optional `localization` feature. With that feature the harness exposes
+`rstest_bdd_harness::panic_message` and the `rstest_bdd_harness::localization`
+module; the runtime re-exports both at their existing paths. The module's
+documented `language_loader()` constructor builds a loader from the embedded
+`i18n.toml`, and the runtime's tests and doctests use it instead of keeping a
+duplicate runtime configuration. A harness adapter that reports panic
+diagnostics therefore enables `features = ["localization"]` on
+`rstest-bdd-harness` and must not add `rstest-bdd` to its normal dependencies.
+The catalogue and `i18n.toml` live under `crates/rstest-bdd-harness/`, and the
+shipped `rstest-bdd-harness-gpui` adapter demonstrates the boundary. The
+procedural macro crate may depend on those shared crates, but it must not
+depend on `rstest-bdd`; macro/runtime integration tests live under `rstest-bdd`
+instead.
 
 The facade edge runs the other way, and only that way. `rstest-bdd` depends on
 `rstest-bdd-macros`, re-exports its step attributes and scenario macros at its
@@ -4915,6 +4917,40 @@ explicit `#[kani::unwind]` bounds. It is run manually with
 `kani crates/rstest-bdd-patterns/tests/kani/step_pattern.rs`; it is not a
 required gate. The Verus tree is the unbounded argument; Kani supplies bounded
 exhaustive exploration for the same boundary, order and multiplicity properties.
+
+### Shared step-pattern ownership
+
+`rstest_bdd_patterns::CompiledPattern` is the single production owner of step
+pattern lexing, brace validation, placeholder metadata, the ordered occurrence
+projection and regex construction. One `CompiledPattern::compile` call lexes
+the pattern once and returns the ordered `PlaceholderOccurrence` values (name,
+optional hint and byte span), the occurrence count, the distinct placeholder
+names in first-seen order, the specificity score and the compiled `Regex`.
+Consumers must reuse that value rather than rescanning the pattern for a second
+question:
+
+- `rstest-bdd-macros`: `utils::pattern::placeholder_names` adapts
+  `CompiledPattern::occurrences()` and `distinct_names()` for parameter
+  classification, and `MacroPattern` caches the `CompiledPattern` in a
+  `OnceLock` for compile-time validation and capture extraction. Do not add a
+  second byte scanner or a local regex assembler to the macro crate.
+- `rstest-bdd`: `StepPattern` caches a `CompiledPattern` in a `OnceLock`;
+  `compiled_regex()` and `specificity()` both read from that cache, and
+  `extract_placeholders` uses `extract_captured_values` on its regex.
+- `rstest-bdd-server`: `CompiledStepDefinition` carries the compiled
+  placeholder projection for signature diagnostics, table/docstring ambiguity
+  checks and indexing instead of calling `lex_pattern` or
+  `SpecificityScore::calculate` per candidate.
+
+`pattern::kernel` holds the pure byte scans (`scan_placeholder`, `scan_name`,
+`skip_whitespace`, `placeholder_indices`) that decide placeholder boundaries
+and ordering; it is the unit the Verus proof tree verifies. The legacy macro
+byte scanner is retained under
+`crates/rstest-bdd-macros/src/utils/pattern/characterization/legacy.rs` as a
+test-only differential reference and must never be called from production.
+Gherkin outline references (`find_outline_placeholders`) model `<column>`
+tokens, not `{name}` placeholders, and stay independent of this grammar and
+projection.
 
 ## Shared policy crate (`rstest-bdd-policy`)
 
