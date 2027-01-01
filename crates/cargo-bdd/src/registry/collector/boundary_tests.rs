@@ -362,6 +362,26 @@ fn metadata_failure_modes_are_distinguishable() -> io::Result<()> {
 }
 
 #[test]
+fn metadata_line_exactly_at_the_limit_is_accepted() {
+    let metadata = metadata_json(Path::new("/fake"), &["only"]);
+    let details = super::parse_metadata(metadata.as_bytes(), metadata.len())
+        .expect("a metadata line exactly at its limit is accepted");
+    assert_eq!(
+        details.workspace_members.len(),
+        1,
+        "the parsed document keeps the workspace member",
+    );
+
+    let error = super::parse_metadata(metadata.as_bytes(), metadata.len() - 1)
+        .expect_err("a metadata line one byte over its limit must be refused");
+    let message = format!("{error:#}");
+    assert!(
+        message.contains("stream limit"),
+        "the refusal names the limit it exceeded: {message}",
+    );
+}
+
+#[test]
 fn a_build_that_outlives_its_timeout_is_reported_as_timed_out() -> io::Result<()> {
     let project = FakeProject::new()?;
     let cargo = project.cargo(&metadata_json(project.root(), &["only"]), "  sleep 30\n")?;

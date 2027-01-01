@@ -44,6 +44,8 @@ use super::{
 };
 
 #[cfg(test)]
+mod admit_tests;
+#[cfg(test)]
 mod aggregate_tests;
 #[cfg(test)]
 mod boundary;

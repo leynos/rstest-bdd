@@ -260,9 +260,24 @@ inventory below and include contingency.
       `cargo-bdd` (210 active packages, including `process-wrap 9.1.1` and
       `cargo_metadata 0.23.1`), and no offender at 1.88 for any of the seven
       library/adapter roots (30 to 175 active packages each).
+- [x] (2027-01-01) Collector-module mutation survey
+      (`/tmp/1146-mutants-collector.out`, `collector.rs`, `collector/build.rs`,
+      `collector/stream.rs`): 57 mutants generated; 11 caught, 3 missed, 43
+      unviable because the survey ran under `RUSTFLAGS="-D warnings"` and
+      mutants leaving unused bindings or imports fail to compile. The three
+      survivors were `collector.rs::parse_metadata` `>` against `==` and `>=`,
+      and `Collector::admit`'s `DumpCost` `bytes` field deletion. Two tests now
+      kill them: `metadata_line_exactly_at_the_limit_is_accepted`
+      (`collector/boundary_tests.rs`), which accepts a line at the exact limit
+      and refuses it one byte over, and
+      `an_over_budget_dump_is_refused_before_its_typed_decode`
+      (`collector/admit_tests.rs`), which supplies a dump that both exceeds the
+      byte budget and fails typed decode and asserts the wire-byte refusal
+      wins. A targeted rerun (`-F 'parse_metadata|Collector::admit'`) gives 4
+      caught and 2 unviable. `cargo test -p cargo-bdd --bin cargo-bdd` gives 89
+      passed (46 `registry` tests); Clippy, rustfmt and Whitaker are clean.
 - [ ] M4 remaining: the no-default-features leg and the timed-out trybuild
-      test of `make test`, the collector-module mutation survey, and review to
-      merge.
+      test of `make test`, and review to merge.
 
 ## Deliverable inventory
 
@@ -467,8 +482,23 @@ on stream completion.
   missed/timeout mutants were re-run, all 3 caught in 4 m, giving 47 caught and
   2 unviable overall. The two earlier timeouts (`dump.rs:67 DumpError::fmt`,
   `dump.rs:121 count_checked -> Ok(0)`) were re-run and caught. Collector
-  modules (`collector.rs`, `collector/build.rs`, `collector/stream.rs`, 57
-  mutants) are listed and queued after the full gates.
+  modules (`collector.rs`, `collector/build.rs`, `collector/stream.rs`): 57
+  mutants generated; 11 caught, 3 missed, 43 unviable under `-D warnings`
+  (`/tmp/1146-mutants-collector.out`). The three misses (`parse_metadata` `>`
+  against `==` and `>=`; `DumpCost` `bytes` field deletion in
+  `Collector::admit`) are killed by the two tests added in
+  `collector/boundary_tests.rs` and `collector/admit_tests.rs`; a targeted rerun
+  (`-F 'parse_metadata|Collector::admit'`, `/tmp/1146-mutants-targeted.out`)
+  reports 4 caught and 2 unviable. The surviving `DumpCost` deletion mattered
+  because `preflight` returns `bytes: 0`, so deleting the `bytes: stdout.len()`
+  field charge leaves the pre-decode admission blind to wire bytes: an
+  over-budget dump then reaches the typed decode, and the second admission
+  still refuses it on bytes, so the aggregate totals were never wrong. The
+  order test pins the observable difference (wire-budget refusal instead of
+  `invalid registry dump JSON`). The experiment also confirmed that removing
+  the wire-byte charge from the second admission would lose bytes and break the
+  aggregate proptest oracle, so the double admission from the same pre-state
+  stays as written.
 - **Real fixture evidence (native, not bounded proof)** — the minimal fixture
   was built with the pinned nightly and its two test binaries exercised
   directly to record the measured sizes in the table above.
