@@ -197,6 +197,21 @@ are now rejected with a clear diagnostic.
       itself, `make lint-whitaker`, `cargo fmt --all -- --check`, and the
       repository Rust-length, unsafe-allow, Verus-bridge, nextest-matrix and
       doc-example script checks.
+      The `published-gpui` required check on `4209a7cfd` then failed with
+      `E0432` unresolved import `rstest_bdd_patterns::source`: the restored
+      `published-gpui-v2` fixture cache was saved on `main` before the `source`
+      module existed, and `tar -xzf` preserved `cargo package`'s fixed 2006
+      member mtime, so Cargo treated the stale `rstest_bdd_patterns` rlib as
+      fresh while recompiling the macros that import it. The repair switches
+      staging to `tar -xzmf` with an explanatory comment, moves the published
+      GPUI fixture cache generation from `v2` to `v3` in `.github/workflows/ci.yml`
+      and the workflow contract, updates the developers-guide cache table and
+      notes, and adds the behavioural `scripts/tests/test_published_gpui_staging_mtime.py`
+      test with a seeded `tar -xzf` control. Repair gate evidence:
+      `pytest` over the new test, the published-GPUI lockfile contract test and
+      the published-GPUI workflow job contract (18 passed), `mbake validate
+      Makefile`, ruff format/check on the changed Python files,
+      `mdtablefix --check`, and `make check-fmt` all pass.
 
 ## Surprises & discoveries
 
@@ -224,6 +239,15 @@ are now rejected with a clear diagnostic.
   updated to that wording. Because the fixture tree lives under `crates/`, the
   preparation input hash changes and `make prepare-nested-fixtures` must be
   re-run before the timed nextest pass accepts the stamp.
+- The hosted `published-gpui` failure on `4209a7cfd` came from the restored
+  `published-gpui-v2` fixture cache written by `main` before
+  `rstest_bdd_patterns::source` existed. `tar -xzf` keeps the fixed 2006
+  modification time of `cargo package` archives, so Cargo treats the cached
+  `rstest_bdd_patterns` rlib as fresh while recompiling `rstest-bdd-macros`,
+  which imports the missing `source` module. A standalone `/tmp/mt-exp`
+  experiment reproduced the stale-rlib error with `tar -xzf` and showed
+  `tar -xzmf` forces recompilation. The same repair is carried by sibling draft
+  branches, and no fix was on `origin/main` yet.
 
 ## Decision log
 
@@ -265,6 +289,11 @@ are now rejected with a clear diagnostic.
   `verus_spec` contract checked by `scripts/check_source_admission_bridge.py`;
   this keeps the function below Whitaker's complexity thresholds without
   weakening the proof or adding an admission.
+- D8. Repair the shared published-GPUI staging mtime bug on this branch
+  (`tar -xzmf`, cache generation `v3`, behavioural test and contract/doc
+  updates) rather than wait for the sibling draft fixes, because the required
+  `published-gpui` check fails on this head and no fix has merged to `main`.
+  Date/Author: 2027-01-01, implementer.
 
 ## Outcomes & retrospective
 
@@ -526,3 +555,6 @@ No new dependencies.
 - 2027-01-01: Recorded the hosted CodeScene findings on `2e2013568` and their
   local refactors in `kernel_tests.rs`, the bridge checker, and the
   `feature_indexing_on_save` test, plus the verification of that repair.
+- 2027-01-01: Recorded the `published-gpui` stale-rlib diagnosis and the
+  staging mtime repair (`tar -xzmf`, cache generation `v3`, behavioural test,
+  workflow contract and developers-guide updates) with its gate evidence.

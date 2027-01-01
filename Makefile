@@ -358,6 +358,10 @@ stage-published-gpui-e2e: ## Package first-party crates for the published GPUI E
 	# available to the standalone fixture without changing the root workspace.
 	# Temporary patches let Cargo package dependencies not yet on crates.io;
 	# they do not appear in the normalized package manifests being extracted.
+	# `tar -m` stamps the extracted files with the current time: package
+	# tarballs otherwise carry a fixed 2006 mtime, so a restored fixture
+	# target cache treats the previous revision's crate as fresh and links a
+	# stale rlib against the newly staged macros.
 	rm -rf $(PUBLISHED_GPUI_E2E_STAGE_DIR)
 	mkdir -p $(PUBLISHED_GPUI_E2E_STAGE_DIR)
 	set -e; \
@@ -365,7 +369,7 @@ stage-published-gpui-e2e: ## Package first-party crates for the published GPUI E
 		$(CARGO) package --allow-dirty --no-verify --package "$$package" \
 			--target-dir $(PUBLISHED_GPUI_E2E_PACKAGE_TARGET) \
 			$(PUBLISHED_GPUI_E2E_PACKAGE_PATCHES); \
-		tar -xzf "$(PUBLISHED_GPUI_E2E_PACKAGE_TARGET)/package/$$package-$(PUBLISHED_GPUI_E2E_VERSION).crate" \
+		tar -xzmf "$(PUBLISHED_GPUI_E2E_PACKAGE_TARGET)/package/$$package-$(PUBLISHED_GPUI_E2E_VERSION).crate" \
 			-C $(PUBLISHED_GPUI_E2E_STAGE_DIR); \
 	done
 	@sed -n '/^\[dependencies\.gpui\]/,/^\[/p' \
