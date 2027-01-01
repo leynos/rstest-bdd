@@ -5275,8 +5275,8 @@ fails the target.
 
 ### Step-resolution proof root
 
-`verus/step_resolution/main.rs` is the proof root for the shared
-step-candidate resolution fold in `rstest-bdd-patterns`. It imports the shipped
+`verus/step_resolution/main.rs` is the proof root for the shared step-candidate
+resolution fold in `rstest-bdd-patterns`. It imports the shipped
 `crates/rstest-bdd-patterns/src/score.rs` and `resolution.rs` with `#[path]`;
 `spec.rs` models the score order, the candidate rank order (`is_exact` above
 every regex-only row), and the `is_resolution_of` postcondition, while
@@ -5286,10 +5286,10 @@ every regex-only row), and the `is_resolution_of` postcondition, while
 contract is not vacuous. Candidate construction, regex matching, and adapter
 diagnostics stay outside the proved fold.
 
-The root has six seeded controls in `verus/step_resolution/negative/`
-(S0–S5), each rejected at its named region: S0 is a vacuity probe that assumes
-the resolution contract before asserting false; S1 drops a tied row from the
-tie set; S2 stops a strictly greater row replacing the best; S3 inverts the
+The root has six seeded controls in `verus/step_resolution/negative/` (S0–S5),
+each rejected at its named region: S0 is a vacuity probe that assumes the
+resolution contract before asserting false; S1 drops a tied row from the tie
+set; S2 stops a strictly greater row replacing the best; S3 inverts the
 typed-placeholder tie-break in the score order; S4 reverses the specificity
 order for regex rows; S5 reverses exact priority. The bridge check
 `scripts/verus_step_resolution_bridge.py` (run by `make lint`) checks the

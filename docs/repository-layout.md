@@ -202,11 +202,11 @@ controls.
   does not run Verus; `make verus` verifies the root and `make verus-negative`
   checks the four docstring controls.
 - [scripts/verus_step_resolution_bridge.py](../scripts/verus_step_resolution_bridge.py)
-  is the third bridge check run by `make lint`. It verifies the
-  step-resolution proof root imports the shipped `score.rs` and
-  `resolution.rs`, that the contract attributes and Verus-native twins match
-  the shipped declarations, and that no enclosing item conditionally compiles
-  the verified definitions. Its contract-attribute checks live in
+  is the third bridge check run by `make lint`. It verifies the step-resolution
+  proof root imports the shipped `score.rs` and `resolution.rs`, that the
+  contract attributes and Verus-native twins match the shipped declarations,
+  and that no enclosing item conditionally compiles the verified definitions.
+  Its contract-attribute checks live in
   [scripts/verus_step_resolution_contracts.py](../scripts/verus_step_resolution_contracts.py)
   to keep each script under the 400-line Python budget. It does not run Verus
   or inspect the seeded controls; use `make verus` and `make verus-negative`
