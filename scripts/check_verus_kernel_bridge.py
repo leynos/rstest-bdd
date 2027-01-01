@@ -37,6 +37,14 @@ import typing as typ
 from pathlib import Path
 
 from cyclopts import App, Parameter
+from verus_kernel_bridge_contracts import (
+    FOLD_KERNEL_PATH,
+    FOLD_PROOF_ROOT,
+    KERNEL_PATH,
+    PROOF_ROOT,
+    require_fold_contracts,
+    require_kernel_contract,
+)
 from verus_kernel_bridge_declarations import (
     BridgeError,
     DeclarationSet,
@@ -47,17 +55,26 @@ from verus_kernel_bridge_declarations import (
     strip_comments,
 )
 
-PROOF_ROOT = Path("verus/harness_borrow/main.rs")
-KERNEL_PATH = Path(
-    "crates/rstest-bdd-macros/src/codegen/wrapper/args/harness_borrow/kernel.rs"
-)
-
 
 def _kernel_declaration_path(
-    active: str, declaration: re.Match[str], depths: list[int]
+    active: str,
+    declaration: re.Match[str],
+    depths: list[int],
+    proof_root: Path = PROOF_ROOT,
 ) -> str | None:
     """
     Return the `#[path]` of one kernel module declaration.
+
+    Parameters
+    ----------
+    active : str
+        Comment-free proof root text.
+    declaration : re.Match[str]
+        The `mod kernel;` declaration being inspected.
+    depths : list[int]
+        Brace depth at every character of ``active``.
+    proof_root : Path
+        Repository-relative proof root to name in errors.
 
     Returns
     -------
@@ -74,12 +91,12 @@ def _kernel_declaration_path(
         re.match(r"#\[\s*cfg(?:_attr)?\s*\(", attribute) for attribute in attributes
     ):
         msg = (
-            f"{PROOF_ROOT} imports kernel conditionally; the proof build "
+            f"{proof_root} imports kernel conditionally; the proof build "
             "import must be unconditional"
         )
         raise BridgeError(msg)
     if depths[declaration.start()] != 0:
-        msg = f"{PROOF_ROOT} imports kernel inside a nested scope"
+        msg = f"{proof_root} imports kernel inside a nested scope"
         raise BridgeError(msg)
     for attribute in attributes:
         candidate = re.fullmatch(r'#\[\s*path\s*=\s*"([^"]+)"\s*\]', attribute)
@@ -88,7 +105,7 @@ def _kernel_declaration_path(
     return None
 
 
-def _require_proof_root(proof_root: Path) -> None:
+def _require_proof_root(proof_root: Path, display: Path = PROOF_ROOT) -> None:
     """
     Check that the proof root file exists.
 
@@ -96,6 +113,8 @@ def _require_proof_root(proof_root: Path) -> None:
     ----------
     proof_root : Path
         Candidate proof root.
+    display : Path
+        Repository-relative path to name in the error.
 
     Raises
     ------
@@ -103,11 +122,11 @@ def _require_proof_root(proof_root: Path) -> None:
         Raised when the proof root file is absent.
     """
     if not proof_root.is_file():
-        msg = f"proof root does not exist: {PROOF_ROOT}"
+        msg = f"proof root does not exist: {display}"
         raise BridgeError(msg)
 
 
-def _single_kernel_declaration(active: str) -> str:
+def _single_kernel_declaration(active: str, proof_root: Path = PROOF_ROOT) -> str:
     """
     Return the declared path of the proof root's one kernel import.
 
@@ -115,6 +134,8 @@ def _single_kernel_declaration(active: str) -> str:
     ----------
     active : str
         Comment-free proof root text.
+    proof_root : Path
+        Repository-relative proof root to name in errors.
 
     Returns
     -------
@@ -129,23 +150,23 @@ def _single_kernel_declaration(active: str) -> str:
     """
     matches = list(re.finditer(r"\bmod\s+kernel\s*;", active))
     if not matches:
-        msg = f"{PROOF_ROOT} does not import a module named kernel by #[path]"
+        msg = f"{proof_root} does not import a module named kernel by #[path]"
         raise BridgeError(msg)
     depths = brace_depths(active)
     declared_paths = [
-        _kernel_declaration_path(active, match, depths) for match in matches
+        _kernel_declaration_path(active, match, depths, proof_root) for match in matches
     ]
     if len(matches) > 1:
-        msg = f"{PROOF_ROOT} has multiple kernel module declarations"
+        msg = f"{proof_root} has multiple kernel module declarations"
         raise BridgeError(msg)
     declared_path = declared_paths[0]
     if declared_path is None:
-        msg = f"{PROOF_ROOT} does not import a module named kernel by #[path]"
+        msg = f"{proof_root} does not import a module named kernel by #[path]"
         raise BridgeError(msg)
     return declared_path
 
 
-def proof_module_path(root: Path) -> Path:
+def proof_module_path(root: Path, proof_root_rel: Path = PROOF_ROOT) -> Path:
     """
     Return the kernel file named by the proof root's `#[path]`.
 
@@ -158,20 +179,26 @@ def proof_module_path(root: Path) -> Path:
     ----------
     root : Path
         Repository root.
+    proof_root_rel : Path
+        Repository-relative proof root to inspect.
 
     Returns
     -------
     Path
         Absolute path of the imported kernel file.
     """
-    proof_root = root / PROOF_ROOT
-    _require_proof_root(proof_root)
+    proof_root = root / proof_root_rel
+    _require_proof_root(proof_root, proof_root_rel)
     active = strip_comments(proof_root.read_text(encoding="utf-8"))
-    declared_path = _single_kernel_declaration(active)
+    declared_path = _single_kernel_declaration(active, proof_root_rel)
     return (proof_root.parent / declared_path).resolve()
 
 
-def _require_imported_kernel(root: Path) -> Path:
+def _require_imported_kernel(
+    root: Path,
+    proof_root_rel: Path = PROOF_ROOT,
+    kernel_rel: Path = KERNEL_PATH,
+) -> Path:
     """
     Return the kernel file the proof root imports, after checking it.
 
@@ -179,6 +206,10 @@ def _require_imported_kernel(root: Path) -> Path:
     ----------
     root : Path
         Repository root.
+    proof_root_rel : Path
+        Repository-relative proof root to inspect.
+    kernel_rel : Path
+        Repository-relative production kernel the proof must import.
 
     Returns
     -------
@@ -190,8 +221,8 @@ def _require_imported_kernel(root: Path) -> Path:
     BridgeError
         Raised when the proof root imports another file or it is missing.
     """
-    imported = proof_module_path(root)
-    expected = (root / KERNEL_PATH).resolve()
+    imported = proof_module_path(root, proof_root_rel)
+    expected = (root / kernel_rel).resolve()
     if imported != expected:
         msg = f"proof root imports {imported}, expected {expected}"
         raise BridgeError(msg)
@@ -199,121 +230,6 @@ def _require_imported_kernel(root: Path) -> Path:
         msg = f"imported kernel file does not exist: {imported}"
         raise BridgeError(msg)
     return imported
-
-
-# A `cfg_attr(verus_keep_ghost, verus_spec(..))` attribute. The greedy body
-# accepts nested parentheses such as `kernel_contract(..)`.
-_CONTRACT_ATTRIBUTE = re.compile(
-    r"#\[\s*cfg_attr\s*\(\s*verus_keep_ghost\s*,\s*"
-    r"verus_spec\s*\((?P<body>.*)\)\s*\)\s*\]",
-    flags=re.DOTALL,
-)
-
-# The exact verified postcondition. Matching the complete body rejects
-# tautologies and additional clauses that would weaken the kernel contract.
-_EXPECTED_CONTRACT_BODY = re.compile(
-    r"\s*result\s*=>\s*ensures\s+crate::spec::kernel_contract\s*\(\s*"
-    r"requests@\s*,\s*result\s*\)\s*,?\s*"
-)
-
-
-def _is_contract_attribute(attribute: str) -> bool:
-    """Return whether `attribute` applies the exact verified postcondition."""
-    match = _CONTRACT_ATTRIBUTE.fullmatch(attribute)
-    return (
-        match is not None
-        and _EXPECTED_CONTRACT_BODY.fullmatch(match.group("body")) is not None
-    )
-
-
-def _is_conditional_attribute(attribute: str) -> bool:
-    """Return whether `attribute` gates the item on configuration."""
-    return re.match(
-        r"#\[\s*cfg(?:_attr)?\s*\(", attribute
-    ) is not None and not _is_contract_attribute(attribute)
-
-
-def _first_harness_conflict_attributes(active: str) -> list[str]:
-    """
-    Return the attributes attached to the one `first_harness_conflict` definition.
-
-    Parameters
-    ----------
-    active : str
-        Comment-free kernel text.
-
-    Returns
-    -------
-    list[str]
-        Attribute blocks attached directly to the definition.
-
-    Raises
-    ------
-    BridgeError
-        Raised when the function is absent or defined more than once.
-    """
-    matches = list(re.finditer(r"\bpub\s+fn\s+first_harness_conflict\b", active))
-    if not matches:
-        msg = f"{KERNEL_PATH} does not declare first_harness_conflict"
-        raise BridgeError(msg)
-    if len(matches) > 1:
-        msg = f"{KERNEL_PATH} defines first_harness_conflict more than once"
-        raise BridgeError(msg)
-    return attached_attributes(active[: matches[0].start()])
-
-
-def _require_contract_attributes(attributes: list[str]) -> None:
-    """
-    Check that `first_harness_conflict` carries its contract unconditionally.
-
-    Parameters
-    ----------
-    attributes : list[str]
-        Attribute blocks attached directly to the definition.
-
-    Raises
-    ------
-    BridgeError
-        Raised when the verified contract is absent or the definition is
-        conditionally compiled.
-    """
-    has_contract = any(_is_contract_attribute(attribute) for attribute in attributes)
-    if not has_contract:
-        msg = (
-            f"{KERNEL_PATH} does not attach the verified kernel contract "
-            "(verus_spec) to first_harness_conflict"
-        )
-        raise BridgeError(msg)
-    is_conditional = any(
-        _is_conditional_attribute(attribute) for attribute in attributes
-    )
-    if is_conditional:
-        msg = (
-            f"{KERNEL_PATH} conditionally compiles first_harness_conflict; "
-            "the proof contract must attach to the unconditional definition"
-        )
-        raise BridgeError(msg)
-
-
-def _require_kernel_contract(text: str) -> None:
-    """
-    Check that the imported file declares the kernel and its contract.
-
-    The contract must be a `cfg_attr(verus_keep_ghost, verus_spec(..))`
-    attribute attached directly to `first_harness_conflict`. An occurrence in a
-    comment, on an intervening item, or behind a predicate such as `any()`
-    that never enables it is not evidence that Verus checks the
-    postcondition. A conditionally compiled definition is refused because the
-    proof build cannot tell which definition it verifies.
-
-    Parameters
-    ----------
-    text : str
-        The imported kernel file's text.
-    """
-    active = strip_comments(text)
-    attributes = _first_harness_conflict_attributes(active)
-    _require_contract_attributes(attributes)
 
 
 def check_bridge(root: Path) -> None:
@@ -330,10 +246,12 @@ def check_bridge(root: Path) -> None:
     """
     imported = _require_imported_kernel(root)
     text = imported.read_text(encoding="utf-8")
-    _require_kernel_contract(text)
+    require_kernel_contract(text)
     declarations: DeclarationSet = parse_declarations(text)
     for name in ("HarnessAccess", "BorrowConflict"):
         check_declaration_pair(declarations, name)
+    fold_kernel = _require_imported_kernel(root, FOLD_PROOF_ROOT, FOLD_KERNEL_PATH)
+    require_fold_contracts(fold_kernel.read_text(encoding="utf-8"))
 
 
 #: The command-line application, following the scripting standards' Cyclopts

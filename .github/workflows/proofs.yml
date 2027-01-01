@@ -1,6 +1,6 @@
 name: Proofs
 
-# The harness-borrow kernel is verified with Verus, and a proof outside a gate
+# The harness-borrow and scenario-fold kernels are verified with Verus, and a proof outside a gate
 # is a comment. This is its own workflow rather than a fourth job in `ci.yml`:
 # a path-filtered lane cannot be expressed in `ci.yml`, whose triggers are
 # unconditional, and the proof lane needs no compiler cache from the suite.
@@ -18,6 +18,7 @@ on:
     paths:
       - "verus/**"
       - "crates/rstest-bdd-macros/src/codegen/wrapper/args/harness_borrow/kernel.rs"
+      - "crates/rstest-bdd/src/runner/engine/fold_kernel.rs"
       - "tools/verus/**"
       - "tools/kani/**"
       - "crates/rstest-bdd/src/reporting/conversion/**"
@@ -41,6 +42,7 @@ on:
     paths:
       - "verus/**"
       - "crates/rstest-bdd-macros/src/codegen/wrapper/args/harness_borrow/kernel.rs"
+      - "crates/rstest-bdd/src/runner/engine/fold_kernel.rs"
       - "tools/verus/**"
       - "tools/kani/**"
       - "crates/rstest-bdd/src/reporting/conversion/**"

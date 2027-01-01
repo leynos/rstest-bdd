@@ -1,9 +1,17 @@
 //! Helpers that generate the runtime scaffolding for scenario tests.
+//!
+//! The generated test is a thin adapter over the parser-neutral runner:
+//! compile-time literals declare the scenario and its steps, one lowered
+//! [`ScenarioPlan`] is built from them, and the runner call executes it. What
+//! belongs at the macro boundary — rstest fixture setup and teardown, harness
+//! selection, the Rust test's return shape, the precondition evaluation and
+//! the final panic — stays here; what a step result means lives in the
+//! runtime bridge.
 
+mod assembly;
 mod body;
-mod case_policy;
+pub(super) mod case_policy;
 mod components;
-mod driver;
 mod generators;
 mod harness;
 mod literals;
@@ -11,19 +19,13 @@ mod literals;
 mod tests;
 mod types;
 
+use assembly::assemble_test_tokens;
 use body::{BlockPlacement, wrap_scenario_block};
 use case_policy::generate_case_policy;
-use components::{
-    ComponentConfig,
-    generate_code_components,
-    generate_code_components_outline,
-    generate_precondition_prelude,
-};
-use generators::generate_scenario_guard_instance;
+use components::{ComponentConfig, generate_code_components, generate_code_components_outline};
 use harness::{HarnessAssemblyPaths, assemble_test_tokens_with_harness};
-use literals::{create_scenario_literals, generate_scenario_name_binding};
+use literals::create_scenario_literals;
 use proc_macro2::TokenStream as TokenStream2;
-use quote::quote;
 pub(crate) use types::{
     CaseMetadata,
     OutlineTestTokensConfig,
@@ -31,13 +33,7 @@ pub(crate) use types::{
     ScenarioMetadata,
     TestTokensConfig,
 };
-use types::{
-    CodeComponents,
-    ScenarioLiterals,
-    ScenarioLiteralsInput,
-    ScenarioTokenInputs,
-    TokenAssemblyContext,
-};
+use types::{CodeComponents, ScenarioLiteralsInput, ScenarioTokenInputs, TokenAssemblyContext};
 
 use crate::codegen::scenario::ScenarioReturnKind;
 
@@ -127,100 +123,6 @@ where
     }
 }
 
-/// Generates the body's tail: the plain block, or a completion report.
-///
-/// An awaited scenario is a future a caller may drop at a suspension point, so
-/// it reports completion after the body returns normally and before the guard
-/// drops; a blocking function cannot be abandoned and keeps the plain block.
-/// The awaited block is wrapped in `(async #block).await` by
-/// [`wrap_scenario_block`], so a diverging user block stays inside the async
-/// block and the `complete` call remains reachable rather than triggering an
-/// unreachable-code warning. Binding the outcome first then reporting it as
-/// the tail keeps the call in tail position.
-fn generate_block_tail(block: &TokenStream2, complete_before_drop: bool) -> TokenStream2 {
-    if complete_before_drop {
-        quote! {
-            let __rstest_bdd_scenario_outcome = #block;
-            __rstest_bdd_scenario_guard.complete(__rstest_bdd_scenario_outcome)
-        }
-    } else {
-        quote! { #block }
-    }
-}
-
-/// Assemble a generated test without harness delegation.
-fn assemble_test_tokens(
-    inputs: ScenarioTokenInputs<'_>,
-    components: CodeComponents,
-    context: TokenAssemblyContext<'_>,
-) -> TokenStream2 {
-    let ScenarioTokenInputs { literals, policy } = inputs;
-    let TokenAssemblyContext {
-        ctx_prelude,
-        ctx_inserts,
-        ctx_postlude,
-        block,
-        complete_before_drop,
-    } = context;
-    let name_binding = generate_scenario_name_binding(literals);
-    let ScenarioLiterals {
-        case_policy: _case_policy,
-        feature_literal,
-        declaration_name_literal: _declaration_name_literal,
-        display_name_literals: _display_name_literals,
-        scenario_line_literal,
-    } = literals;
-
-    let path = crate::codegen::rstest_bdd_path();
-    let policy_items = &policy.items;
-    let policy_bindings = &policy.bindings;
-    let tags_expr = &policy.tags_expr;
-
-    let precondition_prelude =
-        generate_precondition_prelude(&components, &policy.allow_expr, tags_expr);
-    let CodeComponents {
-        step_executor,
-        skip_extractor,
-        scenario_guard,
-        step_declarations,
-        step_executor_loop,
-        skip_handler,
-        failure_handler,
-        ..
-    } = components;
-    let scenario_guard_instance = generate_scenario_guard_instance(tags_expr);
-    let block_tail = generate_block_tail(block, complete_before_drop);
-
-    quote! {
-        const __RSTEST_BDD_FEATURE_PATH: &str = #feature_literal;
-        const __RSTEST_BDD_SCENARIO_LINE: u32 = #scenario_line_literal;
-        #policy_items
-        #step_executor
-        #skip_extractor
-        #scenario_guard
-
-        #name_binding
-        #policy_bindings
-        #step_declarations
-        #precondition_prelude
-        #(#ctx_prelude)*
-        let mut ctx = {
-            let mut ctx = #path::StepContext::default();
-            #(#ctx_inserts)*
-            ctx
-        };
-
-        let mut __rstest_bdd_skipped: Option<Option<String>> = None;
-        let mut __rstest_bdd_skipped_at: Option<usize> = None;
-        #scenario_guard_instance
-        #step_executor_loop
-        #skip_handler
-        #failure_handler
-        #(#ctx_postlude)*
-        #block_tail
-    }
-}
-
 /// Assembles test tokens using the provided components and configuration.
 ///
 /// This helper consolidates the common pipeline shared by regular and outline
@@ -232,7 +134,7 @@ fn assemble_test_tokens_with_context<P, I, Q>(
     block: &syn::Block,
     return_kind: ScenarioReturnKind,
     is_async: bool,
-    components: CodeComponents,
+    components: &CodeComponents,
     ctx_iterators: ContextIterators<P, I, Q>,
     harness: Option<(&syn::Path, &TokenStream2)>,
 ) -> TokenStream2
@@ -271,7 +173,7 @@ where
             harness_path,
             harness_crate,
         };
-        assemble_test_tokens_with_harness(inputs, &components, context, harness)
+        assemble_test_tokens_with_harness(inputs, components, context, harness)
     } else {
         assemble_test_tokens(inputs, components, context)
     }
@@ -293,7 +195,7 @@ where
         config.block(),
         config.return_kind(),
         config.is_async(),
-        components,
+        &components,
         ctx_iterators,
         config.harness(),
     )

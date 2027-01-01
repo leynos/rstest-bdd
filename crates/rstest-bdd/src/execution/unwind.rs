@@ -173,7 +173,16 @@ fn from_payload(step: &Step, payload: Box<dyn Any + Send>) -> Result<StepExecuti
         // A skip is control flow, not a failure: the step asked for this, and
         // `skip!` documents the mechanism.
         Ok(request) => Ok(StepExecution::skipped(request.into_message())),
-        Err(payload) => Err(panicked(step, payload.as_ref())),
+        Err(payload) => {
+            let error = panicked(step, payload.as_ref());
+            // The reported panic payload is an arbitrary user value. Its own
+            // destructor can panic, for example through `panic_any`. Dropping
+            // it bare here could raise a second panic out of the runner's
+            // boundary and replace the step failure the caller is entitled to
+            // receive as an outcome (D11).
+            crate::panic_support::dispose_panic_payload(Some(payload));
+            Err(error)
+        }
     }
 }
 

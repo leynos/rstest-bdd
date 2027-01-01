@@ -31,11 +31,12 @@ pub mod __macro_support;
 mod entry;
 mod error;
 mod extractors;
+mod failure_context;
 mod guards;
 mod harness;
 mod insert_outcome;
 mod outcome_publisher;
-mod precondition_bypassed;
+mod runner_bridge;
 mod step_return;
 #[cfg(test)]
 mod tests;
@@ -47,7 +48,12 @@ pub use extractors::{Harness, HarnessMut};
 pub use guards::{FixtureRef, FixtureRefMut};
 pub use insert_outcome::InsertOutcome;
 
-use crate::panic_support::{drop_guarded, report_drop_panic};
+use crate::panic_support::{
+    dispose_panic_payload,
+    drop_guarded_payload,
+    panic_message,
+    report_drop_panic,
+};
 
 /// Reserved fixture key used for harness-provided context.
 ///
@@ -233,31 +239,46 @@ impl<'a> StepContext<'a> {
     /// # Each value is dropped under its own guard
     ///
     /// The map is drained rather than cleared, and each value is dropped through
-    /// [`drop_guarded`], for the same reason [`insert_value`](Self::insert_value)
-    /// guards its two drop sites. `HashMap::clear` empties the map *before* it
-    /// drops anything, so a destructor that panics part-way through leaves the
-    /// map empty while some of its values have not yet been dropped — and those
-    /// values are then unreachable and never dropped at all. The leak is silent,
-    /// and it is not a rare edge: measured over 4,200 randomized
-    /// key/position/arity combinations, a single panicking destructor left at
-    /// least one other value never dropped in 3,387 of them, none of those was
-    /// dropped later with the map, and the worst case lost 7 of 8.
+    /// [`drop_guarded_payload`], for the same reason
+    /// [`insert_value`](Self::insert_value) guards its two drop sites.
+    /// `HashMap::clear` empties the map *before* it drops anything, so a
+    /// destructor that panics part-way through leaves the map empty while some
+    /// of its values have not yet been dropped — and those values are then
+    /// unreachable and never dropped at all. The leak is silent, and it is not a
+    /// rare edge: measured over 4,200 randomized key/position/arity
+    /// combinations, a single panicking destructor left at least one other value
+    /// never dropped in 3,387 of them, none of those was dropped later with the
+    /// map, and the worst case lost 7 of 8.
     ///
     /// The drain is also why this function needs no guard of its own. Each value
-    /// is dropped through `drop_guarded`, so the loop cannot unwind; a
+    /// is dropped through `drop_guarded_payload`, so the loop cannot unwind; a
     /// `catch_unwind` wrapped around the whole loop would *restore* the leak, by
     /// stranding every value the loop had not yet reached.
     ///
     /// Draining per value costs one `Option` per entry and makes the guarantee
     /// local: a panicking destructor is logged, and every other value is still
-    /// dropped.
+    /// dropped. The first panic payload is returned so the scope destructor can
+    /// decide whether to resume it (generated scenario tests) or leave it logged
+    /// (the public runner contract); later payloads are logged and then dropped
+    /// through [`dispose_panic_payload`], because a payload may carry a value
+    /// whose own destructor panics and a bare drop would let that escape or
+    /// abort.
     ///
     /// `pub(crate)` rather than `pub`: the runner's scope destructor is the only
     /// caller, and this crate's public surface is permanent.
-    pub(crate) fn clear_values(&mut self) {
+    pub(crate) fn clear_values(&mut self) -> Option<Box<dyn Any + Send>> {
+        let mut first_panic = None;
         for (_, cell) in self.values.drain() {
-            report_drop_panic(drop_guarded(cell.into_inner()));
+            if let Some(payload) = drop_guarded_payload(cell.into_inner()) {
+                report_drop_panic(Some(panic_message(payload.as_ref())));
+                if first_panic.is_none() {
+                    first_panic = Some(payload);
+                } else {
+                    dispose_panic_payload(Some(payload));
+                }
+            }
         }
+        first_panic
     }
 
     /// Borrow a fixture by name, reporting the failure reason on error.

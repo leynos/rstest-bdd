@@ -465,9 +465,16 @@ Python helper scripts are checked with the repository-level tooling declared in
   scripts alongside the existing Rust and Markdown formatters.
 
 When a helper grows past the Pylint module limit, split stable collaborator
-types or implementation helpers into neighbouring `scripts/publish_*` modules
-instead of suppressing the lint. Keep entry-point modules as thin facades when
-tests or callers depend on their public names.
+types or implementation helpers into neighbouring `scripts/<helper>_*.py`
+modules instead of suppressing the lint. Keep entry-point modules as thin
+facades when tests or callers depend on their public names. The
+`scripts/check_verus_kernel_bridge.py` entry point is one example: its
+declaration parser lives in `scripts/verus_kernel_bridge_declarations.py` and
+its contract checks in `scripts/verus_kernel_bridge_contracts.py`. Test modules
+past the same limit share their fixtures in a `scripts/tests/*_fixtures.py`
+support module and split by concern into sibling `test_*.py` modules;
+`scripts/tests/verus_bridge_fold_fixtures.py` backs the bridge and
+scenario-fold test modules.
 
 ## Migration guidance (Typer → Cyclopts)
 

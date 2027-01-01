@@ -284,6 +284,29 @@ fn an_empty_plan_rejected_by_its_precondition_is_still_an_empty_plan() {
     );
 }
 
+/// A driver that captured the wrong terminal trips the debug assertion.
+///
+/// `assemble` is only ever handed records whose first terminal matches the
+/// terminal the driver captured; the proof in `verus/scenario_fold` shows the
+/// drivers build that shape. The debug assertion is the development-time
+/// sentinel for that invariant, so a mismatch must panic under
+/// `debug_assertions` rather than assemble a contradictory outcome.
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "the recorded statuses must have the first terminal the driver captured")]
+fn a_mismatched_terminal_trips_the_debug_assertion() {
+    let _outcome = assemble(
+        vec![passed(0), passed(1)],
+        Some(Terminal::Fail {
+            index: 1,
+            error: not_found(),
+            source: Some(location()),
+        }),
+        PERMITTED,
+        identity(),
+    );
+}
+
 /// The insertion fate reaches the outcome untouched.
 ///
 /// `assemble` does not recompute it — the driver recorded what `insert_value`

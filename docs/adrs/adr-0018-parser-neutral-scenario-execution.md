@@ -4,6 +4,9 @@
 
 Accepted.
 
+Amended (2026-12-31): Stages 1 to 3 have landed, including the roadmap 13.2.1
+cutover of the Gherkin macros (issue #1144); see [Amendments](#amendments).
+
 ## Date
 
 2026-07-13
@@ -468,6 +471,30 @@ Gherkin implementation.
 A later release may deprecate Gherkin-specific runtime field names or extract a
 core crate. Those changes need explicit migration notes and do not form part of
 the initial acceptance criteria.
+
+## Amendments
+
+### 2026-12-31: stages 1 to 3 landed
+
+Stage 1 (the plan, outcome, and runner APIs) and Stage 2 (the parity properties
+and the macro differential fixtures) landed before issue #1144. Stage 3 landed
+in issue #1144: `#[scenario]` and `scenarios!` generate a plan with
+`macro_plan` and call `run_plan_sync`, `run_plan_async`, or `run_plan_harness`,
+which go through `run_scenario` or `run_scenario_async`. The generated step
+loop, skip handler, and report guard are gone; the macros keep fixture setup,
+harness selection, outline values, return-shape handling, and the final panic.
+Record publication still goes through the conversion of ADR 0044.
+
+The verification strategy's statement that "the runner does not need formal
+verification at introduction" was revisited for the outcome fold: the pure
+decision kernel (`terminal_of`, `first_terminal_index`, `resolve_skip_policy`,
+`fold_harness_result`) is now proved in `verus/scenario_fold/` with six seeded
+negative controls and a trust audit, alongside the property and differential
+tests. The lifecycle, cancellation, skip-parity, and source-location tests of
+items 1 to 8 remain the runtime's evidence. The proof covers the status-level
+kernel and abstract driver model; failure payload identity, production driver
+loops and the proof/production enum boundary remain with the property,
+differential, golden and mutation evidence.
 
 ## Verification strategy
 

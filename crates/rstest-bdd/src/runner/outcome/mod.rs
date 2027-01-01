@@ -234,16 +234,29 @@ impl ScenarioOutcome {
             failure,
             scenario,
         } = self;
-        if let Some(failure) = failure {
-            return Err(failure);
+        let forced = skip.as_ref().is_some_and(ScenarioSkip::forced_failure);
+        match crate::runner::engine::fold_kernel::fold_harness_result(
+            failure.is_some(),
+            steps.len(),
+            forced,
+        ) {
+            crate::runner::engine::fold_kernel::FoldVerdict::ExplicitFailure => {
+                let Some(failure) = failure else {
+                    unreachable!("the kernel named an explicit failure the outcome did not carry");
+                };
+                Err(failure)
+            }
+            crate::runner::engine::fold_kernel::FoldVerdict::EmptyPlan => {
+                Err(ScenarioFailure::empty_plan(scenario))
+            }
+            crate::runner::engine::fold_kernel::FoldVerdict::ForcedSkip => {
+                let Some(skip) = skip else {
+                    unreachable!("the kernel named a forced skip the outcome did not carry");
+                };
+                Err(ScenarioFailure::forced_skip(scenario, skip))
+            }
+            crate::runner::engine::fold_kernel::FoldVerdict::Pass => Ok(()),
         }
-        if steps.is_empty() {
-            return Err(ScenarioFailure::empty_plan(scenario));
-        }
-        if let Some(skip) = skip.filter(ScenarioSkip::forced_failure) {
-            return Err(ScenarioFailure::forced_skip(scenario, skip));
-        }
-        Ok(())
     }
 }
 

@@ -4,9 +4,10 @@
 //! fixtures, and never constructs a harness: it is evaluated before the fixture
 //! prelude, and the rejection is handed to the runtime's narrow precondition
 //! bridge so the same outcome shape and skip policy the runner applies to a
-//! step skip also apply here. This module emits the binding, the plan built
-//! from the scenario's step declarations, and the rejection branch that
-//! publishes the converted skip record exactly once.
+//! step skip also apply here. This module emits the predicate binding and the
+//! rejection branch; the plan the branch hands over is the same
+//! `__rstest_bdd_plan` the runner call later executes, so the precondition's
+//! record and the run's identity cannot disagree.
 
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
@@ -15,9 +16,9 @@ use crate::codegen::scenario::ScenarioReturnKind;
 
 /// Generates the local holding the `skip_unless` precondition outcome.
 ///
-/// The binding lets the assembly evaluate the predicate before the generated
-/// fixture prelude or the harness adapter runs, then decide whether to record
-/// a skip and return.
+/// The binding evaluates the predicate before the generated fixture prelude or
+/// the harness adapter runs. `None` means the predicate accepted the scenario;
+/// `Some(message)` carries the rejection's `Display` text.
 pub(in crate::codegen::scenario::runtime) fn generate_skip_precondition_binding(
     predicate: Option<&syn::Path>,
 ) -> TokenStream2 {
@@ -37,20 +38,19 @@ pub(in crate::codegen::scenario::runtime) fn generate_skip_precondition_binding(
     }
 }
 
-/// Emits the precondition binding and rejection branch, if configured.
+/// Emits the rejection branch for a configured `skip_unless` predicate.
 ///
-/// The branch builds the plan from the scenario's declarations, hands the
-/// rejection to the runtime precondition bridge, which resolves the skip
-/// policy and assembles the outcome through the runner's one assembler, and
-/// publishes the converted skip record once. It either returns or panics
-/// under `fail_on_skipped` exactly as the step-skip handler does.
+/// The branch runs before the fixture prelude, so a rejection avoids fixture
+/// extraction and any harness construction. It hands the rejection to the
+/// runtime precondition bridge with the plan the generated body already built,
+/// which records the skip through the production conversion, records bypassed
+/// steps for diagnostics, and panics under `fail_on_skipped` exactly as a
+/// policy-forced step skip does. A permitted rejection returns from the test.
 pub(in crate::codegen::scenario::runtime) fn generate_precondition_prelude(
-    binding: &TokenStream2,
-    tags_expr: &TokenStream2,
-    allow_expr: &TokenStream2,
+    prepared: bool,
     return_kind: ScenarioReturnKind,
 ) -> TokenStream2 {
-    if binding.is_empty() {
+    if !prepared {
         return TokenStream2::new();
     }
     let path = crate::codegen::rstest_bdd_path();
@@ -60,26 +60,11 @@ pub(in crate::codegen::scenario::runtime) fn generate_precondition_prelude(
         quote! { return; }
     };
     quote! {
-        #binding
         if let ::core::option::Option::Some(__rstest_bdd_precondition_message) =
             __rstest_bdd_precondition_skip
         {
-            let __rstest_bdd_allow_skipped: bool = #allow_expr;
-            let __rstest_bdd_precondition_tags: #path::reporting::ScenarioTags = #tags_expr;
-            let __rstest_bdd_precondition_plan: #path::runner::ScenarioPlan =
-                #path::__macro_support::macro_plan(
-                    #path::__macro_support::MacroPlanSpec {
-                        scenario_name: __rstest_bdd_scenario_name,
-                        feature_path: __RSTEST_BDD_FEATURE_PATH,
-                        scenario_line: __RSTEST_BDD_SCENARIO_LINE,
-                        scope: __RSTEST_BDD_STEP_SCOPE,
-                        tags: &__rstest_bdd_precondition_tags,
-                        allow_skipped: __rstest_bdd_allow_skipped,
-                        steps: &__rstest_bdd_steps,
-                    },
-                );
             #path::__macro_support::finish_precondition(
-                &__rstest_bdd_precondition_plan,
+                &__rstest_bdd_plan,
                 __rstest_bdd_precondition_message,
             );
             #return_tokens

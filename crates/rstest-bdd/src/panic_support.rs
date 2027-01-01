@@ -67,14 +67,68 @@ pub use rstest_bdd_harness::panic_message;
 /// asserts both arms, and `tests/runner_panics.rs` drives all three drop sites
 /// through `run_scenario`.
 pub(crate) fn drop_guarded<T>(value: T) -> Option<String> {
+    let payload = drop_guarded_payload(value)?;
+    let message = panic_message(payload.as_ref());
+    dispose_panic_payload(Some(payload));
+    Some(message)
+}
+
+/// Drop a value, returning the caught panic payload when its destructor panics.
+///
+/// The raw-payload counterpart of [`drop_guarded`]. Most drop sites only need
+/// the rendered message, but run-end cleanup in a generated scenario test
+/// resumes the first destructor panic to match the pre-migration test
+/// behaviour. That scope disposes of the original payload through
+/// [`dispose_panic_payload`] and resumes the rendered message as a fresh owned
+/// payload, so the test harness never drops an arbitrary user payload.
+///
+/// `pub(crate)` for the same reason as [`drop_guarded`]: this crate's public
+/// surface is permanent.
+///
+/// # Panics
+///
+/// Does not panic. A panicking destructor is caught and returned.
+pub(crate) fn drop_guarded_payload<T>(value: T) -> Option<Box<dyn Any + Send>> {
     // `T` is not `UnwindSafe`: a `Box<dyn Any>` holding a step-returned value
     // carries no such guarantee, and the moved-into-a-`FnOnce` form does not
     // require one. Asserting it is sound in the sense that matters here — the
     // value is dropped exactly once, so no other reference can observe a
     // partial drop.
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || drop(value))) {
-        Ok(()) => None,
-        Err(payload) => Some(panic_message(payload.as_ref())),
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || drop(value))).err()
+}
+
+/// Drop a caught panic payload without letting its destructor panic abort.
+///
+/// A panic payload is erased `Box<dyn Any + Send>`, so it can carry a value
+/// whose own `Drop` implementation panics (for example through
+/// `std::panic::panic_any`). Dropping such a payload bare:
+///
+/// - with no unwind in progress, raises an unwind from inside cleanup and can replace the failure
+///   the caller was about to observe;
+/// - while another unwind is already in progress, aborts the process before any handler runs and
+///   replaces the original failure with a double-panic abort.
+///
+/// This helper is the payload counterpart of [`drop_guarded`]: it drops the
+/// payload under `catch_unwind`, logs any nested panic through
+/// [`report_drop_panic`], and returns nothing. When the payload's destructor
+/// panics again, the nested payload is deliberately leaked: retaining a few
+/// bytes is strictly better than recursing through a handler that could keep
+/// panicking forever, or than letting a second panic during an unwind abort the
+/// process.
+///
+/// `pub(crate)` rather than public: cleanup and the payload-resuming scope are
+/// the only callers, and this crate's public surface is permanent.
+///
+/// # Panics
+///
+/// Does not panic. A panicking payload destructor is caught and logged.
+pub(crate) fn dispose_panic_payload(payload: Option<Box<dyn Any + Send>>) {
+    let Some(payload) = payload else {
+        return;
+    };
+    if let Some(nested) = drop_guarded_payload(payload) {
+        report_drop_panic(Some(panic_message(nested.as_ref())));
+        std::mem::forget(nested);
     }
 }
 
@@ -231,5 +285,38 @@ mod tests {
     fn a_drop_that_does_not_panic_reports_nothing() {
         assert!(drop_guarded(Box::new(String::from("quiet"))).is_none());
         assert!(drop_guarded(Option::<u32>::None).is_none());
+    }
+
+    /// A payload whose own destructor panics is disposed without aborting.
+    ///
+    /// `panic_any` lets a destructor raise a payload carrying a type with its
+    /// own panicking `Drop`. `dispose_panic_payload` must catch that nested
+    /// panic and return; a bare drop would let the second panic either escape
+    /// cleanup or, inside an existing unwind, abort the process. The nested
+    /// payload is leaked rather than recursed through, so the test verifies the
+    /// observable contract — no unwind escapes — and not the drop count of the
+    /// deliberately un-droppable payload.
+    #[test]
+    fn a_payload_with_a_panicking_destructor_is_disposed_without_aborting() {
+        use super::dispose_panic_payload;
+
+        struct NestedDetonates;
+        impl Drop for NestedDetonates {
+            fn drop(&mut self) {
+                panic!("nested payload destructor");
+            }
+        }
+
+        let payload: Box<dyn std::any::Any + Send> = Box::new(NestedDetonates);
+        // `catch_unwind` controls the red step: before the guard exists this
+        // call would unwind with `nested payload destructor` instead of
+        // returning.
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            dispose_panic_payload(Some(payload));
+        }));
+        assert!(
+            outcome.is_ok(),
+            "disposing a payload whose destructor panics must not unwind; got: {outcome:?}",
+        );
     }
 }

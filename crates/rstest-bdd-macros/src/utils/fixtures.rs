@@ -218,15 +218,24 @@ fn build_non_ref_fixture_binding(
     let insert = quote! {
         ctx.insert_owned::<#ty>(#name_lit, &#cell_ident);
     };
+    // Take the fixture value out through the cell's interior mutability
+    // instead of moving the cell out of its `RefCell`. The generated test
+    // holds a `ScenarioScope` borrowing the context across its body, and the
+    // context holds a shared reference to the cell, so moving the cell would
+    // be rejected as a borrow conflict; `take`-style replacement through
+    // `&RefCell<_>` leaves the context's reference valid and puts a unit
+    // placeholder in its place.
     let postlude = quote! {
         #[expect(
             unused_mut,
             reason = "binding is declared mutable to allow user code in step implementations to mutate it, but the generated code may not perform any mutation",
         )]
-        let mut #binding = *#cell_ident
-            .into_inner()
-            .downcast::<#ty>()
-            .expect("generated fixture type must match binding");
+        let mut #binding = *::std::mem::replace(
+            &mut *#cell_ident.borrow_mut(),
+            ::std::boxed::Box::new(()),
+        )
+        .downcast::<#ty>()
+        .expect("generated fixture type must match binding");
     };
 
     (prelude, insert, postlude)

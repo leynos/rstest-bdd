@@ -42,13 +42,6 @@ pub(super) struct CasePolicyTokens {
     pub(super) bindings: TokenStream2,
     /// Expression evaluating to the current case's reporting tags.
     pub(super) tags_expr: TokenStream2,
-    /// Expression evaluating the current case's skip permission.
-    ///
-    /// A shared policy embeds its literal; a per-row policy indexes the
-    /// generated decision array. The expression is valid wherever the hidden
-    /// case index is in scope, including the harness precondition branch that
-    /// runs before the runner closure.
-    pub(super) allow_expr: TokenStream2,
     /// Expression evaluating to the tags supplied to harness metadata.
     pub(super) harness_tags_expr: TokenStream2,
 }
@@ -89,7 +82,6 @@ fn shared_case_policy(
         items,
         bindings,
         tags_expr: quote! { __RSTEST_BDD_SCENARIO_TAGS.clone() },
-        allow_expr: quote! { #allow_literal },
         harness_tags_expr: quote! { vec![#(#tag_literals.to_string()),*] },
     }
 }
@@ -123,7 +115,6 @@ fn per_case_policy(
         // Cloned at each use: the precondition branch and the report guard
         // both name the row's tags, and `ScenarioTags` is an `Arc`.
         tags_expr: quote! { __rstest_bdd_scenario_tags.clone() },
-        allow_expr: quote! { __RSTEST_BDD_ALLOW_SKIPPED_BY_CASE[__rstest_bdd_case_idx] },
         harness_tags_expr: quote! {
             __RSTEST_BDD_SCENARIO_TAGS_BY_CASE[__rstest_bdd_case_idx].to_vec()
         },

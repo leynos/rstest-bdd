@@ -33,8 +33,9 @@
 pub(super) mod drive;
 pub(super) mod drive_async;
 pub(super) mod drive_sync;
+pub(crate) mod fold_kernel;
 pub(crate) mod policy;
-pub(crate) use policy::{SkipPolicy, Terminal, absorb, assemble, step_outcome};
+pub(crate) use policy::{SkipPolicy, assemble};
 
 #[cfg(test)]
 mod policy_tests;

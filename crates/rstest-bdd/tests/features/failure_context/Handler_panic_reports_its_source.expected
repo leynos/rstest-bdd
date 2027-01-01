@@ -1,0 +1,4 @@
+Step failed at index 1: Given the failure-context step fails - Panic in step 'the failure-context step fails', function 'failure_context_step_fails': failure-context step failed (feature: tests/features/failure_context/handler_panic.feature, scenario: Handler panic reports its source)
+  at tests/features/failure_context/handler_panic.feature:4
+  scenario: Handler panic reports its source
+  step: * the failure-context step fails

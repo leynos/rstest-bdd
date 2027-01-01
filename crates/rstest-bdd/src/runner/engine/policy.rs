@@ -180,8 +180,13 @@ impl SkipPolicy {
     /// Resolve a policy from a plan's own flag and the process-global setting.
     #[must_use]
     pub(crate) const fn resolve(plan_allows_skipping: bool, fail_on_skipped: bool) -> Self {
+        // `forced_failure` is recomputed in `SkipPolicy::forced_failure` from
+        // the resolved fields via the same kernel call, so no second copy of
+        // the rule exists here.
+        let (allow_skipped, _forced_failure) =
+            super::fold_kernel::resolve_skip_policy(plan_allows_skipping, fail_on_skipped);
         Self {
-            allow_skipped: plan_allows_skipping || !fail_on_skipped,
+            allow_skipped,
             fail_on_skipped,
         }
     }
@@ -229,9 +234,15 @@ impl SkipPolicy {
 
     /// Whether a skip under this policy must fail the suite.
     ///
-    /// Exactly `!allow_skipped && fail_on_skipped`, resolved once per run.
+    /// Exactly `!allow_skipped && fail_on_skipped`, resolved once per run. The
+    /// rule is the fold kernel's `resolve_skip_policy`, the definition the
+    /// Verus proof in `verus/scenario_fold` verifies.
     #[must_use]
-    pub(crate) const fn forced_failure(self) -> bool { !self.allow_skipped && self.fail_on_skipped }
+    pub(crate) const fn forced_failure(self) -> bool {
+        let (_allow_skipped, forced_failure) =
+            super::fold_kernel::resolve_skip_policy(self.allow_skipped, self.fail_on_skipped);
+        forced_failure
+    }
 }
 
 /// Assemble the outcome of one executed invocation.
@@ -276,6 +287,25 @@ pub(crate) fn step_outcome(
     }
 }
 
+/// Whether the first terminal index of the recorded statuses matches the
+/// captured terminal.
+///
+/// Debug-only: compares the first terminal index with the captured index and
+/// nothing else, so a recorded skip followed by a passed status still passes.
+/// The proof in `verus/scenario_fold` establishes the first-terminal shape for
+/// its abstract driver model, not the production drivers. The `debug_assert!`
+/// in [`assemble`] elides the call in release builds.
+fn debug_terminal_matches(details: &[StepOutcome], terminal: Option<&Terminal>) -> bool {
+    use crate::runner::outcome::StepStatus;
+    let statuses: Vec<StepStatus> = details.iter().map(StepOutcome::status).collect();
+    let first = super::fold_kernel::first_terminal_index(&statuses);
+    let expected = match terminal {
+        None | Some(Terminal::PreconditionSkip { .. }) => None,
+        Some(Terminal::Skip { index, .. } | Terminal::Fail { index, .. }) => Some(*index),
+    };
+    first == expected
+}
+
 /// Assemble the terminal outcome from the recorded details and the terminal.
 ///
 /// An empty plan is a [`ScenarioStatus::Failed`] outcome carrying an
@@ -302,6 +332,10 @@ pub(crate) fn assemble(
     policy: SkipPolicy,
     scenario: ScenarioIdentity,
 ) -> ScenarioOutcome {
+    debug_assert!(
+        debug_terminal_matches(&details, terminal.as_ref()),
+        "the recorded statuses must have the first terminal the driver captured",
+    );
     if details.is_empty() {
         let failure = ScenarioFailure::empty_plan(scenario.clone());
         return assemble_terminated(details, scenario, Termination::Fail(failure));

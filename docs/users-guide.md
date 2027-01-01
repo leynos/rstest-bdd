@@ -805,7 +805,8 @@ pattern) to force treating the return value as a payload even when it is
 `Result<..>`.
 
 Returning `()` or `Ok(())` produces no stored value, so fixtures of `()` are
-not overwritten.
+not overwritten. A returned value lives until the scenario test finishes, after
+the scenario body has run, so a value with a destructor is not released early.
 
 ```rust,no_run
 use rstest::fixture;
@@ -3109,7 +3110,10 @@ carry no plan path at all, so read the accessors for every coordinate.
 `is_passed()` reports a clean pass and is not the success test. Whether a
 permitted skip should fail a suite depends on `fail_on_skipped`, and
 `into_harness_result` is the one place that policy is folded — it also rejects
-a plan that parsed to no steps at all:
+a plan that parsed to no steps at all. An explicit failure outranks an empty
+plan, and an empty plan outranks a forced skip. The `#[scenario]` and
+`scenarios!` macros reach the same verdict through this method, so a generated
+test and a hand-built plan fold an outcome the same way:
 
 ```rust,no_run
 # use rstest_bdd::runner::{ScenarioOutcome, ScenarioPlanBuilder, ScenarioScope, run_scenario};

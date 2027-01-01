@@ -1,29 +1,26 @@
 //! Token assembly for harness-delegated scenario execution.
 //!
 //! When a harness adapter type is specified via the `harness` parameter, the
-//! runtime portion of the test (context setup, step executor loop, skip
-//! handler, postlude, and user block) is wrapped in an async scenario body
-//! passed to `HarnessAdapter::run()`. A `skip_unless` precondition is
-//! evaluated before the adapter is constructed, so a rejected scenario never
-//! initializes it. The harness decides how that body is driven: a harness that
-//! awaits it runs each step through its native async handler, and one that
-//! drives it synchronously runs each step through its synchronous handler.
-//! Item definitions (constants, inner functions, structs) remain outside the
-//! body because they are Rust items visible by name resolution, not captured
+//! runtime portion of the test (context setup, runner call, postlude, and user
+//! block) is wrapped in an async scenario body passed to
+//! `HarnessAdapter::run()`. A `skip_unless` precondition is evaluated before
+//! the adapter is constructed, so a rejected scenario never initializes it.
+//! The harness decides how that body is driven: a harness that awaits it runs
+//! each step through its native async handler, and one that drives it
+//! synchronously runs each step through its synchronous handler. Item
+//! definitions (constants, inner functions, structs) remain outside the body
+//! because they are Rust items visible by name resolution, not captured
 //! variables.
 
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 
 use super::{
-    components::generate_precondition_prelude,
-    generate_scenario_name_binding,
-    generators::generate_scenario_guard_instance,
+    literals::generate_scenario_name_binding,
     types::{CodeComponents, ScenarioLiterals, ScenarioTokenInputs, TokenAssemblyContext},
 };
 
-/// Generates the const/static metadata declarations and item definitions
-/// (step executor, skip extractor, scenario guard) that live outside the
+/// Generates the const/static metadata declarations that live outside the
 /// runner closure.
 fn generate_metadata_constants(
     literals: &ScenarioLiterals,
@@ -43,9 +40,8 @@ fn generate_metadata_constants(
         case_policy: _case_policy,
     } = literals;
     let CodeComponents {
-        step_executor,
-        skip_extractor,
-        scenario_guard,
+        declarations,
+        reporting_declarations,
         ..
     } = components;
 
@@ -53,20 +49,62 @@ fn generate_metadata_constants(
         const __RSTEST_BDD_FEATURE_PATH: &str = #feature_literal;
         const __RSTEST_BDD_SCENARIO_LINE: u32 = #scenario_line_literal;
         #policy_items
+        #declarations
+        #reporting_declarations
+    }
+}
 
-        #step_executor
-        #skip_extractor
-        #scenario_guard
+/// Parameters for the pre-run bindings that sit outside the runner closure.
+struct PreRunParams<'a> {
+    /// Bindings that select the current case's tags and skip policy.
+    case_bindings: &'a TokenStream2,
+    /// Expression evaluating to the current case's reporting tags.
+    tags_expr: &'a TokenStream2,
+    /// Binds the selected row's steps and authored sources.
+    row_binding: &'a TokenStream2,
+    /// Builds the failure-context reporting value.
+    reporting_binding: &'a TokenStream2,
+    /// Builds the lowered plan.
+    plan_binding: &'a TokenStream2,
+    /// The precondition predicate binding.
+    precondition_binding: &'a TokenStream2,
+    /// The precondition rejection branch.
+    precondition_prelude: &'a TokenStream2,
+    /// Tokens naming the scenario tag type.
+    path: &'a TokenStream2,
+}
+
+/// Generates the bindings evaluated before the harness adapter is built.
+///
+/// They select the case's tags and policy, bind the row's steps, build the
+/// reporting value and the lowered plan, and evaluate `skip_unless`. The plan
+/// moves into the runner closure; the adapter reads the scenario name from the
+/// name binding these declarations follow.
+fn generate_pre_run_bindings(params: &PreRunParams<'_>) -> TokenStream2 {
+    let PreRunParams {
+        case_bindings,
+        tags_expr,
+        row_binding,
+        reporting_binding,
+        plan_binding,
+        precondition_binding,
+        precondition_prelude,
+        path,
+    } = params;
+    quote! {
+        #case_bindings
+        #row_binding
+        let __rstest_bdd_tags: #path::reporting::ScenarioTags = #tags_expr;
+        #reporting_binding
+        #plan_binding
+        #precondition_binding
+        #precondition_prelude
     }
 }
 
 /// Parameters for generating the runner closure body.
 #[derive(Clone, Copy)]
 struct RunnerClosureParams<'a> {
-    /// Bindings that select the current case's tags and skip policy.
-    case_bindings: &'a TokenStream2,
-    /// Expression evaluating to the current case's reporting tags.
-    tags_expr: &'a TokenStream2,
     /// Stores the internal `ctx_prelude` value.
     ctx_prelude: &'a [TokenStream2],
     /// Stores the internal `ctx_inserts` value.
@@ -75,41 +113,36 @@ struct RunnerClosureParams<'a> {
     ctx_postlude: &'a [TokenStream2],
     /// Stores the internal `block` value.
     block: &'a TokenStream2,
-    /// Step declarations the guard and loop share.
-    step_declarations: &'a TokenStream2,
-    /// Stores the internal `step_executor_loop` value.
-    step_executor_loop: &'a TokenStream2,
-    /// Stores the internal `skip_handler` value.
-    skip_handler: &'a TokenStream2,
-    /// Deferred failure publication and panic after the step loop.
-    failure_handler: &'a TokenStream2,
+    /// Runner call for the harness-driven shape.
+    run_call: &'a TokenStream2,
+    /// Return kind expected from the scenario body.
+    return_kind: crate::codegen::scenario::ScenarioReturnKind,
     /// Stores the internal `path` value.
     path: &'a TokenStream2,
     /// Stores the internal `harness_context_ty` value.
     harness_context_ty: &'a TokenStream2,
 }
 
-/// Generates the body of the `ScenarioRunner` closure: context setup, step
-/// execution loop, skip handling, postlude, and the user block.
+/// Generates the body of the `ScenarioRunner` closure: context setup, runner
+/// call, postlude, and the user block.
 fn generate_runner_closure_body(params: RunnerClosureParams<'_>) -> TokenStream2 {
     let RunnerClosureParams {
-        case_bindings,
-        tags_expr,
         ctx_prelude,
         ctx_inserts,
         ctx_postlude,
         block,
-        step_declarations,
-        step_executor_loop,
-        skip_handler,
-        failure_handler,
+        run_call,
+        return_kind,
         path,
         harness_context_ty,
     } = params;
-    let scenario_guard_instance = generate_scenario_guard_instance(tags_expr);
+    let return_tokens = if return_kind.is_fallible() {
+        quote! { return Ok(()); }
+    } else {
+        quote! { return; }
+    };
 
     quote! {
-        #case_bindings
         #(#ctx_prelude)*
         let __rstest_bdd_harness_context_cell =
             #path::StepContext::owned_cell(__rstest_bdd_harness_context);
@@ -121,14 +154,14 @@ fn generate_runner_closure_body(params: RunnerClosureParams<'_>) -> TokenStream2
             );
             ctx
         };
+        let mut __rstest_bdd_scope =
+            #path::__macro_support::generated_scenario_scope(&mut ctx);
 
-        #step_declarations
-        let mut __rstest_bdd_skipped: Option<Option<String>> = None;
-        let mut __rstest_bdd_skipped_at: Option<usize> = None;
-        #scenario_guard_instance
-        #step_executor_loop
-        #skip_handler
-        #failure_handler
+        if !#run_call {
+            #return_tokens
+        }
+        let __rstest_bdd_pass_recorder =
+            #path::__macro_support::PassRecorder::new(__rstest_bdd_plan, true);
         #(#ctx_postlude)*
         // A harness may drop this body at a suspension point. Reporting
         // completion here, after the last thing that can suspend or fail,
@@ -136,9 +169,9 @@ fn generate_runner_closure_body(params: RunnerClosureParams<'_>) -> TokenStream2
         // The block is already wrapped by `wrap_scenario_block`, so a
         // diverging user block stays inside that wrapper and the completion
         // call remains reachable. Binding the outcome before the call ends any
-        // borrow the wrapper takes on the guard before `complete` needs it.
+        // borrow the wrapper takes on the recorder before `complete` needs it.
         let __rstest_bdd_scenario_outcome = #block;
-        __rstest_bdd_scenario_guard.complete(__rstest_bdd_scenario_outcome)
+        __rstest_bdd_pass_recorder.complete(__rstest_bdd_scenario_outcome)
     }
 }
 
@@ -175,9 +208,9 @@ fn generate_harness_invocation(params: HarnessInvocation<'_>) -> TokenStream2 {
         );
 
         // The body is written once, in async form. The harness chooses how
-        // to drive it and reports that choice as the run mode, which the step
-        // loop passes to each step so that a harness which awaits the body
-        // runs async steps natively.
+        // to drive it and reports that choice as the run mode, which the
+        // runner bridge passes to the driver so that a harness which awaits
+        // the body runs async steps natively.
         let __rstest_bdd_runner = #harness_crate::ScenarioRunner::new_async(
             move |
                 __rstest_bdd_harness_context: #harness_context_ty,
@@ -247,23 +280,26 @@ pub(super) fn assemble_test_tokens_with_harness(
 
     let constants = generate_metadata_constants(literals, components, &policy.items);
     let name_binding = generate_scenario_name_binding(literals);
-    let closure_body = generate_runner_closure_body(RunnerClosureParams {
+    let pre_run = generate_pre_run_bindings(&PreRunParams {
         case_bindings: &policy.bindings,
         tags_expr: &policy.tags_expr,
+        row_binding: &components.row_binding,
+        reporting_binding: &components.reporting_binding,
+        plan_binding: &components.plan_binding,
+        precondition_binding: &components.precondition_binding,
+        precondition_prelude: &components.precondition_prelude,
+        path: &path,
+    });
+    let closure_body = generate_runner_closure_body(RunnerClosureParams {
         ctx_prelude: context.ctx_prelude,
         ctx_inserts: context.ctx_inserts,
         ctx_postlude: context.ctx_postlude,
         block: context.block,
-        step_declarations: &components.step_declarations,
-        step_executor_loop: &components.step_executor_loop,
-        skip_handler: &components.skip_handler,
-        failure_handler: &components.failure_handler,
+        run_call: &components.run_call,
+        return_kind: components.return_kind,
         path: &path,
         harness_context_ty: &harness_context_ty,
     });
-    let precondition_steps = &components.precondition_steps;
-    let precondition_prelude =
-        generate_precondition_prelude(components, &policy.allow_expr, &policy.tags_expr);
 
     let invocation = generate_harness_invocation(HarnessInvocation {
         harness_crate,
@@ -277,8 +313,7 @@ pub(super) fn assemble_test_tokens_with_harness(
         #constants
 
         #name_binding
-        #precondition_steps
-        #precondition_prelude
+        #pre_run
 
         #invocation
     }

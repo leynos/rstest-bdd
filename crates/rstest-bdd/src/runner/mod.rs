@@ -39,7 +39,7 @@ mod source;
 mod tests;
 
 pub(crate) mod scope;
-pub(crate) use engine::{SkipPolicy, Terminal, absorb, assemble, step_outcome};
+pub(crate) use engine::{SkipPolicy, assemble};
 pub(crate) use outcome::ScenarioOutcomeParts;
 #[cfg(test)]
 pub(crate) use outcome::test_invocation;
@@ -102,6 +102,19 @@ pub fn run_scenario<H>(
     plan: &ScenarioPlan,
     mut scope: ScenarioScope<'_, '_, H>,
 ) -> ScenarioOutcome {
+    run_scenario_in_scope(plan, &mut scope)
+}
+
+/// Drive `plan` synchronously with a scope the caller keeps alive.
+///
+/// The bridge used by generated scenario tests holds the scope across the
+/// user's scenario body, so a step-returned override lives exactly as long as
+/// it did before the macro cutover. The scope still owns cleanup: it runs when
+/// the caller drops the scope, not when this function returns.
+pub(crate) fn run_scenario_in_scope<H>(
+    plan: &ScenarioPlan,
+    scope: &mut ScenarioScope<'_, '_, H>,
+) -> ScenarioOutcome {
     let (fail_on_skipped, ctx) = scope.split();
     engine::drive_sync::drive(plan, ctx, fail_on_skipped)
 }
@@ -163,6 +176,20 @@ pub fn run_scenario<H>(
 pub async fn run_scenario_async<H>(
     plan: &ScenarioPlan,
     mut scope: ScenarioScope<'_, '_, H>,
+) -> ScenarioOutcome {
+    run_scenario_in_scope_async(plan, &mut scope).await
+}
+
+/// Drive `plan` asynchronously with a scope the caller keeps alive.
+///
+/// The asynchronous counterpart of [`run_scenario_in_scope`]. The future
+/// borrows the scope; dropping the future does not drop the scope, so the
+/// caller that owns the scope decides when cleanup runs. A generated async
+/// scenario owns the scope for its whole body, so cancellation drops the scope
+/// and its cleanup guard together with the scenario future.
+pub(crate) async fn run_scenario_in_scope_async<H>(
+    plan: &ScenarioPlan,
+    scope: &mut ScenarioScope<'_, '_, H>,
 ) -> ScenarioOutcome {
     let (fail_on_skipped, ctx) = scope.split();
     engine::drive_async::drive(plan, ctx, fail_on_skipped).await

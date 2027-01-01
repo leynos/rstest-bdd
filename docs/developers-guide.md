@@ -4269,7 +4269,8 @@ enters the shared skip handler and returns before the fixture prelude; the
 later skip state is initialized to `None` and is not populated by the
 precondition. In a harness scenario the assembler emits the binding and branch
 before `HarnessAdapter::run`, so a rejected precondition never constructs the
-adapter. The step loop stays guarded when a precondition exists.
+adapter. The runner call is skipped when the precondition rejects, so a
+rejected precondition never extracts a fixture or runs a step.
 
 `ScenarioTokenInputs` carries the resolved tag literals and the
 `CasePolicyLiterals` policy into both the plain and the harness assembly, so
@@ -4305,33 +4306,29 @@ scenario outlines alike.
 
 #### Failure-context rendering
 
-`codegen/scenario/runtime/generators/failure_context.rs` owns the private
-`__rstest_bdd_failure_context` helper emitted inside every generated deferred
-step-failure panic. The generator receives the optional rule name, the per-case
-example pairs, and whether the outline case index exists; the regular and
-outline loop generators pass their step-source pairs to it only inside the
-failure branch. `StepSource` and `ParsedStep.source` in
-`crates/rstest-bdd-macros/src/parsing/feature/mod.rs` carry the authored
-keyword and the one-based source line from Gherkin; `line: None` means no
-usable position was recorded, and the generator omits the `at` line rather than
-inventing one. `step_to_tokens` records the same substituted executor text in
-`ProcessedStepTokens::step_sources` as an `(authored keyword, executed text)`
-pair, so diagnostics cannot disagree with the executed step.
-`format_example_pairs` in `crates/rstest-bdd-macros/src/parsing/examples.rs`
-renders a retained row's header/value pairs in header order. The helper
-resolves the five `failure-context-*` Fluent ids through the resolved
-`rstest_bdd` crate path and the active localization loader. Keep the `at`
-location as one argument so Fluent's direction markers wrap the clickable
-`path:line` pair together, and keep the helper out of the skip and
-`fail_on_skipped` paths, which retain their existing `at` suffix.
-
-When roadmap 13.2.1 moves generated scenarios to the shared runner, the runner's
-`ScenarioOutcome::terminal_source()` and failed invocation index can supply
-the location for the `at` line and the failing step selection, so the macro
-frontend will not need to carry `step_lines` forever. The authored keyword and
-the Examples values still belong to the Gherkin frontend: they are not present
-in the parser-neutral runtime error, and a frontend must keep supplying them,
-together with the scenario and rule names, when rendering this block.
+`crates/rstest-bdd/src/context/failure_context.rs` owns the localized
+failure-context renderer used by the runner bridge. The generated test builds a
+`FailureReporting` value with the optional rule name, the per-case example
+pairs and its authored `(keyword, text)` step sources; the plan supplies the
+scenario path and each invocation's source line, and the bridge appends the
+rendered block to a step failure's message at the panic boundary. The renderer
+reads the failing invocation's terminal coordinates from
+`ScenarioOutcome::terminal_source()` and its failed index, so generated code no
+longer carries a step-line array of its own. `StepSource` and
+`ParsedStep.source` in `crates/rstest-bdd-macros/src/parsing/feature/mod.rs`
+carry the authored keyword and the one-based source line from Gherkin;
+`line: None` means no usable position was recorded, and the renderer omits the
+`at` line rather than inventing one. `step_to_tokens` records the same
+substituted executor text in `ProcessedStepTokens::step_sources` as an
+`(authored keyword, executed text)` pair, so diagnostics cannot disagree with
+the executed step. `format_example_pairs` in
+`crates/rstest-bdd-macros/src/parsing/examples.rs` renders a retained row's
+header/value pairs in header order. The renderer resolves the five
+`failure-context-*` Fluent ids through the resolved `rstest_bdd` crate path and
+the active localization loader. Keep the `at` location as one argument so
+Fluent's direction markers wrap the clickable `path:line` pair together, and
+keep the block out of the skip and `fail_on_skipped` paths, which retain their
+existing `at` suffix.
 
 ### Row-tag child matrix
 
@@ -4827,8 +4824,44 @@ transcripts: a silent drop means part of the proof stopped being checked.
 - `verus/harness_borrow/negative/` holds six committed roots: five replace one
   item with a seeded fault, and N0 adds a vacuity probe. N0–N5 must each be
   rejected at its named region.
+- `verus/scenario_fold/main.rs` is the scenario-fold proof root. It imports the
+  production kernel `crates/rstest-bdd/src/runner/engine/fold_kernel.rs` by
+  `#[path]`, the same way the harness-borrow root imports its kernel, and the
+  same bridge check verifies its four `verus_spec` contracts (`terminal_of`,
+  `first_terminal_index`, `resolve_skip_policy`, `fold_harness_result`).
+- `verus/scenario_fold/spec.rs` states those contracts and the inductive driver
+  model `expected_prefix`: the statuses a driver records when it breaks at the
+  first terminal (earlier invocations passed, the stop is the skip or the
+  failure, later invocations are bypassed). `model_lemmas.rs` proves the
+  model's driver transition correspondence (`first_terminal_contract` holds of
+  the abstract `driver_statuses(plan)` at the model's stop) and the prefix
+  order; `fold_lemmas.rs` proves the forced-skip rule, the fold precedence, and
+  the terminal identity; `witnesses.rs` shows the contract classes are
+  reachable.
+- `verus/scenario_fold/negative/` holds six committed controls in the same
+  N0–N5 shape: N0 the vacuity probe, N1 `terminal_of` calls a passed status a
+  skip, N2 `first_terminal_index` reports the index after the stop, N3
+  `resolve_skip_policy` ignores `fail_on_skipped`, N4 `fold_harness_result`
+  checks the forced skip before the empty plan, and N5's `n5_spec.rs` replaces
+  `expected_prefix` with a model that marks the first passing invocation as
+  bypassed, so the driver lemmas fail.
 
-The five properties are:
+`VERUS_PROOF_FILES` in the Makefile lists every proof root; `make verus` runs
+all of them, and the negative controls, trust audit, and bridge check cover
+every root. The scenario-fold proof covers the status-level decision kernel and
+its abstract driver model only. It does not model failure payloads (message,
+error and source), prove the production driver loops, or compare the proof's
+`StepStatus`, `TerminalKind` and `FoldVerdict` declarations with the production
+enums; those are inspected boundaries. The production `first_terminal_index`
+call is the debug assertion in `assemble`, not the release dispatch transition.
+Payload identity, driver correspondence, registry lookup and the conversion are
+covered by the sequence properties, the reference-interpreter oracle, the
+failure-context golden tests and the macro differential fixtures described in
+`docs/testing-strategy.md`. The bridge checker requires each fold kernel
+function's exact verified postcondition body, so a weakened disjunction that
+still names the contract is refused.
+
+The harness-borrow properties are:
 
 - T1: the modelled `RefCell` fold succeeds exactly when the counting rule
   accepts the sequence, and its final state reports the counts.
@@ -4858,18 +4891,19 @@ failure in the named file and line region. The mapping lives in
 fails the target.
 
 The trust audit is `make verus-trust-audit`. It runs `prover-tools audit trust`
-over the main root and every control root and requires zero trusted items. It
-refuses wildcard imports, so the proof imports each `vstd` name explicitly, and
-the kernel declares `HarnessAccess` and `BorrowConflict` once per configuration
-branch rather than using `external_type_specification`, which the audit treats
-as trust. The bridge script checks the two branches mechanically.
+over every proof root and every control root and requires zero trusted items.
+It refuses wildcard imports, so the proof imports each `vstd` name explicitly,
+and the kernel declares `HarnessAccess` and `BorrowConflict` once per
+configuration branch rather than using `external_type_specification`, which the
+audit treats as trust. The bridge script checks the two branches mechanically.
 
 The other targets are `make install-verus`, which installs the pinned Verus
-release and Z3, and `make verus`, which runs the proof root. The pins live in
-`tools/verus/VERSION`, `tools/verus/SHA256SUMS`, and
+release and Z3, and `make verus`, which runs every root in `VERUS_PROOF_FILES`.
+The pins live in `tools/verus/VERSION`, `tools/verus/SHA256SUMS`, and
 `tools/rust-prover-tools/REF`. CI runs the same three proof targets in
 `.github/workflows/proofs.yml`; that workflow is not a required check, because
-a path-filtered workflow that does not run reports no status.
+a path-filtered workflow that does not run reports no status. Its path filters
+include the verified kernel files.
 
 ## Shared policy crate (`rstest-bdd-policy`)
 
@@ -5111,18 +5145,18 @@ generated body uses it to select each step's synchronous or native async handler
   complete without suspending when it receives `RunMode::Blocking`. Query the
   mode with `RunMode::is_async` rather than matching on it.
 
-In `rstest-bdd-macros`, three types under `codegen/scenario/runtime` own the
+In `rstest-bdd-macros`, two helpers under `codegen/scenario/runtime` own the
 selection, and new scenario shapes must reuse them rather than branch on
 `is_async` or on the presence of a harness directly:
 
-- `StepDriver` (`driver.rs`) selects the step executor for a scenario and is
-  the only place that decides between the blocking, awaited, and
-  harness-selected executors. It also decides, through `PassRecording`, whether
-  the report guard records a pass when it is dropped or only once the body has
-  completed.
-- `StepCall` (`generators/step_loop.rs`) describes the call a step loop makes.
-  The regular and outline loop generators both take one, so neither can call a
-  different executor from the other.
+- `RunShape::for_scenario` (`generators/run.rs`) selects the runner call for a
+  scenario: the synchronous driver, the awaited driver, or the harness-selected
+  bridge. `generate_run_call` emits the matching `run_plan_sync`,
+  `run_plan_async` or `run_plan_harness` call, and a harness takes precedence
+  whatever the test function's signature says. The bridge (`run_plan_harness`)
+  applies the harness's run mode, and the generated body passes
+  `PassRecorder::new(plan, complete_before_drop)` so an awaited body records a
+  pass only after it calls `complete`.
 - `BlockPlacement` (`body.rs`) describes where the scenario function's block is
   placed, and keeps it in a synchronous closure inside a harness-driven body.
 
@@ -7053,6 +7087,57 @@ would be exactly the thing under test, and the equality they must satisfy
 (INV-5) is asserted by comparing whole outcomes, not by construction. Treat the
 duplication as a checked property rather than as an accident to tidy away.
 
+### The outcome fold kernel and its proof
+
+`run_scenario` and `run_scenario_async` assemble an outcome in
+`engine/policy.rs::assemble`, and `ScenarioOutcome::into_harness_result` folds
+it into a harness result. The pure parts of both are defined once in
+`engine/fold_kernel.rs`, so the Verus proof root `verus/scenario_fold/main.rs`
+can import the shipping functions with `#[path]`:
+
+- `terminal_of(StepStatus) -> Option<TerminalKind>`: a skip and a failure end a
+  run; a passed or bypassed record does not.
+- `first_terminal_index(&[StepStatus]) -> Option<usize>`: the recorded statuses
+  of a driver run have the first-terminal shape (non-terminal records before
+  the stop, the terminal at it, bypassed records after it), so the first
+  terminal is the event the driver captured.
+- `resolve_skip_policy(plan_allows_skipping, fail_on_skipped) -> (bool, bool)`:
+  the effective permission `plan_allows_skipping || !fail_on_skipped` and the
+  forced flag `!allow_skipped && fail_on_skipped`.
+- `fold_harness_result(explicit_failure, step_count, forced) -> FoldVerdict`:
+  an explicit failure wins, then an empty plan, then a forced skip, otherwise a
+  pass.
+
+`SkipPolicy::resolve` and `SkipPolicy::forced_failure` call the policy kernel;
+`assemble` asserts, in debug builds only, that the first terminal index the
+kernel finds in the recorded statuses equals the captured terminal's index; it
+does not inspect the statuses after that index, so a recorded skip followed by
+a passed status still satisfies the check. `into_harness_result` matches on the
+kernel's verdict. The contracts and the inductive driver model live in
+`verus/scenario_fold/`, and the bridge check
+`scripts/check_verus_kernel_bridge.py` verifies that the proof root imports
+this file and that each kernel function carries its `verus_spec` contract
+attribute. Change a kernel function and you must re-run `make verus`,
+`make verus-negative`, and `make verus-trust-audit`; the bridge check does not
+run the prover.
+
+Because the proof talks about one run's recorded statuses, not about the
+drivers or failure payloads, the proof does not replace the sequence properties
+or the macro differential fixtures.
+`crates/rstest-bdd/tests/runner_sequence_props/oracle.rs` is an independent
+reference interpreter that predicts status, step outcomes, skip and failure
+data, the action log, bypassed indices, and the harness fold from a plan and an
+arrangement without consulting the engine; both drivers are compared field by
+field against it (`runner_oracle.rs`), and
+`crates/rstest-bdd/tests/macro_differential.rs` runs the same vocabulary
+through callable `#[scenario]` bindings, `scenarios!` suites, outlines with
+per-row tags, and custom harnesses, comparing records and action logs with the
+same oracle. The kernel proof, the oracle, and the macro differential are three
+independent checks of the same decisions: a bug in the kernel that the proof
+misses (for example because its contract was stated wrongly) would still show
+up in the oracle comparison, and a driver bug would show up there but not in
+the proof.
+
 ### Source identity, and the runtime-error tripwire
 
 Runner outcomes carry frontend-supplied source identity; runtime errors never
@@ -7236,23 +7321,57 @@ index is outside the plan, and any payload its status contradicts.
 `ConversionError` names each rejection so a caller can act on it rather than
 receiving a partial record.
 
-The generated-test publication seam is
-`crates/rstest-bdd/src/context/outcome_publisher.rs` and its hidden re-exports
-in `context/__macro_support.rs`. Generated code builds a plan once with
-`macro_plan`, records each step through `MacroStepBridge` (`absorb` then
-`step_outcome`, so the runner's decision is single-sourced), assembles with
-`assemble`, and publishes once through `publish_outcome`. The `skip_unless`
-precondition path calls `finish_precondition`, which hands the rejection to
-`runner::precondition_skip` and records every planned step as bypassed through
-`context/precondition_bypassed.rs`. The generated skip handler and failure
-handler publish once and mark the guard recorded before panicking; the drop
-guard records a pass only when the body completed and
-`std::thread::panicking()` is false. For a non-harness awaited scenario the
-generated body passes the user block's outcome straight into
-`__rstest_bdd_scenario_guard.complete(..)`, so a future dropped at a suspension
-point in a step or in the user body never reaches `complete` and its guard
-publishes nothing. Passing the block directly keeps a diverging user block from
-making the completion call unreachable code.
+Generated tests are thin adapters over the runner. The macro emits static step
+declarations and one plan built with `macro_plan`, then drives it through the
+hidden bridge in `crates/rstest-bdd/src/context/runner_bridge.rs`, re-exported
+by `context/__macro_support.rs`:
+
+- `run_plan_sync`, `run_plan_async`, and `run_plan_harness` borrow the
+  `ScenarioScope` that the generated test creates after its `StepContext` and
+  holds across the fixture postlude and user body, and drive it through
+  `run_scenario_in_scope` or `run_scenario_in_scope_async` (a harness's run
+  mode decides which, whatever the test signature says). The bridge records
+  bypassed steps in the diagnostics registry for a skip, publishes a skip or
+  failure record once through `outcome_publisher::publish_outcome`, and panics
+  with the translated failure when `ScenarioOutcome::into_harness_result` folds
+  to a failure. The return value tells the generated body whether to continue:
+  a pass may, a skip may not. Holding the scope across the body keeps
+  step-returned overrides alive until the generated test ends, matching the
+  pre-migration destructor order while the scope still owns cleanup.
+- `generated_scenario_scope` creates that scope with the pre-migration cleanup
+  panic policy: `StepContext::clear_values` drains and logs every destructor
+  panic and returns the first payload, and the generated-test scope resumes it
+  after the drain when no unwind is already in progress. The public
+  `ScenarioScope::new` leaves the panic logged, preserving `run_scenario`'s
+  single-failure-channel contract; during an existing unwind both scopes log
+  rather than aborting the process. Every payload that is not resumed is
+  disposed through `panic_support::dispose_panic_payload`, which drops the
+  erased payload under `catch_unwind` and leaks a nested payload whose own
+  destructor panics, so a `panic_any` payload cannot escape cleanup or abort
+  the process. When resuming, the scope disposes the original payload and
+  re-raises the rendered message as a fresh `String` payload so the test
+  harness never drops an arbitrary user payload. `cleanup_panic.rs` pins the
+  generated-test behaviour through `#[scenario]`, a harness and `scenarios!`,
+  and `cleanup_panic_payload.rs` covers hostile payload destructors through
+  child processes, the public runner and the generated scope.
+- `PassRecorder` records a pass on drop only when no other path recorded an
+  outcome, no unwind is in progress, and a body that can be abandoned at a
+  suspension point has reached `complete`. A fallible body returning `Err` calls
+  `mark_recorded` first, and an awaited body passes its outcome straight into
+  `complete`, so a future dropped at a suspension point in a step or in the
+  user body never reaches `complete` and its recorder publishes nothing.
+  Passing the block directly keeps a diverging user block from making the
+  completion call unreachable code.
+- `finish_precondition` hands a rejected `skip_unless` to
+  `runner::precondition_skip`, records every planned step as bypassed, and
+  publishes or panics according to the resolved skip policy.
+- `FailureReporting` carries the authored step sources and example pairs the
+  bridge appends to a failure's message.
+
+The generated code keeps only fixture setup, harness selection, outline values,
+return-shape handling, and the final panic. Every decision about what a step
+result means lives in the runner; see the parser-neutral runner section below
+(`## The parser-neutral runner (rstest_bdd::runner)`).
 
 Each reporter owns serialization only. `reporting::junit::counts` is the single
 count mapping for the suite header and its tests; the JSON and registry dump
@@ -7349,10 +7468,10 @@ targets are not part of `make test`, `make lint`, or `make all`; CI runs them in
 
 The reporting status and count tables have an unbounded sequence law in
 `verus/reporting/` (root `verus/reporting/main.rs`, verified by `make verus`
-alongside the harness-borrow proof). The model has a finite status set — pass,
-ordinary skip, forced skip, failure — and `spec.rs` defines `counts_of` over it.
-`totals.rs` defines the recursive sequence totals over `counts_of`, and
-`lemmas.rs` proves `counts_total`, `failure_is_not_pass`,
+alongside the harness-borrow and scenario-fold proofs). The model has a finite
+status set — pass, ordinary skip, forced skip, failure — and `spec.rs` defines
+`counts_of` over it. `totals.rs` defines the recursive sequence totals over
+`counts_of`, and `lemmas.rs` proves `counts_total`, `failure_is_not_pass`,
 `forced_skip_counts_in_all_three`, `total_tests_equals_length`,
 `total_skipped_at_most_length`, `total_failures_at_most_length`, and
 `no_failures_without_a_failure` over arbitrary finite sequences. `witnesses.rs`

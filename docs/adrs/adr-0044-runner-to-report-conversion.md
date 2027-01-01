@@ -8,6 +8,9 @@ production projection from a `runner::ScenarioOutcome` to a reporting
 `Failed(FailedScenario)` variant, and generated tests publish through the
 conversion rather than building records themselves.
 
+Amended (2026-12-31): roadmap 13.2.1 (issue #1144) moved generated tests onto
+the runner drivers; see [Amendments](#amendments).
+
 ## Date
 
 2026-12-31.
@@ -180,6 +183,20 @@ skip message.
 - The compatibility boundary is a breaking change for exhaustive
   `ScenarioStatus` matches and for mixed-version workspace dumps, documented in
   the migration guide.
+
+## Amendments
+
+### 2026-12-31: generated tests call the runner drivers (roadmap 13.2.1)
+
+The original decision left the generated step loop in place and had the bridge
+apply the runner's `absorb` and `step_outcome` per step. Issue #1144 replaced
+that stopgap: generated tests now build the plan once with `macro_plan` and
+hand it to `run_plan_sync`, `run_plan_async`, or `run_plan_harness`, which call
+`run_scenario` or `run_scenario_async` and publish the outcome through the same
+conversion. The "Publication and precondition skips" section remains accurate
+about the seam (`publish_outcome`, `PassRecorder`, `finish_precondition`,
+`precondition_skip`); the per-step bridge it mentions is gone, and bypassed
+steps are recorded by the bridge from the runner's outcome.
 
 ## References
 

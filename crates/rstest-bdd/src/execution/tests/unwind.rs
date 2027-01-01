@@ -348,3 +348,33 @@ fn a_panic_while_building_an_async_future_is_caught() {
         ),
     );
 }
+
+/// A panic payload whose own destructor panics is disposed at the boundary.
+///
+/// The step handler raises an erased payload carrying a value with a
+/// panicking `Drop` through `panic_any`. The boundary must render that payload
+/// as a `PanicError` and then dispose of it without allowing a second panic to
+/// escape `guarded`. Catching here is the red control: without the guarded
+/// dispose, dropping the payload at the end of `from_payload` would unwind
+/// out of `guarded` and fail the test.
+#[test]
+fn a_panic_payload_with_a_panicking_destructor_is_disposed_at_the_boundary() {
+    struct HostilePayload;
+    impl Drop for HostilePayload {
+        fn drop(&mut self) {
+            panic!("hostile payload destructor");
+        }
+    }
+
+    let step = harness!("a hostile payload panic", "notes/unwind.rs", 340);
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+        guarded(&step, || std::panic::panic_any(HostilePayload))
+    }));
+    let Ok(outcome) = outcome else {
+        panic!("the boundary must not let the payload destructor unwind");
+    };
+    assert!(
+        panic_message_of(outcome).is_some_and(|message| !message.is_empty()),
+        "an erased hostile payload must still be reported as a PanicError",
+    );
+}

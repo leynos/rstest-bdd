@@ -91,6 +91,15 @@ mod equivalence;
 mod invariants;
 #[path = "runner_sequence_props/named_witnesses.rs"]
 mod named_witnesses;
+#[path = "runner_sequence_props/oracle.rs"]
+mod oracle;
+
+#[path = "runner_sequence_props/oracle_check.rs"]
+mod oracle_check;
+#[path = "runner_sequence_props/oracle_steps.rs"]
+mod oracle_steps;
+#[path = "runner_sequence_props/runner_oracle.rs"]
+mod runner_oracle;
 #[path = "runner_sequence_props/sequence/mod.rs"]
 mod sequence;
 #[path = "runner_sequence_props/source_controls.rs"]
