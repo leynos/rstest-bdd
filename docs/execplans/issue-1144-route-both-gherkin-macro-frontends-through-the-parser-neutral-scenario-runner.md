@@ -231,14 +231,21 @@ retained for this item; the survey below sets initial budgets.
   `Makefile`, `proofs.yml`, `scripts/tests/test_verus_makefile_contract.py`,
   and the documentation both branches edited). The branch adopted #1143's
   `MacroPlanSpec`/five-tuple `MacroStepMetadata`, `SkipPolicy::into_record`,
-  `assemble_terminated`, the ADR renumbering (runner-to-report is ADR-0043),
-  and the three-root `VERUS_PROOF_FILES`/negative-controls/audit set.
-  `generators/plan.rs` emits the five-tuple rows and the `MacroPlanSpec`
-  literal, `policy_tests/rows.rs` reads `into_record().allow_skipped`/
-  `.forced_failure`, and
+  `assemble_terminated`, the ADR renumbering (then runner-to-report was
+  ADR-0043; a later base rebase moved it to ADR-0044), and the three-root
+  `VERUS_PROOF_FILES`/negative-controls/audit set. `generators/plan.rs` emits
+  the five-tuple rows and the `MacroPlanSpec` literal, `policy_tests/rows.rs`
+  reads the `allow_skipped` and `forced_failure` fields of the record, and
   `cargo check -p rstest-bdd --all-features --all-targets` passes.
+- [x] (2027-01-01) Rebased a second time onto the updated #1143 head
+  `beed71561` (D21): the prerequisite renumbered the runner-to-report ADR to
+  ADR-0044 after main claimed ADR-0043. `git rebase --onto beed71561 50ee66491`
+  replayed only this branch's 17 commits cleanly; ADR-0018 and this plan's
+  earlier entries now cite ADR-0044. The pre-rebase `make public-api` attempt
+  timed out after 900 s per crate under compile-queue contention and was re-run
+  after this rebase.
 - [x] (2027-01-01) `EP-M5` documentation and roadmap tick. Design document,
-  developers' guide, ADR-0018 and ADR-0043 amendments, repository layout,
+  developers' guide, ADR-0018 and ADR-0044 amendments, repository layout,
   users' guide, testing-strategy mutation record, CHANGELOG entry and the
   roadmap 13.2.1 tick are in place. Evidence on the rebased tree: `make verus`
   43 + 14 + 37 verified, 0 errors; `make verus-negative` 14/14 controls matched;
@@ -411,9 +418,9 @@ retained for this item; the survey below sets initial budgets.
   `unused_mut`. `mark_recorded` and `complete` take `&self`. Date: 2026-12-31,
   implementing agent.
 - D20. Decision: rebased the branch onto #1143's new head `50ee66491` (which
-  renumbered the ADRs: runner-to-report is now ADR-0043 and ADR-0042 covers the
-  documentation-examples scope) and adopted its API changes rather than keeping
-  the branch's older copies: `macro_plan` now takes a named-field
+  renumbered the ADRs: runner-to-report is then ADR-0043 and ADR-0042 covers
+  the documentation-examples scope) and adopted its API changes rather than
+  keeping the branch's older copies: `macro_plan` now takes a named-field
   `MacroPlanSpec` and a five-tuple `MacroStepMetadata` carrying the optional
   source line, `SkipPolicy::record() -> (bool, bool)` became
   `into_record() -> SkipPolicyRecord`, and `assemble` factors its terminal
@@ -428,6 +435,14 @@ retained for this item; the survey below sets initial budgets.
   controls. `proofs.yml`, `scripts/check_verus_kernel_bridge.py` and the
   contract tests were merged against the base's Kani/reporting additions. Date:
   2027-01-01, implementing agent.
+- D21. Decision: rebased a second time onto #1143's updated head `beed71561`
+  after the prerequisite moved (main claimed ADR 0043, so the runner-to-report
+  ADR became `docs/adrs/adr-0044-runner-to-report-conversion.md`). The rebase
+  used `git rebase --onto beed71561 50ee66491` because a plain rebase also
+  tried to replay the base's 30 new commits, which re-added files this branch's
+  cutover had deleted. No conflicts arose. ADR references the renumbering
+  invalidated were updated: the ADR-0018 amendment and this ExecPlan's D20 and
+  EP-M5 entries now name ADR-0044. Date: 2027-01-01, implementing agent.
 
 ## Outcomes & retrospective
 
@@ -712,3 +727,6 @@ checkpoint commit; every commit is independently gated.
   `docs/testing-strategy.md`, and wrote `Outcomes & retrospective`. Remaining:
   run the full local gate set, tick roadmap 13.2.1, post the #1134 evidence
   comment, open the draft PR and babysit it to merge.
+- 2027-01-01: Second rebase onto #1143's updated head `beed71561` (D21);
+  ADR-0018 and the plan's earlier ADR citations moved to ADR-0044. Draft PR
+  #1172 targets the #1143 branch.
