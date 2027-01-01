@@ -34,6 +34,8 @@ execution-error-missing-fixtures = Pasul „{ $step_pattern }” (definit la { $
 execution-error-handler-failed = Pas eșuat la indexul { $index }: { $keyword } { $text } - { $error } (feature: { $feature_path }, scenariu: { $scenario_name })
 
 failure-context-at = la { $location }
+failure-context-docstring-at = la { $location } (docstring)
+
 failure-context-rule = regulă: { $rule }
 failure-context-scenario = scenariu: { $scenario }
 failure-context-example = exemplu: { $example }

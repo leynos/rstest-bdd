@@ -2972,9 +2972,10 @@ generated execution path uses the same reporting rule. Distinct argument and
 invocation locations must remain inspectable; selecting a diagnostic must not
 overwrite either identity.
 
-Report the opening location and identify any decoder-reported line/column as
-relative to the normalized, substituted body. Dedenting and interpolation
-invalidate naive offset addition; exact interior source mapping is deferred.
+Report both the step location and the opening location, and identify any
+decoder-reported line/column as relative to the normalized, substituted body.
+Dedenting and interpolation invalidate naive offset addition; exact interior
+source mapping is deferred.
 
 Do not append the entire body to errors or logs. The application controls its
 error text; the framework must escape annotation text when rendering it and

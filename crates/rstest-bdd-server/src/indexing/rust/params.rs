@@ -78,14 +78,11 @@ fn parameter_is_step_struct(pat_type: &syn::PatType) -> bool {
 /// Determine whether a parameter represents a Gherkin doc string.
 ///
 /// A parameter is a doc string when it carries the explicit `#[docstring]`
-/// marker (with or without `with = decoder`), when it is named `docstring`
-/// with a plain `String` type (the legacy shape), or when its type is the
-/// canonical `DocString` value.
+/// marker (with or without `with = decoder`), or when it is named `docstring`
+/// with a plain `String` type (the legacy shape). An unmarked `DocString`
+/// parameter is an ordinary fixture, matching the macro's binding rule.
 fn parameter_is_docstring(pat_type: &syn::PatType, name: Option<&str>) -> bool {
     if has_docstring_attribute(pat_type) {
-        return true;
-    }
-    if type_is_docstring(&pat_type.ty) {
         return true;
     }
     name.is_some_and(|value| value == "docstring") && type_is_string(&pat_type.ty)
@@ -100,21 +97,6 @@ fn has_docstring_attribute(pat_type: &syn::PatType) -> bool {
             .last()
             .is_some_and(|segment| segment.ident == "docstring")
     })
-}
-
-/// Whether a type names the canonical `DocString` value, bare or qualified.
-fn type_is_docstring(ty: &syn::Type) -> bool {
-    let syn::Type::Path(type_path) = ty else {
-        return false;
-    };
-    if type_path.qself.is_some() {
-        return false;
-    }
-    type_path
-        .path
-        .segments
-        .last()
-        .is_some_and(|segment| path_segment_is(segment, "DocString"))
 }
 
 /// Whether a type names the standard `String`, either bare (`String`) or

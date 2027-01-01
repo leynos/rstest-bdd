@@ -132,6 +132,35 @@ fn localizations_embed_resources() {
 }
 
 #[test]
+fn every_locale_defines_the_docstring_failure_context_keys() {
+    // `Localizations` is the shared harness catalogue that the runtime
+    // re-exports; every maintained locale must define both DocString-related
+    // failure-context messages so a decoder failure never falls back mid-block.
+    let catalogues: Vec<_> = Localizations::iter()
+        .filter(|path| path.ends_with("/rstest-bdd.ftl"))
+        .collect();
+    assert!(
+        catalogues.len() >= 35,
+        "all maintained locales must be embedded, found {}",
+        catalogues.len()
+    );
+    for path in catalogues {
+        let Some(asset) = Localizations::get(&path) else {
+            panic!("missing embedded catalogue {path}");
+        };
+        let contents =
+            std::str::from_utf8(&asset.data).expect("embedded translations should be UTF-8");
+        for key in [
+            "failure-context-docstring-at",
+            "failure-context-docstring-relative",
+            "step-error-docstring-decode",
+        ] {
+            assert!(contents.contains(key), "{path} must define {key}");
+        }
+    }
+}
+
+#[test]
 fn message_helpers_use_active_locale() {
     let guard = ScopedLocalization::new(&[langid!("fr")]).expect("failed to scope French locale");
     let plain = strip_directional_isolates(&message("assert-step-err-success"));

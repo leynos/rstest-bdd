@@ -34,6 +34,8 @@ execution-error-missing-fixtures = Trinn "{ $step_pattern }" (definert ved { $st
 execution-error-handler-failed = Trinn feilet ved indeks { $index }: { $keyword } { $text } - { $error } (funksjon: { $feature_path }, scenario: { $scenario_name })
 
 failure-context-at = ved { $location }
+failure-context-docstring-at = ved { $location } (docstring)
+
 failure-context-rule = regel: { $rule }
 failure-context-scenario = scenario: { $scenario }
 failure-context-example = eksempel: { $example }

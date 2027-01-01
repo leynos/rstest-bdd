@@ -34,6 +34,8 @@ execution-error-missing-fixtures = Askel '{ $step_pattern }' (määritelty kohda
 execution-error-handler-failed = Askel epäonnistui indeksissä { $index }: { $keyword } { $text } - { $error } (feature: { $feature_path }, skenaario: { $scenario_name })
 
 failure-context-at = kohdassa { $location }
+failure-context-docstring-at = kohdassa { $location } (docstring)
+
 failure-context-rule = sääntö: { $rule }
 failure-context-scenario = skenaario: { $scenario }
 failure-context-example = esimerkki: { $example }

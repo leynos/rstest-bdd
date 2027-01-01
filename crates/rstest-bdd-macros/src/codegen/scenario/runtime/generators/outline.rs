@@ -125,33 +125,18 @@ pub(in crate::codegen::scenario::runtime) fn generate_step_executor_loop_outline
     guard_with_skip: bool,
     failure_spec: FailureContextSpec<'_>,
 ) -> TokenStream2 {
-    let path = crate::codegen::rstest_bdd_path();
     let OutlineStepData {
         all_rows_steps,
         step_lines,
         docstring_lines,
     } = step_data;
-
     let row_arrays = generate_row_arrays(all_rows_steps);
     let row_sources = generate_row_source_arrays(all_rows_steps);
     let failure_context = generate_failure_context(failure_spec);
     let example_argument = example_argument(&failure_spec);
-    let result_handler = generate_step_result_handler(step_call);
-    let step_loop = quote! {
-        for (__rstest_bdd_index, (__rstest_bdd_keyword, __rstest_bdd_text, __rstest_bdd_docstring, __rstest_bdd_table)) in __rstest_bdd_steps.iter().copied().enumerate() {
-            #result_handler
-        }
-    };
-    // A scenario precondition seeds `__rstest_bdd_skipped` before this loop.
-    let step_loop = if guard_with_skip {
-        quote! {
-            if __rstest_bdd_skipped.is_none() {
-                #step_loop
-            }
-        }
-    } else {
-        step_loop
-    };
+    let step_loop = outline_step_loop(step_call, guard_with_skip);
+    let deferred_panic = outline_deferred_panic(&example_argument);
+    let path = crate::codegen::rstest_bdd_path();
 
     quote! {
         let mut __rstest_bdd_failed: Option<String> = None;
@@ -168,6 +153,33 @@ pub(in crate::codegen::scenario::runtime) fn generate_step_executor_loop_outline
         ];
         let __rstest_bdd_steps = __RSTEST_BDD_ALL_STEPS[__rstest_bdd_case_idx];
         #step_loop
+        #deferred_panic
+    }
+}
+
+/// Generates the guarded outline step loop.
+fn outline_step_loop(step_call: &StepCall, guard_with_skip: bool) -> TokenStream2 {
+    let result_handler = generate_step_result_handler(step_call);
+    let step_loop = quote! {
+        for (__rstest_bdd_index, (__rstest_bdd_keyword, __rstest_bdd_text, __rstest_bdd_docstring, __rstest_bdd_table)) in __rstest_bdd_steps.iter().copied().enumerate() {
+            #result_handler
+        }
+    };
+    // A scenario precondition seeds `__rstest_bdd_skipped` before this loop.
+    if guard_with_skip {
+        quote! {
+            if __rstest_bdd_skipped.is_none() {
+                #step_loop
+            }
+        }
+    } else {
+        step_loop
+    }
+}
+
+/// Generates the deferred panic that appends the outline failure context.
+fn outline_deferred_panic(example_argument: &TokenStream2) -> TokenStream2 {
+    quote! {
         if let Some(error_msg) = __rstest_bdd_failed {
             let __rstest_bdd_step_sources = __RSTEST_BDD_ALL_STEP_SOURCES
                 .get(__rstest_bdd_case_idx)

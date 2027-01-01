@@ -352,7 +352,7 @@ bindings keep receiving only the body text, and
 body-only behaviour. Code that calls the low-level handler types directly must
 migrate.
 
-### Required if you implement `StepFn`, `AsyncStepFn`, or `StepDoc`
+### Required for low-level handler implementations
 
 The optional doc string parameter changed from `Option<&str>` to
 `Option<DocStringRef<'_>>` in `StepFn`, `AsyncStepFn`, `StepDoc`,
@@ -386,7 +386,7 @@ fn manual_step(
     docstring: Option<DocStringRef<'_>>,
     _table: Option<&[&[&str]]>,
 ) -> Result<StepExecution, StepError> {
-    let _body = docstring.map(DocStringRef::content).unwrap_or("");
+    let _body = docstring.map(|document| document.content()).unwrap_or("");
     Ok(StepExecution::from_value(None))
 }
 ```

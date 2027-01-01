@@ -34,6 +34,8 @@ execution-error-missing-fixtures = Langkah « { $step_pattern } » (didefinisika
 execution-error-handler-failed = Langkah gagal pada indeks { $index }: { $keyword } { $text } - { $error } (fitur: { $feature_path }, skenario: { $scenario_name })
 
 failure-context-at = di { $location }
+failure-context-docstring-at = di { $location } (docstring)
+
 failure-context-rule = aturan: { $rule }
 failure-context-scenario = skenario: { $scenario }
 failure-context-example = contoh: { $example }

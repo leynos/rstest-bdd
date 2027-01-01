@@ -34,6 +34,8 @@ execution-error-missing-fixtures = 步骤「{ $step_pattern }」（定义于 { $
 execution-error-handler-failed = 步骤在索引 { $index } 处执行失败：{ $keyword } { $text } - { $error }（功能：{ $feature_path }，场景：{ $scenario_name }）
 
 failure-context-at = 位于 { $location }
+failure-context-docstring-at = 位于 { $location } (docstring)
+
 failure-context-rule = 规则: { $rule }
 failure-context-scenario = 场景: { $scenario }
 failure-context-example = 示例: { $example }

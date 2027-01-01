@@ -211,7 +211,7 @@ share for the reason given in the "Compiler cache" section;
 | Lint registry and Whitaker     | `~/.cargo/registry`, `~/.cargo/git`; `~/.local/share/whitaker`                                                                | `lint-cargo-v1` and `lint-whitaker-v1`, scope, toolchain, `Cargo.lock`, installer version, `dylint.toml` |
 | Compiler cache                 | `.sccache`                                                                                                                    | toolchain, `Cargo.lock`, scope                                                                           |
 | Publish dry-run compiler cache | `.sccache`, Windows only                                                                                                      | toolchain, `Cargo.lock`, scope                                                                           |
-| Published-GPUI fixtures        | `~/.cargo/registry`, `~/.cargo/git`, `tests/fixtures/published-gpui-0-2-2/target`, `tests/fixtures/published-gpui-e2e/target` | `published-gpui-v1`, `runner.os`, both toolchain pins, both fixture lockfiles, `Cargo.lock`              |
+| Published-GPUI fixtures        | `~/.cargo/registry`, `~/.cargo/git`, `tests/fixtures/published-gpui-0-2-2/target`, `tests/fixtures/published-gpui-e2e/target` | `published-gpui-v2`, `runner.os`, both toolchain pins, both fixture lockfiles, `Cargo.lock`, `crates/*/src/**`, `crates/*/Cargo.toml` |
 
 sccache is installed by the shared `install-tool` action, pinned to a full
 shared-actions commit SHA, with `tool: sccache`,
@@ -2997,11 +2997,14 @@ The target packages `rstest-bdd-patterns`, `rstest-bdd-policy`,
 `rstest-bdd-harness`, `rstest-bdd-macros`, `rstest-bdd`,
 `rstest-bdd-harness-gpui`, `rstest-bdd-harness-tokio`, and `cargo-bdd` in
 dependency order, then extracts their normalized artefacts below
-`target/published-gpui-e2e/`. Cargo removes workspace path dependencies when
-packaging, so the staged GPUI harness manifest keeps `gpui = "0.2.2"` without
-the `vendor/gpui` path. The fixture's `[patch.crates-io]` table points only the
-rstest-bdd crates at those extracted artefacts; its own `gpui` dependency
-remains the crates.io package.
+`target/published-gpui-e2e/`. The `.crate` archives carry a fixed 2006
+modification time, so the recipe touches the extracted files after unpacking;
+otherwise a restored fixture target tree can look newer than changed
+first-party sources and Cargo reuses stale compiled crates. Cargo removes
+workspace path dependencies when packaging, so the staged GPUI harness
+manifest keeps `gpui = "0.2.2"` without the `vendor/gpui` path. The fixture's
+`[patch.crates-io]` table points only the rstest-bdd crates at those extracted
+artefacts; its own `gpui` dependency remains the crates.io package.
 
 The fixture has an empty `[workspace]` table and a local `rust-toolchain.toml`
 pinned to `nightly-2026-08-07`. The target changes into the fixture before

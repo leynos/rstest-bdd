@@ -31,9 +31,21 @@
 //!     .map_or(0, |offset| offset + 1);
 //! let doc =
 //!     find_doc_string(source, range_start..source.len()).expect("the fence is inside the range");
-//! assert_eq!(doc.fence(), DocStringFence::TripleQuotes);
-//! assert_eq!(doc.annotation(), Some("application/json"));
-//! assert_eq!(doc.body_source(source), Some("\n      {\"id\": 7}\n      "));
+//! assert_eq!(
+//!     doc.fence(),
+//!     DocStringFence::TripleQuotes,
+//!     "the opening fence kind must be reported"
+//! );
+//! assert_eq!(
+//!     doc.annotation(),
+//!     Some("application/json"),
+//!     "the opening suffix must be trimmed into the annotation"
+//! );
+//! assert_eq!(
+//!     doc.body_source(source),
+//!     Some("\n      {\"id\": 7}\n      "),
+//!     "the body range must run from the opening line end to the closing fence"
+//! );
 //! ```
 
 use std::ops::Range;
@@ -55,8 +67,16 @@ impl DocStringFence {
     /// ```
     /// use rstest_bdd_patterns::docstring::DocStringFence;
     ///
-    /// assert_eq!(DocStringFence::TripleQuotes.delimiter(), "\"\"\"");
-    /// assert_eq!(DocStringFence::Backticks.delimiter(), "```");
+    /// assert_eq!(
+    ///     DocStringFence::TripleQuotes.delimiter(),
+    ///     "\"\"\"",
+    ///     "the triple-quote fence must render its three quote characters"
+    /// );
+    /// assert_eq!(
+    ///     DocStringFence::Backticks.delimiter(),
+    ///     "```",
+    ///     "the backtick fence must render its three backticks"
+    /// );
     /// ```
     #[must_use]
     pub const fn delimiter(self) -> &'static str {
@@ -66,7 +86,7 @@ impl DocStringFence {
         }
     }
 
-    /// Recognise the fence that opens `text`, when it starts with one.
+    /// Recognize the fence that opens `text`, when it starts with one.
     fn at_start(text: &str) -> Option<Self> {
         if text.starts_with(Self::TripleQuotes.delimiter()) {
             Some(Self::TripleQuotes)
@@ -115,9 +135,11 @@ impl SourceDocString {
 
     /// Return the byte range of the body between the fences.
     ///
-    /// For a multiline `DocString` this excludes the opening fence line, so a
-    /// bare `DocString`'s parser payload is a leading newline followed by this
-    /// range. For an inline `DocString` it is the text between the fences.
+    /// For a multiline `DocString` this starts at the end of the opening fence
+    /// line's content, before its line terminator, and runs to the closing
+    /// fence's indentation. The range therefore already includes the opening
+    /// line's line terminator, so prepending another newline would alter the
+    /// payload. For an inline `DocString` it is the text between the fences.
     #[must_use]
     pub fn body(&self) -> Range<usize> { self.body.clone() }
 
@@ -203,13 +225,21 @@ fn find_opening<'a>(lines: &[Line<'a>]) -> Option<(usize, DocStringFence, &'a st
     None
 }
 
-/// Column of the first closing fence in `text` followed only by blanks.
+/// Column of the first closing fence in `text` that Gherkin treats as a closer.
+///
+/// The parser reads everything from the first `#` on a body line as a comment,
+/// so a delimiter at or after that column cannot close the `DocString`. After
+/// a closing fence only blanks and an optional trailing `#` comment are
+/// allowed before the line ending.
 fn closing_column(text: &str, delimiter: &str) -> Option<usize> {
+    let comment_start = text.find('#').unwrap_or(text.len());
     let mut search = 0usize;
-    while let Some(relative) = text.get(search..)?.find(delimiter) {
+    while search < comment_start {
+        let relative = text.get(search..comment_start)?.find(delimiter)?;
         let column = search + relative;
         let after = text.get(column + delimiter.len()..)?;
-        if after.trim().is_empty() {
+        let trailing = after.trim_start_matches([' ', '\t']);
+        if trailing.is_empty() || trailing.starts_with('#') {
             return Some(column);
         }
         search = column + delimiter.len();
@@ -251,9 +281,21 @@ fn find_closing(lines: &[Line<'_>], opening: usize, fence: DocStringFence) -> Op
 ///     .rfind('\n')
 ///     .map_or(0, |offset| offset + 1);
 /// let found = find_doc_string(source, range_start..source.len()).expect("a fence is found");
-/// assert_eq!(found.annotation(), Some("json"));
-/// assert_eq!(found.body_source(source), Some("\n      []\n      "));
-/// assert_eq!(found.indent(), "      ");
+/// assert_eq!(
+///     found.annotation(),
+///     Some("json"),
+///     "the backtick opener's annotation must be trimmed from the suffix"
+/// );
+/// assert_eq!(
+///     found.body_source(source),
+///     Some("\n      []\n      "),
+///     "the body range must keep the opening line terminator and closing indentation"
+/// );
+/// assert_eq!(
+///     found.indent(),
+///     "      ",
+///     "the opening line indentation must be reported"
+/// );
 /// ```
 #[must_use]
 pub fn find_doc_string(source: &str, range: Range<usize>) -> Option<SourceDocString> {
@@ -267,9 +309,13 @@ pub fn find_doc_string(source: &str, range: Range<usize>) -> Option<SourceDocStr
     let opening_end = opening_start + delimiter_len;
     // Gherkin closes a fence at the first occurrence of the delimiter after the
     // opener, including the one that begins a run of repeated quotes such as
-    // six quotes, which closes the six-character opener immediately.
+    // six quotes, which closes the six-character opener immediately. The
+    // opening line follows the same comment rule as body lines: a delimiter
+    // after the first `#` is part of that comment and does not close the fence.
+    let opener_comment_start = suffix.find('#').unwrap_or(suffix.len());
     let same_line_close = suffix
-        .find(delimiter)
+        .get(..opener_comment_start)
+        .and_then(|text| text.find(delimiter))
         .map(|column| opening_end + column + delimiter_len);
     let is_inline = same_line_close.is_some();
     let closing_start = match same_line_close {

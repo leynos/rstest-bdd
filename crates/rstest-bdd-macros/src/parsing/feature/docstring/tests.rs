@@ -156,11 +156,38 @@ fn adjacent_steps_do_not_donate_their_docstrings() {
         "      \"\"\"\n",
         "    Then the second step runs\n",
     );
-    let contents = lowered_contents(source).expect("feature parses");
+    let feature = Feature::parse(source, GherkinEnv::default()).expect("feature parses");
+    let lowered =
+        lower_feature_docstrings(&feature, SourceSnapshot::new(source, source)).expect("lowers");
+    let Some(scenario) = feature.scenarios.first() else {
+        panic!("the fixture must parse to one scenario");
+    };
+    let [first_step, second_step] = scenario.steps.as_slice() else {
+        panic!("the scenario must contain exactly two steps");
+    };
+    let first = first_step.span.start;
+    let second = second_step.span.start;
+
     assert_eq!(
-        contents.len(),
+        lowered.len(),
         1,
         "only the step that owns the DocString should carry one"
+    );
+    let owned = lowered
+        .get(&first)
+        .expect("the first step must own the recovered DocString");
+    assert_eq!(
+        owned.content, "\n{\"id\": 7}\n",
+        "the first step's DocString must keep its body"
+    );
+    assert_eq!(
+        owned.source.map(|(line, _)| line),
+        Some(4),
+        "the first step's opening fence is on line 4"
+    );
+    assert!(
+        !lowered.contains_key(&second),
+        "the second step must not have an entry"
     );
 }
 

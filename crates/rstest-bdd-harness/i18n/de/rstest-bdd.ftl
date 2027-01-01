@@ -34,6 +34,8 @@ execution-error-missing-fixtures = Schritt „{ $step_pattern }“ (definiert be
 execution-error-handler-failed = Schritt fehlgeschlagen bei Index { $index }: { $keyword } { $text } - { $error } (Feature: { $feature_path }, Szenario: { $scenario_name })
 
 failure-context-at = bei { $location }
+failure-context-docstring-at = bei { $location } (Docstring)
+
 failure-context-rule = Regel: { $rule }
 failure-context-scenario = Szenario: { $scenario }
 failure-context-example = Beispiel: { $example }

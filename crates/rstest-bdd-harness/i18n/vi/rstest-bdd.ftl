@@ -34,6 +34,8 @@ execution-error-missing-fixtures = Bước « { $step_pattern } » (định ngh�
 execution-error-handler-failed = Bước thất bại tại chỉ mục { $index }: { $keyword } { $text } - { $error } (tính năng: { $feature_path }, kịch bản: { $scenario_name })
 
 failure-context-at = tại { $location }
+failure-context-docstring-at = tại { $location } (docstring)
+
 failure-context-rule = quy tắc: { $rule }
 failure-context-scenario = kịch bản: { $scenario }
 failure-context-example = ví dụ: { $example }

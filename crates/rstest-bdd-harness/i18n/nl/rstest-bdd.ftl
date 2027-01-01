@@ -34,6 +34,8 @@ execution-error-missing-fixtures = Stap « { $step_pattern } » (gedefinieerd in
 execution-error-handler-failed = Stap gefaald op index { $index }: { $keyword } { $text } - { $error } (feature: { $feature_path }, scenario: { $scenario_name })
 
 failure-context-at = op { $location }
+failure-context-docstring-at = op { $location } (docstring)
+
 failure-context-rule = regel: { $rule }
 failure-context-scenario = scenario: { $scenario }
 failure-context-example = voorbeeld: { $example }

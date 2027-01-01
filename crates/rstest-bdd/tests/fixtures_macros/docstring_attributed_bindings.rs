@@ -13,6 +13,8 @@ use rstest_bdd::DocString;
 use rstest_bdd_macros::{given, scenario};
 
 mod decode {
+    //! Caller-owned decoder for the compile-time attributed-binding fixture.
+
     use super::{BTreeMap, Infallible};
 
     pub fn pairs(

@@ -52,6 +52,15 @@ impl<'a> FeatureSource<'a> {
     fn get(&self, range: Range<usize>) -> Option<&'a str> { self.0.get(range) }
 }
 
+/// Bounded source window for one feature container.
+#[derive(Clone, Copy)]
+struct ContainerView<'a> {
+    /// Feature source text.
+    source: FeatureSource<'a>,
+    /// Exclusive end offset of the container in the source.
+    end: usize,
+}
+
 /// Parse and index a `.feature` file from source text.
 ///
 /// This is primarily intended for language-server integrations that receive
@@ -163,21 +172,24 @@ fn index_feature_text_with_limit(
         steps: &mut steps,
         scenario_outlines: &mut scenario_outlines,
     };
+    let feature_view = ContainerView {
+        source,
+        end: feature_limit,
+    };
 
     let background = BackgroundContext {
         step_indices: &feature_background_indices,
         last_primary: feature_last_primary,
     };
     process_scenarios(
-        source,
+        feature_view,
         &feature.scenarios,
-        feature_limit,
         &mut accumulators,
         background,
     )?;
 
     for rule in &feature.rules {
-        process_rule(source, rule, feature_limit, &mut accumulators, background)?;
+        process_rule(feature_view, rule, &mut accumulators, background)?;
     }
 
     let example_columns = extract_example_columns(source, &feature);
@@ -212,17 +224,17 @@ struct BackgroundContext<'a> {
 /// Each scenario resolves independently from the inherited background context,
 /// so a leading `*` bullet continues the right keyword.
 fn process_scenarios(
-    source: FeatureSource<'_>,
+    view: ContainerView<'_>,
     scenarios: &[gherkin::Scenario],
-    owner_end: usize,
     accumulators: &mut IndexingAccumulators<'_>,
     background: BackgroundContext<'_>,
 ) -> Result<(), FeatureIndexError> {
+    let source = view.source;
     let source_len = source.as_str().len();
     for scenario in scenarios {
         let mut last_primary = background.last_primary;
         let step_start_index = accumulators.steps.len();
-        let end = scenario_end(scenario, owner_end, source_len);
+        let end = scenario_end(scenario, view.end, source_len);
         accumulators.steps.extend(index_steps_for_container(
             source,
             &scenario.steps,
@@ -246,14 +258,14 @@ fn process_scenarios(
 
 /// Process a rule, indexing its background (if present) and scenarios.
 fn process_rule(
-    source: FeatureSource<'_>,
+    view: ContainerView<'_>,
     rule: &gherkin::Rule,
-    owner_end: usize,
     accumulators: &mut IndexingAccumulators<'_>,
     feature_background: BackgroundContext<'_>,
 ) -> Result<(), FeatureIndexError> {
+    let source = view.source;
     let source_len = source.as_str().len();
-    let this_rule_end = rule_end(rule, owner_end, source_len);
+    let this_rule_end = rule_end(rule, view.end, source_len);
     // A rule background runs after the feature background, so it inherits the
     // feature background's last primary keyword.
     let mut last_primary = feature_background.last_primary;
@@ -274,9 +286,11 @@ fn process_rule(
     combined_background_indices.extend(rule_background_start..rule_background_end);
 
     process_scenarios(
-        source,
+        ContainerView {
+            source,
+            end: this_rule_end,
+        },
         &rule.scenarios,
-        this_rule_end,
         accumulators,
         BackgroundContext {
             step_indices: &combined_background_indices,

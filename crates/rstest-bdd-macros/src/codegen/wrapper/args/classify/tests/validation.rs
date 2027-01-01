@@ -161,6 +161,22 @@ fn docstring_marker_rejects_placeholder_name_conflict() {
 }
 
 #[test]
+fn docstring_marker_rejects_a_placeholder_owned_by_step_args() {
+    let mut extracted = ExtractedArgs::default();
+    extracted.blocked_placeholders.insert("count".to_owned());
+    let mut arg = pat_type(quote!(#[docstring] count: DocString));
+    let pat = ident("count");
+    let placeholders = HashSet::new();
+    let err = classify_docstring_binding(&mut extracted, &mut arg, &pat, &placeholders)
+        .expect_err("a placeholder owned by #[step_args] must be rejected");
+    assert!(
+        err.to_string()
+            .contains("`#[docstring]` parameter `count` conflicts with a step placeholder"),
+        "expected the blocked placeholder conflict diagnostic, got {err}"
+    );
+}
+
+#[test]
 fn docstring_marker_accepts_bare_and_with_forms() {
     let bare = classify_docstring_binding_result(
         quote!(#[docstring] document: DocString),

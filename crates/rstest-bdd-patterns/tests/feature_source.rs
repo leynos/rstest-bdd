@@ -6,31 +6,33 @@
 //! final newlines, and the rule that a bounded range never lends an attachment
 //! to an adjacent step or container.
 
-#![expect(clippy::expect_used, reason = "tests assert the located DocString")]
-
 use rstest::rstest;
 use rstest_bdd_patterns::docstring::{DocStringFence, find_doc_string};
 
 /// Locate the single `DocString` in `source`, skipping directive lines.
-fn locate(source: &str) -> rstest_bdd_patterns::docstring::SourceDocString {
+fn locate(source: &str) -> Result<rstest_bdd_patterns::docstring::SourceDocString, String> {
     let fence = source
         .find("\"\"\"")
         .into_iter()
         .chain(source.find("```"))
         .min()
-        .expect("the fixture should contain a fence");
+        .ok_or_else(|| "the fixture should contain a fence".to_owned())?;
     let line_start = source
         .get(..fence)
         .and_then(|prefix| prefix.rfind('\n'))
         .map_or(0, |offset| offset + 1);
-    find_doc_string(source, line_start..source.len()).expect("a DocString fence should be found")
+    find_doc_string(source, line_start..source.len())
+        .ok_or_else(|| "a DocString fence should be found".to_owned())
 }
 
 /// Range from the start of the line following the last `\n` before `marker`.
-fn range_after_line_containing(source: &str, marker: &str) -> std::ops::Range<usize> {
+fn range_after_line_containing(
+    source: &str,
+    marker: &str,
+) -> Result<std::ops::Range<usize>, String> {
     let marker_start = source
         .find(marker)
-        .expect("marker should exist in the fixture");
+        .ok_or_else(|| "marker should exist in the fixture".to_owned())?;
     let line_start = source
         .get(..marker_start)
         .and_then(|prefix| prefix.rfind('\n'))
@@ -39,7 +41,7 @@ fn range_after_line_containing(source: &str, marker: &str) -> std::ops::Range<us
         .get(line_start..)
         .and_then(|rest| rest.find('\n'))
         .map_or(source.len(), |offset| line_start + offset + 1);
-    next_line..source.len()
+    Ok(next_line..source.len())
 }
 
 #[rstest]
@@ -48,12 +50,12 @@ fn range_after_line_containing(source: &str, marker: &str) -> std::ops::Range<us
 fn feature_source_recognizes_both_fence_kinds_with_annotations(
     #[case] delimiter: &str,
     #[case] fence: DocStringFence,
-) {
+) -> Result<(), String> {
     let source = format!(
         "      {delimiter}application/json; charset=utf-8\n      {{\"id\": 7}}\n      {delimiter}\n"
     );
 
-    let doc = locate(&source);
+    let doc = locate(&source)?;
 
     assert_eq!(
         doc.fence(),
@@ -91,6 +93,7 @@ fn feature_source_recognizes_both_fence_kinds_with_annotations(
         0..source.trim_end_matches('\n').len(),
         "the complete range covers indentation through the closing fence"
     );
+    Ok(())
 }
 
 #[rstest]
@@ -99,10 +102,10 @@ fn feature_source_recognizes_both_fence_kinds_with_annotations(
 fn feature_source_inline_docstring_treats_text_as_body(
     #[case] delimiter: &str,
     #[case] fence: DocStringFence,
-) {
+) -> Result<(), String> {
     let source = format!("    When a step\n      {delimiter}hello{delimiter}\n");
 
-    let doc = locate(&source);
+    let doc = locate(&source)?;
 
     assert_eq!(
         doc.fence(),
@@ -125,6 +128,7 @@ fn feature_source_inline_docstring_treats_text_as_body(
         doc.opening().end + body_len..doc.opening().end + body_len + delimiter.len(),
         "the closing fence follows the body immediately"
     );
+    Ok(())
 }
 
 #[rstest]
@@ -136,11 +140,11 @@ fn feature_source_treats_only_non_blank_multiline_suffix_as_annotation(
     #[case] delimiter: &str,
     #[case] suffix: &str,
     #[case] expected: Option<&str>,
-) {
+) -> Result<(), String> {
     let source =
         format!("      {delimiter}{suffix}\n      json\n      {{\"id\": 7}}\n      {delimiter}\n");
 
-    let doc = locate(&source);
+    let doc = locate(&source)?;
 
     assert_eq!(
         doc.annotation(),
@@ -152,6 +156,7 @@ fn feature_source_treats_only_non_blank_multiline_suffix_as_annotation(
         Some("\n      json\n      {\"id\": 7}\n      "),
         "a bare first body line resembling a label stays in the body"
     );
+    Ok(())
 }
 
 #[rstest]
@@ -162,8 +167,8 @@ fn feature_source_treats_only_non_blank_multiline_suffix_as_annotation(
 fn feature_source_handles_empty_and_blank_bodies(
     #[case] source: &str,
     #[case] expected_annotation: Option<&str>,
-) {
-    let doc = locate(source);
+) -> Result<(), String> {
+    let doc = locate(source)?;
 
     assert_eq!(
         doc.annotation(),
@@ -175,13 +180,14 @@ fn feature_source_handles_empty_and_blank_bodies(
         Some("\n      "),
         "the raw body keeps the newline after the opener and closing indentation"
     );
+    Ok(())
 }
 
 #[test]
-fn feature_source_inline_six_quotes_is_an_empty_body() {
+fn feature_source_inline_six_quotes_is_an_empty_body() -> Result<(), String> {
     let source = "      \"\"\"\"\"\"\n";
 
-    let doc = locate(source);
+    let doc = locate(source)?;
 
     assert!(doc.is_inline(), "six quotes close on the opening line");
     assert_eq!(
@@ -194,10 +200,11 @@ fn feature_source_inline_six_quotes_is_an_empty_body() {
         None,
         "an inline argument has no annotation"
     );
+    Ok(())
 }
 
 #[test]
-fn feature_source_preserves_relative_indentation_after_annotation_removal() {
+fn feature_source_preserves_relative_indentation_after_annotation_removal() -> Result<(), String> {
     let source = concat!(
         "    When the request arrives\n",
         "      \"\"\"application/json\n",
@@ -206,21 +213,25 @@ fn feature_source_preserves_relative_indentation_after_annotation_removal() {
         "      }\n",
         "      \"\"\"\n",
     );
-    let range = range_after_line_containing(source, "When the request");
+    let range = range_after_line_containing(source, "When the request")?;
 
-    let doc = find_doc_string(source, range).expect("the fence should be found");
+    let doc =
+        find_doc_string(source, range).ok_or_else(|| "the fence should be found".to_owned())?;
 
     assert_eq!(
         doc.body_source(source),
         Some("\n      {\n        \"id\": 7\n      }\n      "),
         "the raw body preserves the indentation that dedenting must observe"
     );
+    Ok(())
 }
 
 #[rstest]
 #[case("\r\n")]
 #[case("\n")]
-fn feature_source_handles_crlf_and_lf_without_final_newline(#[case] newline: &str) {
+fn feature_source_handles_crlf_and_lf_without_final_newline(
+    #[case] newline: &str,
+) -> Result<(), String> {
     let source = [
         "Feature: payloads",
         "  Scenario: s",
@@ -231,7 +242,7 @@ fn feature_source_handles_crlf_and_lf_without_final_newline(#[case] newline: &st
     ]
     .join(newline);
 
-    let doc = locate(&source);
+    let doc = locate(&source)?;
 
     assert_eq!(
         doc.annotation(),
@@ -248,13 +259,14 @@ fn feature_source_handles_crlf_and_lf_without_final_newline(#[case] newline: &st
         doc.complete().end <= source.len(),
         "the complete range never passes the source end"
     );
+    Ok(())
 }
 
 #[test]
-fn feature_source_keeps_utf8_text_inside_byte_ranges() {
+fn feature_source_keeps_utf8_text_inside_byte_ranges() -> Result<(), String> {
     let source = "    When a step\n      \"\"\"application/json\n      {\"name\": \"café 日本\"}\n      \"\"\"\n";
 
-    let doc = locate(source);
+    let doc = locate(source)?;
 
     assert_eq!(
         doc.annotation(),
@@ -270,10 +282,11 @@ fn feature_source_keeps_utf8_text_inside_byte_ranges() {
         source.is_char_boundary(doc.body().start) && source.is_char_boundary(doc.body().end),
         "body offsets are UTF-8 boundaries"
     );
+    Ok(())
 }
 
 #[test]
-fn feature_source_skips_blank_and_comment_trivia_before_the_fence() {
+fn feature_source_skips_blank_and_comment_trivia_before_the_fence() -> Result<(), String> {
     let source = concat!(
         "    When a step\n",
         "\n",
@@ -282,9 +295,10 @@ fn feature_source_skips_blank_and_comment_trivia_before_the_fence() {
         "      {\"id\": 7}\n",
         "      \"\"\"\n",
     );
-    let range = range_after_line_containing(source, "When a step");
+    let range = range_after_line_containing(source, "When a step")?;
 
-    let doc = find_doc_string(source, range).expect("trivia before the fence is permitted");
+    let doc = find_doc_string(source, range)
+        .ok_or_else(|| "trivia before the fence is permitted".to_owned())?;
 
     assert_eq!(
         doc.annotation(),
@@ -302,10 +316,11 @@ fn feature_source_skips_blank_and_comment_trivia_before_the_fence() {
             .is_some_and(|prefix| prefix.ends_with("# separator comment\n")),
         "the complete range starts at the fence line, after trivia"
     );
+    Ok(())
 }
 
 #[test]
-fn feature_source_does_not_donate_attachment_to_an_adjacent_step() {
+fn feature_source_does_not_donate_attachment_to_an_adjacent_step() -> Result<(), String> {
     let source = concat!(
         "    When the first step runs\n",
         "      \"\"\"json\n",
@@ -315,13 +330,14 @@ fn feature_source_does_not_donate_attachment_to_an_adjacent_step() {
     );
     let empty_step = "    Given an unannotated step\n";
     let adjacent = format!("{empty_step}{source}");
-    let range = range_after_line_containing(&adjacent, "Given an unannotated");
+    let range = range_after_line_containing(&adjacent, "Given an unannotated")?;
 
     assert_eq!(
         find_doc_string(&adjacent, range),
         None,
         "a step without its own DocString must not borrow the next step's fence"
     );
+    Ok(())
 }
 
 #[test]
@@ -350,27 +366,6 @@ fn feature_source_does_not_cross_a_container_boundary() {
 }
 
 #[test]
-fn feature_source_reports_none_for_out_of_range_or_non_boundary_offsets() {
-    let source = "      \"\"\"json\n      []\n      \"\"\"\n";
-
-    assert_eq!(
-        find_doc_string(source, 0..source.len() + 5),
-        None,
-        "a range past the end is rejected"
-    );
-    assert_eq!(
-        find_doc_string(source, 0..1),
-        None,
-        "a range split inside UTF-8 or before the closing fence is rejected"
-    );
-    assert_eq!(
-        find_doc_string(source, 8..source.len()),
-        None,
-        "a range starting inside the fence text is not a boundary"
-    );
-}
-
-#[test]
 fn feature_source_reports_none_for_unclosed_fence() {
     let source = "      \"\"\"json\n      []\n";
 
@@ -380,6 +375,9 @@ fn feature_source_reports_none_for_unclosed_fence() {
         "a multiline DocString without a closing fence is not located"
     );
 }
+
+#[path = "feature_source/closing_rules.rs"]
+mod closing_rules;
 
 #[path = "feature_source/properties.rs"]
 mod properties;

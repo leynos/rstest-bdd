@@ -15,6 +15,10 @@ use std::borrow::Cow;
 
 use crate::runner::SourceLocation;
 
+mod decode;
+#[doc(hidden)]
+pub use decode::{DocStringDecodeContext, decode_doc_string};
+
 /// An owned attributed doc string carried by a step invocation.
 ///
 /// # Examples
@@ -29,9 +33,17 @@ use crate::runner::SourceLocation;
 ///         12,
 ///         Some(7),
 ///     ));
-/// assert_eq!(doc.content(), "{\"id\": 7}");
-/// assert_eq!(doc.media_type(), Some("application/json"));
-/// assert_eq!(doc.source().map(SourceLocation::line), Some(12));
+/// assert_eq!(doc.content(), "{\"id\": 7}", "the body is stored verbatim");
+/// assert_eq!(
+///     doc.media_type(),
+///     Some("application/json"),
+///     "the annotation is preserved"
+/// );
+/// assert_eq!(
+///     doc.source().map(SourceLocation::line),
+///     Some(12),
+///     "the opening line is reported"
+/// );
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DocString {
@@ -55,9 +67,9 @@ impl DocString {
     /// use rstest_bdd::DocString;
     ///
     /// let doc = DocString::new("");
-    /// assert_eq!(doc.content(), "");
-    /// assert_eq!(doc.media_type(), None);
-    /// assert_eq!(doc.source(), None);
+    /// assert_eq!(doc.content(), "", "an empty body is still present");
+    /// assert_eq!(doc.media_type(), None, "a new value has no annotation");
+    /// assert_eq!(doc.source(), None, "a new value has no source");
     /// ```
     #[must_use]
     pub fn new(content: impl Into<Cow<'static, str>>) -> Self {
@@ -76,7 +88,11 @@ impl DocString {
     /// use rstest_bdd::DocString;
     ///
     /// let doc = DocString::new("[]").with_media_type("application/json; charset=utf-8");
-    /// assert_eq!(doc.media_type(), Some("application/json; charset=utf-8"));
+    /// assert_eq!(
+    ///     doc.media_type(),
+    ///     Some("application/json; charset=utf-8"),
+    ///     "the annotation is stored verbatim"
+    /// );
     /// ```
     #[must_use]
     pub fn with_media_type(mut self, value: impl Into<Cow<'static, str>>) -> Self {
@@ -93,7 +109,11 @@ impl DocString {
     ///
     /// let location = SourceLocation::new_static("notes/request.md", 4, Some(7));
     /// let doc = DocString::new("[]").at(location.clone());
-    /// assert_eq!(doc.source().cloned(), Some(location));
+    /// assert_eq!(
+    ///     doc.source().cloned(),
+    ///     Some(location),
+    ///     "the supplied location is retained"
+    /// );
     /// ```
     #[must_use]
     pub fn at(mut self, source: SourceLocation) -> Self {
@@ -108,7 +128,11 @@ impl DocString {
     /// ```
     /// use rstest_bdd::DocString;
     ///
-    /// assert_eq!(DocString::new("payload").content(), "payload");
+    /// assert_eq!(
+    ///     DocString::new("payload").content(),
+    ///     "payload",
+    ///     "content returns the stored body"
+    /// );
     /// ```
     #[must_use]
     pub fn content(&self) -> &str { self.content.as_ref() }
@@ -121,7 +145,11 @@ impl DocString {
     /// use rstest_bdd::DocString;
     ///
     /// let doc = DocString::new("[]").with_media_type("json");
-    /// assert_eq!(doc.media_type(), Some("json"));
+    /// assert_eq!(
+    ///     doc.media_type(),
+    ///     Some("json"),
+    ///     "media_type returns the stored annotation"
+    /// );
     /// ```
     #[must_use]
     pub fn media_type(&self) -> Option<&str> { self.media_type.as_deref() }
@@ -133,7 +161,10 @@ impl DocString {
     /// ```
     /// use rstest_bdd::DocString;
     ///
-    /// assert!(DocString::new("[]").source().is_none());
+    /// assert!(
+    ///     DocString::new("[]").source().is_none(),
+    ///     "a value without a location reports no source"
+    /// );
     /// ```
     #[must_use]
     pub const fn source(&self) -> Option<&SourceLocation> { self.source.as_ref() }
@@ -147,7 +178,7 @@ impl DocString {
     ///
     /// let doc = DocString::new("body").with_media_type("text/plain");
     /// let view: DocStringRef<'_> = doc.as_ref();
-    /// assert_eq!(view.content(), "body");
+    /// assert_eq!(view.content(), "body", "the view borrows the same body");
     /// ```
     #[must_use]
     pub fn as_ref(&self) -> DocStringRef<'_> {
@@ -172,8 +203,16 @@ impl DocString {
 /// let owned = DocString::new("[]").with_media_type("json");
 /// let view: DocStringRef<'_> = owned.as_ref();
 /// let copied = view;
-/// assert_eq!(view.content(), copied.content());
-/// assert_eq!(copied.media_type(), Some("json"));
+/// assert_eq!(
+///     view.content(),
+///     copied.content(),
+///     "copying preserves the borrowed body"
+/// );
+/// assert_eq!(
+///     copied.media_type(),
+///     Some("json"),
+///     "copying preserves the borrowed annotation"
+/// );
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct DocStringRef<'a> {
@@ -194,7 +233,7 @@ impl<'a> DocStringRef<'a> {
     /// use rstest_bdd::DocStringRef;
     ///
     /// let view = DocStringRef::new("body");
-    /// assert_eq!(view.content(), "body");
+    /// assert_eq!(view.content(), "body", "a new view exposes its body");
     /// ```
     #[must_use]
     pub const fn new(content: &'a str) -> Self {
@@ -213,7 +252,11 @@ impl<'a> DocStringRef<'a> {
     /// use rstest_bdd::DocStringRef;
     ///
     /// let view = DocStringRef::new("[]").with_media_type("json");
-    /// assert_eq!(view.media_type(), Some("json"));
+    /// assert_eq!(
+    ///     view.media_type(),
+    ///     Some("json"),
+    ///     "the view exposes its annotation"
+    /// );
     /// ```
     #[must_use]
     pub const fn with_media_type(mut self, value: &'a str) -> Self {
@@ -230,7 +273,11 @@ impl<'a> DocStringRef<'a> {
     ///
     /// let location = SourceLocation::new_static("notes/request.md", 4, Some(7));
     /// let view = DocStringRef::new("[]").at(&location);
-    /// assert_eq!(view.source(), Some(&location));
+    /// assert_eq!(
+    ///     view.source(),
+    ///     Some(&location),
+    ///     "the view exposes the supplied location"
+    /// );
     /// ```
     #[must_use]
     pub const fn at(mut self, source: &'a SourceLocation) -> Self {
@@ -245,7 +292,11 @@ impl<'a> DocStringRef<'a> {
     /// ```
     /// use rstest_bdd::DocStringRef;
     ///
-    /// assert_eq!(DocStringRef::new("payload").content(), "payload");
+    /// assert_eq!(
+    ///     DocStringRef::new("payload").content(),
+    ///     "payload",
+    ///     "content returns the borrowed body"
+    /// );
     /// ```
     #[must_use]
     pub const fn content(&self) -> &'a str { self.content }
@@ -258,7 +309,11 @@ impl<'a> DocStringRef<'a> {
     /// use rstest_bdd::DocStringRef;
     ///
     /// let view = DocStringRef::new("[]").with_media_type("json");
-    /// assert_eq!(view.media_type(), Some("json"));
+    /// assert_eq!(
+    ///     view.media_type(),
+    ///     Some("json"),
+    ///     "media_type returns the borrowed annotation"
+    /// );
     /// ```
     #[must_use]
     pub const fn media_type(&self) -> Option<&'a str> { self.media_type }
@@ -270,7 +325,10 @@ impl<'a> DocStringRef<'a> {
     /// ```
     /// use rstest_bdd::DocStringRef;
     ///
-    /// assert!(DocStringRef::new("[]").source().is_none());
+    /// assert!(
+    ///     DocStringRef::new("[]").source().is_none(),
+    ///     "a view without a location reports no source"
+    /// );
     /// ```
     #[must_use]
     pub const fn source(&self) -> Option<&'a SourceLocation> { self.source }
@@ -283,8 +341,12 @@ impl<'a> DocStringRef<'a> {
     /// use rstest_bdd::{DocString, DocStringRef};
     ///
     /// let owned: DocString = DocStringRef::new("body").with_media_type("json").to_owned();
-    /// assert_eq!(owned.content(), "body");
-    /// assert_eq!(owned.media_type(), Some("json"));
+    /// assert_eq!(owned.content(), "body", "detaching preserves the body");
+    /// assert_eq!(
+    ///     owned.media_type(),
+    ///     Some("json"),
+    ///     "detaching preserves the annotation"
+    /// );
     /// ```
     #[must_use]
     pub fn to_owned(&self) -> DocString {
@@ -298,82 +360,6 @@ impl<'a> DocStringRef<'a> {
 
 impl<'a> From<&'a DocString> for DocStringRef<'a> {
     fn from(value: &'a DocString) -> Self { value.as_ref() }
-}
-
-/// Invoke a caller-provided `DocString` decoder, mapping its failure to a step
-/// error without exposing the `DocString` body.
-///
-/// Generated wrappers call this once per executed step. The callable contract
-/// is higher-ranked over the view lifetime with a fixed owned output type
-/// `T`; an `Err` maps to [`StepError::DocStringDecode`](crate::StepError::DocStringDecode)
-/// and a panic follows the same panic-to-error policy as a panicking step
-/// body.
-///
-/// # Errors
-///
-/// Returns [`StepError::DocStringDecode`](crate::StepError::DocStringDecode)
-/// when the decoder rejects the argument, and
-/// [`StepError::PanicError`](crate::StepError::PanicError) when it panics.
-///
-/// # Examples
-///
-/// ```
-/// use rstest_bdd::{DocStringRef, docstring::decode_doc_string};
-///
-/// fn digits(document: DocStringRef<'_>) -> Result<u32, String> {
-///     document
-///         .content()
-///         .trim()
-///         .parse()
-///         .map_err(|error| format!("{error}"))
-/// }
-///
-/// let decoded = decode_doc_string(
-///     digits,
-///     "digits",
-///     "a number",
-///     "step",
-///     DocStringRef::new(" 42 "),
-/// )
-/// .expect("digits should parse");
-/// assert_eq!(decoded, 42);
-/// let error = decode_doc_string(
-///     digits,
-///     "digits",
-///     "a number",
-///     "step",
-///     DocStringRef::new("nope"),
-/// )
-/// .expect_err("non-numeric text should fail");
-/// assert!(error.to_string().contains("invalid digit"), "got: {error}");
-/// ```
-#[doc(hidden)]
-pub fn decode_doc_string<'a, F, T, E>(
-    decoder: F,
-    decoder_name: &str,
-    pattern: &str,
-    function: &str,
-    document: DocStringRef<'a>,
-) -> Result<T, crate::StepError>
-where
-    F: for<'b> FnOnce(DocStringRef<'b>) -> Result<T, E>,
-    E: std::fmt::Display,
-{
-    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decoder(document)));
-    match outcome {
-        Ok(Ok(value)) => Ok(value),
-        Ok(Err(error)) => Err(crate::StepError::DocStringDecode {
-            pattern: pattern.to_owned(),
-            function: function.to_owned(),
-            decoder: decoder_name.to_owned(),
-            message: error.to_string(),
-        }),
-        Err(payload) => Err(crate::StepError::PanicError {
-            pattern: pattern.to_owned(),
-            function: function.to_owned(),
-            message: crate::panic_support::panic_message(payload.as_ref()),
-        }),
-    }
 }
 
 #[cfg(test)]

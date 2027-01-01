@@ -90,6 +90,15 @@ fn indexes_parameter_expectations_for_tables_and_docstrings() {
         "\n",
         "#[when]\n",
         "fn docstring_wrong_type(docstring: &str) {}\n",
+        "\n",
+        "#[when]\n",
+        "fn explicit_marker(#[docstring] payload: rstest_bdd::DocString) {}\n",
+        "\n",
+        "#[when]\n",
+        "fn explicit_decoder(#[docstring(with = decode)] payload: Payload) {}\n",
+        "\n",
+        "#[when]\n",
+        "fn unmarked_docstring(payload: rstest_bdd::DocString) {}\n",
     );
 
     let index = index_rust_source(PathBuf::from("steps.rs"), source).expect("index rust source");
@@ -123,21 +132,35 @@ fn indexes_parameter_expectations_for_tables_and_docstrings() {
     assert!(uses_param_names.expects_table);
     assert!(!uses_param_names.expects_docstring);
 
-    for function in ["uses_param_attrs", "docstring_std", "docstring_alloc"] {
+    for function in [
+        "uses_param_attrs",
+        "docstring_std",
+        "docstring_alloc",
+        "explicit_marker",
+        "explicit_decoder",
+    ] {
         let step = index
             .step_definitions
             .iter()
             .find(|step| step.function.name == function)
             .expect("expected step");
-        assert!(step.expects_docstring);
+        assert!(
+            step.expects_docstring,
+            "`{function}` must be indexed as expecting a doc string"
+        );
     }
 
-    let docstring_wrong_type = index
-        .step_definitions
-        .iter()
-        .find(|step| step.function.name == "docstring_wrong_type")
-        .expect("expected step");
-    assert!(!docstring_wrong_type.expects_docstring);
+    for function in ["docstring_wrong_type", "unmarked_docstring"] {
+        let step = index
+            .step_definitions
+            .iter()
+            .find(|step| step.function.name == function)
+            .expect("expected step");
+        assert!(
+            !step.expects_docstring,
+            "`{function}` must not be indexed as expecting a doc string"
+        );
+    }
 }
 
 #[test]

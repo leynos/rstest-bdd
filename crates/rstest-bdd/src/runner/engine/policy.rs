@@ -26,7 +26,7 @@ use crate::runner::{
     SkipPolicyRecord,
     SkipRecord,
     ValueFate,
-    outcome::StepOutcome,
+    outcome::{FailureSources, StepOutcome},
     source::SourceLocation,
 };
 
@@ -263,12 +263,14 @@ pub(crate) fn assemble(
             source,
             argument_source,
         }) => {
-            let failure = ScenarioFailure::step_with_argument_source(
+            let failure = ScenarioFailure::step_with_sources(
                 scenario.clone(),
                 index,
                 error,
-                source,
-                argument_source,
+                FailureSources {
+                    invocation: source,
+                    argument: argument_source,
+                },
             );
             ScenarioOutcome::new(ScenarioOutcomeParts {
                 status: ScenarioStatus::Failed,

@@ -76,6 +76,19 @@ fn expected_english_message(scenario: &str) -> &'static str {
             "\n  example: value = \"42\"",
             "\n  step: And the value 42 is rejected",
         ),
+        "Decoder failure reports step and doc string lines" => concat!(
+            "Step failed at index 1: Given the failure-context value is decoded - ",
+            "Doc string decode failed for step 'the failure-context value is decoded' ",
+            "via function 'failure_context_value_decoded' with decoder 'reject_docstring': ",
+            "decoded value rejected ",
+            "(feature: tests/features/failure_context/docstring_decode.feature, ",
+            "scenario: Decoder failure reports step and doc string lines)",
+            "\n  at tests/features/failure_context/docstring_decode.feature:4",
+            "\n  doc string at tests/features/failure_context/docstring_decode.feature:5",
+            "\n  note: decoder line and column, when reported, are relative to the normalized, substituted doc string body",
+            "\n  scenario: Decoder failure reports step and doc string lines",
+            "\n  step: * the failure-context value is decoded",
+        ),
         other => panic!("unexpected failure-context scenario: {other}"),
     }
 }
@@ -109,6 +122,11 @@ fn normalized(message: &str) -> String { strip_directional_isolates(message) }
 #[derive(Default)]
 pub(crate) struct FailureContextHarness;
 
+/// Harness that verifies the English decoder failure context, then signals
+/// success.
+#[derive(Default)]
+pub(crate) struct DecodeContextHarness;
+
 impl HarnessAdapter for FailureContextHarness {
     type Context = ();
 
@@ -125,6 +143,27 @@ impl HarnessAdapter for FailureContextHarness {
         assert_eq!(
             message, expected,
             "the panic must preserve the original error prefix and append the English context block",
+        );
+        panic!("{VERIFIED}");
+    }
+}
+
+impl HarnessAdapter for DecodeContextHarness {
+    type Context = ();
+
+    fn run<T>(&self, request: StdScenarioRunRequest<'_, T>) -> Result<T, HarnessError> {
+        reset_trailing_step_state();
+        let _locale = scope_locale(langid!("en-US"));
+        let scenario = request.metadata().scenario_name().to_owned();
+        let Err(payload) = catch_unwind(AssertUnwindSafe(|| request.run_without_context())) else {
+            panic!("scenario `{scenario}` should fail with a decoder error");
+        };
+        assert_trailing_step_did_not_run(&scenario);
+        let message = normalized(&panic_message(payload.as_ref()));
+        let expected = expected_english_message(&scenario);
+        assert_eq!(
+            message, expected,
+            "a decoder failure must report the step line and the doc string opening line",
         );
         panic!("{VERIFIED}");
     }

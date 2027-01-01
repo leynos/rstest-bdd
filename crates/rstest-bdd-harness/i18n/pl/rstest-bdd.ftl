@@ -34,6 +34,8 @@ execution-error-missing-fixtures = Krok « { $step_pattern } » (zdefiniowany w 
 execution-error-handler-failed = Krok zakończony błędem o indeksie { $index }: { $keyword } { $text } - { $error } (feature: { $feature_path }, scenariusz: { $scenario_name })
 
 failure-context-at = w { $location }
+failure-context-docstring-at = w { $location } (docstring)
+
 failure-context-rule = reguła: { $rule }
 failure-context-scenario = scenariusz: { $scenario }
 failure-context-example = przykład: { $example }

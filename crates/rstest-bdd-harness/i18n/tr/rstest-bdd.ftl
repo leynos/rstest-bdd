@@ -34,6 +34,8 @@ execution-error-missing-fixtures = « { $step_pattern } » adımı ({ $step_loca
 execution-error-handler-failed = { $index } indeksinde adım başarısız oldu: { $keyword } { $text } - { $error } (özellik: { $feature_path }, senaryo: { $scenario_name })
 
 failure-context-at = konum { $location }
+failure-context-docstring-at = konum { $location } (docstring)
+
 failure-context-rule = kural: { $rule }
 failure-context-scenario = senaryo: { $scenario }
 failure-context-example = örnek: { $example }

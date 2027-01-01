@@ -12,8 +12,9 @@
 //! - The literal empty string (`""`) registers an empty pattern and does not infer.
 //! - A data table is expected when a parameter is named `datatable` or has a `#[datatable]`
 //!   parameter attribute.
-//! - A doc string is expected when a parameter is named `docstring` and its type resolves to
-//!   `String` (either `String` or `std::string::String`).
+//! - A doc string is expected when a parameter carries `#[docstring]` or `#[docstring(with =
+//!   ...)]`, or when it is named `docstring` and its type resolves to `String` (either `String` or
+//!   `std::string::String`).
 
 use std::path::PathBuf;
 

@@ -34,6 +34,8 @@ execution-error-missing-fixtures = ขั้นตอน « { $step_pattern } »
 execution-error-handler-failed = ขั้นตอนล้มเหลวที่ดัชนี { $index }: { $keyword } { $text } - { $error } (ฟีเจอร์: { $feature_path }, สถานการณ์: { $scenario_name })
 
 failure-context-at = ที่ { $location }
+failure-context-docstring-at = ที่ { $location } (docstring)
+
 failure-context-rule = กฎ: { $rule }
 failure-context-scenario = สถานการณ์: { $scenario }
 failure-context-example = ตัวอย่าง: { $example }

@@ -34,6 +34,8 @@ execution-error-missing-fixtures = گام «{ $step_pattern }» (تعریف‌ش
 execution-error-handler-failed = گام در شاخص { $index } ناموفق بود: { $keyword } { $text } - { $error } (feature: { $feature_path }، سناریو: { $scenario_name })
 
 failure-context-at = در { $location }
+failure-context-docstring-at = در { $location } (docstring)
+
 failure-context-rule = قانون: { $rule }
 failure-context-scenario = سناریو: { $scenario }
 failure-context-example = مثال: { $example }

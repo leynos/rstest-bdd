@@ -6,6 +6,7 @@ use tempfile::TempDir;
 
 use super::*;
 
+mod docstring_spans;
 mod rule_indexing;
 mod table_rows;
 

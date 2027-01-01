@@ -7,23 +7,23 @@ Feature: Attributed docstring conformance
       """
 
   @conformance
-  Scenario Outline: outline varies content and annotation
+  Scenario Outline: Outline varies content and annotation
     Given the conformance outline docstring is recorded
       """<fmt>
       body:<value>
       """
-    Examples: first block
+    Examples: First block
       | fmt  | value |
       | json | one   |
       | yaml | two   |
 
     @secondary
-    Examples: second block
+    Examples: Second block
       | fmt | value |
       | xml | three |
 
   @conformance
-  Scenario Outline: outline annotation-only placeholder
+  Scenario Outline: Outline annotation-only placeholder
 
     Given the conformance outline docstring is recorded
       """<fmt>
@@ -36,7 +36,7 @@ Feature: Attributed docstring conformance
       | json |
 
   @conformance
-  Scenario Outline: outline substituted values are never rescanned
+  Scenario Outline: Outline substituted values are never rescanned
     Given the conformance outline docstring is recorded
       """fmt-<first>
       body:<first>
@@ -47,7 +47,7 @@ Feature: Attributed docstring conformance
       | <second> | 42     |
 
   @conformance
-  Scenario: literal angle brackets and single-pass values stay verbatim
+  Scenario: Literal angle brackets and single-pass values stay verbatim
     Given the conformance outline docstring is recorded
       """application/json
       <message><item>literal</item></message>
@@ -58,7 +58,7 @@ Feature: Attributed docstring conformance
       """
 
   @conformance @allow_skipped
-  Scenario: bypassed step never decodes
+  Scenario: Bypassed step never decodes
     Given the conformance bypass step asks to skip
     And the conformance counted decode step is run
       """json
@@ -66,7 +66,7 @@ Feature: Attributed docstring conformance
       """
 
   @conformance
-  Scenario: async step receives attributed docstring
+  Scenario: Async step receives attributed docstring
     Given the conformance async decode step records its payload
       """text/plain
       async-body
@@ -74,14 +74,14 @@ Feature: Attributed docstring conformance
     Then the conformance async record equals "async-body" with annotation "text/plain"
 
   @conformance
-  Rule: conformance rule
+  Rule: Conformance rule
     Background:
       Given the conformance rule background docstring is recorded
         """text/x-rule-background
         rule-background-body
         """
 
-    Scenario: rule background and scenario docstring
+    Scenario: Rule background and scenario docstring
       Given the conformance rule step records its docstring
         """text/x-rule-scenario
         rule-scenario-body

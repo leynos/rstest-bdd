@@ -83,10 +83,24 @@ enum FailureRepr {
     EmptyPlan,
 }
 
+/// Source identities recorded for a failed step invocation.
+///
+/// The invocation location belongs to the step itself; the argument location,
+/// when present, is the supplied `DocString`'s opening fence. Keeping them in
+/// one value preserves both identities without widening the failure
+/// constructor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FailureSources {
+    /// Where the frontend wrote the failing invocation.
+    pub(crate) invocation: Option<SourceLocation>,
+    /// Where the frontend wrote the failing step's `DocString`, when present.
+    pub(crate) argument: Option<SourceLocation>,
+}
+
 impl ScenarioFailure {
     /// Build a step failure.
     ///
-    /// Every field is a parameter, including the source, so a constructor
+    /// Every field is a parameter, including the sources, so a constructor
     /// cannot silently omit the frontend's location: an absent location is a
     /// visible `None` at the call site rather than a default inside the type.
     #[cfg(test)]
@@ -97,26 +111,32 @@ impl ScenarioFailure {
         error: ExecutionError,
         source: Option<SourceLocation>,
     ) -> Self {
-        Self::step_with_argument_source(scenario, index, error, source, None)
+        Self::step_with_sources(
+            scenario,
+            index,
+            error,
+            FailureSources {
+                invocation: source,
+                argument: None,
+            },
+        )
     }
 
-    /// Build a step failure that also carries the supplied `DocString`'s
-    /// location, keeping the invocation and argument identities distinct.
+    /// Build a step failure from its invocation and argument source identities.
     #[must_use]
-    pub(crate) fn step_with_argument_source(
+    pub(crate) fn step_with_sources(
         scenario: ScenarioIdentity,
         index: usize,
         error: ExecutionError,
-        source: Option<SourceLocation>,
-        argument_source: Option<SourceLocation>,
+        sources: FailureSources,
     ) -> Self {
         Self {
             scenario,
             repr: Box::new(FailureRepr::Step {
                 index,
                 error,
-                source,
-                argument_source,
+                source: sources.invocation,
+                argument_source: sources.argument,
             }),
         }
     }
@@ -155,13 +175,7 @@ impl ScenarioFailure {
     /// [`Display`]: std::fmt::Display
     pub(super) fn render_with(&self) -> String {
         match self.repr.as_ref() {
-            FailureRepr::Step {
-                index,
-                error,
-                source,
-                argument_source,
-            } => {
-                let _ = (source, argument_source);
+            FailureRepr::Step { index, error, .. } => {
                 let path = self
                     .diagnostic_source()
                     .map_or_else(|| self.scenario.path(), SourceLocation::path);

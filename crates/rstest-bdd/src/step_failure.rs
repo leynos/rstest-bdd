@@ -45,8 +45,9 @@ pub enum StepError {
     ///
     /// The framework never interprets the annotation or body; the application
     /// owns the decoder and its error text. This variant carries the identity
-    /// of the failing step and decoder, and the decoder's `Display` message,
-    /// but never the `DocString` body.
+    /// of the failing step and decoder and the decoder's `Display` message
+    /// verbatim; the framework adds no body text, so a decoder that embeds the
+    /// body in its error message places it here.
     DocStringDecode {
         /// Pattern text used when invoking the step.
         pattern: String,

@@ -91,9 +91,20 @@ fn assert_captured(captured: &RefCell<Vec<Captured>>) {
         "an unrecognized annotation is opaque metadata, not an error"
     );
     assert_eq!(custom.content, "\nbody\n", "the custom-annotated body");
-    assert!(
-        received.iter().all(|item| item.line.is_some()),
-        "source-backed macro runs must supply the opening-fence line: {received:?}"
+    assert_eq!(
+        json.line,
+        Some(4),
+        "the json document must report its opening-fence line"
+    );
+    assert_eq!(
+        backtick.line,
+        Some(8),
+        "the backtick document must report its opening-fence line"
+    );
+    assert_eq!(
+        custom.line,
+        Some(12),
+        "the custom-annotated document must report its opening-fence line"
     );
 }
 
@@ -150,8 +161,16 @@ fn decoded_payload_scenario(decoded_id: RefCell<Option<u64>>, captured: RefCell<
 
 #[given("a plain direct-plan docstring step")]
 fn direct_owned(#[docstring] document: DocString) {
-    assert_eq!(document.content(), "direct body");
-    assert_eq!(document.media_type(), Some("application/x-direct"));
+    assert_eq!(
+        document.content(),
+        "direct body",
+        "the owned binding must preserve the direct-plan body"
+    );
+    assert_eq!(
+        document.media_type(),
+        Some("application/x-direct"),
+        "the owned binding must preserve the direct-plan annotation"
+    );
     assert_eq!(
         document.source().map(SourceLocation::line),
         Some(21),

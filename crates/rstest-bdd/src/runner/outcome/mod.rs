@@ -11,6 +11,7 @@ mod failure_kind;
 mod skip;
 mod step;
 
+pub(crate) use failure::FailureSources;
 pub use failure::ScenarioFailure;
 pub use failure_kind::{FailureKind, FailureSite};
 pub use skip::{ScenarioSkip, SkipPolicyRecord, SkipRecord};

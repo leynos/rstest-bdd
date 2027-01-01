@@ -4335,9 +4335,12 @@ with any parameter name and cannot be combined with `#[from]`, `#[datatable]`,
 `#[step_args]`, or `#[harness_context]`. A missing DocString keeps the existing
 missing-argument failure; a decoder rejection produces
 `StepError::DocStringDecode` and is classified as `FailureKind::Argument`. The
-failure text names the pattern, function, and decoder but never includes the
-body text. When the definition supplies a DocString location, the diagnostic
-reports the opening-fence line rather than the step line, while
+failure text names the pattern, function, and decoder; the framework adds no
+body text, though a decoder that returns the body in its own error message
+places that text in the failure. Decoder errors should therefore exclude body
+content. When the definition supplies a DocString location, a decoder failure's
+panic reports both the owning step line and the opening-fence line, while
+`ScenarioFailure::diagnostic_source()` selects the opening-fence location and
 `ScenarioFailure::step_source()` keeps pointing at the step. Decoders are not
 called for steps that are filtered out or bypassed by a skip.
 

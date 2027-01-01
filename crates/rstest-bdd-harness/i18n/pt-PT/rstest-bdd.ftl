@@ -34,6 +34,8 @@ execution-error-missing-fixtures = O passo '{ $step_pattern }' (definido em { $s
 execution-error-handler-failed = Passo falhou no índice { $index }: { $keyword } { $text } - { $error } (feature: { $feature_path }, cenário: { $scenario_name })
 
 failure-context-at = em { $location }
+failure-context-docstring-at = em { $location } (docstring)
+
 failure-context-rule = regra: { $rule }
 failure-context-scenario = cenário: { $scenario }
 failure-context-example = exemplo: { $example }

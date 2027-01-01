@@ -8,13 +8,7 @@
 
 use syn::parse::Parser;
 
-use super::{
-    super::DocStringBinding,
-    Arg,
-    DOCSTRING_TYPE_ERROR,
-    ExtractedArgs,
-    normalize_param_name,
-};
+use super::{super::DocStringBinding, Arg, ExtractedArgs, normalize_param_name};
 
 /// Diagnostic for more than one `DocString` parameter in one signature.
 const DUPLICATE_DOCSTRING_ERROR: &str =
@@ -109,7 +103,7 @@ fn extract_binding(
     arg.attrs
         .retain(|attribute| !attribute.path().is_ident("docstring"));
 
-    validate_docstring_conflicts(arg, pat, placeholders)?;
+    validate_docstring_conflicts(st, arg, pat, placeholders)?;
     if st.docstring_idx.is_some() {
         return Err(syn::Error::new_spanned(arg, DUPLICATE_DOCSTRING_ERROR));
     }
@@ -121,6 +115,7 @@ fn extract_binding(
 
 /// Reject combinations that cannot be honoured alongside `#[docstring]`.
 fn validate_docstring_conflicts(
+    st: &ExtractedArgs,
     arg: &syn::PatType,
     pat: &syn::Ident,
     placeholders: &std::collections::HashSet<String>,
@@ -139,7 +134,9 @@ fn validate_docstring_conflicts(
             return Err(syn::Error::new_spanned(arg, message));
         }
     }
-    if placeholders.contains(normalize_param_name(&pat.to_string())) {
+    let rendered = pat.to_string();
+    let normalized = normalize_param_name(&rendered);
+    if placeholders.contains(normalized) || st.blocked_placeholders.contains(normalized) {
         return Err(syn::Error::new_spanned(
             arg,
             format!("`#[docstring]` parameter `{pat}` conflicts with a step placeholder"),
@@ -158,7 +155,6 @@ pub(crate) fn classify_docstring_binding(
     let Some(binding) = extract_binding(st, arg, pat, placeholders)? else {
         return Ok(false);
     };
-    let _ = DOCSTRING_TYPE_ERROR;
     let idx = st.push(Arg::DocString {
         pat: pat.clone(),
         binding,

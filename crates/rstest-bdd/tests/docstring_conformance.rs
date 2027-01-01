@@ -85,7 +85,7 @@ fn owned(content: &str, annotation: &str) -> Captured {
 
 #[scenario(
     path = "tests/features/docstring_conformance.feature",
-    name = "outline varies content and annotation"
+    name = "Outline varies content and annotation"
 )]
 fn outline_varies_content_and_annotation(
     journal: RefCell<Vec<Captured>>,
@@ -110,13 +110,18 @@ fn outline_varies_content_and_annotation(
 
 #[scenario(
     path = "tests/features/docstring_conformance.feature",
-    name = "outline annotation-only placeholder"
+    name = "Outline annotation-only placeholder"
 )]
 fn outline_annotation_only_placeholder(journal: RefCell<Vec<Captured>>, fmt: &'static str) {
     let received = captured(&journal);
-    let [_, outline] = received.as_slice() else {
+    let [background, outline] = received.as_slice() else {
         panic!("expected the background plus the outline step: {received:?}");
     };
+    assert_eq!(
+        *background,
+        owned("\nbackground-body\n", "text/x-background"),
+        "the feature background runs before the outline step",
+    );
     assert_eq!(
         *outline,
         owned("\nplain body\n", fmt),
@@ -126,7 +131,7 @@ fn outline_annotation_only_placeholder(journal: RefCell<Vec<Captured>>, fmt: &'s
 
 #[scenario(
     path = "tests/features/docstring_conformance.feature",
-    name = "outline substituted values are never rescanned"
+    name = "Outline substituted values are never rescanned"
 )]
 fn outline_values_never_rescanned(
     journal: RefCell<Vec<Captured>>,
@@ -134,9 +139,14 @@ fn outline_values_never_rescanned(
     second: &'static str,
 ) {
     let received = captured(&journal);
-    let [_, outline] = received.as_slice() else {
+    let [background, outline] = received.as_slice() else {
         panic!("expected the background plus the outline step: {received:?}");
     };
+    assert_eq!(
+        *background,
+        owned("\nbackground-body\n", "text/x-background"),
+        "the feature background runs before the outline step",
+    );
     assert_eq!(
         *outline,
         owned("\nbody:<second>\n", "fmt-<second>"),
@@ -146,13 +156,18 @@ fn outline_values_never_rescanned(
 
 #[scenario(
     path = "tests/features/docstring_conformance.feature",
-    name = "literal angle brackets and single-pass values stay verbatim"
+    name = "Literal angle brackets and single-pass values stay verbatim"
 )]
 fn literal_angle_brackets_survive(journal: RefCell<Vec<Captured>>) {
     let received = captured(&journal);
-    let [_, literal, decoded] = received.as_slice() else {
+    let [background, literal, decoded] = received.as_slice() else {
         panic!("expected the background and two steps: {received:?}");
     };
+    assert_eq!(
+        *background,
+        owned("\nbackground-body\n", "text/x-background"),
+        "the feature background runs before the scenario steps",
+    );
     assert_eq!(
         *literal,
         owned(
@@ -170,7 +185,7 @@ fn literal_angle_brackets_survive(journal: RefCell<Vec<Captured>>) {
 
 #[scenario(
     path = "tests/features/docstring_conformance.feature",
-    name = "bypassed step never decodes"
+    name = "Bypassed step never decodes"
 )]
 fn bypassed_scenario(journal: RefCell<Vec<Captured>>) {
     let received = captured(&journal);
@@ -183,7 +198,7 @@ fn bypassed_scenario(journal: RefCell<Vec<Captured>>) {
 
 #[scenario(
     path = "tests/features/docstring_conformance.feature",
-    name = "rule background and scenario docstring"
+    name = "Rule background and scenario docstring"
 )]
 fn rule_background_and_scenario_docstring(journal: RefCell<Vec<Captured>>) {
     let received = captured(&journal);
@@ -203,44 +218,55 @@ mod scenarios_macro_set {
 
     use std::cell::RefCell;
 
+    use rstest::fixture;
     use rstest_bdd::DocString;
     use rstest_bdd_macros::{given, scenarios, then};
 
-    thread_local! {
-        static RECORDED: RefCell<Vec<(String, Option<String>)>> = const { RefCell::new(Vec::new()) };
-    }
+    use super::{Captured, record};
 
-    fn push(document: &DocString) {
-        RECORDED.with(|slot| {
-            slot.borrow_mut().push((
-                document.content().to_owned(),
-                document.media_type().map(str::to_owned),
-            ));
-        });
-    }
+    #[rstest_bdd_test_macros::allow_fixture_expansion_lints]
+    #[fixture]
+    fn journal() -> RefCell<Vec<Captured>> { RefCell::default() }
 
     #[given("the scenarios-macro background docstring is recorded")]
-    fn record_set_background(#[docstring] document: DocString) { push(&document); }
+    fn record_set_background(#[docstring] document: DocString, journal: &RefCell<Vec<Captured>>) {
+        record(&document, journal);
+    }
 
     #[given("the scenarios-macro outline docstring is recorded")]
-    fn record_set_outline(#[docstring] document: DocString) { push(&document); }
+    fn record_set_outline(#[docstring] document: DocString, journal: &RefCell<Vec<Captured>>) {
+        record(&document, journal);
+    }
 
     #[then("the scenarios-macro docstring carries annotation \"{annotation}\" and body \"{body}\"")]
-    fn assert_last_scenarios_macro(annotation: String, body: String) {
-        RECORDED.with(|slot| {
-            let recorded = slot.borrow();
-            let last = recorded.last().cloned();
-            assert_eq!(
-                last,
-                Some((format!("\n{body}\n"), Some(annotation.clone()))),
-                "the last recorded docstring must match the expected annotation and body",
-            );
-        });
+    fn assert_scenarios_macro_records(
+        journal: &RefCell<Vec<Captured>>,
+        annotation: String,
+        body: String,
+    ) {
+        let recorded = journal.borrow();
+        let [background, outline] = recorded.as_slice() else {
+            panic!("expected the set background plus the outline step: {recorded:?}");
+        };
+        assert_eq!(
+            *background,
+            (
+                "\nset-background\n".to_owned(),
+                Some("text/x-set-background".to_owned())
+            ),
+            "each generated scenarios! case must record its background first",
+        );
+        assert_eq!(
+            *outline,
+            (format!("\n{body}\n"), Some(annotation.clone())),
+            "the outline record must match the selected row's annotation and body",
+        );
     }
 
     scenarios!(
         "tests/features/docstring_conformance_set",
-        tags = "@conformance"
+        tags = "@conformance",
+        fixtures = [journal: RefCell<Vec<Captured>>]
     );
 }
 
@@ -298,7 +324,7 @@ mod async_step {
 
     #[scenario(
         path = "tests/features/docstring_conformance.feature",
-        name = "async step receives attributed docstring"
+        name = "Async step receives attributed docstring"
     )]
     #[tokio::test(flavor = "current_thread")]
     async fn async_attributed_docstring(
@@ -324,8 +350,16 @@ mod async_step {
 
     #[given("a direct async attributed docstring step")]
     fn direct_async_step(#[docstring] document: DocString) {
-        assert_eq!(document.content(), "async direct");
-        assert_eq!(document.media_type(), Some("text/plain"));
+        assert_eq!(
+            document.content(),
+            "async direct",
+            "the async runner must preserve the direct-plan body"
+        );
+        assert_eq!(
+            document.media_type(),
+            Some("text/plain"),
+            "the async runner must preserve the direct-plan annotation"
+        );
     }
 
     #[test]

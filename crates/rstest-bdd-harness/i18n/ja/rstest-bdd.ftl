@@ -34,6 +34,8 @@ execution-error-missing-fixtures = ステップ「{ $step_pattern }」({ $step_l
 execution-error-handler-failed = インデックス { $index } でステップが失敗しました: { $keyword } { $text } - { $error } (フィーチャー: { $feature_path }, シナリオ: { $scenario_name })
 
 failure-context-at = 場所 { $location }
+failure-context-docstring-at = 場所 { $location } (docstring)
+
 failure-context-rule = ルール: { $rule }
 failure-context-scenario = シナリオ: { $scenario }
 failure-context-example = 例: { $example }

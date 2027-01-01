@@ -7,7 +7,7 @@ Feature: Scenarios macro attributed docstrings
       ```
 
   @conformance
-  Scenario Outline: scenarios macro outline rows
+  Scenario Outline: Scenarios macro outline rows
     Given the scenarios-macro outline docstring is recorded
       """<fmt>
       body:<value>

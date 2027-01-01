@@ -20,6 +20,16 @@
           "weight": 0.0
         }
       ]
+    },
+    {
+      "matching_content_path": "crates/rstest-bdd-patterns/tests/feature_source.rs",
+      "matching_content_path_doc": "Table-driven behavioural tests for the Gherkin DocString source locator: the case data is feature source text, fence delimiters, and opening suffixes, so their arguments are necessarily strings.",
+      "rules": [
+        {
+          "name": "String Heavy Function Arguments",
+          "weight": 0.0
+        }
+      ]
     }
   ]
 }

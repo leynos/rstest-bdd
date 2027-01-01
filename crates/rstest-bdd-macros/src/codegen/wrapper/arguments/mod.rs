@@ -154,9 +154,11 @@ pub(super) fn gen_docstring_decl(
                 ::core::option::Option::Some(__rstest_bdd_document) => {
                     #path::__rstest_bdd_decode_doc_string(
                         #decoder,
-                        stringify!(#decoder),
-                        #pattern,
-                        stringify!(#ident),
+                        #path::docstring::DocStringDecodeContext {
+                            decoder: stringify!(#decoder),
+                            pattern: #pattern,
+                            function: stringify!(#ident),
+                        },
                         __rstest_bdd_document,
                     )?
                 }
