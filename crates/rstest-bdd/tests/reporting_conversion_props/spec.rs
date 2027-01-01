@@ -187,40 +187,29 @@ impl PlanSpec {
             builder = builder.tag(tag.clone());
         }
         for (index, kind) in self.steps.iter().enumerate() {
-            builder = builder.step(invocation(
-                *kind,
-                index,
-                self.shape,
-                self.source,
-                self.keyword_override,
-                self.line_shift,
-            ));
+            builder = builder.step(self.invocation_at(*kind, index));
         }
         builder.build()
     }
-}
 
-/// Build one invocation at `index`, attaching the shape's coordinate.
-fn invocation(
-    kind: StepKind,
-    index: usize,
-    shape: StepShape,
-    source: &'static str,
-    keyword_override: Option<StepKeyword>,
-    line_shift: u32,
-) -> StepInvocation {
-    let keyword = keyword_override.unwrap_or_else(|| kind.keyword());
-    let invocation = StepInvocation::new(keyword, kind.text());
-    let base_index = u32::try_from(index).unwrap_or(0);
-    let line = 100 + 10 * base_index + line_shift;
-    let location = match shape {
-        StepShape::LineAndColumn => Some(SourceLocation::new(source, line, Some(3 + base_index))),
-        StepShape::LineOnly => Some(SourceLocation::new(source, line, None)),
-        StepShape::Absent => None,
-    };
-    match location {
-        Some(location) => invocation.at(location),
-        None => invocation,
+    /// Build the invocation for `kind` at `index`, with this spec's override
+    /// keyword and its shape's coordinate.
+    fn invocation_at(&self, kind: StepKind, index: usize) -> StepInvocation {
+        let keyword = self.keyword_override.unwrap_or_else(|| kind.keyword());
+        let invocation = StepInvocation::new(keyword, kind.text());
+        let base_index = u32::try_from(index).unwrap_or(0);
+        let line = 100 + 10 * base_index + self.line_shift;
+        let location = match self.shape {
+            StepShape::LineAndColumn => {
+                Some(SourceLocation::new(self.source, line, Some(3 + base_index)))
+            }
+            StepShape::LineOnly => Some(SourceLocation::new(self.source, line, None)),
+            StepShape::Absent => None,
+        };
+        match location {
+            Some(location) => invocation.at(location),
+            None => invocation,
+        }
     }
 }
 

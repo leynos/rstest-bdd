@@ -241,22 +241,3 @@ pub(super) struct TokenAssemblyContext<'a> {
     /// cannot be abandoned.
     pub(super) complete_before_drop: bool,
 }
-
-impl<'a> TokenAssemblyContext<'a> {
-    /// Documents the internal `new` item.
-    pub(super) fn new(
-        ctx_prelude: &'a [TokenStream2],
-        ctx_inserts: &'a [TokenStream2],
-        ctx_postlude: &'a [TokenStream2],
-        block: &'a TokenStream2,
-        complete_before_drop: bool,
-    ) -> Self {
-        Self {
-            ctx_prelude,
-            ctx_inserts,
-            ctx_postlude,
-            block,
-            complete_before_drop,
-        }
-    }
-}

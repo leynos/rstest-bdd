@@ -272,7 +272,7 @@ fn a_step_skip_converts_with_reason_and_terminal() {
 /// This pins the agreement between the runner's assembly, the fold and the
 /// conversion: before the empty-plan rule gained precedence over terminals,
 /// the outcome was `Skipped` while the fold reported `EmptyPlan` and the
-/// record reported an ordinary skip with zero JUnit failures.
+/// record reported an ordinary skip with zero `JUnit` failures.
 #[test]
 fn an_empty_precondition_plan_fails_as_an_empty_plan() {
     let plan = ScenarioPlanBuilder::new("Empty precondition", "spec/cases.toml")

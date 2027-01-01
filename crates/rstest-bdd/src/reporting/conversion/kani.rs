@@ -147,97 +147,157 @@ fn an_empty_pass_is_not_converted() {
     std::mem::forget(result);
 }
 
-/// The decision kernel is total, policy-faithful and never turns a failure
-/// into a pass.
-///
-/// The kernel is the whole decision `record_from` makes; the outcome shape,
-/// failure site, policy flags, plan permission and step count are symbolic
-/// (step counts of `0..=3`, which covers every index comparison the kernel
-/// makes). The harness asserts that a failed outcome never yields a pass, that
-/// every skip-policy rule is enforced, and that the step-index check holds.
-#[kani::proof]
-fn conversion_decision_is_total() {
-    let plan_allows = kani::any::<bool>();
-    let effective_allows = kani::any::<bool>();
-    let forced = kani::any::<bool>();
-    let skip = SkipShape::new(effective_allows, forced);
-    let kind = kani::any::<u8>();
-    let failure_kind = match kind % 5 {
+/// One symbolic input to the decision kernel.
+struct KernelInput {
+    /// Whether the plan itself permits skipping.
+    plan_allows: bool,
+    /// The outcome's effective skip permission.
+    effective_allows: bool,
+    /// Whether policy forces the skip to fail.
+    forced: bool,
+    /// The failure classification for a step failure, when present.
+    kind: Option<FailureKind>,
+    /// The failure site, with its index and plan step count where applicable.
+    site: KernelSite,
+}
+
+/// The shape a kernel input's outcome takes.
+enum KernelSite {
+    /// A pass with a symbolic step count and payload flag.
+    Passed {
+        step_count: usize,
+        extra_payload: bool,
+    },
+    /// A skip with an optional skip record.
+    Skipped { has_skip: bool },
+    /// A failure with no failure record.
+    UnrecordedFailure,
+    /// A step failure at `index` in a plan of `step_count` steps.
+    StepFailure { index: usize, step_count: usize },
+    /// A forced step skip with an optional skip record.
+    ForcedSkip { has_skip: bool },
+    /// A forced precondition skip with an optional skip record.
+    ForcedPreconditionSkip { has_skip: bool },
+    /// An empty-plan failure.
+    EmptyPlan,
+}
+
+/// Bounds the kernel's symbolic step count and failure index to `0..=3`.
+fn bounded_index() -> usize { kani::any::<u8>() as usize % 4 }
+
+/// A symbolic failure classification from the five runner kinds.
+fn symbolic_failure_kind() -> FailureKind {
+    match kani::any::<u8>() % 5 {
         0 => FailureKind::Undefined,
         1 => FailureKind::MissingFixture,
         2 => FailureKind::Assertion,
         3 => FailureKind::Panic,
         _ => FailureKind::Other,
-    };
-    let step_count: usize = kani::any::<u8>() as usize % 4;
-    let index_low: usize = kani::any::<u8>() as usize % 4;
-    let index = if kani::any::<bool>() {
-        index_low
-    } else {
-        step_count
-    };
-    let shape = match kani::any::<u8>() % 7 {
-        0 => OutcomeShape::Passed {
-            step_count,
-            has_extra_payload: kani::any::<bool>(),
-        },
-        1 => OutcomeShape::Skipped {
-            plan_allows_skipped: plan_allows,
-            skip: if kani::any::<bool>() {
-                Some(skip)
-            } else {
-                None
-            },
-        },
-        2 => OutcomeShape::Failed {
-            plan_allows_skipped: plan_allows,
-            failure: None,
-        },
-        3 => OutcomeShape::Failed {
-            plan_allows_skipped: plan_allows,
-            failure: Some(FailureShape::Step {
-                index,
-                kind: if kani::any::<bool>() {
-                    Some(failure_kind)
-                } else {
-                    None
-                },
-                step_count,
-            }),
-        },
-        4 => OutcomeShape::Failed {
-            plan_allows_skipped: plan_allows,
-            failure: Some(FailureShape::ForcedSkip {
-                skip: if kani::any::<bool>() {
-                    Some(skip)
-                } else {
-                    None
-                },
-            }),
-        },
-        5 => OutcomeShape::Failed {
-            plan_allows_skipped: plan_allows,
-            failure: Some(FailureShape::ForcedPreconditionSkip {
-                skip: if kani::any::<bool>() {
-                    Some(skip)
-                } else {
-                    None
-                },
-            }),
-        },
-        _ => OutcomeShape::Failed {
-            plan_allows_skipped: plan_allows,
-            failure: Some(FailureShape::EmptyPlan),
-        },
-    };
+    }
+}
 
-    let result = decide(shape);
+/// Symbolic kernel input over every status shape, failure site and policy flag.
+fn symbolic_kernel_input() -> KernelInput {
+    let plan_allows = kani::any::<bool>();
+    let effective_allows = kani::any::<bool>();
+    let forced = kani::any::<bool>();
+    let kind = if kani::any::<bool>() {
+        Some(symbolic_failure_kind())
+    } else {
+        None
+    };
+    let site = match kani::any::<u8>() % 7 {
+        0 => KernelSite::Passed {
+            step_count: bounded_index(),
+            extra_payload: kani::any::<bool>(),
+        },
+        1 => KernelSite::Skipped {
+            has_skip: kani::any::<bool>(),
+        },
+        2 => KernelSite::UnrecordedFailure,
+        3 => KernelSite::StepFailure {
+            index: bounded_index(),
+            step_count: bounded_index(),
+        },
+        4 => KernelSite::ForcedSkip {
+            has_skip: kani::any::<bool>(),
+        },
+        5 => KernelSite::ForcedPreconditionSkip {
+            has_skip: kani::any::<bool>(),
+        },
+        _ => KernelSite::EmptyPlan,
+    };
+    KernelInput {
+        plan_allows,
+        effective_allows,
+        forced,
+        kind,
+        site,
+    }
+}
+
+/// The `Copy` outcome shape one kernel input describes.
+impl KernelInput {
+    /// Reduce this input to the shape the kernel reads.
+    fn outcome_shape(&self) -> OutcomeShape {
+        let skip = SkipShape::new(self.effective_allows, self.forced);
+        let optional_skip = |has_skip: bool| if has_skip { Some(skip) } else { None };
+        match self.site {
+            KernelSite::Passed {
+                step_count,
+                extra_payload,
+            } => OutcomeShape::Passed {
+                step_count,
+                has_extra_payload: extra_payload,
+            },
+            KernelSite::Skipped { has_skip } => OutcomeShape::Skipped {
+                plan_allows_skipped: self.plan_allows,
+                skip: optional_skip(has_skip),
+            },
+            KernelSite::UnrecordedFailure => OutcomeShape::Failed {
+                plan_allows_skipped: self.plan_allows,
+                failure: None,
+            },
+            KernelSite::StepFailure { index, step_count } => OutcomeShape::Failed {
+                plan_allows_skipped: self.plan_allows,
+                failure: Some(FailureShape::Step {
+                    index,
+                    kind: self.kind,
+                    step_count,
+                }),
+            },
+            KernelSite::ForcedSkip { has_skip } => OutcomeShape::Failed {
+                plan_allows_skipped: self.plan_allows,
+                failure: Some(FailureShape::ForcedSkip {
+                    skip: optional_skip(has_skip),
+                }),
+            },
+            KernelSite::ForcedPreconditionSkip { has_skip } => OutcomeShape::Failed {
+                plan_allows_skipped: self.plan_allows,
+                failure: Some(FailureShape::ForcedPreconditionSkip {
+                    skip: optional_skip(has_skip),
+                }),
+            },
+            KernelSite::EmptyPlan => OutcomeShape::Failed {
+                plan_allows_skipped: self.plan_allows,
+                failure: Some(FailureShape::EmptyPlan),
+            },
+        }
+    }
+}
+
+/// A failed outcome never converts to a pass or a skip.
+fn assert_failure_stays_failed(shape: OutcomeShape, result: &Result<Decision, ConversionError>) {
     if let OutcomeShape::Failed { .. } = shape {
         kani::assert(
             !matches!(result, Ok(Decision::Passed | Decision::Skipped { .. })),
             "a failed outcome must convert to a failed record or a typed error",
         );
     }
+}
+
+/// A permitted skip can never be forced to fail.
+fn assert_skip_policy_holds(shape: OutcomeShape, result: &Result<Decision, ConversionError>) {
     if let OutcomeShape::Skipped {
         skip: Some(ref skip),
         ..
@@ -250,6 +310,10 @@ fn conversion_decision_is_total() {
             );
         }
     }
+}
+
+/// A failing index outside the plan must be refused as a step mismatch.
+fn assert_index_in_plan(shape: OutcomeShape, result: &Result<Decision, ConversionError>) {
     if let OutcomeShape::Failed {
         failure: Some(FailureShape::Step {
             index, step_count, ..
@@ -264,4 +328,22 @@ fn conversion_decision_is_total() {
             );
         }
     }
+}
+
+/// The decision kernel is total, policy-faithful and never turns a failure
+/// into a pass.
+///
+/// The kernel is the whole decision `record_from` makes; the outcome shape,
+/// failure site, policy flags, plan permission and step count are symbolic
+/// (step counts of `0..=3`, which covers every index comparison the kernel
+/// makes). The harness asserts that a failed outcome never yields a pass, that
+/// every skip-policy rule is enforced, and that the step-index check holds.
+#[kani::proof]
+fn conversion_decision_is_total() {
+    let input = symbolic_kernel_input();
+    let shape = input.outcome_shape();
+    let result = decide(shape);
+    assert_failure_stays_failed(shape, &result);
+    assert_skip_policy_holds(shape, &result);
+    assert_index_in_plan(shape, &result);
 }
