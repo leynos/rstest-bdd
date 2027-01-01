@@ -105,13 +105,12 @@ impl<'pattern> LexerContext<'pattern> {
 /// assert_eq!(tokens.len(), 2);
 /// ```
 pub fn lex_pattern(pattern: &str) -> Result<Vec<Token>, PatternError> {
-    let bytes = pattern.as_bytes();
     let mut context = LexerContext::new(pattern);
 
     while let Some((index, ch)) = context.iter.next() {
         match ch {
             '\\' => handle_backslash(&mut context),
-            OPEN_BRACE => handle_open_brace(bytes, index, &mut context)?,
+            OPEN_BRACE => handle_open_brace(pattern, index, &mut context)?,
             CLOSE_BRACE => handle_close_brace(index, &mut context),
             other => context.literal.push(other),
         }
@@ -132,7 +131,7 @@ fn handle_backslash(context: &mut LexerContext<'_>) {
 
 /// Handle a doubled, placeholder-opening, or unmatched opening brace.
 fn handle_open_brace(
-    bytes: &[u8],
+    pattern: &str,
     index: usize,
     context: &mut LexerContext<'_>,
 ) -> Result<(), PatternError> {
@@ -144,7 +143,7 @@ fn handle_open_brace(
         }
         Some(next) if is_placeholder_start(next) => {
             context.flush_literal();
-            parse_and_consume_placeholder(bytes, index, context)
+            parse_and_consume_placeholder(pattern, index, context)
         }
         _ => {
             context.flush_literal();
@@ -173,7 +172,7 @@ fn is_valid_placeholder_start(ch: char) -> bool { ch.is_ascii_alphabetic() || ch
 
 /// Parse a placeholder, emit its token, and advance past its source span.
 fn parse_and_consume_placeholder(
-    bytes: &[u8],
+    pattern: &str,
     index: usize,
     context: &mut LexerContext<'_>,
 ) -> Result<(), PatternError> {
@@ -185,7 +184,7 @@ fn parse_and_consume_placeholder(
             name,
             hint,
         },
-    ) = parse_placeholder(bytes, index)?;
+    ) = parse_placeholder(pattern, index)?;
     context.tokens.push(Token::Placeholder {
         start,
         end,
