@@ -41,6 +41,11 @@ __all__ = [
 def load_registry(root: Path) -> VerusRegistry:
     """Load and validate ``tools/verus/roots.json`` beneath *root*.
 
+    Parameters
+    ----------
+    root : pathlib.Path
+        Repository root containing ``tools/verus/roots.json``.
+
     Returns
     -------
     VerusRegistry

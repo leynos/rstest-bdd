@@ -9,13 +9,13 @@ root, witnesses must assert registered contract symbols, and every negative
 control must import the file its diagnostic region names.
 """
 
-import posixpath
 import re
 import typing as typ
 from pathlib import Path
 
 from verus_bridge_common import (
     is_conditional,
+    module_declarations,
     require_imported,
     require_module_declaration,
     require_witness,
@@ -30,7 +30,6 @@ from verus_kernel_bridge_declarations import (
 if typ.TYPE_CHECKING:
     from verus_proof_registry import ControlEntry, ProofRoot
 
-_MODULE = re.compile(r"\bmod\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*;")
 _PATH_ATTRIBUTE = re.compile(r'#\[\s*path\s*=\s*"([^"]+)"\s*\]')
 _PRODUCTION_ITEM = re.compile(
     r"\b(?:fn|struct|enum|type|const|static)\s+([A-Za-z_][A-Za-z0-9_]*)"
@@ -49,11 +48,11 @@ def _relative(root: Path, path: Path) -> str:
 
 def _module_path(proof_root: Path, name: str, attributes: list[str]) -> Path:
     """Resolve one unconditional top-level module declaration to its file."""
+    base = proof_root.parent
     for attribute in attributes:
         match = _PATH_ATTRIBUTE.fullmatch(attribute)
         if match is not None:
-            return (proof_root.parent / match.group(1)).resolve()
-    base = proof_root.parent
+            return (base / match.group(1)).resolve()
     candidates = [base / f"{name}.rs", base / name / "mod.rs"]
     existing = [candidate.resolve() for candidate in candidates if candidate.is_file()]
     if len(existing) != 1:
@@ -65,23 +64,32 @@ def _module_path(proof_root: Path, name: str, attributes: list[str]) -> Path:
     return existing[0]
 
 
+def _declared_module(
+    proof_root: Path,
+    active: str,
+    declared: dict[str, Path],
+    match: re.Match[str],
+) -> None:
+    """Validate and record one unconditional top-level module declaration."""
+    name = match.group("name")
+    attributes = attached_attributes(active[: match.start()])
+    if any(is_conditional(attribute) for attribute in attributes):
+        msg = f"{proof_root} declares module {name} conditionally"
+        raise BridgeError(msg)
+    if brace_depths(active)[match.start()] != 0:
+        msg = f"{proof_root} declares module {name} inside a nested scope"
+        raise BridgeError(msg)
+    if name in declared:
+        msg = f"{proof_root} declares module {name} more than once"
+        raise BridgeError(msg)
+    declared[name] = _module_path(proof_root, name, attributes)
+
+
 def _declared_modules(proof_root: Path, active: str) -> dict[str, Path]:
     """Return every unconditional top-level module declaration of a proof root."""
-    depths = brace_depths(active)
     declared: dict[str, Path] = {}
-    for match in _MODULE.finditer(active):
-        name = match.group("name")
-        attributes = attached_attributes(active[: match.start()])
-        if any(is_conditional(attribute) for attribute in attributes):
-            msg = f"{proof_root} declares module {name} conditionally"
-            raise BridgeError(msg)
-        if depths[match.start()] != 0:
-            msg = f"{proof_root} declares module {name} inside a nested scope"
-            raise BridgeError(msg)
-        if name in declared:
-            msg = f"{proof_root} declares module {name} more than once"
-            raise BridgeError(msg)
-        declared[name] = _module_path(proof_root, name, attributes)
+    for match in module_declarations(active):
+        _declared_module(proof_root, active, declared, match)
     return declared
 
 
@@ -97,13 +105,24 @@ def _check_production_modules(root: Path, entry: ProofRoot) -> None:
         require_imported(root, Path(entry.proof_root), module, source)
 
 
-def _check_positive_modules(root: Path, entry: ProofRoot) -> None:
-    """Check proof inputs are reachable and no unregistered module is imported."""
-    proof_path = root / entry.proof_root
-    active = strip_comments(proof_path.read_text(encoding="utf-8"))
-    declared = _declared_modules(proof_path, active)
+def _resolve_proof_paths(
+    root: Path, entry: ProofRoot
+) -> tuple[Path, set[Path], set[Path]]:
+    """Return the resolved proof root, production, and input paths."""
+    proof_path = (root / entry.proof_root).resolve()
     production = {(root / source).resolve() for source in entry.production_sources}
     inputs = {(root / item).resolve() for item in entry.proof_inputs}
+    return proof_path, production, inputs
+
+
+def _check_declared_inputs(
+    root: Path,
+    entry: ProofRoot,
+    declared: dict[str, Path],
+    resolved_sets: tuple[set[Path], set[Path]],
+) -> set[Path]:
+    """Check every declared non-production module resolves to a proof input."""
+    production, inputs = resolved_sets
     imported_inputs: set[Path] = set()
     for name, resolved in declared.items():
         if resolved in production:
@@ -115,9 +134,20 @@ def _check_positive_modules(root: Path, entry: ProofRoot) -> None:
             )
             raise BridgeError(msg)
         imported_inputs.add(resolved)
+    return imported_inputs
+
+
+def _check_positive_modules(root: Path, entry: ProofRoot) -> None:
+    """Check proof inputs are reachable and no unregistered module is imported."""
+    proof_path, production, inputs = _resolve_proof_paths(root, entry)
+    active = strip_comments(proof_path.read_text(encoding="utf-8"))
+    declared = _declared_modules(proof_path, active)
+    imported_inputs = _check_declared_inputs(
+        root, entry, declared, (production, inputs)
+    )
     for item in entry.proof_inputs:
         resolved = (root / item).resolve()
-        if resolved == proof_path.resolve():
+        if resolved == proof_path:
             continue
         if resolved not in imported_inputs:
             msg = (
@@ -160,12 +190,14 @@ def _check_no_copied_implementations(root: Path, entry: ProofRoot) -> None:
     for source in entry.production_sources:
         active = strip_comments((root / source).read_text(encoding="utf-8"))
         production_names.update(_PRODUCTION_ITEM.findall(active))
+    definitions = [
+        (name, re.compile(_DEFINITION.format(name=re.escape(name))))
+        for name in sorted(production_names)
+    ]
     for item in entry.proof_inputs:
-        if item == entry.proof_root:
-            continue
         active = strip_comments((root / item).read_text(encoding="utf-8"))
-        for name in sorted(production_names):
-            if re.search(_DEFINITION.format(name=re.escape(name)), active):
+        for name, pattern in definitions:
+            if pattern.search(active):
                 msg = (
                     f"proof input {item} redefines production item {name}; "
                     "the proof must use the imported production implementation"
@@ -196,19 +228,24 @@ def _check_control_region(root: Path, control: ControlEntry) -> None:
 
 
 def check_root_linkage(root: Path, entry: ProofRoot) -> None:
-    """Run every generic proof-to-production linkage check for one root."""
+    """Run every generic proof-to-production linkage check for one root.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Repository root.
+    entry : ProofRoot
+        Validated root entry whose production sources and proof inputs are
+        checked.
+
+    Notes
+    -----
+    A failing module, import, witness, copied definition, or control region
+    surfaces as ``BridgeError`` from the helper that detected it.
+    """
     _check_production_modules(root, entry)
     _check_positive_modules(root, entry)
     _check_witnesses(root, entry)
     _check_no_copied_implementations(root, entry)
     for control in entry.controls:
         _check_control_region(root, control)
-
-
-def control_region(control: ControlEntry) -> tuple[str, int, int]:
-    """Return a control's normalized region path, first line, and last line."""
-    path, _, line_range = control.region.rpartition(":")
-    first_text, _, last_text = line_range.partition("-")
-    first = int(first_text)
-    last = first if not last_text else int(last_text)
-    return posixpath.normpath(path), first, last

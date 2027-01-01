@@ -267,6 +267,32 @@ def test_recipes_delegate_and_never_install_inline() -> None:
     assert "$(PROVER_TOOLS) z3 install" in install_recipe, install_recipe
 
 
+def test_verus_flags_are_forwarded_only_to_positive_runs(tmp_path: Path) -> None:
+    """VERUS_FLAGS reaches every positive run and never the negative target."""
+    positive = run_make(
+        "verus",
+        tmp_path,
+        MakeOptions(make_args=("VERUS_FLAGS=--log-all",)),
+    )
+
+    assert positive.result.returncode == 0, positive.result.stdout
+    runs = recorded_runs(positive)
+    assert all(call[-1:] == ("--log-all",) for call in runs), runs
+
+    negative_dir = tmp_path / "negative"
+    negative_dir.mkdir()
+    negative = run_make(
+        "verus-negative",
+        negative_dir,
+        MakeOptions(make_args=("VERUS_FLAGS=--log-all",)),
+    )
+
+    assert negative.result.returncode == 0, negative.result.stdout
+    negative_runs = recorded_runs(negative)
+    assert negative_runs, "negative target should run every registered control"
+    assert all("--log-all" not in call for call in negative_runs), negative_runs
+
+
 def test_makefile_defers_mapping_to_registry() -> None:
     """The Makefile carries no duplicate root, control, or trust list."""
     text = MAKEFILE.read_text(encoding="utf-8")

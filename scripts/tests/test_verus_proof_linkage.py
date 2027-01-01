@@ -64,10 +64,27 @@ def test_copied_production_implementation_is_refused(tmp_path: Path) -> None:
         check_root_linkage(tmp_path, entry)
 
 
+def test_copied_production_implementation_in_proof_root_is_refused(
+    tmp_path: Path,
+) -> None:
+    """A copied production item in the proof root itself is refused."""
+    entry = _linked(tmp_path)
+    main = tmp_path / "verus/demo/main.rs"
+    main.write_text(
+        main.read_text(encoding="utf-8")
+        + "\npub fn first_harness_conflict(_requests: &[u8]) -> bool { false }\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(
+        BridgeError, match="redefines production item first_harness_conflict"
+    ):
+        check_root_linkage(tmp_path, entry)
+
+
 def test_renamed_production_import_is_refused(tmp_path: Path) -> None:
     """A proof root importing a copied production file is refused."""
 
-    def mutate(root: Path, document: dict[str, object]) -> None:
+    def mutate(root: Path, _document: dict[str, object]) -> None:
         """Add a copied kernel module and import it from the root."""
         write_file(
             root,
@@ -126,12 +143,71 @@ def test_conditional_proof_input_module_is_refused(tmp_path: Path) -> None:
         check_root_linkage(tmp_path, entry)
 
 
+@pytest.mark.parametrize("visibility", ["pub ", "pub(crate) "])
+def test_conditional_public_proof_input_module_is_refused(
+    tmp_path: Path, visibility: str
+) -> None:
+    """Visibility before a conditional module does not hide its cfg attribute."""
+    entry = _linked(tmp_path)
+    main = tmp_path / "verus/demo/main.rs"
+    main.write_text(
+        main.read_text(encoding="utf-8").replace(
+            "mod witnesses;",
+            f"#[cfg(any())]\n{visibility}mod witnesses;",
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(BridgeError, match="conditionally"):
+        check_root_linkage(tmp_path, entry)
+
+
 def test_missing_module_entry_declaration_is_refused(tmp_path: Path) -> None:
     """The production module entry must declare each registered source."""
     entry = _linked(tmp_path)
     write_file(tmp_path, "crates/demo/src/lib.rs", "pub fn unrelated() {}\n")
     with pytest.raises(BridgeError, match="does not declare a module named kernel"):
         check_root_linkage(tmp_path, entry)
+
+
+@pytest.mark.parametrize("visibility", ["pub ", "pub(crate) "])
+def test_conditional_public_module_entry_declaration_is_refused(
+    tmp_path: Path, visibility: str
+) -> None:
+    """A visible conditional module declaration in the entry is refused."""
+    entry = _linked(tmp_path)
+    write_file(
+        tmp_path,
+        "crates/demo/src/lib.rs",
+        f"#[cfg(any())]\n{visibility}mod kernel;\n",
+    )
+    with pytest.raises(BridgeError, match="conditionally"):
+        check_root_linkage(tmp_path, entry)
+
+
+def test_module_entry_explicit_path_to_another_file_is_refused(
+    tmp_path: Path,
+) -> None:
+    """An explicit #[path] in the module entry resolves before comparison."""
+    entry = _linked(tmp_path)
+    write_file(tmp_path, "crates/demo/src/other.rs", "pub fn other() {}\n")
+    write_file(
+        tmp_path,
+        "crates/demo/src/lib.rs",
+        '#[path = "other.rs"]\npub mod kernel;\n',
+    )
+    with pytest.raises(BridgeError, match="resolves to"):
+        check_root_linkage(tmp_path, entry)
+
+
+def test_module_entry_explicit_path_to_expected_file_passes(tmp_path: Path) -> None:
+    """An explicit #[path] that resolves to the registered file is accepted."""
+    entry = _linked(tmp_path)
+    write_file(
+        tmp_path,
+        "crates/demo/src/lib.rs",
+        '#[path = "kernel.rs"]\npub mod kernel;\n',
+    )
+    check_root_linkage(tmp_path, entry)
 
 
 def test_module_entry_resolving_to_another_file_is_refused(tmp_path: Path) -> None:

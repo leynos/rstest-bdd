@@ -57,7 +57,25 @@ _EXPECTED_CONTRACT_BODY = re.compile(
 
 
 def proof_module_path(root: Path, proof_root: Path = PROOF_ROOT) -> Path:
-    """Return the kernel file named by the proof root's single `#[path]`."""
+    """Return the kernel file named by the proof root's single `#[path]`.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Repository root.
+    proof_root : pathlib.Path
+        Proof root whose kernel import is inspected.
+
+    Returns
+    -------
+    pathlib.Path
+        The resolved kernel file named by the ``#[path]`` attribute.
+
+    Raises
+    ------
+    BridgeError
+        Raised when the proof root or its unique import is absent.
+    """
     proof_file = root / proof_root
     if not proof_file.is_file():
         msg = f"proof root does not exist: {proof_root}"

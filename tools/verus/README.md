@@ -33,11 +33,12 @@ three targets delegate to `scripts/run_verus_proofs.py`, which runs the pinned
 fresh evidence beneath `VERUS_RUN_DIR` (default `target/verus-run`). The
 Makefile carries no root, control, or trust list of its own.
 
-Useful overrides are `VERUS_FLAGS` (forwarded to each `verus run`),
-`VERUS_RUN_DIR`, `VERUS_TIMEOUT_SECONDS` (default `900` per child process
-tree), and `VERUS_REPO_ROOT`. These targets are not part of `make test`,
-`make lint`, or `make all`; `make lint` runs only the linkage check. CI runs
-the full proof gates in `.github/workflows/proofs.yml`.
+Useful overrides are `VERUS_FLAGS` (forwarded to each `verus run` by the
+positive `make verus` target only), `VERUS_RUN_DIR`, `VERUS_TIMEOUT_SECONDS`
+(default `900` per child process tree), and `VERUS_REPO_ROOT`. These targets
+are not part of `make test`, `make lint`, or `make all`; `make lint` runs only
+the linkage check. CI runs the full proof gates in
+`.github/workflows/proofs.yml`.
 
 ## Authoritative registry
 
@@ -90,7 +91,9 @@ registry rather than hard-coded in `make lint`.
 `prover-tools` child through the shared bounded-process helper. Per-root calls
 keep failure attribution and evidence paths unambiguous; the pinned runner also
 accepts repeated `--proof-file` arguments, but a batch would stop at the first
-failure and lose per-root transcripts. Every invocation creates a fresh
+failure and lose per-root transcripts. Each `verus run` passes
+`--no-install-missing`, so a missing pinned Verus binary fails the gate instead
+of being installed during verification. Every invocation creates a fresh
 `<gate>-<random>` directory under `--run-dir`:
 
 - Positive roots write `<root-id>/positive.log` and
@@ -175,8 +178,7 @@ tools/verus/roots.json                     authoritative root and control regist
 - The pinned release and Z3 archive are Linux x86_64 artefacts. The runner
   bounds each child process tree at `VERUS_TIMEOUT_SECONDS` and confines its
   writes to a fresh evidence directory; the counts reported by Verus are a
-  revision measurement and must not silently drop between revisions (43
-  verified for `harness_borrow` and 48 for `step_resolution` on 2027-01-01).
+  revision measurement and must not silently drop between revisions.
 - Zero trusted items is the result under the pinned tool's current
   `audit trust` policy for the registered Verus files. It does not audit the
   production Rust bodies or their ordinary test suite.

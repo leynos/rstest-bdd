@@ -43,6 +43,20 @@ def _skip_line_comment(text: str, index: int) -> int:
     return len(text) if newline < 0 else newline
 
 
+def _block_comment_step(
+    text: str, index: int, depth: int
+) -> tuple[int, int, bool] | None:
+    """Return one block-comment scan step, or ``None`` outside a block comment."""
+    pair = text[index : index + 2]
+    if pair == "/*":
+        return 2, depth + 1, False
+    if pair == "*/" and depth > 0:
+        return 2, depth - 1, False
+    if depth > 0:
+        return 1, depth, False
+    return None
+
+
 def _comment_step(text: str, index: int, depth: int) -> tuple[int, int, bool]:
     """
     Classify one step of a comment-aware scan.
@@ -56,13 +70,10 @@ def _comment_step(text: str, index: int, depth: int) -> tuple[int, int, bool]:
     pair = text[index : index + 2]
     if depth == 0 and pair == "//":
         return _skip_line_comment(text, index) - index, 0, False
-    if pair == "/*":
-        return 2, depth + 1, False
-    if pair == "*/" and depth > 0:
-        return 2, depth - 1, False
-    if depth == 0:
-        return 1, depth, True
-    return 1, depth, False
+    block = _block_comment_step(text, index, depth)
+    if block is not None:
+        return block
+    return 1, depth, True
 
 
 def strip_comments(text: str) -> str:

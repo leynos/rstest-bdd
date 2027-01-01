@@ -36,6 +36,8 @@ if args[:2] == ["verus", "run"]:
     print("verification results:: 1 verified, 0 errors")
     raise SystemExit(1 if "/negative/" in proof_file else 0)
 if args[:2] == ["verus", "analyse-log"]:
+    if os.environ.get("FAKE_STDERR") == "1":
+        print("warning: wrapper noise", file=sys.stderr)
     wrong = os.environ.get("FAKE_WRONG_REGION") == "1"
     expect = "--expect-failure" in args
     if expect:
@@ -76,6 +78,8 @@ if args[:2] == ["verus", "analyse-log"]:
     print(json.dumps(report))
     raise SystemExit(0)
 if args[:2] == ["audit", "trust"]:
+    if os.environ.get("FAKE_STDERR") == "1":
+        print("warning: wrapper noise", file=sys.stderr)
     count = int(os.environ.get("FAKE_TRUSTED_ITEMS", "0"))
     items = [
         {"item": "assume", "path": args[-1], "line": 1, "column": 1}
@@ -136,6 +140,7 @@ def test_positive_runs_both_roots_and_retains_evidence(tmp_path: Path) -> None:
     assert [call[call.index("--proof-file") + 1] for call in runs] == list(
         registry.proof_roots
     ), f"positive runs drifted: {runs}"
+    assert all("--no-install-missing" in call for call in runs), runs
     assert len(analyses) == len(registry.roots), f"analyses: {analyses}"
     for root in registry.roots:
         assert (evidence.directory / root.id / "positive.log").is_file(), (
@@ -159,6 +164,7 @@ def test_negative_runs_every_control_at_its_region(tmp_path: Path) -> None:
     assert [call[call.index("--proof-file") + 1] for call in runs] == expected, (
         f"control runs drifted: {runs}"
     )
+    assert all("--no-install-missing" in call for call in runs), runs
     regions = [
         call[call.index("--expect-failure") + 1]
         for call in analyses
@@ -267,3 +273,25 @@ def test_resolve_prover_tools_rejects_empty_command() -> None:
     """An empty prover-tools token list is refused."""
     with pytest.raises(RunnerError, match="empty"):
         resolve_prover_tools([])
+
+
+def test_structured_reports_ignore_tool_stderr(tmp_path: Path) -> None:
+    """Wrapper stderr stays in transcripts without corrupting JSON parsing."""
+    document = minimal_registry(tmp_path)
+    write_registry(tmp_path, document)
+    request = _request(tmp_path, tmp_path, "FAKE_STDERR=1")
+
+    positive = run_positive(request)
+    analysis = positive.directory / "demo/positive-analysis.json"
+    assert "warning: wrapper noise" in analysis.read_text(encoding="utf-8"), analysis
+
+    negative = run_negative(request)
+    control_analysis = negative.directory / "demo/negative/N0/analysis.json"
+    assert "warning: wrapper noise" in control_analysis.read_text(encoding="utf-8"), (
+        control_analysis
+    )
+
+    audit = run_trust_audit(request)
+    report = audit.directory / "verus__demo__main.rs.json"
+    assert "warning: wrapper noise" in report.read_text(encoding="utf-8"), report
+    assert (audit.directory / "summary.json").is_file(), "missing audit summary"

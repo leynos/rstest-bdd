@@ -28,11 +28,84 @@ _WITNESS_IMPORT = re.compile(
 _WITNESS_CALL = re.compile(
     r"\b(?:kernel_contract|is_resolution_of|score_cmp|cmp_contract)\s*\("
 )
+_VISIBILITY = r"(?:pub(?:\s*\([^)]*\))?\s+)?"
+_MODULE_DECLARATION = re.compile(
+    rf"\b{_VISIBILITY}mod\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*;"
+)
+
+
+def module_declarations(active: str) -> list[re.Match[str]]:
+    """Return every module declaration, including its visibility qualifier.
+
+    Parameters
+    ----------
+    active : str
+        Comment-free Rust source to scan.
+
+    Returns
+    -------
+    list[re.Match[str]]
+        Declarations found in source order, starting at any ``pub`` qualifier.
+    """
+    return list(_MODULE_DECLARATION.finditer(active))
+
+
+def _declarations_for(active: str, module: str) -> list[re.Match[str]]:
+    """Return declarations of *module*, including their visibility qualifier."""
+    return [
+        match for match in module_declarations(active) if match.group("name") == module
+    ]
 
 
 def is_conditional(attribute: str) -> bool:
-    """Return whether *attribute* gates an item on configuration."""
+    """Return whether *attribute* gates an item on configuration.
+
+    Parameters
+    ----------
+    attribute : str
+        One attached Rust attribute block.
+
+    Returns
+    -------
+    bool
+        ``True`` when the attribute starts with a ``cfg`` or ``cfg_attr``.
+    """
     return _CONDITIONAL.match(attribute) is not None
+
+
+def _require_unconditional(
+    active: str,
+    match: re.Match[str],
+    subject: str,
+    detail: str = "",
+) -> None:
+    """Require a module declaration to be unconditional and top-level."""
+    attributes = attached_attributes(active[: match.start()])
+    if any(is_conditional(attribute) for attribute in attributes):
+        msg = f"{subject} conditionally{detail}"
+        raise BridgeError(msg)
+    if brace_depths(active)[match.start()] != 0:
+        msg = f"{subject} inside a nested scope"
+        raise BridgeError(msg)
+
+
+def _import_declaration(active: str, module: str, proof_root: Path) -> re.Match[str]:
+    """Return the proof root's unique unconditional import declaration."""
+    matches = _declarations_for(active, module)
+    if not matches:
+        msg = f"{proof_root} does not import a module named {module} by #[path]"
+        raise BridgeError(msg)
+    for match in matches:
+        _require_unconditional(
+            active,
+            match,
+            f"{proof_root} imports {module}",
+            "; the proof build import must be unconditional",
+        )
+    if len(matches) > 1:
+        msg = f"{proof_root} has multiple {module} module declarations"
+        raise BridgeError(msg)
+    return matches[0]
 
 
 def import_path(active: str, module: str, proof_root: Path) -> str:
@@ -58,28 +131,9 @@ def import_path(active: str, module: str, proof_root: Path) -> str:
         Raised when the declaration is absent, repeated, conditional, nested,
         or lacks a ``#[path]`` attribute.
     """
-    matches = list(re.finditer(rf"\bmod\s+{re.escape(module)}\s*;", active))
-    if not matches:
-        msg = f"{proof_root} does not import a module named {module} by #[path]"
-        raise BridgeError(msg)
-    attributes_by_match = [
-        attached_attributes(active[: match.start()]) for match in matches
-    ]
-    depths = brace_depths(active)
-    for match, attributes in zip(matches, attributes_by_match, strict=True):
-        if any(is_conditional(attribute) for attribute in attributes):
-            msg = (
-                f"{proof_root} imports {module} conditionally; the proof build "
-                "import must be unconditional"
-            )
-            raise BridgeError(msg)
-        if depths[match.start()] != 0:
-            msg = f"{proof_root} imports {module} inside a nested scope"
-            raise BridgeError(msg)
-    if len(matches) > 1:
-        msg = f"{proof_root} has multiple {module} module declarations"
-        raise BridgeError(msg)
-    for attribute in attributes_by_match[0]:
+    match = _import_declaration(active, module, proof_root)
+    attributes = attached_attributes(active[: match.start()])
+    for attribute in attributes:
         candidate = _PATH_ATTRIBUTE.fullmatch(attribute)
         if candidate is not None:
             return candidate.group(1)
@@ -134,10 +188,66 @@ def require_imported(
     return imported
 
 
+def _entry_declaration(active: str, module_entry: Path, module: str) -> re.Match[str]:
+    """Return the module entry's unique unconditional declaration."""
+    matches = _declarations_for(active, module)
+    if not matches:
+        msg = f"{module_entry} does not declare a module named {module}"
+        raise BridgeError(msg)
+    for match in matches:
+        _require_unconditional(active, match, f"{module_entry} declares {module}")
+    if len(matches) > 1:
+        msg = f"{module_entry} declares a module named {module} more than once"
+        raise BridgeError(msg)
+    return matches[0]
+
+
+def _module_source(module_entry: Path, module: str, attributes: list[str]) -> Path:
+    """Resolve an explicit ``#[path]`` attribute or default module layout."""
+    base = module_entry.parent
+    for attribute in attributes:
+        candidate = _PATH_ATTRIBUTE.fullmatch(attribute)
+        if candidate is not None:
+            return (base / candidate.group(1)).resolve()
+    candidates = [base / f"{module}.rs", base / module / "mod.rs"]
+    existing = [path.resolve() for path in candidates if path.is_file()]
+    if len(existing) != 1:
+        msg = (
+            f"{module_entry} module {module} does not resolve to exactly one "
+            f"source file: {candidates}"
+        )
+        raise BridgeError(msg)
+    return existing[0]
+
+
+def _require_expected_source(
+    module_entry: Path, module: str, resolved: Path, expected: Path
+) -> None:
+    """Fail unless the resolved module source is the registered file."""
+    expected_resolved = expected.resolve()
+    if resolved != expected_resolved:
+        msg = (
+            f"{module_entry} module {module} resolves to {resolved}, "
+            f"expected {expected_resolved}"
+        )
+        raise BridgeError(msg)
+
+
 def require_module_declaration(
     root: Path, module_entry: Path, module: str, expected_path: Path
 ) -> Path:
     """Check that a Cargo module entry declares *module* and resolves *expected_path*.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Repository root.
+    module_entry : pathlib.Path
+        Cargo module entry, relative to *root*.
+    module : str
+        Module name declared by the entry.
+    expected_path : pathlib.Path
+        Production file the declaration must resolve to.
 
     Returns
     -------
@@ -155,42 +265,24 @@ def require_module_declaration(
         msg = f"module entry does not exist: {module_entry}"
         raise BridgeError(msg)
     active = strip_comments(entry.read_text(encoding="utf-8"))
-    matches = list(re.finditer(rf"\bmod\s+{re.escape(module)}\s*;", active))
-    if not matches:
-        msg = f"{module_entry} does not declare a module named {module}"
-        raise BridgeError(msg)
-    if len(matches) > 1:
-        msg = f"{module_entry} declares a module named {module} more than once"
-        raise BridgeError(msg)
-    match = matches[0]
+    match = _entry_declaration(active, module_entry, module)
     attributes = attached_attributes(active[: match.start()])
-    if any(is_conditional(attribute) for attribute in attributes):
-        msg = f"{module_entry} declares {module} conditionally"
-        raise BridgeError(msg)
-    if brace_depths(active)[match.start()] != 0:
-        msg = f"{module_entry} declares {module} inside a nested scope"
-        raise BridgeError(msg)
-    base = entry.parent
-    candidates = [base / f"{module}.rs", base / module / "mod.rs"]
-    existing = [candidate.resolve() for candidate in candidates if candidate.is_file()]
-    if len(existing) != 1:
-        msg = (
-            f"{module_entry} module {module} does not resolve to exactly one "
-            f"source file: {candidates}"
-        )
-        raise BridgeError(msg)
-    expected = (root / expected_path).resolve()
-    if existing[0] != expected:
-        msg = (
-            f"{module_entry} module {module} resolves to {existing[0]}, "
-            f"expected {expected}"
-        )
-        raise BridgeError(msg)
-    return existing[0]
+    resolved = _module_source(entry, module, attributes)
+    _require_expected_source(module_entry, module, resolved, root / expected_path)
+    return resolved
 
 
 def require_witness(text: str, subject: str, symbols: tuple[str, ...]) -> None:
     """Check that a witness module imports and asserts its contract symbols.
+
+    Parameters
+    ----------
+    text : str
+        Witness module source.
+    subject : str
+        File label used in failure messages.
+    symbols : tuple[str, ...]
+        Contract symbols the module must call.
 
     Raises
     ------

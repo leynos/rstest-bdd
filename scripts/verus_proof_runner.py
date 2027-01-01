@@ -35,6 +35,7 @@ from verus_proof_registry import (
 )
 
 if typ.TYPE_CHECKING:
+    import collections.abc as cabc
     from pathlib import Path
 
 ANALYSIS_SCHEMA_VERSION: int = 1
@@ -79,6 +80,39 @@ def _is_full_region_failure(report: dict[str, object]) -> bool:
     return expectation.get("matched") is True
 
 
+def _run_arguments(proof_file: str, flags: tuple[str, ...]) -> list[str]:
+    """Build the pinned Verus run arguments for one proof file."""
+    return [
+        "verus",
+        "run",
+        "--repo-root",
+        ".",
+        "--z3",
+        "pinned",
+        "--no-install-missing",
+        "--proof-file",
+        proof_file,
+        *flags,
+    ]
+
+
+def _analysis_arguments(transcript: Path, region: str | None) -> list[str]:
+    """Build pinned analyser arguments for a transcript and optional region."""
+    arguments = [
+        "verus",
+        "analyse-log",
+        "--log",
+        str(transcript),
+        "--repo-root",
+        ".",
+        "--require-full",
+    ]
+    if region is not None:
+        arguments.extend(("--expect-failure", region))
+    arguments.extend(("--format", "json"))
+    return arguments
+
+
 def _run_positive_root(
     context: GateContext,
     entry: ProofRoot,
@@ -88,17 +122,7 @@ def _run_positive_root(
     label = f"root {entry.id} ({entry.proof_root})"
     completed = run_child(
         context,
-        [
-            "verus",
-            "run",
-            "--repo-root",
-            ".",
-            "--z3",
-            "pinned",
-            "--proof-file",
-            entry.proof_root,
-            *context.verus_flags,
-        ],
+        _run_arguments(entry.proof_root, context.verus_flags),
         label,
     )
     transcript = write_evidence(
@@ -107,24 +131,14 @@ def _run_positive_root(
     require_completed(completed, label)
     analysis = run_child(
         context,
-        [
-            "verus",
-            "analyse-log",
-            "--log",
-            str(transcript),
-            "--repo-root",
-            ".",
-            "--require-full",
-            "--format",
-            "json",
-        ],
+        _analysis_arguments(transcript, None),
         f"{label} analysis",
     )
     analysis_path = write_evidence(
         evidence_dir / entry.id / "positive-analysis.json", combined(analysis)
     )
     require_completed(analysis, f"{label} analysis")
-    report = parse_json_object(combined(analysis), f"{label} analysis")
+    report = parse_json_object(analysis.stdout, f"{label} analysis")
     if not _is_full_verified(report):
         msg = f"{label}: analyser did not report a full verified pass: {report}"
         raise RunnerError(msg)
@@ -142,17 +156,7 @@ def _run_control(
     label = f"root {entry.id} control {control.id} ({control.entry})"
     completed = run_child(
         context,
-        [
-            "verus",
-            "run",
-            "--repo-root",
-            ".",
-            "--z3",
-            "pinned",
-            "--proof-file",
-            control.entry,
-            *context.verus_flags,
-        ],
+        _run_arguments(control.entry, context.verus_flags),
         label,
     )
     base = evidence_dir / entry.id / "negative" / control.id
@@ -162,19 +166,7 @@ def _run_control(
         raise RunnerError(msg)
     analysis = run_child(
         context,
-        [
-            "verus",
-            "analyse-log",
-            "--log",
-            str(transcript),
-            "--repo-root",
-            ".",
-            "--require-full",
-            "--expect-failure",
-            control.region,
-            "--format",
-            "json",
-        ],
+        _analysis_arguments(transcript, control.region),
         f"{label} analysis",
     )
     analysis_path = write_evidence(base / "analysis.json", combined(analysis))
@@ -184,7 +176,7 @@ def _run_control(
             f"exit {analysis.returncode}: {safe_report(combined(analysis))}"
         )
         raise RunnerError(msg)
-    report = parse_json_object(combined(analysis), f"{label} analysis")
+    report = parse_json_object(analysis.stdout, f"{label} analysis")
     if not _is_full_region_failure(report):
         msg = f"{label}: analyser did not confirm the registered region: {report}"
         raise RunnerError(msg)
@@ -208,21 +200,75 @@ def _prepare(request: GateRequest, gate: str) -> tuple[VerusRegistry, GateContex
     return registry, context
 
 
-def run_positive(request: GateRequest) -> Evidence:
-    """Run positive verification for every registered proof root."""
-    registry, context = _prepare(request, "positive")
+def _run_positive_roots(registry: VerusRegistry, context: GateContext) -> list[Path]:
+    """Run every registered positive root and collect its evidence files."""
     files: list[Path] = []
     for entry in registry.roots:
         files.extend(_run_positive_root(context, entry, context.evidence_dir))
-    return Evidence(context.evidence_dir, tuple(files))
+    return files
 
 
-def run_negative(request: GateRequest) -> Evidence:
-    """Run every registered negative control and require attributable failure."""
-    registry, context = _prepare(request, "negative")
+def _run_negative_controls(registry: VerusRegistry, context: GateContext) -> list[Path]:
+    """Run every registered control and collect its evidence files."""
     files: list[Path] = []
     for entry, control in registry.controls:
         files.extend(_run_control(context, entry, control, context.evidence_dir))
+    return files
+
+
+def _run_gate(
+    request: GateRequest,
+    gate: str,
+    collect: cabc.Callable[[VerusRegistry, GateContext], list[Path]],
+) -> Evidence:
+    """Prepare one gate and return its fresh evidence bundle."""
+    registry, context = _prepare(request, gate)
+    return Evidence(context.evidence_dir, tuple(collect(registry, context)))
+
+
+def run_positive(request: GateRequest) -> Evidence:
+    """Run positive verification for every registered proof root.
+
+    Parameters
+    ----------
+    request : GateRequest
+        Repository, command, flags, evidence parent, and timeout.
+
+    Returns
+    -------
+    Evidence
+        Fresh evidence directory and per-root transcript and analysis files.
+
+    Notes
+    -----
+    Registry failures surface as ``RegistryError``; a root that fails
+    verification, times out, cannot start, or produces an unusable report
+    surfaces as ``RunnerError``.
+    """
+    return _run_gate(request, "positive", _run_positive_roots)
+
+
+def run_negative(request: GateRequest) -> Evidence:
+    """Run every registered negative control and require attributable failure.
+
+    Parameters
+    ----------
+    request : GateRequest
+        Repository, command, flags, evidence parent, and timeout.
+
+    Returns
+    -------
+    Evidence
+        Fresh evidence directory and per-control transcript and analysis files.
+
+    Notes
+    -----
+    Registry failures surface as ``RegistryError``; a control that
+    unexpectedly verifies, fails outside its registered region, times out,
+    cannot start, or produces an unusable report surfaces as ``RunnerError``.
+    """
+    registry, context = _prepare(request, "negative")
+    files = _run_negative_controls(registry, context)
     return Evidence(context.evidence_dir, tuple(files))
 
 
@@ -235,16 +281,34 @@ def _audit_targets(registry: VerusRegistry) -> tuple[str, ...]:
     return tuple(paths)
 
 
-def _is_usable_audit(report: dict[str, object]) -> bool:
-    """Return whether an audit report names Verus and has a usable shape."""
+def _usable_audit(
+    report: dict[str, object],
+) -> tuple[list[object], int] | None:
+    """Return a trust report's items and audited count when its shape is usable."""
     if report.get("schema_version") != AUDIT_SCHEMA_VERSION:
-        return False
+        return None
     if report.get("provers") != ["verus"]:
-        return False
+        return None
     audited = report.get("files_audited")
+    items = report.get("items")
     if not isinstance(audited, int) or audited <= 0:
-        return False
-    return isinstance(report.get("items"), list)
+        return None
+    if not isinstance(items, list):
+        return None
+    return items, audited
+
+
+def _audit_result(report: dict[str, object], label: str) -> int:
+    """Require a usable audit with zero trusted items and return its file count."""
+    usable = _usable_audit(report)
+    if usable is None:
+        msg = f"{label}: audit produced no usable report: {report}"
+        raise RunnerError(msg)
+    items, audited = usable
+    if items:
+        msg = f"{label}: found {len(items)} trusted items"
+        raise RunnerError(msg)
+    return audited
 
 
 def _audit_target(
@@ -272,27 +336,31 @@ def _audit_target(
     slug = path.replace("/", "__")
     report_path = write_evidence(evidence_dir / f"{slug}.json", combined(completed))
     require_completed(completed, label)
-    report = parse_json_object(combined(completed), label)
-    if not _is_usable_audit(report):
-        msg = f"{label}: audit produced no usable report: {report}"
-        raise RunnerError(msg)
-    items = report["items"]
-    if not isinstance(items, list):
-        msg = f"{label}: audit produced no usable report: {report}"
-        raise RunnerError(msg)
-    if items:
-        msg = f"{label}: found {len(items)} trusted items"
-        raise RunnerError(msg)
-    audited = report["files_audited"]
-    if not isinstance(audited, int):
-        msg = f"{label}: audit produced no usable report: {report}"
-        raise RunnerError(msg)
+    report = parse_json_object(completed.stdout, label)
+    audited = _audit_result(report, label)
     announce(f"{label}: audited {audited} files, 0 trusted items")
     return report_path, audited
 
 
 def run_trust_audit(request: GateRequest) -> Evidence:
-    """Audit every registered proof and control and require zero trusted items."""
+    """Audit every registered proof and control and require zero trusted items.
+
+    Parameters
+    ----------
+    request : GateRequest
+        Repository, command, flags, evidence parent, and timeout.
+
+    Returns
+    -------
+    Evidence
+        Fresh evidence directory, per-target reports, and ``summary.json``.
+
+    Notes
+    -----
+    Registry failures surface as ``RegistryError``; a target reporting trusted
+    items, timing out, failing to start, or producing an unusable report
+    surfaces as ``RunnerError``.
+    """
     registry, context = _prepare(request, "trust-audit")
     targets = _audit_targets(registry)
     files: list[Path] = []

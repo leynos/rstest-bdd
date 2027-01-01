@@ -37,7 +37,19 @@ app = App(name="run-verus-proofs", help=__doc__)
 
 @dc.dataclass(frozen=True, slots=True)
 class ProofGateOptions:
-    """Command-line options shared by every proof gate."""
+    """Command-line options shared by every proof gate.
+
+    Attributes
+    ----------
+    repo_root : pathlib.Path
+        Repository root whose registry and proof files are used.
+    verus_flag : list[str] | None
+        Optional flags appended to each positive ``verus run``.
+    run_dir : pathlib.Path | None
+        Parent directory for fresh evidence.
+    timeout : float
+        Timeout in seconds for each child process tree.
+    """
 
     repo_root: typ.Annotated[Path, Parameter(env_var="RSTEST_BDD_REPO_ROOT")] = Path()
     verus_flag: typ.Annotated[

@@ -9,7 +9,10 @@ kept up to date as work proceeds.
 Status: IN PROGRESS
 
 Branch:
-`issue-1147-extend-production-linked-verus-checks-beyond-harness-borrowing-with-a-second-real-kernel`
+
+```text
+issue-1147-extend-production-linked-verus-checks-beyond-harness-borrowing-with-a-second-real-kernel
+```
 
 Issue: [#1147](https://github.com/leynos/rstest-bdd/issues/1147). Parent
 programme tracker: [#1134](https://github.com/leynos/rstest-bdd/issues/1134).
@@ -110,8 +113,37 @@ infrastructure fixtures.
   trusted items. Evidence is retained under `target/verus-run/`.
 - [x] (2027-01-01) Run `make lint-python` green and all 114 proof infrastructure
   tests green before documentation and full repository gates.
-- [ ] Run Markdown, spelling, typecheck, and full repository gates, then commit,
-  push, open the draft pull request, clear review findings, and merge.
+- [x] (2027-01-01) Commit the registry-driven infrastructure as `e228ca628`,
+  push the branch, and open draft pull request
+  [#1170](https://github.com/leynos/rstest-bdd/pull/1170) stacked on #1137's
+  branch. The push and pull-request proof workflows both passed on that
+  revision, while CI's type-check step caught a typed-callable issue in the
+  registry test and CodeScene flagged the new Python modules.
+- [x] (2027-01-01) Address every local CodeRabbit review finding: remove dated
+  verification counts from maintained documentation; scope `VERUS_FLAGS` to
+  positive runs and fresh-evidence guarantees to the three runner targets; add
+  structured NumPy docs to public interfaces and dataclasses; include module
+  visibility and explicit `#[path]` resolution in linkage; reject escaped proof
+  inputs using resolved containment; scan the proof root for copied production
+  items; centralize normalized region paths in validation; parse structured
+  JSON from stdout only; and pass `--no-install-missing` on every `verus run`.
+  Added regression tests for visibility-qualified conditional modules, explicit
+  module-entry paths, proof-root copies, escaped and negative-tree proof
+  inputs, stdout/stderr separation, and positive-only `VERUS_FLAGS` forwarding.
+- [x] (2027-01-01) Refactor the new Python modules for CodeScene health:
+  validation, linkage, bridge, model, runner, and command modules all score
+  10.00. Re-ran `make check-fmt`, `make markdownlint`, `make lint-python`
+  (including interrogate, Ruff, Pylint, the df12 plugin, and ambrleaks),
+  targeted proof tests (128 passed), full `pytest scripts/tests` (1,241 passed),
+  `make test-workflow-contracts` (566 passed), `make verus-check`, and the
+  pinned `make verus`, `make verus-negative`, and `make verus-trust-audit`
+  gates (43/48 verified, all 11 controls rejected at their regions, 13 targets
+  with zero trusted items). `make typecheck` was not run locally because the
+  Cargo compile queue was saturated and pinned `ty` 0.0.74 was unavailable
+  offline; the changed Python files pass the installed `ty` 1.5.0 check, and
+  hosted CI owns the pinned type check.
+- [ ] Push the repair, confirm hosted CI and CodeScene green, clear any
+  remaining review threads, and merge after #1137 lands.
 
 ## Surprises & discoveries
 
@@ -160,13 +192,17 @@ infrastructure fixtures.
 
 ## Outcomes & retrospective
 
-Implementation and pin-level verification are complete; repository-wide gates
-and pull-request delivery are in progress. The proof evidence is reproducible
-with `make verus-check`, `make verus`, `make verus-negative`, and
+Implementation, review remediation, and local pin-level verification are
+complete; hosted CI and merge are in progress. The proof evidence is
+reproducible with `make verus-check`, `make verus`, `make verus-negative`, and
 `make verus-trust-audit` using the pins in `tools/`; evidence directories are
 retained under `target/verus-run/`. The missing, duplicate, disconnected,
-copied, misrouted, timeout, missing-tool, wrong-region, and production-only
-change cases are covered by the new Python tests.
+copied, misrouted, timeout, missing-tool, wrong-region, visibility-qualified
+conditional module, explicit `#[path]`, and production-only change cases are
+covered by the new Python tests. The fresh evidence directories from the final
+local run are `target/verus-run/positive-1e7mt2wa`,
+`target/verus-run/negative-_q0aqgp5`, and
+`target/verus-run/trust-audit-mixse2cj`.
 
 This change set modifies no Rust production code, so it adds no mutation
 targets of its own. The domain mutation evidence remains the `cargo-mutants`
@@ -241,10 +277,14 @@ Obligations and evidence:
 - Boundary: `VERUS_TIMEOUT_SECONDS` bounds each child process tree (default
   900 s) and evidence directories are fresh per invocation; pinned archives are
   Linux x86_64. The workflow is path-filtered and not a required check.
-- Outstanding claim: hosted pull-request CI has not yet run on the final
-  candidate. Obstacle: delivery requires commit, push, and draft PR creation.
-  Compensating evidence: local pinned runs and contract tests are green.
-  Follow-up: inspect the draft PR's CI run before marking ready.
+- Outstanding claim: hosted pull-request CI has not yet run on the repair
+  revision. Obstacle: the repair must be committed and pushed; the earlier
+  revision passed both proof workflows but failed CI's type check and
+  CodeScene. Compensating evidence: local formatting, Markdown, Python lint,
+  full script tests, workflow contracts, and pinned proof gates are green, and
+  CodeScene reports 10.00 for every changed Python module. Follow-up: inspect
+  the draft pull request's CI and CodeScene checks on the repair head before
+  marking ready.
 - Outstanding claim: Kani does not cover either kernel. Obstacle: both kernels
   have unbounded Verus proofs; a bounded harness would duplicate rather than
   strengthen them. Compensating evidence: the Verus theorem, witnesses, seeded

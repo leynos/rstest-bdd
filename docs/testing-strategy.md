@@ -481,13 +481,15 @@ make verus-negative
 make verus-trust-audit
 ```
 
-Each invocation writes a fresh evidence directory under `target/verus-run/` (or
-`VERUS_RUN_DIR`). `VERUS_TIMEOUT_SECONDS` bounds each child process tree
-(default 900 seconds); a timeout, missing tool, unexpected verification of a
-control, or failure outside a registered region is a gate failure. The pins
-select Linux x86_64 Verus and Z3 archives, and `make verus` and
-`make verus-negative` require a full run, as enforced by `--require-full` and
-the pinned analyser's JSON report.
+`make verus`, `make verus-negative`, and `make verus-trust-audit` each write a
+fresh evidence directory under `target/verus-run/` (or `VERUS_RUN_DIR`);
+`make verus-check` validates linkage without writing evidence.
+`VERUS_TIMEOUT_SECONDS` bounds each child process tree (default 900 seconds).
+Each `verus run` passes `--no-install-missing`, and a timeout, missing tool,
+unexpected verification of a control, or failure outside a registered region is
+a gate failure. The pins select Linux x86_64 Verus and Z3 archives, and
+`make verus` and `make verus-negative` require a full run, as enforced by
+`--require-full` and the pinned analyser's JSON report.
 
 These Verus proofs are unbounded over sequence length and are not duplicated by
 a second prover: a bounded Kani enumeration would add runtime and maintenance

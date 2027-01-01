@@ -4587,10 +4587,8 @@ parallel lists.
 retains per-root `positive.log` and `positive-analysis.json` files beneath a
 fresh directory in `target/verus-run`, and the verified-function count is a
 revision measurement: a silent drop means part of a proof stopped being
-checked. On 2027-01-01 the pinned run reported 43 verified functions for
-`verus/harness_borrow/main.rs` and 48 for `verus/step_resolution/main.rs`. See
-`tools/verus/README.md` for the registry schema, execution and evidence layout,
-reproducible commands, and recorded limits.
+checked. See `tools/verus/README.md` for the registry schema, execution and
+evidence layout, reproducible commands, and recorded limits.
 
 The harness-borrow proof contains:
 

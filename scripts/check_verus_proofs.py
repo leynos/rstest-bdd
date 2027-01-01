@@ -66,7 +66,23 @@ BRIDGE_CHECKS: typ.Final[dict[str, cabc.Callable[[Path, ProofRoot], None]]] = {
 
 
 def check_proofs(root: Path) -> VerusRegistry:
-    """Validate the registry and every registered root's bridge and linkage."""
+    """Validate the registry and every registered root's bridge and linkage.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Repository root containing the registry and proof trees.
+
+    Returns
+    -------
+    VerusRegistry
+        The validated registry whose roots passed their checks.
+
+    Notes
+    -----
+    Registry or bridge failures surface as ``RegistryError`` or
+    ``BridgeError`` from the helpers.
+    """
     registry = load_registry(root)
     for entry in registry.roots:
         check_root_linkage(root, entry)

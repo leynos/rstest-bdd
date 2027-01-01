@@ -186,8 +186,8 @@ linkage check alone.
 - [scripts/verus_proof_registry.py](../scripts/verus_proof_registry.py) is the
   registry facade;
   [scripts/verus_registry_model.py](../scripts/verus_registry_model.py) and
-  [scripts/verus_registry_validation.py](../scripts/verus_registry_validation.py)
-  hold its typed model and structural validation.
+  [scripts/verus_registry_validation.py][registry-validation] hold its typed
+  model and structural validation.
 - [scripts/check_verus_proofs.py](../scripts/check_verus_proofs.py) loads the
   registry and runs the generic linkage checks in
   [scripts/verus_proof_linkage.py](../scripts/verus_proof_linkage.py) plus the
@@ -219,6 +219,8 @@ linkage check alone.
 - [scripts/tests/](../scripts/tests/) holds the registry, linkage, runner,
   Make-contract, workflow-contract, and bridge-check tests, with the shared
   minimal proof fixture in `verus_proof_fixtures.py`.
+
+[registry-validation]: ../scripts/verus_registry_validation.py
 
 ## Vendored support code
 

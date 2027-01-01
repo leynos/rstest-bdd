@@ -7,16 +7,54 @@ import pytest
 from verus_proof_fixtures import first_root, minimal_registry, write_registry
 from verus_proof_registry import RegistryError, load_registry
 
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EXPECTED_CONTROL_IDS = "N0 N1 N2 N3 N4 N5 S0 S1 S2 S3 S4"
 
 
-def _mutate(tmp_path: Path, mutate: object) -> None:
+def _mutate(
+    tmp_path: Path,
+    mutate: cabc.Callable[[Path, dict[str, object]], None] | None,
+) -> None:
     """Write the minimal tree, apply a mutation, and write the registry."""
     document = minimal_registry(tmp_path)
-    if callable(mutate):
+    if mutate is not None:
         mutate(tmp_path, document)
     write_registry(tmp_path, document)
+
+
+def _duplicate_proof_input(_root: Path, document: dict[str, object]) -> None:
+    """Append an existing proof input to duplicate it."""
+    inputs = first_root(document)["proof_inputs"]
+    assert isinstance(inputs, list), inputs
+    inputs.append("verus/demo/spec.rs")
+
+
+def _duplicate_shared_trigger(_root: Path, document: dict[str, object]) -> None:
+    """Append an existing shared trigger to duplicate it."""
+    triggers = document["shared_trigger_paths"]
+    assert isinstance(triggers, list), triggers
+    triggers.append("verus/**")
+
+
+def _duplicate_root(_root: Path, document: dict[str, object]) -> None:
+    """Append a copy of the first root to duplicate its identifier."""
+    roots = document["roots"]
+    assert isinstance(roots, list), roots
+    roots.append(dict(first_root(document)))
+
+
+def _duplicate_proof_root_path(_root: Path, document: dict[str, object]) -> None:
+    """Append a second root reusing the first root's proof path."""
+    roots = document["roots"]
+    assert isinstance(roots, list), roots
+    roots.append({
+        **first_root(document),
+        "id": "other",
+        "proof_root": "verus/demo/main.rs",
+    })
 
 
 def test_repository_registry_loads_every_root_and_control() -> None:
@@ -34,6 +72,9 @@ def test_repository_registry_loads_every_root_and_control() -> None:
         "crates/rstest-bdd-macros/src/codegen/wrapper/args/harness_borrow/kernel.rs"
         in triggers
     ), triggers
+    n5 = next(control for _, control in registry.controls if control.id == "N5")
+    assert n5.region_path == "verus/harness_borrow/model_lemmas.rs", n5.region_path
+    assert "negative/../model_lemmas.rs" in n5.region, n5.region
 
 
 def test_minimal_registry_loads(tmp_path: Path) -> None:
@@ -129,32 +170,16 @@ def test_empty_required_root_list_is_refused(tmp_path: Path, field: str) -> None
 @pytest.mark.parametrize(
     ("mutate", "match"),
     [
-        (
-            lambda root, doc: typ.cast(
-                "list[str]", first_root(doc)["proof_inputs"]
-            ).append("verus/demo/spec.rs"),
-            "duplicate proof input",
-        ),
-        (
-            lambda root, doc: doc["shared_trigger_paths"].append("verus/**"),
-            "duplicate shared trigger path",
-        ),
-        (
-            lambda root, doc: doc["roots"].append(dict(first_root(doc))),
-            "duplicate root id",
-        ),
-        (
-            lambda root, doc: doc["roots"].append({
-                **first_root(doc),
-                "id": "other",
-                "proof_root": "verus/demo/main.rs",
-            }),
-            "duplicate proof root|escapes|must be",
-        ),
+        (_duplicate_proof_input, "duplicate proof input"),
+        (_duplicate_shared_trigger, "duplicate shared trigger path"),
+        (_duplicate_root, "duplicate root id"),
+        (_duplicate_proof_root_path, "duplicate proof root|escapes|must be"),
     ],
 )
 def test_duplicate_registry_entries_are_refused(
-    tmp_path: Path, mutate: object, match: str
+    tmp_path: Path,
+    mutate: cabc.Callable[[Path, dict[str, object]], None],
+    match: str,
 ) -> None:
     """Duplicated identifiers, roots, inputs, and triggers are refused."""
     _mutate(tmp_path, mutate)
@@ -259,6 +284,32 @@ def test_proof_input_outside_root_tree_is_refused(tmp_path: Path) -> None:
     inputs.append("verus/other/leak.rs")
     write_registry(tmp_path, document)
     with pytest.raises(RegistryError, match="outside its proof tree"):
+        load_registry(tmp_path)
+
+
+def test_escaped_proof_input_is_refused(tmp_path: Path) -> None:
+    """A proof input escaping through .. cannot pass as inside its tree."""
+    document = minimal_registry(tmp_path)
+    shared = tmp_path / "shared.rs"
+    shared.write_text("proof fn shared() {}\n", encoding="utf-8")
+    inputs = first_root(document)["proof_inputs"]
+    assert isinstance(inputs, list), inputs
+    inputs.append("verus/demo/../../shared.rs")
+    write_registry(tmp_path, document)
+    with pytest.raises(RegistryError, match="outside its proof tree"):
+        load_registry(tmp_path)
+
+
+def test_negative_tree_proof_input_is_refused(tmp_path: Path) -> None:
+    """A positive proof input may not live in its negative-control tree."""
+    document = minimal_registry(tmp_path)
+    leak = tmp_path / "verus/demo/negative/leak.rs"
+    leak.write_text("proof fn leak() {}\n", encoding="utf-8")
+    inputs = first_root(document)["proof_inputs"]
+    assert isinstance(inputs, list), inputs
+    inputs.append("verus/demo/negative/leak.rs")
+    write_registry(tmp_path, document)
+    with pytest.raises(RegistryError, match="negative control tree"):
         load_registry(tmp_path)
 
 

@@ -30,6 +30,7 @@ EXPECTED_RUN = (
     ".",
     "--z3",
     "pinned",
+    "--no-install-missing",
     "--proof-file",
     "verus/demo/main.rs",
 )

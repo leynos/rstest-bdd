@@ -45,6 +45,7 @@ EXPECTED_VERUS_ARGUMENTS: list[tuple[str, ...]] = [
         ".",
         "--z3",
         "pinned",
+        "--no-install-missing",
         "--proof-file",
         proof_root,
     )
