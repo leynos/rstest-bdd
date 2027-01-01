@@ -127,15 +127,30 @@ def _closes_attribute(active: str, close_index: int) -> bool:
     return False
 
 
+def _is_item_terminator(char: str, char_depth: int, header_depth: int) -> bool:
+    """Return whether a character ends the preceding item at this depth."""
+    if char == ";":
+        return char_depth == header_depth
+    if char == "}":
+        return char_depth == header_depth + 1
+    return False
+
+
 def _item_header_prefix(active: str, open_index: int) -> str:
     """
     Return the source prefix ending at an item header's last attribute.
 
     Scanning back from the opening brace stops at the first attribute close
-    bracket so a multi-line header such as `impl Foo\n{` still reports the
-    `#[cfg(..)]` attribute attached above it. A preceding item terminator ends
-    the search, so an earlier item's attributes are never attributed to this
-    one.
+    bracket so a multi-line header whose brace sits on its own line still
+    reports the `#[cfg(..)]` attribute attached above it. A preceding item
+    terminator ends the search, so an earlier item's attributes are never
+    attributed to this one.
+
+    Returns
+    -------
+    str
+        The prefix through the header's last attribute, or through the opening
+        brace when no attribute is attached.
     """
     depths = brace_depths(active)
     depth = depths[open_index]
@@ -143,9 +158,7 @@ def _item_header_prefix(active: str, open_index: int) -> str:
         char = active[index]
         if char == "]" and _closes_attribute(active, index):
             return active[: index + 1]
-        if (char == ";" and depths[index] == depth) or (
-            char == "}" and depths[index] == depth + 1
-        ):
+        if _is_item_terminator(char, depths[index], depth):
             break
     return active[:open_index]
 
