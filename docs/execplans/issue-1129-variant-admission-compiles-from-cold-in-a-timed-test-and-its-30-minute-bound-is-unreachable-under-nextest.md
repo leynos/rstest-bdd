@@ -482,6 +482,15 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
   CI run; CodeRabbit's formal review of the PR is still paused at the
   reviewed-commit limit with `comenq` resume request `ee0bf81e` queued.
 
+- [x] (2027-01-01 11:10Z) Fix the property-test defect found by the
+  eighth-round assessments (decision D18): the suffixed invariants now check
+  each name independently, so a generated sibling such as `a_extra` no longer
+  collides with the suffix of `a`; the ANSI property generates the final byte
+  (`m`, `K`, `J`) as well as the parameter and checks nextest and libtest
+  output separately, plain and coloured, including `FAIL`/`FAILED` lines. The
+  same round asked for the fifteen-step workflow check on the exact assessed
+  revision and for `make test`; both are addressed before the next assessment.
+
 ## Surprises & discoveries
 
 - Observation: the preparation's original record key hashed the probe
@@ -896,6 +905,20 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
   is not followed because the property suite already owns the generated-input
   tests for the same module. Date/Author: 2027-01-01, agent implementing issue
   1129.
+- D18. Decision: fix the property-test collision defect the eighth-round
+  assessments found and complete D17's coverage. The first version of the
+  suffixed invariant appended `_extra` to every generated name and expected
+  every original name to be unreported; for generated names `a` and `a_extra`,
+  the suffixed line for `a` is an exact passing line for `a_extra`, which the
+  recognizer correctly reports as passing. Both suffixed invariants now check
+  each name independently against the output of only that name's suffixed form,
+  so a generated sibling can no longer collide. The ANSI property now generates
+  the final byte as well as the parameter (`m`, `K`, `J`, covering SGR and
+  erase line/display sequences), checks nextest and libtest output separately
+  so one format cannot mask a failure in the other, and checks `FAIL`/`FAILED`
+  lines per format, plain and wrapped. Rejected alternative: filtering
+  generated names to exclude suffix collisions, which would leave the collision
+  behaviour untested. Date/Author: 2027-01-01, agent implementing issue 1129.
 
 ## Outcomes & retrospective
 
@@ -1492,5 +1515,14 @@ not recorded in `tools/public-api/rstest-bdd-harness.api`, or a stand-in
   new in-scope defect. Decision D17 adds the Hypothesis property tests
   requested by the remaining pre-merge warning row; CodeRabbit's formal review
   is paused at the reviewed-commit limit with resume request `ee0bf81e` queued.
+
+- 2027-01-01: Eighth assessment round (decision D18). The property tests now
+  check each reported case name independently, so a generated sibling name
+  cannot collide with the suffixed render, and the ANSI property generates the
+  final control byte as well as the parameter and checks nextest and libtest
+  separately, plain and coloured, including `FAIL`/`FAILED` lines. The same
+  round asked for the fifteen-step workflow check on the assessed revision and
+  for a completed `make test`; these remain open acceptance checks for this
+  head.
 
 [^issue]: <https://github.com/leynos/rstest-bdd/issues/1129>

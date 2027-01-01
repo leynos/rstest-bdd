@@ -80,86 +80,121 @@ def test_only_well_formed_report_lines_are_parsed(text: str) -> None:
     ), "a finished line without a compiling count must not parse"
 
 
-@given(
-    st.lists(
-        st.text(
-            alphabet="abcdefghijklmnopqrstuvwxyz_0123456789",
-            min_size=1,
-            max_size=12,
-        ),
+#: Case names drawn from the identifier characters a runner prints, unique
+#: within one generated list.
+CASE_NAMES = st.lists(
+    st.text(
+        alphabet="abcdefghijklmnopqrstuvwxyz_0123456789",
         min_size=1,
-        max_size=4,
-        unique=True,
-    )
+        max_size=12,
+    ),
+    min_size=1,
+    max_size=4,
+    unique=True,
 )
+
+#: Escape-sequence parameters the matcher strips; includes the empty parameter
+#: a reset such as ``\x1b[m`` uses.
+ESCAPE_PARAMETERS = st.text(alphabet="0123456789;?", min_size=0, max_size=6)
+
+#: Final bytes of the select/erase sequences a coloured runner emits: SGR
+#: (``m``), erase line (``K``) and erase display (``J``).
+ESCAPE_FINALS = st.sampled_from(("m", "K", "J"))
+
+
+def _wrap_lines_with_escape(text: str, wrapper: str, reset: str) -> str:
+    """Wrap each line of *text* in *wrapper* and terminate it with *reset*."""
+    return "".join(f"{wrapper}{line}{reset}\n" for line in text.splitlines() if line)
+
+
+def _assert_coloured_passes_are_recognized(
+    names: tuple[str, ...], wrapper: str, reset: str
+) -> None:
+    """Assert every coloured passing line for *names* still counts."""
+    for render in (passing_lines, cargo_passing_lines):
+        coloured = _wrap_lines_with_escape(render(names), wrapper, reset)
+        assert judge._unreported_cases(coloured, names) == [], (
+            f"coloured passing lines must still be recognized: {coloured!r}"
+        )
+
+
+def _assert_coloured_prefix_does_not_satisfy_shorter_case(
+    names: tuple[str, ...], wrapper: str, reset: str
+) -> None:
+    """Assert a coloured line for ``NAME_extra`` never satisfies ``NAME``.
+
+    Each name is checked on its own, because a generated name can itself be
+    another name's suffixed form (for example ``a`` and ``a_extra``).
+    """
+    for name in names:
+        for render in (passing_lines, cargo_passing_lines):
+            suffixed = _wrap_lines_with_escape(
+                render((f"{name}_extra",)), wrapper, reset
+            )
+            assert judge._unreported_cases(suffixed, (name,)) == [name], (
+                f"a suffixed coloured name must not satisfy {name!r}: {suffixed!r}"
+            )
+
+
+def _assert_failed_lines_are_never_passing(
+    names: tuple[str, ...], wrapper: str, reset: str
+) -> None:
+    """Assert ``FAIL`` and libtest failure lines never count as passing.
+
+    Both formats are checked separately, plain and wrapped, so neither format
+    can mask a failure in the other.
+    """
+    for render in (passing_lines, cargo_passing_lines):
+        failed = render(names).replace("PASS [", "FAIL [").replace(" ok\n", " FAILED\n")
+        for candidate in (failed, _wrap_lines_with_escape(failed, wrapper, reset)):
+            assert judge._unreported_cases(candidate, names) == list(names), (
+                f"a failed line must never count as passing: {candidate!r}"
+            )
+
+
+@given(CASE_NAMES)
 def test_the_passing_line_recognizer_accepts_every_reported_case(
     names: list[str],
 ) -> None:
     """Every exact name reported passing is recognized in both formats."""
-    rendered = passing_lines(tuple(names)) + cargo_passing_lines(tuple(names))
-    assert judge._unreported_cases(rendered, tuple(names)) == [], (
-        f"every reported case must be recognized: {rendered}"
-    )
+    for render in (passing_lines, cargo_passing_lines):
+        rendered = render(tuple(names))
+        assert judge._unreported_cases(rendered, tuple(names)) == [], (
+            f"every reported case must be recognized: {rendered}"
+        )
     # Dropping one case leaves it unreported.
     if len(names) > 1:
+        dropped = tuple(names[:-1])
         assert judge._unreported_cases(
-            passing_lines(tuple(names[:-1])) + cargo_passing_lines(tuple(names[:-1])),
+            passing_lines(dropped) + cargo_passing_lines(dropped),
             tuple(names),
         ) == [names[-1]], "the dropped case must be reported unreported"
-    # A suffixed name does not satisfy the shorter case's check.
-    suffixed = passing_lines(tuple(f"{name}_extra" for name in names))
-    assert set(judge._unreported_cases(suffixed, tuple(names))) == set(names), (
-        "a suffixed name must not satisfy the shorter case"
-    )
+    # A suffixed name does not satisfy the shorter case's check. Each name is
+    # checked on its own, because a generated name can itself be another
+    # name's suffixed form (for example ``a`` and ``a_extra``).
+    for name in names:
+        suffixed = passing_lines((f"{name}_extra",)) + cargo_passing_lines((
+            f"{name}_extra",
+        ))
+        assert judge._unreported_cases(suffixed, (name,)) == [name], (
+            f"a suffixed name must not satisfy the shorter case {name!r}: {suffixed!r}"
+        )
 
 
-@given(
-    st.lists(
-        st.text(
-            alphabet="abcdefghijklmnopqrstuvwxyz_0123456789",
-            min_size=1,
-            max_size=12,
-        ),
-        min_size=1,
-        max_size=3,
-        unique=True,
-    ),
-    st.text(alphabet="0123456789;?", min_size=0, max_size=6),
-)
+@given(CASE_NAMES, ESCAPE_PARAMETERS, ESCAPE_FINALS)
 def test_arbitrary_ansi_sequences_never_hide_a_passing_line(
-    names: list[str], parameter: str
+    names: list[str], parameter: str, final: str
 ) -> None:
     """ANSI select/erase sequences around a passing line do not hide the pass.
 
-    A runner may colour its output; generating the escape parameter rather
-    than hard-coding a handful of codes covers the range the matcher accepts.
+    A runner may colour its output; generating the escape parameter and final
+    byte rather than hard-coding a handful of codes covers SGR and erase
+    sequences. Nextest and libtest output are checked separately, so a
+    recognized line in one format cannot mask a failure in the other.
     """
-    wrapper = f"\x1b[{parameter}m"
+    wrapper = f"\x1b[{parameter}{final}"
     reset = "\x1b[0m"
-    plain_nextest = passing_lines(tuple(names))
-    plain_libtest = cargo_passing_lines(tuple(names))
-    coloured_nextest = plain_nextest.replace("\n", f"{reset}\n").replace(
-        "PASS [", f"{wrapper}PASS ["
-    )
-    coloured_libtest = plain_libtest.replace("\n", f"{reset}\n").replace(
-        "test ", f"{wrapper}test {reset}"
-    )
-    combined = coloured_nextest + coloured_libtest
-    assert judge._unreported_cases(combined, tuple(names)) == [], (
-        f"coloured passing lines must still be recognized: {combined!r}"
-    )
-    # The same escape parameter around a suffixed name never satisfies the
-    # shorter case, whether plain or coloured.
-    suffixed = passing_lines(tuple(f"{name}_extra" for name in names)).replace(
-        "\n", f"{reset}\n"
-    )
-    assert set(judge._unreported_cases(f"{wrapper}{suffixed}", tuple(names))) == set(
-        names
-    ), f"a suffixed coloured name must not satisfy the shorter case: {suffixed!r}"
-    # A FAILED line, plain or coloured, never counts as passing.
-    failed = plain_nextest.replace("PASS [", "FAIL [") + plain_libtest.replace(
-        " ok\n", " FAILED\n"
-    )
-    assert judge._unreported_cases(f"{wrapper}{failed}", tuple(names)) == names, (
-        f"a FAILED line must never count as passing: {failed!r}"
-    )
+    cases = tuple(names)
+    _assert_coloured_passes_are_recognized(cases, wrapper, reset)
+    _assert_coloured_prefix_does_not_satisfy_shorter_case(cases, wrapper, reset)
+    _assert_failed_lines_are_never_passing(cases, wrapper, reset)
