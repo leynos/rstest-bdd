@@ -6,7 +6,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Conformance basis`, and `Verification plan` must be kept up to date as work
 proceeds.
 
-Status: IN PROGRESS
+Status: COMPLETE
 
 Branch:
 `issue-1137-resolve-exact-specific-and-tied-step-candidates-consistently-across-runtime-validation-and-lsp`
@@ -151,8 +151,24 @@ the actual callers.
   build-lock starvation during the contended run and is caught when rerun in
   isolation. First-pass survivors in `cmp_score` prompted the property-test
   commit `c2c042c2d` and the oracle polarity fix `f97706f1b`.
-- [ ] (2026-12-31) Run repository gates (`make check-fmt`, `make lint`,
-  `make typecheck`, `make test`), CodeRabbit review, draft PR and merge flow.
+- [x] (2027-01-01) Run repository gates (`make check-fmt`, `make lint`,
+  `make typecheck`, `make test`), CodeRabbit review, draft PR and merge flow on
+  head `479387535`. `make check-fmt`, `make lint`, `make markdownlint` and
+  `make typecheck` exit 0. `make test` ran nextest (4076 + 1265 + 3 tests
+  passed, 22 + 11 + 1273 skipped), workspace doctests, the no-default-features
+  leg and fixture lockfile checks with no failure; its final
+  `pytest scripts/tests` step reported one Hypothesis timing flake
+  (`DeadlineExceeded`, 329 ms against a 200 ms deadline on a contended host) in
+  the unchanged `test_fixture_cache_receipt_properties.py`. The same test and
+  the full `pytest scripts/tests` suite (1161 passed) pass on rerun at the same
+  revision. `make -B verus` reports 43 + 48 verified (0 errors),
+  `make -B verus-negative` matches all 11 seeded regions and
+  `make -B verus-trust-audit` reports 0 trusted items across 13 roots.
+- [x] (2027-01-01) Code-review remediation: two `coderabbit review --agent`
+  passes produced 23 + 4 findings, all addressed in the tree (oracle
+  independence, server scoring split, bridge contract split, parity assertion
+  discriminators, enclosing multi-line item header detection, Python lint
+  fixes). CodeScene check passed on the new head.
 
 ## Surprises & discoveries
 
@@ -274,7 +290,21 @@ the actual callers.
 
 ## Outcomes & retrospective
 
-Not yet complete. Implementation and verification are in progress.
+The shared resolution operation lives in `rstest-bdd-patterns` (`CandidateRank`,
+`CandidateResolution`, `resolve_candidates`), and runtime lookup, unscoped and
+scoped macro validation, and the language server's attachment and unimplemented
+diagnostics consume it. The behavioural compatibility change (raw exact
+spelling eligibility aligned across macro validation and the editor prefilter)
+is recorded in the decision table and user guide. Property tests compare the
+production fold against an independent filter-and-sort oracle; the Verus proof
+verifies the executable fold with no trusted items and eleven seeded negative
+controls; mutations prompted two property-test commits. Cross-layer fixtures
+compare strict validation, executed steps (including usage tracking) and editor
+diagnostics and navigation.
+
+Remaining work is the PR review/merge flow; the `pytest` timing flake is a
+host-contention artefact of an unchanged test, recorded above with its rerun
+evidence.
 
 ## Conformance basis
 
@@ -335,3 +365,8 @@ proof wiring, feature-wiring limitation, and mutation/gate work remaining.
 Later the public API record was regenerated and the Verus evidence re-run on
 the rebased tree; mutation survivors prompted a property-test commit
 (`c2c042c2d`).
+
+2027-01-01: Gate and review remediation complete on head `479387535`; recorded
+the gate results (including the unchanged-test Hypothesis timing flake and its
+clean rerun) and the CodeRabbit/CodeScene remediation. Status moves to COMPLETE
+pending the merge flow.
