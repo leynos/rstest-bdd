@@ -46,9 +46,8 @@ from verus_step_pattern_declarations import (
     PROJECTION_ENUMS,
     PROJECTION_STRUCTS,
     PROOF_CONSTANTS,
-    check_constant_pair,
-    check_enum_pair,
-    check_struct_pair,
+    DeclarationSpec,
+    check_declarations,
 )
 from verus_step_pattern_masking import scan_code
 from verus_step_pattern_statements import (
@@ -301,14 +300,18 @@ def check_bridge(root: Path) -> None:
         projection_labels,
         names=PROJECTION_FUNCTIONS,
     )
-    for name in PROOF_TYPES:
-        check_enum_pair(kernel_text, twin_text, name, labels)
-    for name in PROJECTION_ENUMS:
-        check_enum_pair(kernel_text, projection_twin_text, name, projection_labels)
-    for name in PROJECTION_STRUCTS:
-        check_struct_pair(kernel_text, projection_twin_text, name, projection_labels)
-    for name in PROOF_CONSTANTS:
-        check_constant_pair(kernel_text, twin_text, name, labels)
+    check_declarations(
+        kernel_text,
+        twin_text,
+        labels,
+        DeclarationSpec(enums=PROOF_TYPES, constants=PROOF_CONSTANTS),
+    )
+    check_declarations(
+        kernel_text,
+        projection_twin_text,
+        projection_labels,
+        DeclarationSpec(enums=PROJECTION_ENUMS, structs=PROJECTION_STRUCTS),
+    )
 
 
 #: The command-line application, following the scripting standards' Cyclopts

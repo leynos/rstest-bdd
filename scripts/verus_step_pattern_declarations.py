@@ -6,14 +6,15 @@ compiles under `cfg(verus_keep_ghost)`, and the four brace constants used by
 the scan twin must carry the same byte values as the shipped kernel.
 """
 
+import dataclasses as dc
 import re
 
 from verus_kernel_bridge_declarations import BridgeError, strip_comments
 from verus_step_pattern_statements import PairLabels, matching_brace, tokens
 
+PROOF_CONSTANTS = ("OPEN_BRACE", "CLOSE_BRACE", "COLON", "BACKSLASH")
 PROJECTION_ENUMS = ("Token",)
 PROJECTION_STRUCTS = ("PlaceholderOccurrence",)
-PROOF_CONSTANTS = ("OPEN_BRACE", "CLOSE_BRACE", "COLON", "BACKSLASH")
 
 _ENUM = re.compile(r"\benum\s+(?P<name>\w+)\s*\{")
 _STRUCT = re.compile(r"\bstruct\s+(?P<name>\w+)\s*\{")
@@ -22,28 +23,21 @@ _CONST = re.compile(
 )
 
 
-def parse_enum(text: str, name: str) -> tuple[str, ...]:
-    """Return the token sequence of the named enum declaration's body.
+@dc.dataclass(frozen=True, slots=True)
+class DeclarationSpec:
+    """Named declarations that must agree between a shipped module and twin."""
 
-    Parameters
-    ----------
-    text : str
-        Kernel source containing an `enum <name> { .. }` declaration.
-    name : str
-        Enum name to locate.
+    enums: tuple[str, ...] = ()
+    structs: tuple[str, ...] = ()
+    constants: tuple[str, ...] = ()
 
-    Returns
-    -------
-    tuple[str, ...]
-        Lexical tokens of the enum body.
 
-    Raises
-    ------
-    BridgeError
-        If the named enum is absent.
-    """
+def _item_body_tokens(
+    text: str, pattern: re.Pattern[str], name: str
+) -> tuple[str, ...]:
+    """Return the lexical tokens of the named braced item's body."""
     active = strip_comments(text)
-    for match in _ENUM.finditer(active):
+    for match in pattern.finditer(active):
         if match.group("name") != name:
             continue
         open_index = match.end() - 1
@@ -53,57 +47,8 @@ def parse_enum(text: str, name: str) -> tuple[str, ...]:
     raise BridgeError(msg)
 
 
-def parse_struct(text: str, name: str) -> tuple[str, ...]:
-    """Return the token sequence of the named struct declaration's body.
-
-    Parameters
-    ----------
-    text : str
-        Kernel source containing a `struct <name> { .. }` declaration.
-    name : str
-        Struct name to locate.
-
-    Returns
-    -------
-    tuple[str, ...]
-        Lexical tokens of the struct body.
-
-    Raises
-    ------
-    BridgeError
-        If the named struct is absent.
-    """
-    active = strip_comments(text)
-    for match in _STRUCT.finditer(active):
-        if match.group("name") != name:
-            continue
-        open_index = match.end() - 1
-        close_index = matching_brace(active, open_index)
-        return tokens((active[open_index + 1 : close_index],))
-    msg = f"missing {name} declaration"
-    raise BridgeError(msg)
-
-
-def parse_constant(text: str, name: str) -> str:
-    """Return the byte literal of a named `const <name>: u8 = b'...';`.
-
-    Parameters
-    ----------
-    text : str
-        Kernel source containing the constant.
-    name : str
-        Constant name to locate.
-
-    Returns
-    -------
-    str
-        The literal text between the byte quotes.
-
-    Raises
-    ------
-    BridgeError
-        If the named constant is absent or is not a byte literal.
-    """
+def _constant_literal(text: str, name: str) -> str:
+    """Return the byte literal of the named `const <name>: u8 = b'...';`."""
     active = strip_comments(text)
     for match in _CONST.finditer(active):
         if match.group("name") == name:
@@ -112,94 +57,68 @@ def parse_constant(text: str, name: str) -> str:
     raise BridgeError(msg)
 
 
-def check_enum_pair(
-    shipped: str,
-    twin: str,
+def _require_equal(
     name: str,
+    left: tuple[str, ...] | str,
+    right: tuple[str, ...] | str,
     labels: PairLabels,
 ) -> None:
-    """Compare one enum's body between the shipped and twin kernel texts.
-
-    Parameters
-    ----------
-    shipped : str
-        Production kernel source.
-    twin : str
-        Verus-twin kernel source.
-    name : str
-        Enum name to compare.
-    labels : PairLabels
-        File labels used in mismatch messages.
-
-    Raises
-    ------
-    BridgeError
-        If the enum is missing from either text or its tokens differ.
-    """
-    left = parse_enum(shipped, name)
-    right = parse_enum(twin, name)
+    """Raise when a shipped/twin item pair differs."""
     if left != right:
         msg = f"{labels.shipped}::{name} differs from {labels.twin}::{name}"
         raise BridgeError(msg)
 
 
-def check_struct_pair(
-    shipped: str,
-    twin: str,
-    name: str,
+def _check_bodies(
+    texts: tuple[str, str],
+    names: tuple[str, ...],
+    pattern: re.Pattern[str],
     labels: PairLabels,
 ) -> None:
-    """Compare one struct's body between the shipped and twin texts.
+    """Compare each named enum or struct body between shipped and twin text."""
+    shipped, twin = texts
+    for name in names:
+        left = _item_body_tokens(shipped, pattern, name)
+        right = _item_body_tokens(twin, pattern, name)
+        _require_equal(name, left, right, labels)
+
+
+def _check_constants(
+    texts: tuple[str, str],
+    names: tuple[str, ...],
+    labels: PairLabels,
+) -> None:
+    """Compare each named byte constant between shipped and twin text."""
+    shipped, twin = texts
+    for name in names:
+        _require_equal(
+            name,
+            _constant_literal(shipped, name),
+            _constant_literal(twin, name),
+            labels,
+        )
+
+
+def check_declarations(
+    shipped: str,
+    twin: str,
+    labels: PairLabels,
+    spec: DeclarationSpec,
+) -> None:
+    """Compare the spec's declarations between the shipped and twin texts.
 
     Parameters
     ----------
     shipped : str
-        Production kernel source.
+        Production module source.
     twin : str
-        Verus-twin kernel source.
-    name : str
-        Struct name to compare.
+        Verus-twin module source.
     labels : PairLabels
         File labels used in mismatch messages.
-
-    Raises
-    ------
-    BridgeError
-        If the struct is missing from either text or its tokens differ.
+    spec : DeclarationSpec
+        Enum, struct and constant names that must agree.
     """
-    left = parse_struct(shipped, name)
-    right = parse_struct(twin, name)
-    if left != right:
-        msg = f"{labels.shipped}::{name} differs from {labels.twin}::{name}"
-        raise BridgeError(msg)
-
-
-def check_constant_pair(
-    shipped: str,
-    twin: str,
-    name: str,
-    labels: PairLabels,
-) -> None:
-    """Compare one byte constant between the shipped and twin texts.
-
-    Parameters
-    ----------
-    shipped : str
-        Production source.
-    twin : str
-        Verus-twin source.
-    name : str
-        Constant name to compare.
-    labels : PairLabels
-        File labels used in mismatch messages.
-
-    Raises
-    ------
-    BridgeError
-        If the constant is missing from either text or its literal differs.
-    """
-    left = parse_constant(shipped, name)
-    right = parse_constant(twin, name)
-    if left != right:
-        msg = f"{labels.shipped}::{name} differs from {labels.twin}::{name}"
-        raise BridgeError(msg)
+    texts = (shipped, twin)
+    _check_bodies(texts, spec.enums, _ENUM, labels)
+    _check_bodies(texts, spec.structs, _STRUCT, labels)
+    _check_constants(texts, spec.constants, labels)
