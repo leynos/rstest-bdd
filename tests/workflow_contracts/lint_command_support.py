@@ -13,7 +13,11 @@ and in each collected substitution body.
 import re
 
 from lint_command_heredoc import HeredocOpener, heredoc_body_chunk, heredoc_opener
-from lint_command_parens import arithmetic_end, blank_arithmetic_comments
+from lint_command_parens import (
+    arithmetic_command_end,
+    arithmetic_end,
+    blank_arithmetic_comments,
+)
 from lint_command_substitutions import (
     backtick_end,
     matching_paren,
@@ -183,7 +187,18 @@ class _Scanner:
 
     def _consume_arithmetic(self) -> None:
         """Replace an arithmetic expansion with a placeholder and its bodies."""
-        end = arithmetic_end(self._script, self._index)
+        self._consume_arithmetic_text(arithmetic_end(self._script, self._index))
+
+    def _consume_arithmetic_command(self) -> bool:
+        """Replace an arithmetic command with a placeholder and its bodies."""
+        if not self._script.startswith("((", self._index):
+            return False
+        end = arithmetic_command_end(self._script, self._index)
+        self._consume_arithmetic_text(end)
+        return True
+
+    def _consume_arithmetic_text(self, end: int) -> None:
+        """Replace the arithmetic text before *end* with its executable bodies."""
         chunk = blank_arithmetic_comments(self._script[self._index : end])
         self._fragments.extend(substitution_bodies(chunk))
         self._out.append("_")
@@ -201,8 +216,7 @@ class _Scanner:
 
     def _consume_special(self, char: str) -> bool:
         """Consume a construct that needs scanning before ordinary text."""
-        if char == "$" and self._script.startswith("$((", self._index):
-            self._consume_arithmetic()
+        if self._consume_arithmetic_form(char):
             return True
         if char == "$" and self._consume_dollar_substitution():
             return True
@@ -210,6 +224,15 @@ class _Scanner:
             self._consume_comment()
             return True
         return char == "<" and self._consume_heredoc()
+
+    def _consume_arithmetic_form(self, char: str) -> bool:
+        """Consume an arithmetic expansion or command when one starts here."""
+        if char == "$" and self._script.startswith("$((", self._index):
+            self._consume_arithmetic()
+            return True
+        if char == "(" and self._word_start:
+            return self._consume_arithmetic_command()
+        return False
 
     def _consume_dollar_substitution(self) -> bool:
         """Replace an unquoted ``$(...)`` substitution with an inert word."""

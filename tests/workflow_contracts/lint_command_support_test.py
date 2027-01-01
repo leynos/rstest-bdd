@@ -117,6 +117,12 @@ _TYPECHECK = "make typecheck"
         ("n=$((1 << 2\n))\nmake lint\n", [_LINT]),
         ("n=$((1 << 2\n))\nmake typecheck\n", [_TYPECHECK]),
         ("n=$(( $(cat <<EOF\nprintf 1) << 2\nEOF\nmake lint) + 1 ))\n", [_LINT]),
+        ('result="$( ((1 << 2\n)); make lint )"', [_LINT]),
+        ('result="$( ((1 << 2\n)); make typecheck )"', [_TYPECHECK]),
+        ("result=$( ((1 << 2\n)); make lint )", [_LINT]),
+        ("((1 << 2\n)); make lint", [_LINT]),
+        ("if ((1 << 2\n)); then make typecheck; fi", [_TYPECHECK]),
+        ("(( $(printf 1) )); ( make lint )", [_LINT]),
     ],
 )
 def test_paid_job_command_matcher_handles_executable_shell_constructs(

@@ -236,3 +236,25 @@ Hypothesis properties, and 29 lint-job contract tests),
 `make -B spelling` pass locally, `cs delta` reports no issues, and the
 disposable mutation harness passes re-run checks including the multiline-shift
 cases.
+
+## Review round 6 validation
+
+The reassessment on `0b960bd5e` found that an arithmetic command `((...))`
+inside a command substitution was not recognized as arithmetic, so a multiline
+`((1 << 2\n))` there was treated as a heredoc opener and hid a later target,
+for example `result="$( ((1 << 2\n)); make lint )"`.
+
+The parenthesis helpers now recognize `((` arithmetic commands (with `<<` as a
+shift) inside substitutions and at command starts, and `matching_paren`
+delegates to the shared scanner. The scanner replaces an arithmetic command
+with a placeholder and collects its substitution bodies. Regression rows cover
+both targets inside double-quoted and unquoted substitutions, top-level and
+`if`-condition arithmetic commands, and an arithmetic command followed by a
+subshell.
+
+Validation: 106 focused tests pass (73 parameterized matcher cases, 4
+Hypothesis properties, and 29 lint-job contract tests),
+`make test-workflow-contracts` passes 661 tests, `make lint-python` passes at
+10.00/10 with 100% interrogate coverage, `make check-fmt` and
+`make -B spelling` pass locally, `cs delta` reports no issues, and the
+disposable mutation harness passes 47 checks.

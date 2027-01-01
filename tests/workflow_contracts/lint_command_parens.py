@@ -147,41 +147,12 @@ def line_end(text: str, index: int) -> int:
     return len(text) if newline == -1 else newline
 
 
-def paren_step(text: str, index: int, depth: int) -> tuple[str, int, int]:
-    """Advance across one token while matching parentheses.
-
-    Parameters
-    ----------
-    text : str
-        Shell text being scanned.
-    index : int
-        Index of the token to consume.
-    depth : int
-        Current parenthesis depth, which is at least one.
-
-    Returns
-    -------
-    tuple[str, int, int]
-        ``("close", index, 0)`` when the token at *index* is the closing
-        parenthesis that brings *depth* to zero; otherwise ``("skip", next,
-        depth)`` with the next index and updated depth.
-    """
-    skipped = paren_skip(text, index)
-    if skipped is not None:
-        return "skip", skipped, depth
-    depth += text[index] == "("
-    depth -= text[index] == ")"
-    if depth == 0:
-        return "close", index, 0
-    return "skip", index + 1, depth
-
-
 def _skip_substitution(text: str, cursor: int) -> int | None:
     """Return the index after a substitution at *cursor*, if one opens there."""
     if text.startswith("$((", cursor):
         return arithmetic_end(text, cursor)
     if text.startswith("$(", cursor):
-        end = _match_substitution(text, cursor + 2)
+        end = substitution_end(text, cursor + 2)
         return len(text) if end is None else end
     return None
 
@@ -217,7 +188,11 @@ def _advance_nested(
     nested = _skip_substitution(text, cursor)
     if nested is not None:
         return nested
-    if heredocs and text[cursor] == "<":
+    if not heredocs:
+        return None
+    if text.startswith("((", cursor):
+        return arithmetic_command_end(text, cursor)
+    if text[cursor] == "<":
         opener, end = heredoc_opener(text, cursor)
         if opener is not None:
             scan.pending.append(opener)
@@ -225,8 +200,25 @@ def _advance_nested(
     return None
 
 
-def _match_substitution(text: str, start: int) -> int | None:
-    """Return the index after the ``)`` closing the substitution at *start*."""
+def substitution_end(text: str, start: int) -> int | None:
+    """Return the index after the ``)`` closing a substitution at *start*.
+
+    Parameters
+    ----------
+    text : str
+        Shell text containing a ``$(...)`` command substitution.
+    start : int
+        Index of the first body character, immediately after the opening
+        ``$(``.
+
+    Returns
+    -------
+    int | None
+        The index of the character after the matching ``)``, or ``None`` when
+        the substitution is unterminated. Heredoc bodies queued inside the
+        substitution are skipped at the next newline, and arithmetic commands
+        and expansions are consumed with their own rules.
+    """
     scan = _ParenScan(1)
     cursor = start
     while cursor < len(text):
@@ -253,27 +245,9 @@ def _match_substitution(text: str, start: int) -> int | None:
     return None
 
 
-def arithmetic_end(text: str, index: int) -> int:
-    """Return the index after an arithmetic expansion at *index*.
-
-    Parameters
-    ----------
-    text : str
-        Shell text containing a ``$((...))`` expansion.
-    index : int
-        Index of the ``$`` that opens the expansion.
-
-    Returns
-    -------
-    int
-        The index immediately after the closing ``))``, or ``len(text)`` when
-        the expansion is unterminated. Parentheses inside quotes, comments, and
-        substitutions do not change the expansion's nesting depth; a nested
-        command substitution is consumed through its own closing parenthesis
-        before the arithmetic scanner resumes.
-    """
+def _scan_arithmetic(text: str, cursor: int) -> int:
+    """Return the index after the ``))`` closing an arithmetic body."""
     scan = _ParenScan(2)
-    cursor = index + 3
     while cursor < len(text):
         if comment_start(text, cursor):
             cursor = line_end(text, cursor)
@@ -293,6 +267,48 @@ def arithmetic_end(text: str, index: int) -> int:
                 pass
         cursor += 1
     return len(text)
+
+
+def arithmetic_end(text: str, index: int) -> int:
+    """Return the index after an arithmetic expansion at *index*.
+
+    Parameters
+    ----------
+    text : str
+        Shell text containing a ``$((...))`` expansion.
+    index : int
+        Index of the ``$`` that opens the expansion.
+
+    Returns
+    -------
+    int
+        The index immediately after the closing ``))``, or ``len(text)`` when
+        the expansion is unterminated. Parentheses inside quotes, comments, and
+        substitutions do not change the expansion's nesting depth; a nested
+        command substitution is consumed through its own closing parenthesis
+        before the arithmetic scanner resumes.
+    """
+    return _scan_arithmetic(text, index + 3)
+
+
+def arithmetic_command_end(text: str, index: int) -> int:
+    """Return the index after an arithmetic command at *index*.
+
+    Parameters
+    ----------
+    text : str
+        Shell text containing a ``((...))`` arithmetic command.
+    index : int
+        Index of the first ``(`` of the opening ``((``.
+
+    Returns
+    -------
+    int
+        The index immediately after the closing ``))``, or ``len(text)`` when
+        the command is unterminated. ``<<`` inside an arithmetic command is a
+        shift, not a heredoc opener, so no heredoc body is queued here.
+    """
+    return _scan_arithmetic(text, index + 2)
 
 
 _ARITHMETIC_WORD_STOP = " \t\r\n;&|()<>"

@@ -7,33 +7,10 @@ extract their bodies so the scanner can search them for forbidden commands.
 
 import typing as typ
 
-from lint_command_heredoc import HeredocOpener, heredoc_body_end, heredoc_opener
 from lint_command_parens import (
-    arithmetic_end,
     backtick_end,
-    comment_start,
-    line_end,
-    paren_step,
+    substitution_end,
 )
-
-
-def _heredoc_at(text: str, index: int) -> tuple[HeredocOpener | None, int]:
-    """Return a heredoc opener at *index* when it starts a ``<<`` token."""
-    if text[index] != "<":
-        return None, index
-    return heredoc_opener(text, index)
-
-
-def _skip_heredoc_bodies(text: str, index: int, pending: list[HeredocOpener]) -> int:
-    """Skip queued heredoc bodies and return the next index."""
-    for opener in pending:
-        end = heredoc_body_end(text, index, opener)
-        if end is None:
-            pending.clear()
-            return len(text)
-        index = end
-    pending.clear()
-    return index
 
 
 def matching_paren(text: str, start: int) -> tuple[str, int] | None:
@@ -57,32 +34,15 @@ def matching_paren(text: str, start: int) -> tuple[str, int] | None:
     Notes
     -----
     Parentheses inside quotes, escapes, backtick substitutions, arithmetic
-    expansions, comments, and heredoc bodies do not change the nesting depth.
-    A heredoc opener queues its body, which is skipped line by line at the
-    next newline so a ``)`` in heredoc data cannot close the substitution.
+    expansions and commands, comments, and heredoc bodies do not change the
+    nesting depth. A heredoc opener queues its body, which is skipped line by
+    line at the next newline so a ``)`` in heredoc data cannot close the
+    substitution.
     """
-    depth, index = 1, start
-    pending: list[HeredocOpener] = []
-    while index < len(text):
-        if comment_start(text, index):
-            index = line_end(text, index)
-            continue
-        if text[index] == "\n" and pending:
-            index = _skip_heredoc_bodies(text, index + 1, pending)
-            continue
-        if text.startswith("$((", index):
-            index = arithmetic_end(text, index)
-            continue
-        opener, end = _heredoc_at(text, index)
-        if opener is not None:
-            pending.append(opener)
-            index = end
-            continue
-        step = paren_step(text, index, depth)
-        if step[0] == "close":
-            return text[start:index], index + 1
-        _, index, depth = step
-    return None
+    end = substitution_end(text, start)
+    if end is None:
+        return None
+    return text[start : end - 1], end
 
 
 def substitution_bodies(text: str) -> list[str]:
