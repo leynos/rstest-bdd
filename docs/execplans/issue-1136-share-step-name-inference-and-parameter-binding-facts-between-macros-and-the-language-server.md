@@ -276,12 +276,13 @@ and normalization" section.
       `characterization.rs`, the Verus bridge scripts and the docs. The rebase
       kept the upstream versions of those overlapping files and kept all #1136
       changes; the branch diff against `8efd15aab` is now 53 files.
-- [x] 2027-01-01: working-tree `make check-fmt` (before the rebase) passed;
-      the post-rebase `make check-fmt`, `make lint`, `make typecheck` and
-      `make test` are being re-run.
-- [ ] Milestone M4 remaining: finish the post-rebase gates, `make public-api`
-      and the Verus proof gates; CodeRabbit; #1134 evidence note; draft PR and
-      merge.
+- [x] 2027-01-01: post-rebase `make check-fmt` (after formatting the filtered
+      strategy and the single-line placeholder predicate, and rewrapping the
+      merged guide paragraphs), `make lint` and `make typecheck` all pass on
+      `87c2d7a23`.
+- [ ] Milestone M4 remaining: re-run `make test` on the rebased tree,
+      `make public-api` and the Verus proof gates; CodeRabbit; #1134 evidence
+      note; draft PR and merge.
 
 ### Milestone M1 detail
 
