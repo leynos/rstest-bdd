@@ -191,3 +191,26 @@ passes 648 tests, `make lint-python` passes at 10.00/10 with 100% interrogate
 coverage, `make check-fmt` and `make -B spelling` pass locally, `cs delta`
 reports no issues, and the disposable mutation harness passes 43 checks
 including the quoted arithmetic-close case.
+
+## Review round 4 validation
+
+The reassessment on `874c8b12f` found a heredoc case inside an arithmetic
+expansion: `_match_substitution` did not skip heredoc bodies, so a `)` in the
+heredoc body closed the nested substitution early and the expanded arithmetic
+scan ended at the remaining `))`, hiding a later target. For example,
+`n=$(( $(cat <<'EOF' >/dev/null` followed by `)))`, a quote line, `EOF`, then
+`make lint >&2; printf 1) + 1 )) || true` was missed.
+
+The shared parenthesis scanner in
+`tests/workflow_contracts/lint_command_parens.py` now queues heredoc openers
+and skips their bodies at the next newline, matching the behaviour of the
+substitution-parenthesis parser. Both `_match_substitution` and
+`arithmetic_end` use it, so targets after the heredoc are detected while quoted
+heredoc data and quoted targets in substitutions stay inert.
+
+Validation: 97 focused tests pass (64 parameterized matcher cases, 4 Hypothesis
+properties, and 29 lint-job contract tests), `make test-workflow-contracts`
+passes 652 tests, `make lint-python` passes at 10.00/10 with 100% interrogate
+coverage, `make check-fmt` and `make -B spelling` pass locally, `cs delta`
+reports no issues, and the disposable mutation harness passes 45 checks
+including the heredoc-in-arithmetic cases.

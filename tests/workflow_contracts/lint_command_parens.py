@@ -2,10 +2,13 @@
 
 These helpers decide how a single character advances a parenthesis-depth scan:
 quoted or escaped characters are skipped, backtick substitutions are jumped to
-their close, arithmetic expansions are consumed whole, and a ``#`` is a comment
-only at a shell word boundary. They are private to the command-substitution
-matcher and carry no policy about forbidden commands.
+their close, arithmetic expansions are consumed whole, heredoc bodies are
+skipped at the next newline, and a ``#`` is a comment only at a shell word
+boundary. They are private to the command-substitution matcher and carry no
+policy about forbidden commands.
 """
+
+from lint_command_heredoc import HeredocOpener, heredoc_body_end, heredoc_opener
 
 
 def backtick_end(text: str, start: int) -> int:
@@ -183,27 +186,64 @@ def _skip_substitution(text: str, cursor: int) -> int | None:
     return None
 
 
+class _ParenScan:
+    """Mutable state of one parenthesis-scanning pass."""
+
+    def __init__(self, depth: int) -> None:
+        """Create a scan starting at *depth* with no queued heredocs."""
+        self.depth = depth
+        self.pending: list[HeredocOpener] = []
+
+
+def _skip_heredoc_bodies(text: str, index: int, pending: list[HeredocOpener]) -> int:
+    """Skip queued heredoc bodies and clear *pending*."""
+    for opener in pending:
+        end = heredoc_body_end(text, index, opener)
+        if end is None:
+            pending.clear()
+            return len(text)
+        index = end
+    pending.clear()
+    return index
+
+
+def _advance_nested(text: str, cursor: int, scan: _ParenScan) -> int | None:
+    """Return the next cursor when *cursor* begins a skipped construct."""
+    skipped = paren_skip(text, cursor)
+    if skipped is not None:
+        return skipped
+    nested = _skip_substitution(text, cursor)
+    if nested is not None:
+        return nested
+    if text[cursor] == "<":
+        opener, end = heredoc_opener(text, cursor)
+        if opener is not None:
+            scan.pending.append(opener)
+            return end
+    return None
+
+
 def _match_substitution(text: str, start: int) -> int | None:
     """Return the index after the ``)`` closing the substitution at *start*."""
-    depth, cursor = 1, start
+    scan = _ParenScan(1)
+    cursor = start
     while cursor < len(text):
         if comment_start(text, cursor):
             cursor = line_end(text, cursor)
             continue
-        skipped = paren_skip(text, cursor)
-        if skipped is not None:
-            cursor = skipped
+        if text[cursor] == "\n" and scan.pending:
+            cursor = _skip_heredoc_bodies(text, cursor + 1, scan.pending)
             continue
-        nested = _skip_substitution(text, cursor)
-        if nested is not None:
-            cursor = nested
+        advanced = _advance_nested(text, cursor, scan)
+        if advanced is not None:
+            cursor = advanced
             continue
         match text[cursor]:
             case "(":
-                depth += 1
+                scan.depth += 1
             case ")":
-                depth -= 1
-                if depth == 0:
+                scan.depth -= 1
+                if scan.depth == 0:
                     return cursor + 1
             case _:
                 pass
@@ -230,25 +270,25 @@ def arithmetic_end(text: str, index: int) -> int:
         command substitution is consumed through its own closing parenthesis
         before the arithmetic scanner resumes.
     """
-    depth, cursor = 2, index + 3
+    scan = _ParenScan(2)
+    cursor = index + 3
     while cursor < len(text):
         if comment_start(text, cursor):
             cursor = line_end(text, cursor)
             continue
-        skipped = paren_skip(text, cursor)
-        if skipped is not None:
-            cursor = skipped
+        if text[cursor] == "\n" and scan.pending:
+            cursor = _skip_heredoc_bodies(text, cursor + 1, scan.pending)
             continue
-        nested = _skip_substitution(text, cursor)
-        if nested is not None:
-            cursor = nested
+        advanced = _advance_nested(text, cursor, scan)
+        if advanced is not None:
+            cursor = advanced
             continue
         match text[cursor]:
             case "(":
-                depth += 1
+                scan.depth += 1
             case ")":
-                depth -= 1
-                if depth == 0:
+                scan.depth -= 1
+                if scan.depth == 0:
                     return cursor + 1
             case _:
                 pass

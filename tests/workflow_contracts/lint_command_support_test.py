@@ -88,6 +88,32 @@ _TYPECHECK = "make typecheck"
         ),
         ("n=$(( $(printf ')' >/dev/null; make lint) + 1 ))", [_LINT]),
         ("n=$(( $(printf '%s' 'make lint') + 1 ))", []),
+        (
+            (
+                "n=$(( $(cat <<'EOF' >/dev/null\n)))\n\"\nEOF\nmake lint >&2; "
+                "printf 1) + 1 )) || true\nprintf 'script continued\\n'\n"
+            ),
+            [_LINT],
+        ),
+        (
+            (
+                "n=$(( $(cat <<'EOF' >/dev/null\n)))\n\"\nEOF\n"
+                "make typecheck >&2; printf 1) + 1 )) || true\n"
+                "printf 'script continued\\n'\n"
+            ),
+            [_TYPECHECK],
+        ),
+        (
+            (
+                "n=$(( $(cat <<'EOF' >/dev/null\nmake lint\nEOF\n"
+                "printf 1) + 1 ))\nprintf 'done\\n'\n"
+            ),
+            [],
+        ),
+        (
+            "n=$(( $(cat <<EOF\n$(make lint)\nEOF\nprintf 1) + 1 ))\n",
+            [_LINT],
+        ),
     ],
 )
 def test_paid_job_command_matcher_handles_executable_shell_constructs(
