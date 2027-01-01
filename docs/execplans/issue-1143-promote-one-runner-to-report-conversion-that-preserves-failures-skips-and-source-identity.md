@@ -503,8 +503,8 @@ canonical fold used by the skip and failure handlers.
   every status shape, failure site, failure kind and policy combination; the
   refusal detail comparison uses an explicit constant-bound byte loop because
   CBMC lowers symbolic-length `memcmp` unboundedly. Kani 0.67.0 / CBMC 6.8.0:
-  `conversion_decision_is_total` 94 s, `an_empty_pass_is_not_converted` 8.2 s,
-  `junit_counts_are_total` 1.8 s, 3/3 successful. #1180 opened for the
+  `conversion_decision_is_total` 78 s, `an_empty_pass_is_not_converted` 8.2 s,
+  `junit_counts_are_total` 1.7 s, 3/3 successful. #1180 opened for the
   extraction-proof gap, and the developers' guide, ADR-0044, design, users'
   guide, migration guide and changelog are updated; the recorded public API
   surface gains `FailureKind::EmptyPlan`.

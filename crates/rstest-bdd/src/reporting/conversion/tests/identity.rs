@@ -28,13 +28,25 @@ use crate::{
 /// A step-library scope distinct from [`StepScope::global`].
 const OTHER_SCOPE: StepScope = StepScope::new(&[StepLibraryId::new("test::other")]);
 
+/// A one-step plan at line 41 over `invocation`, with the given labels.
+fn plan_with(
+    name: &'static str,
+    tags: &[&'static str],
+    scope: StepScope,
+    invocation: StepInvocation,
+) -> ScenarioPlan {
+    let mut builder = ScenarioPlanBuilder::new(name, "spec/cases.toml")
+        .at_line(41)
+        .scope(scope);
+    for tag in tags {
+        builder = builder.tag(*tag);
+    }
+    builder.step(invocation).build()
+}
+
 /// A one-step plan over `invocation`, named `name`, tagged `@paired`.
 fn one_step_plan(name: &'static str, invocation: StepInvocation) -> ScenarioPlan {
-    ScenarioPlanBuilder::new(name, "spec/cases.toml")
-        .at_line(41)
-        .tag("@paired")
-        .step(invocation)
-        .build()
+    plan_with(name, &["@paired"], StepScope::global(), invocation)
 }
 
 /// A passing outcome over `plan`'s single step.
@@ -76,80 +88,72 @@ fn assert_pair_refused(original: &ScenarioPlan, paired: &ScenarioPlan, expected:
     );
 }
 
-/// A same-location plan with a different scenario name is refused.
+/// A same-location plan differing in labels or step payloads is refused.
 #[test]
-fn a_different_scenario_name_is_refused() {
-    let original = one_step_plan("Add two numbers", plain_invocation());
-    let paired = one_step_plan("Subtract two numbers", plain_invocation());
-    let outcome = passing_outcome(&original);
-    assert_identity_mismatch(&paired, &outcome, "scenario name");
-}
-
-/// A same-location plan with different tags is refused.
-#[test]
-fn different_tags_are_refused() {
-    let original = one_step_plan("Add two numbers", plain_invocation());
-    let paired = ScenarioPlanBuilder::new("Add two numbers", "spec/cases.toml")
-        .at_line(41)
-        .tag("@other")
-        .step(plain_invocation())
-        .build();
-    let outcome = passing_outcome(&original);
-    assert_identity_mismatch(&paired, &outcome, "scenario tags");
-}
-
-/// A same-location plan with a different step-library scope is refused.
-#[test]
-fn a_different_scope_is_refused() {
-    let original = one_step_plan("Add two numbers", plain_invocation());
-    let paired = ScenarioPlanBuilder::new("Add two numbers", "spec/cases.toml")
-        .at_line(41)
-        .tag("@paired")
-        .scope(OTHER_SCOPE)
-        .step(plain_invocation())
-        .build();
-    let outcome = passing_outcome(&original);
-    assert_identity_mismatch(&paired, &outcome, "scenario scope");
-}
-
-/// A same-location plan whose step has a different docstring is refused.
-#[test]
-fn a_different_step_docstring_is_refused() {
-    let original = one_step_plan(
-        "Add two numbers",
-        plain_invocation().with_docstring("original docstring"),
-    );
-    let paired = one_step_plan(
-        "Add two numbers",
-        plain_invocation().with_docstring("different docstring"),
-    );
-    assert_pair_refused(
-        &original,
-        &paired,
-        ConversionError::StepMismatch {
-            detail: "the recorded step docstring differs from the plan",
-        },
-    );
-}
-
-/// A same-location plan whose step has a different data table is refused.
-#[test]
-fn a_different_step_table_is_refused() {
-    let original = one_step_plan(
-        "Add two numbers",
-        plain_invocation().with_table(vec![vec!["a".into(), "b".into()]]),
-    );
-    let paired = one_step_plan(
-        "Add two numbers",
-        plain_invocation().with_table(vec![vec!["a".into(), "c".into()]]),
-    );
-    assert_pair_refused(
-        &original,
-        &paired,
-        ConversionError::StepMismatch {
-            detail: "the recorded step table differs from the plan",
-        },
-    );
+fn same_location_label_differences_are_refused() {
+    let original_plain = || one_step_plan("Add two numbers", plain_invocation());
+    let cases: Vec<(ScenarioPlan, ScenarioPlan, ConversionError)> = vec![
+        (
+            original_plain(),
+            one_step_plan("Subtract two numbers", plain_invocation()),
+            ConversionError::IdentityMismatch {
+                field: "scenario name",
+            },
+        ),
+        (
+            original_plain(),
+            plan_with(
+                "Add two numbers",
+                &["@other"],
+                StepScope::global(),
+                plain_invocation(),
+            ),
+            ConversionError::IdentityMismatch {
+                field: "scenario tags",
+            },
+        ),
+        (
+            original_plain(),
+            plan_with(
+                "Add two numbers",
+                &["@paired"],
+                OTHER_SCOPE,
+                plain_invocation(),
+            ),
+            ConversionError::IdentityMismatch {
+                field: "scenario scope",
+            },
+        ),
+        (
+            one_step_plan(
+                "Add two numbers",
+                plain_invocation().with_docstring("original docstring"),
+            ),
+            one_step_plan(
+                "Add two numbers",
+                plain_invocation().with_docstring("different docstring"),
+            ),
+            ConversionError::StepMismatch {
+                detail: "the recorded step docstring differs from the plan",
+            },
+        ),
+        (
+            one_step_plan(
+                "Add two numbers",
+                plain_invocation().with_table(vec![vec!["a".into(), "b".into()]]),
+            ),
+            one_step_plan(
+                "Add two numbers",
+                plain_invocation().with_table(vec![vec!["a".into(), "c".into()]]),
+            ),
+            ConversionError::StepMismatch {
+                detail: "the recorded step table differs from the plan",
+            },
+        ),
+    ];
+    for (original, paired, expected) in cases {
+        assert_pair_refused(&original, &paired, expected);
+    }
 }
 
 /// A failure record naming another identity than its outcome is refused.

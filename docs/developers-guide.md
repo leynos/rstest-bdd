@@ -7279,7 +7279,7 @@ must unwind; the empty-pass harness leaks its single `ScenarioRecord` result so
 CBMC does not model the `Vec<String>` tag drop glue of a variant it cannot
 resolve. Under Kani 0.67.0 and CBMC 6.8.0 the count harness verifies in about 2
 s, the empty-pass harness in about 8 s, and the full decision-table harness in
-about 95 s: comparing symbolic refusal details directly makes CBMC lower
+about 80 s: comparing symbolic refusal details directly makes CBMC lower
 `memcmp` over a symbolic length, so the harness maps refusals to a `Copy` code
 whose details it compares through a constant-bound byte loop against a concrete
 literal.

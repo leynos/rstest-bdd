@@ -153,77 +153,94 @@ fn eq_literal(actual: &str, literal: &'static str) -> bool {
 pub(super) fn refusal_of(error: &ConversionError) -> Refusal {
     match error {
         ConversionError::EmptyPlan => Refusal::EmptyPlan,
-        ConversionError::InconsistentStatus { detail }
-            if eq_literal(
-                detail,
-                "a passing outcome carries a skip or failure payload",
-            ) =>
-        {
-            Refusal::PassingPayload
+        ConversionError::InconsistentStatus { detail } => {
+            status_refusal(detail).unwrap_or(Refusal::Undocumented)
         }
-        ConversionError::InconsistentSkip { detail }
-            if eq_literal(detail, "a skipped outcome carries no skip record") =>
-        {
-            Refusal::SkippedWithoutRecord
+        ConversionError::InconsistentSkip { detail } => {
+            skip_refusal(detail).unwrap_or(Refusal::Undocumented)
         }
-        ConversionError::PolicyMismatch { detail }
-            if eq_literal(detail, "a skip cannot be both allowed and forced to fail") =>
-        {
-            Refusal::PermittedForcedSkip
+        ConversionError::InconsistentFailure { detail } => {
+            failure_refusal(detail).unwrap_or(Refusal::Undocumented)
         }
-        ConversionError::PolicyMismatch { detail }
-            if eq_literal(
-                detail,
-                "a plan that permits skipping cannot produce a forced-failure skip",
-            ) =>
-        {
-            Refusal::ForcedSkipUnderPermissivePlan
+        ConversionError::StepMismatch { detail } => {
+            step_refusal(detail).unwrap_or(Refusal::Undocumented)
         }
-        ConversionError::PolicyMismatch { detail }
-            if eq_literal(
-                detail,
-                "the outcome's effective policy does not include the plan's permission",
-            ) =>
-        {
-            Refusal::OutcomeDeniesPlanPermission
+        ConversionError::PolicyMismatch { detail } => {
+            policy_refusal(detail).unwrap_or(Refusal::Undocumented)
         }
-        ConversionError::InconsistentFailure { detail }
-            if eq_literal(detail, "a failed outcome carries no failure record") =>
-        {
-            Refusal::FailedWithoutRecord
-        }
-        ConversionError::StepMismatch { detail }
-            if eq_literal(detail, "the failing step index is outside the plan") =>
-        {
-            Refusal::FailureIndexOutsidePlan
-        }
-        ConversionError::InconsistentFailure { detail }
-            if eq_literal(detail, "a step failure carries no step error") =>
-        {
-            Refusal::StepFailureWithoutError
-        }
-        ConversionError::InconsistentFailure { detail }
-            if eq_literal(detail, "a forced skip carries no skip record") =>
-        {
-            Refusal::ForcedSkipWithoutRecord
-        }
-        ConversionError::PolicyMismatch { detail }
-            if eq_literal(
-                detail,
-                "a forced-skip failure must carry a forced, disallowed skip",
-            ) =>
-        {
-            Refusal::ForcedSkipNotForced
-        }
-        ConversionError::PolicyMismatch { detail }
-            if eq_literal(
-                detail,
-                "a plan that permits skipping cannot produce a forced-skip failure",
-            ) =>
-        {
-            Refusal::ForcedSkipFailureUnderPermissivePlan
-        }
-        _ => Refusal::Undocumented,
+        ConversionError::IdentityMismatch { .. } => Refusal::Undocumented,
+    }
+}
+
+/// The refusal code for an inconsistent-status detail, if documented.
+fn status_refusal(detail: &str) -> Option<Refusal> {
+    if eq_literal(
+        detail,
+        "a passing outcome carries a skip or failure payload",
+    ) {
+        Some(Refusal::PassingPayload)
+    } else {
+        None
+    }
+}
+
+/// The refusal code for an inconsistent-skip detail, if documented.
+fn skip_refusal(detail: &str) -> Option<Refusal> {
+    if eq_literal(detail, "a skipped outcome carries no skip record") {
+        Some(Refusal::SkippedWithoutRecord)
+    } else {
+        None
+    }
+}
+
+/// The refusal code for an inconsistent-failure detail, if documented.
+fn failure_refusal(detail: &str) -> Option<Refusal> {
+    if eq_literal(detail, "a failed outcome carries no failure record") {
+        Some(Refusal::FailedWithoutRecord)
+    } else if eq_literal(detail, "a step failure carries no step error") {
+        Some(Refusal::StepFailureWithoutError)
+    } else if eq_literal(detail, "a forced skip carries no skip record") {
+        Some(Refusal::ForcedSkipWithoutRecord)
+    } else {
+        None
+    }
+}
+
+/// The refusal code for a step-mismatch detail, if documented.
+fn step_refusal(detail: &str) -> Option<Refusal> {
+    if eq_literal(detail, "the failing step index is outside the plan") {
+        Some(Refusal::FailureIndexOutsidePlan)
+    } else {
+        None
+    }
+}
+
+/// The refusal code for a policy-mismatch detail, if documented.
+fn policy_refusal(detail: &str) -> Option<Refusal> {
+    if eq_literal(detail, "a skip cannot be both allowed and forced to fail") {
+        Some(Refusal::PermittedForcedSkip)
+    } else if eq_literal(
+        detail,
+        "a plan that permits skipping cannot produce a forced-failure skip",
+    ) {
+        Some(Refusal::ForcedSkipUnderPermissivePlan)
+    } else if eq_literal(
+        detail,
+        "the outcome's effective policy does not include the plan's permission",
+    ) {
+        Some(Refusal::OutcomeDeniesPlanPermission)
+    } else if eq_literal(
+        detail,
+        "a forced-skip failure must carry a forced, disallowed skip",
+    ) {
+        Some(Refusal::ForcedSkipNotForced)
+    } else if eq_literal(
+        detail,
+        "a plan that permits skipping cannot produce a forced-skip failure",
+    ) {
+        Some(Refusal::ForcedSkipFailureUnderPermissivePlan)
+    } else {
+        None
     }
 }
 
