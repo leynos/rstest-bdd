@@ -1,6 +1,6 @@
 //! Requested-path diagnostics when an alias resolves to another file.
 //!
-//! The loader canonicalises the requested path before reading, but errors
+//! The loader canonicalizes the requested path before reading, but errors
 //! must still name the path the caller supplied so a diagnostic points at
 //! the feature attribute rather than at the symlink target.
 
