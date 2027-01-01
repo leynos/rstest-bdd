@@ -975,6 +975,25 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
   remain unverified on a macOS host. Locally
   `cargo test -p rstest-bdd-harness --lib --all-features` passed 454 tests.
 
+- [x] 2027-01-01: round 47 (assessment of head `866cdab20`, replies
+  `8268397486` and `8268425755`). The round-46 repairs were accepted in source,
+  with one finding: the new resolved-file replacement regression in
+  `input_hash/walk_open_tests.rs` was vacuous. Its chain sat outside the open
+  capability, so the replacement link resolved to a missing path, and the test
+  accepted matching `NotFound` errors; the hook also ran before the entry was
+  classified. The hook call in `input_hash/walk/entry.rs::hash_resolved_entry`
+  now runs after `symlink_metadata` and before the no-follow open, and the test
+  places the `MAX_SYMLINK_TRAVERSALS - 1` chain inside the resolved target
+  directory, asserts the platform loop error on both the walk and the
+  `std::fs::metadata` baseline, and checks the no-replacement control. A
+  mutation replacing `authority::open_nofollow` with a plain open made the test
+  fail. ADR 0043 and the developers' guide now record the round-46 creation
+  opens and the final re-anchoring. On the published head `b5017c50f`, the
+  round-48 assessment (`8269062212`) confirmed the regression repaired and
+  raised only this progress record; hosted CI run 53062137921 was in progress
+  there. Locally `cargo test -p rstest-bdd-harness --lib --all-features` passed
+  454 tests.
+
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries
