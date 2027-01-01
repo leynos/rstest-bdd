@@ -6,10 +6,12 @@
 //! Error-arm and diagnostic tests live in the `errors` child; timing over the
 //! production loader lives in the `bench` child.
 //!
-//! Each test writes its fixture into a fresh temporary directory, so its
-//! canonical cache key is unique and no test ever clears the process-wide
-//! feature cache under a concurrently running test.
+//! Each test writes its fixture into a fresh temporary directory through a
+//! `cap_std::fs_utf8::Dir` capability, so its canonical cache key is unique
+//! and no test ever clears the process-wide feature cache under a concurrently
+//! running test.
 
+use self::loader_fixture::LoaderFixture;
 use super::super::strip_media_type_from_source;
 
 #[test]
@@ -23,11 +25,10 @@ fn unparsable_source_reports_the_parser_error() {
 }
 
 #[test]
-fn an_unchanged_source_is_parsed_once() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let path = dir.path().join("ordinary.feature");
-    std::fs::write(
-        &path,
+fn an_unchanged_source_is_parsed_once() -> std::io::Result<()> {
+    let fixture = LoaderFixture::new()?;
+    let path = fixture.write(
+        "ordinary.feature",
         concat!(
             "Feature: f\n",
             "  Scenario: s\n",
@@ -36,10 +37,10 @@ fn an_unchanged_source_is_parsed_once() {
             "      body\n",
             "      \"\"\"\n",
         ),
-    )
-    .expect("write feature");
+    )?;
     let (feature, calls) = crate::parsing::feature::count_parser_calls(|| {
-        crate::parsing::feature::parse_and_load_feature(&path).expect("the ordinary feature loads")
+        crate::parsing::feature::parse_and_load_feature(path.as_std_path())
+            .expect("the ordinary feature loads")
     });
     assert_eq!(
         calls, 1,
@@ -61,14 +62,14 @@ fn an_unchanged_source_is_parsed_once() {
         Some("\nbody\n"),
         "the bare body keeps its leading newline"
     );
+    Ok(())
 }
 
 #[test]
-fn an_annotated_source_is_parsed_twice_and_cached() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let path = dir.path().join("annotated.feature");
-    std::fs::write(
-        &path,
+fn an_annotated_source_is_parsed_twice_and_cached() -> std::io::Result<()> {
+    let fixture = LoaderFixture::new()?;
+    let path = fixture.write(
+        "annotated.feature",
         concat!(
             "Feature: f\n",
             "  Scenario: s\n",
@@ -79,10 +80,10 @@ fn an_annotated_source_is_parsed_twice_and_cached() {
             "      }\n",
             "      \"\"\"\n",
         ),
-    )
-    .expect("write feature");
+    )?;
     let (first_entry, first_calls) = crate::parsing::feature::count_parser_calls(|| {
-        crate::parsing::feature::parse_and_load_feature(&path).expect("the annotated feature loads")
+        crate::parsing::feature::parse_and_load_feature(path.as_std_path())
+            .expect("the annotated feature loads")
     });
     assert_eq!(
         first_calls, 2,
@@ -96,7 +97,8 @@ fn an_annotated_source_is_parsed_twice_and_cached() {
     // The path lives in a fresh temporary directory, so no other test touches
     // this entry and the second load must hit the cache.
     let (second_entry, second_calls) = crate::parsing::feature::count_parser_calls(|| {
-        crate::parsing::feature::parse_and_load_feature(&path).expect("the cached feature loads")
+        crate::parsing::feature::parse_and_load_feature(path.as_std_path())
+            .expect("the cached feature loads")
     });
     assert_eq!(second_calls, 0, "a cache hit must not parse again");
     assert!(
@@ -114,21 +116,17 @@ fn an_annotated_source_is_parsed_twice_and_cached() {
         Some("\n{\n  \"a\": 1\n}\n"),
         "the annotation is removed before gherkin dedents the body"
     );
+    Ok(())
 }
 
 #[cfg(unix)]
 #[test]
-fn cache_aliases_share_one_snapshot_and_ast() {
-    use std::os::unix::fs::symlink;
-
-    let dir = tempfile::tempdir().expect("temp dir");
-    let targets = dir.path().join("targets");
-    let links = dir.path().join("links");
-    std::fs::create_dir_all(&targets).expect("create target dir");
-    std::fs::create_dir_all(&links).expect("create link dir");
-    let target = targets.join("aliased.feature");
-    std::fs::write(
-        &target,
+fn cache_aliases_share_one_snapshot_and_ast() -> std::io::Result<()> {
+    let fixture = LoaderFixture::new()?;
+    fixture.create_dir_all("targets")?;
+    fixture.create_dir_all("links")?;
+    let target = fixture.write(
+        "targets/aliased.feature",
         concat!(
             "Feature: aliased\n",
             "  Scenario: s\n",
@@ -137,22 +135,23 @@ fn cache_aliases_share_one_snapshot_and_ast() {
             "      body\n",
             "      \"\"\"\n",
         ),
-    )
-    .expect("write feature");
-    let link = links.join("aliased.feature");
-    symlink(&target, &link).expect("create symlink");
+    )?;
+    let link = fixture.path("links/aliased.feature");
+    // `cap_std` has no symlink constructor, so this one call stays with std.
+    std::os::unix::fs::symlink(target.as_std_path(), link.as_std_path())?;
 
     // Load through the symlink first, so the entry is cached under the
     // canonical target plus the link spelling.
     let (first, first_calls) = crate::parsing::feature::count_parser_calls(|| {
-        crate::parsing::feature::parse_and_load_feature(&link).expect("linked feature loads")
+        crate::parsing::feature::parse_and_load_feature(link.as_std_path())
+            .expect("linked feature loads")
     });
     assert_eq!(first_calls, 1, "the first load of an alias parses once");
     // Remove the target to prove the canonical spelling hits the cache
     // without validating or re-reading the file.
-    std::fs::remove_file(&target).expect("remove the target after caching");
+    fixture.remove_file("targets/aliased.feature")?;
     let (second, second_calls) = crate::parsing::feature::count_parser_calls(|| {
-        crate::parsing::feature::parse_and_load_feature(&target)
+        crate::parsing::feature::parse_and_load_feature(target.as_std_path())
             .expect("the canonical alias hits the cache")
     });
     assert_eq!(
@@ -172,6 +171,7 @@ fn cache_aliases_share_one_snapshot_and_ast() {
         second.source(),
         "both aliases must share one source snapshot"
     );
+    Ok(())
 }
 
 #[path = "loader_bench.rs"]
@@ -180,3 +180,5 @@ mod bench;
 mod errors;
 #[path = "loader_followers.rs"]
 mod followers;
+#[path = "loader_fixture.rs"]
+mod loader_fixture;

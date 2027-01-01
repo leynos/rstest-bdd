@@ -65,7 +65,11 @@ use super::{
 /// let location = locate(source, start..end)
 ///     .expect("scan succeeds")
 ///     .expect("a DocString is present");
-/// assert_eq!(location.annotation_text(source), Some("text"));
+/// assert_eq!(
+///     location.annotation_text(source),
+///     Some("text"),
+///     "the located annotation must be `text`"
+/// );
 /// assert_eq!(
 ///     source.get(location.block.clone()),
 ///     Some("      ```text\n      body\n      ```"),
@@ -79,10 +83,10 @@ use super::{
 /// let Err(error) = locate(source, start..closer) else {
 ///     panic!("the truncated range has no closing fence");
 /// };
-/// assert!(matches!(
-///     error,
-///     DocStringScanError::MissingClosingFence { .. }
-/// ));
+/// assert!(
+///     matches!(error, DocStringScanError::MissingClosingFence { .. }),
+///     "the truncated range must report a missing closing fence, got {error:?}"
+/// );
 /// ```
 pub fn locate(
     source: &str,

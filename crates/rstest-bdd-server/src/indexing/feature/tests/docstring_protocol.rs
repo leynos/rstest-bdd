@@ -53,7 +53,9 @@ fn utf16_position(source: &str, offset: usize) -> (u32, u32) {
             line += 1;
             character = 0;
         } else {
-            character += u32::try_from(ch.len_utf16()).expect("UTF-16 units fit in u32");
+            // A scalar value encodes as one UTF-16 unit, or two when it is
+            // outside the BMP: `len_utf16` is always 1 or 2.
+            character += if ch.len_utf16() == 1 { 1 } else { 2 };
         }
     }
     (line, character)

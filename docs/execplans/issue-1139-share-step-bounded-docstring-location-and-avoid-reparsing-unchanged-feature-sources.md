@@ -46,8 +46,12 @@ After this change:
 A developer can observe the behaviour by parsing an annotated DocString through
 the loader in a test with a counting parser seam: ordinary features parse once,
 annotated features rewrite only the chosen annotation and parse once more. A
-negative case whose only closing fence belongs to a later step is rejected
-rather than spanned across steps.
+negative case whose only closing fence lies outside the step's parsed
+AST-derived range, in a separate parsed step, is rejected rather than spanned
+across steps. The guarantee is bounded by the parsed range rather than by
+author intent: the pinned parser may absorb a directive-looking line into the
+DocString body until it finds a fence, and that fence then lies inside the
+step's parsed range (see `Outcomes & retrospective`).
 
 ## Evidence baseline (at 1bf8d5eab)
 
@@ -91,8 +95,11 @@ rather than spanned across steps.
   blank lines before the opener, same-line content (`"""json"""` is body),
   whitespace-only body lines, CRLF, bare-body dedent and annotation handling
   from `#1041` and `#931` (PR `#931` was never merged; `#1041` superseded it).
-- Never recover a missing closing delimiter from a later step, Rule, scenario
-  or table.
+- Never recover a missing closing delimiter from a fence outside the owning
+  step's parsed AST-derived range (a separate parsed step, Rule, scenario or
+  table). The pinned parser may absorb a directive-looking line into the
+  DocString body before deriving that range, so the guarantee is bounded by the
+  parsed range, not by author intent.
 - Return the first parse when source bytes are unchanged.
 - No media-type dependency or release gate is added.
 - Formatting, check-fmt, lint and tests run sequentially on this worktree.
@@ -805,3 +812,25 @@ Run, sequentially and logged under `/tmp`:
   anti-quadratic claim from `loader_bench.rs` and this plan: the benchmark
   compares annotated and ordinary loads at each size with loose bounds and does
   not assert cost growth between the two sizes.
+
+- 2027-01-01 (formal review follow-up): Addressed the ten inline findings and
+  eight additional comments from CodeRabbit review `6581546411` on head
+  `e9f20f155`. Propagated errors from the `loader_bench.rs` helpers, returned
+  the parser `Result` from the shared `ast.rs` test helper, and added custom
+  diagnostic messages to the doctest assertions in `fence.rs`, `locate.rs` and
+  `mod.rs`. Removed the `.expect()` calls from the server test helpers
+  (`utf16_position`, `indexed_block`, `state_for`) and documented
+  `index_feature`. Moved the loader tests onto `cap_std::fs_utf8::Dir`
+  capabilities and `camino` paths through a shared `loader_fixture.rs`, keeping
+  `std::os::unix::fs::symlink` with the explanatory comment. Qualified the
+  missing-closer guarantee with the parsed AST range in the design section,
+  plan summary and constraints, corrected the loader-normalizes-before-parsing
+  sentence and included trailing closing-line comments in the server block
+  span. Sorted splice removals by `(start, end)` with an order-independence
+  regression test, and combined the long closing-fence diagnostic with
+  `concat!`, passing the fence and `offset` positionally. Made the bridge
+  checkers search a comment- and literal-blanked view from the new
+  `scripts/kernel_bridge_source.py`, with literal-only refusal and
+  doc-attribute acceptance tests; moved those cases into their own test modules
+  so every script stays within the 400-line budget. No production DocString
+  behaviour changed.

@@ -23,11 +23,11 @@ use crate::{
     server::ServerState,
 };
 
-/// Index a feature source for the span assertions.
 /// A feature source borrowed from a test fixture.
 #[derive(Clone, Copy)]
 struct Source<'a>(&'a str);
 
+/// Index a feature source for the span assertions.
 fn index_feature(path: &std::path::Path, source: Source<'_>) -> FeatureFileIndex {
     match index_feature_source(path.to_path_buf(), source.0) {
         Ok(index) => index,
@@ -232,20 +232,17 @@ fn an_invalid_closing_fence_is_not_skipped_for_a_later_fence() {
     );
 }
 
-/// The block span's text in a server state's index for `path`.
-fn indexed_block(state: &ServerState, path: &std::path::Path) -> String {
-    let index = state.feature_index(path).expect("feature index");
+/// The block span's text in a server state's index for `path`, when the
+/// index, the first step's DocString and its span are all present.
+fn indexed_block(state: &ServerState, path: &std::path::Path) -> Option<String> {
+    let index = state.feature_index(path)?;
     let span = index
         .steps
-        .first()
-        .and_then(|step| step.docstring.as_ref())
-        .map(|doc| doc.span)
-        .expect("docstring span");
-    index
-        .source()
-        .get(span.start..span.end)
-        .expect("the span is in bounds")
-        .to_owned()
+        .first()?
+        .docstring
+        .as_ref()
+        .map(|doc| doc.span)?;
+    index.source().get(span.start..span.end).map(str::to_owned)
 }
 
 /// Save `text` for `uri` into `state`.
@@ -259,16 +256,14 @@ fn save_document(state: &mut ServerState, uri: &Url, text: &str) {
     );
 }
 
-/// A server state rooted at `root`.
-fn state_for(root: &std::path::Path) -> ServerState {
+/// A server state rooted at `root`, or the workspace configuration error.
+fn state_for(root: &std::path::Path) -> Result<ServerState, crate::error::ServerError> {
     let mut state = ServerState::new(ServerConfig::default());
-    state
-        .set_workspace_info(WorkspaceInfo {
-            root: root.to_path_buf(),
-            packages: Vec::new(),
-        })
-        .expect("configure the workspace root");
-    state
+    state.set_workspace_info(WorkspaceInfo {
+        root: root.to_path_buf(),
+        packages: Vec::new(),
+    })?;
+    Ok(state)
 }
 
 #[test]
@@ -291,7 +286,7 @@ fn saved_document_text_supersedes_the_previous_snapshot() {
         "      one\n",
         "      two\"\"\"\n",
     );
-    let mut state = state_for(dir.path());
+    let mut state = state_for(dir.path()).expect("configure the workspace root");
     let uri = Url::from_file_path(&path).expect("feature URI");
     save_document(&mut state, &uri, before);
     let first_source = state
@@ -299,7 +294,7 @@ fn saved_document_text_supersedes_the_previous_snapshot() {
         .expect("first index")
         .source()
         .to_owned();
-    let first_text = indexed_block(&state, &path);
+    let first_text = indexed_block(&state, &path).expect("the first block is indexed");
     assert_eq!(
         first_text, "      \"\"\"\n      one\n      \"\"\"",
         "the first snapshot's span covers the bare block"
@@ -310,7 +305,7 @@ fn saved_document_text_supersedes_the_previous_snapshot() {
         .expect("second index")
         .source()
         .to_owned();
-    let second_text = indexed_block(&state, &path);
+    let second_text = indexed_block(&state, &path).expect("the refreshed block is indexed");
     assert_eq!(
         second_source, after,
         "the replacement snapshot is the saved document text"

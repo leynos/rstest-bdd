@@ -102,6 +102,27 @@ fn splice_removals_rejects_overlaps_and_orders_ranges() {
 }
 
 #[test]
+fn splice_removals_is_order_independent_for_equal_starts() {
+    let source = "abc";
+    let forward = splice_removals(source, vec![0..0, 0..3]);
+    let reverse = splice_removals(source, vec![0..3, 0..0]);
+    assert_eq!(
+        forward,
+        Some(String::new()),
+        "removing the whole source accepts a zero-width range at the same start"
+    );
+    assert_eq!(
+        forward, reverse,
+        "the same removals in either order must produce the same result"
+    );
+    let nested = splice_removals(source, vec![0..3, 1..1]);
+    assert_eq!(
+        nested, None,
+        "a zero-width range strictly inside another range is still rejected"
+    );
+}
+
+#[test]
 fn splice_removals_rejects_offsets_inside_a_character() {
     // "é" is two bytes (1..3), so offsets 2..3 split it.
     let source = "a\u{e9}b";

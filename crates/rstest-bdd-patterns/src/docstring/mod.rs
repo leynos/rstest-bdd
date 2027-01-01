@@ -98,9 +98,12 @@ impl std::fmt::Display for DocStringScanError {
             ),
             Self::InvalidClosingFence { offset, fence } => write!(
                 formatter,
-                "DocString closing fence {} at byte {offset} is not followed by a line ending, \
-                 trailing whitespace or a comment",
-                fence.as_str()
+                concat!(
+                    "DocString closing fence {} at byte {} is not followed by a ",
+                    "line ending, trailing whitespace or a comment"
+                ),
+                fence.as_str(),
+                offset
             ),
             Self::InvalidRange { start, end } => {
                 write!(formatter, "invalid DocString scan range {start}..{end}")
@@ -167,7 +170,11 @@ impl LocatedDocString {
     /// let location = locate(source, start..source.len())
     ///     .expect("scan succeeds")
     ///     .expect("present");
-    /// assert_eq!(location.annotation_text(source), Some("json"));
+    /// assert_eq!(
+    ///     location.annotation_text(source),
+    ///     Some("json"),
+    ///     "the located annotation must be `json`"
+    /// );
     /// ```
     #[must_use]
     pub fn annotation_text<'a>(&self, source: &'a str) -> Option<&'a str> {

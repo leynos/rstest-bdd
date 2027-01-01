@@ -7,12 +7,14 @@
 //! splice refusal is reached by cloning a background step into a scenario;
 //! the parser itself rejects the other malformed shapes before the rewrite.
 
+use camino::Utf8Path;
+
 use super::super::super::{StripError, rewrite_source_if_needed};
 
 /// A `StripError` diagnostic renders the feature path and the failure kind
 /// inside the attribute macro's compile-error tokens.
-fn docstring_diagnostic_text(path: &std::path::Path, error: &StripError) -> String {
-    crate::parsing::feature::io::docstring_diagnostic(path, error).to_string()
+fn docstring_diagnostic_text(path: &Utf8Path, error: &StripError) -> String {
+    crate::parsing::feature::io::docstring_diagnostic(path.as_std_path(), error).to_string()
 }
 
 /// A source cut after the annotated opener line, with the AST of the full
@@ -43,7 +45,7 @@ fn a_truncated_source_reports_a_locate_error_and_its_diagnostic() {
         ),
         "a truncated source must report Locate wrapping MissingClosingFence, got {error:?}"
     );
-    let path = std::path::Path::new("truncated.feature");
+    let path = Utf8Path::new("truncated.feature");
     let rendered = docstring_diagnostic_text(path, &error);
     assert!(
         rendered.contains("failed to normalize DocString annotations")
@@ -98,7 +100,7 @@ fn a_trailing_text_closer_reports_a_locate_error() {
         ),
         "trailing text after the first fence must report Locate wrapping InvalidClosingFence, got {error:?}"
     );
-    let rendered = docstring_diagnostic_text(std::path::Path::new("trailing.feature"), &error);
+    let rendered = docstring_diagnostic_text(Utf8Path::new("trailing.feature"), &error);
     assert!(
         rendered.contains("trailing.feature") && rendered.contains("not followed by a line ending"),
         "the diagnostic must name the path and the invalid closing fence: {rendered}"
@@ -132,7 +134,7 @@ fn a_step_span_beyond_the_source_is_reported_as_a_mismatch() {
         matches!(&error, StripError::LocateMismatch { .. }),
         "a step with no opener in its range must report LocateMismatch, got {error:?}"
     );
-    let rendered = docstring_diagnostic_text(std::path::Path::new("mismatch.feature"), &error);
+    let rendered = docstring_diagnostic_text(Utf8Path::new("mismatch.feature"), &error);
     assert!(
         rendered.contains("failed to normalize DocString annotations")
             && rendered.contains("mismatch.feature")
@@ -212,7 +214,7 @@ fn overlapping_annotations_are_refused_by_the_splice() {
         matches!(error, StripError::SpliceFailed { step } if step == step_span),
         "the refusal names the first step's span, got {error:?}"
     );
-    let rendered = docstring_diagnostic_text(std::path::Path::new("splice.feature"), &error);
+    let rendered = docstring_diagnostic_text(Utf8Path::new("splice.feature"), &error);
     assert!(
         rendered.contains("failed to normalize DocString annotations")
             && rendered.contains("splice.feature")

@@ -13,8 +13,8 @@ use super::kernel::{ranges_disjoint, spliced_len};
 /// Remove the supplied half-open byte ranges from `source`, keeping every
 /// other byte verbatim.
 ///
-/// The ranges are sorted by start. Returns `None` when a range is out of
-/// bounds, inverted or does not fall on a UTF-8 character boundary, when two
+/// The ranges are sorted by `(start, end)`. Returns `None` when a range is out
+/// of bounds, inverted or does not fall on a UTF-8 character boundary, when two
 /// ranges overlap, or when the removals exceed the source length. An empty
 /// list is rejected rather than returning a copy, because callers use `None`
 /// to mean "nothing to rewrite".
@@ -23,7 +23,7 @@ pub fn splice_removals(source: &str, mut removals: Vec<Range<usize>>) -> Option<
     if removals.is_empty() {
         return None;
     }
-    removals.sort_by_key(|range| range.start);
+    removals.sort_by_key(|range| (range.start, range.end));
     let pairs: Vec<(usize, usize)> = removals
         .iter()
         .map(|range| (range.start, range.end))

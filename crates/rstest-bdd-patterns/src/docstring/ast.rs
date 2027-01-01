@@ -200,12 +200,12 @@ mod tests {
 
     use super::step_searches;
 
-    fn parse(source: &str) -> Feature {
-        Feature::parse(source, GherkinEnv::default()).expect("the fixture must parse")
+    fn parse(source: &str) -> Result<Feature, gherkin::ParseError> {
+        Feature::parse(source, GherkinEnv::default())
     }
 
     #[test]
-    fn adjacent_steps_bound_each_other() {
+    fn adjacent_steps_bound_each_other() -> Result<(), gherkin::ParseError> {
         let source = concat!(
             "Feature: f\n",
             "  Scenario: s\n",
@@ -215,7 +215,7 @@ mod tests {
             "      \"\"\"\n",
             "    And second\n",
         );
-        let feature = parse(source);
+        let feature = parse(source)?;
         let searches = step_searches(&feature, source.len());
         assert_eq!(searches.len(), 2, "both steps must receive a search range");
         let Some(second) = searches.get(1) else {
@@ -229,10 +229,12 @@ mod tests {
             "the first step's search must end at the second step's start"
         );
         let _ = second;
+        Ok(())
     }
 
     #[test]
-    fn a_background_bounds_its_last_step_at_the_background_end() {
+    fn a_background_bounds_its_last_step_at_the_background_end() -> Result<(), gherkin::ParseError>
+    {
         let source = concat!(
             "Feature: f\n",
             "  Background:\n",
@@ -243,7 +245,7 @@ mod tests {
             "  Scenario: s\n",
             "    Given a step\n",
         );
-        let feature = parse(source);
+        let feature = parse(source)?;
         let searches = step_searches(&feature, source.len());
         let Some(first) = searches.first() else {
             panic!("the background step must be present");
@@ -267,10 +269,11 @@ mod tests {
             "the background bound must still include its own closing fence: {:?}",
             first.search
         );
+        Ok(())
     }
 
     #[test]
-    fn a_scenario_span_includes_its_last_docstring() {
+    fn a_scenario_span_includes_its_last_docstring() -> Result<(), gherkin::ParseError> {
         let source = concat!(
             "Feature: f\n",
             "  Scenario: first\n",
@@ -281,7 +284,7 @@ mod tests {
             "  Scenario: second\n",
             "    Given another\n",
         );
-        let feature = parse(source);
+        let feature = parse(source)?;
         let searches = step_searches(&feature, source.len());
         let Some(first) = searches.first() else {
             panic!("the first scenario's step must be present");
@@ -305,10 +308,11 @@ mod tests {
             "the scenario bound must still include its own closing fence: {:?}",
             first.search
         );
+        Ok(())
     }
 
     #[test]
-    fn a_table_bounds_the_docstring_search() {
+    fn a_table_bounds_the_docstring_search() -> Result<(), gherkin::ParseError> {
         let source = concat!(
             "Feature: f\n",
             "  Scenario: s\n",
@@ -316,7 +320,7 @@ mod tests {
             "      | a |\n",
             "      | 1 |\n",
         );
-        let feature = parse(source);
+        let feature = parse(source)?;
         let searches = step_searches(&feature, source.len());
         let Some(first) = searches.first() else {
             panic!("the step must be present");
@@ -331,10 +335,11 @@ mod tests {
             first.search.end > first.step.span.end,
             "the table bound must leave room for the step's own line ending"
         );
+        Ok(())
     }
 
     #[test]
-    fn examples_bound_a_scenario_outlines_last_docstring() {
+    fn examples_bound_a_scenario_outlines_last_docstring() -> Result<(), gherkin::ParseError> {
         // `Scenario::span` covers the Examples block, so without the
         // Examples bound a missing closer could scan into the table rows.
         let source = concat!(
@@ -348,7 +353,7 @@ mod tests {
             "      | a |\n",
             "      | 1 |\n",
         );
-        let feature = parse(source);
+        let feature = parse(source)?;
         let searches = step_searches(&feature, source.len());
         let Some(first) = searches.first() else {
             panic!("the outline step must be present");
@@ -368,5 +373,6 @@ mod tests {
             "the Examples bound is strictly inside the scenario span: {:?} vs {scenario_end}",
             first.search
         );
+        Ok(())
     }
 }

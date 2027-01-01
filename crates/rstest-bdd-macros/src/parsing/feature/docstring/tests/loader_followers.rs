@@ -5,11 +5,13 @@
 //! separating space; the loader must rewrite only the annotation bytes and
 //! keep the following token and the parsed body.
 
+use super::loader_fixture::LoaderFixture;
+
 /// The loader accepts and rewrites a closing fence followed on the same line
 /// by another step or an attached table, both accepted by the pinned parser.
 #[test]
-fn a_same_line_closer_before_a_following_step_or_table_is_rewritten() {
-    let dir = tempfile::tempdir().expect("temp dir");
+fn a_same_line_closer_before_a_following_step_or_table_is_rewritten() -> std::io::Result<()> {
+    let fixture = LoaderFixture::new()?;
     for (name, source, after_fence) in [
         (
             "next-step.feature",
@@ -22,10 +24,9 @@ fn a_same_line_closer_before_a_following_step_or_table_is_rewritten() {
             "\"\"\" | a |\n",
         ),
     ] {
-        let path = dir.path().join(name);
-        std::fs::write(&path, source).expect("write feature");
+        let path = fixture.write(name, source)?;
         let (entry, calls) = crate::parsing::feature::count_parser_calls(|| {
-            crate::parsing::feature::parse_and_load_feature(&path)
+            crate::parsing::feature::parse_and_load_feature(path.as_std_path())
                 .expect("the parser-accepted closing shape must load")
         });
         assert_eq!(
@@ -55,4 +56,5 @@ fn a_same_line_closer_before_a_following_step_or_table_is_rewritten() {
             "the rewritten source parses to the dedented body"
         );
     }
+    Ok(())
 }

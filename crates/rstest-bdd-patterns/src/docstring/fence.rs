@@ -18,8 +18,16 @@ impl Fence {
     /// ```
     /// use rstest_bdd_patterns::docstring::Fence;
     ///
-    /// assert_eq!(Fence::Quotes.as_str(), "\"\"\"");
-    /// assert_eq!(Fence::Backticks.as_str(), "```");
+    /// assert_eq!(
+    ///     Fence::Quotes.as_str(),
+    ///     "\"\"\"",
+    ///     "the quotes fence renders as three double quotes"
+    /// );
+    /// assert_eq!(
+    ///     Fence::Backticks.as_str(),
+    ///     "```",
+    ///     "the backtick fence renders as three backticks"
+    /// );
     /// ```
     #[must_use]
     pub const fn as_str(self) -> &'static str {
@@ -43,9 +51,16 @@ impl Fence {
     /// let Some((fence, suffix)) = Fence::from_opening_line("  \"\"\"json\r\n") else {
     ///     panic!("a quoted opener with a CRLF ending");
     /// };
-    /// assert_eq!(fence, Fence::Quotes);
-    /// assert_eq!(suffix, "json");
-    /// assert!(Fence::from_opening_line("  body").is_none());
+    /// assert_eq!(
+    ///     fence,
+    ///     Fence::Quotes,
+    ///     "the double-quote opener is recognized as the quotes fence"
+    /// );
+    /// assert_eq!(suffix, "json", "the suffix excludes the CRLF ending");
+    /// assert!(
+    ///     Fence::from_opening_line("  body").is_none(),
+    ///     "a body line without a delimiter is not an opening line"
+    /// );
     /// ```
     #[must_use]
     pub fn from_opening_line(line: &str) -> Option<(Self, &str)> {
