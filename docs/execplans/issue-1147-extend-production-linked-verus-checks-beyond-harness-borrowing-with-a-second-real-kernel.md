@@ -142,6 +142,13 @@ infrastructure fixtures.
   Cargo compile queue was saturated and pinned `ty` 0.0.74 was unavailable
   offline; the changed Python files pass the installed `ty` 1.5.0 check, and
   hosted CI owns the pinned type check.
+- [x] (2027-01-01) Repair the three hosted CI failures reported on `ed665a404`
+  (run 53074747038): record the `score::SpecificityScore` path change in
+  `tools/public-api/rstest-bdd.api`; bump the published-GPUI fixture cache
+  generation to `v3` and stamp staged crate mtimes with `tar -xzmf` plus a
+  behavioural freshness test; pass the test interpreter as `PROJECT_PYTHON` from
+  `run_make` so Windows recipe shells do not strip the native uv path, and
+  emit POSIX relative import paths in the step-resolution bridge fixture.
 - [ ] Push the repair, confirm hosted CI and CodeScene green, clear any
   remaining review threads, and merge after #1137 lands.
 
@@ -278,11 +285,16 @@ Obligations and evidence:
   900 s) and evidence directories are fresh per invocation; pinned archives are
   Linux x86_64. The workflow is path-filtered and not a required check.
 - Outstanding claim: hosted pull-request CI has not yet run on the repair
-  revision. Obstacle: the repair must be committed and pushed; the earlier
-  revision passed both proof workflows but failed CI's type check and
-  CodeScene. Compensating evidence: local formatting, Markdown, Python lint,
-  full script tests, workflow contracts, and pinned proof gates are green, and
-  CodeScene reports 10.00 for every changed Python module. Follow-up: inspect
+  revision. Obstacle: the repair still has to be committed and pushed; the
+  revision `ed665a404` passed both proof workflows but failed CI's `lint`
+  public-API recording, `published-gpui` on a stale restored cache rlib, and
+  the Windows strict and default-feature test legs on recipe-shell uv paths and
+  fixture path separators. Compensating evidence: the repair covers each
+  failure locally with the public-API surface recording, `tar -xzmf` staging
+  and its behavioural control, shell-safe `PROJECT_PYTHON` and POSIX fixture
+  paths, and local formatting, Markdown, spelling, Python lint, type check,
+  full script tests (1,243 passed), workflow contracts (566 passed), and
+  CodeScene 10.00 for every changed Python module are green. Follow-up: inspect
   the draft pull request's CI and CodeScene checks on the repair head before
   marking ready.
 - Outstanding claim: Kani does not cover either kernel. Obstacle: both kernels

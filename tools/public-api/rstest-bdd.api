@@ -3982,7 +3982,7 @@ impl rstest_bdd::StepPattern
 pub const fn rstest_bdd::StepPattern::as_str(&self) -> &'static str
 pub fn rstest_bdd::StepPattern::compile(&self) -> core::result::Result<(), rstest_bdd::StepPatternError>
 pub const fn rstest_bdd::StepPattern::new(&'static str) -> Self
-pub fn rstest_bdd::StepPattern::specificity(&self) -> core::result::Result<rstest_bdd_patterns::specificity::SpecificityScore, rstest_bdd::StepPatternError>
+pub fn rstest_bdd::StepPattern::specificity(&self) -> core::result::Result<rstest_bdd_patterns::score::SpecificityScore, rstest_bdd::StepPatternError>
 impl core::cmp::Eq for rstest_bdd::StepPattern
 impl core::cmp::PartialEq for rstest_bdd::StepPattern
 pub fn rstest_bdd::StepPattern::eq(&self, &Self) -> bool

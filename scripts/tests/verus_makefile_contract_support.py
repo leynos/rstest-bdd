@@ -6,6 +6,7 @@ import shlex
 import shutil
 import stat
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - integration test invokes the trusted local Makefile.
+import sys
 import typing as typ
 from pathlib import Path
 
@@ -219,6 +220,10 @@ def run_make(
             "PROVER_TOOLS_CONTRACT_TEST=1",
             f"PROVER_TOOLS={shlex.quote(_shell_path(selected))}",
             f"VERUS_RUN_DIR={shlex.quote(_shell_path(tmp_path / 'verus-run'))}",
+            # Override the uv launcher with this test interpreter. On Windows
+            # `command -v uv` expands to a native drive path whose backslashes
+            # the POSIX recipe shell strips, so the target cannot launch uv.
+            f"PROJECT_PYTHON={shlex.quote(_shell_path(sys.executable))}",
             *selected_options.make_args,
         ],
         cwd=REPO_ROOT,
