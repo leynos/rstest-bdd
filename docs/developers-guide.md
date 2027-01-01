@@ -7263,9 +7263,10 @@ drop path CBMC must unwind, so each verifies in about two seconds.
 The full policy matrix over assembled runner outcomes (symbolic `plan_allows`,
 `fail_on_skipped`, terminal class, and step-error variant, calling
 `record_from` on a `ScenarioPlan` built by `ScenarioPlanBuilder`) was written
-and measured intractable under Kani 0.68.0/CBMC 6.11.0. `record_from` collects
-`plan.tags()` into a `Vec<String>`, and CBMC models a `String`/`Vec` drop or
-clone over a symbolic-length heap as an unbounded loop: every run unwound
+and measured intractable under Kani 0.68.0 with CBMC 6.11.0 (the pinned Kani
+0.67.0 ships the same CBMC). `record_from` collects `plan.tags()` into a
+`Vec<String>`, and CBMC models a `String`/`Vec` drop or clone over a
+symbolic-length heap as an unbounded loop: every run unwound
 `slice::to_vec`/`drop_glue` past 300 iterations, held gigabytes of resident
 memory, and was killed by its wall-time cap before reaching the property.
 Forgetting the plan and avoiding the `StepInvocation` clone reduced but did not
