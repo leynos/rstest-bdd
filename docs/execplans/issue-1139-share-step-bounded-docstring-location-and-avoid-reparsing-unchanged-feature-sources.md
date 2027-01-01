@@ -273,13 +273,23 @@ exact commands, and the draft PR is pushed.
       the rerun caught five of the six, with the sixth an equivalent mutant,
       below), `docstring/ast.rs`, `docstring/splice.rs` and
       `docstring/scan/newline.rs` (72 mutants: 36 caught, 20 unviable, 16
-      missed; new tests for sequence indexing, each range-check clause and the
-      CR/LF shapes leave one equivalent survivor, below),
+      missed; new tests for sequence indexing and the CR/LF shapes caught the
+      rerun's real survivors, leaving the four equivalents below),
       `docstring/kernel.rs` (38 mutants: 35 caught, 1 missed, 2 timeouts) and
       `docstring/scan.rs` (104 mutants: 76 caught, 13 unviable, 7 missed,
-      8 timeouts). The one kernel survivor is the equivalent
+      8 timeouts). After the follow-up reruns the totals are 207 caught, 51
+      unviable, 7 equivalent survivors and 10 non-terminating timeouts out of
+      275. The equivalent survivors are: `locate.rs` `resume_line_start`'s
+      `start + index + 1` → `start + index * 1`; the three `splice_removals`
+      `||` → `&&` mutants at lines 33-35 (each leaves the range rejected by
+      `ranges_disjoint` or a later `source.get(...)?`, which returns `None`
+      for an out-of-bounds, inverted or non-boundary range);
+      `scan/newline.rs` `cr_line_ending` returning `None` (the comment scan
+      advances past the CR and finds the same LF or range end); `kernel.rs`
       `range_bounds` `>` → `>=` (when `start == end` the assignment is a
-      no-op); the two timeouts are `+=` → `*=` loop mutations in
+      no-op); and `scan.rs` `newline_ending` `index > 0` → `index >= 0`
+      (because `index` is the offset of the `\n`, the byte before it cannot be
+      `\r`). The two kernel timeouts are `+=` → `*=` loop mutations in
       `ranges_disjoint` and `spliced_len` that never terminate. Six of the
       seven scan survivors were real gaps now pinned by tests in
       `docstring/tests/scan.rs` and caught on rerun: all three `&&` clauses of
@@ -917,11 +927,13 @@ Run, sequentially and logged under `/tmp`:
   one table gives every clause its own rejecting input; and `match_nl` had
   untested CR/LF shapes (comment CRLF with a tail, a bare CR in a comment, a CR
   at the source end, a truncated CR, a whitespace run ending at the limit). The
-  rerun caught all but one equivalent survivor: `cr_line_ending` returning
-  `None`. The comment scan then advances past the CR and finds the same LF (or
-  the same range end, reporting `Matched` at the source end and `Truncated`
-  otherwise), so the `nl()` result is unchanged. No production DocString
-  behaviour changed.
+  rerun of the missed mutants caught all the real survivors. Four remain
+  equivalent: `cr_line_ending` returning `None` (the comment scan advances past
+  the CR and finds the same LF, or the same range end, reporting `Matched` at
+  the source end and `Truncated` otherwise, so the `nl()` result is unchanged),
+  and the three `splice_removals` `||` → `&&` mutants at lines 33-35, which a
+  later `ranges_disjoint` call or `source.get(...)?` still rejects as out of
+  bounds or off a character boundary. No production DocString behaviour changed.
 
 - 2027-01-01 (baseline benchmark): Added the ignored release
   `benchmark_docstring_load` to `loader_bench.rs` (no file I/O: the production
