@@ -460,7 +460,9 @@ each to fail in its named region. The unbounded proof is complemented by
 (`crates/rstest-bdd-patterns/tests/pattern_props.rs`) and by a bounded Kani
 harness (`crates/rstest-bdd-patterns/tests/kani/step_pattern.rs`) whose exact
 bounds are recorded in the ExecPlan; Kani is a manual harness, not a required
-gate.
+gate. The shared spelling and binding predicates have a companion manual
+harness at `crates/rstest-bdd-patterns/tests/kani/binding.rs`, whose bounds and
+results are recorded in the #1136 ExecPlan.
 
 ## Negative controls come from `cargo-mutants`, not fault injection
 

@@ -4107,6 +4107,17 @@ through crate-private indexing results and the registry's private
 marked incomplete and suppresses the warning instead of guessing. Do not add a
 frontend-local copy of the placeholder-to-parameter rule.
 
+A bounded Kani harness at `crates/rstest-bdd-patterns/tests/kani/binding.rs`
+checks the pure spelling and binding predicates: explicit empty literals stay
+explicit, `compare_key` removes at most one leading underscore, an excluded
+role never consumes a placeholder, and a named capture claims a placeholder
+through the shared comparison key. Parameter names come from a fixed table of
+eight identifiers and explicit literals from seven entries, with
+`#[kani::unwind]` bounds of 20 or 30. Run it manually with
+`kani crates/rstest-bdd-patterns/tests/kani/binding.rs`; it is not a required
+gate, and the unbounded spelling and binding properties are covered by the
+`proptest` suites in `step_pattern.rs` and `binding/tests.rs`.
+
 Step wrapper argument classification enters through
 `classify_fixture_or_step()`, the terminal classifier in the pipeline. It
 strips any `#[from(...)]` attribute in place — rejecting a duplicate `#[from]`
