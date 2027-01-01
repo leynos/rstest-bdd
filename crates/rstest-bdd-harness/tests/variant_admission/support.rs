@@ -25,19 +25,25 @@ use rstest_bdd_harness::nested_cargo::{
     NestedCargoEnv,
     PREPARATION_COMMAND_TIMEOUT,
     Preparation,
-    PreparationSummary,
     ProfileDestination,
     Sources,
     admit_with_probe,
-    cargo_command,
-    count_compiling,
     ensure_prepared_building_reported,
     env_for_directory,
-    prepare_now_reported,
-    run_bounded_with_timeout,
 };
 
-use super::{command::record_command, record::RECORD_FILE};
+use super::record::RECORD_FILE;
+
+#[path = "support/cargo.rs"]
+mod cargo;
+
+pub(super) use cargo::{
+    cargo_within,
+    clean_package_within,
+    fixture_command,
+    prepare_within,
+    spawn_bound,
+};
 
 #[path = "support/key.rs"]
 mod key;
@@ -57,7 +63,7 @@ pub(super) const PACKAGE: &str = "variant-fixture";
 pub(super) const FEATURE: &str = "variant-b";
 
 /// The caller-supplied input hash shared by both families.
-const INPUTS: &str = "inputs";
+pub(super) const INPUTS: &str = "inputs";
 
 /// The fixture manifest: one package, one empty feature, and its own workspace.
 const MANIFEST: &str = concat!(
@@ -105,11 +111,11 @@ impl Fixture {
     /// the test. The manifest declares `[workspace]` so the crate is its own
     /// workspace even though it sits beneath this repository's root.
     pub(super) fn new() -> io::Result<Self> {
-        let scratch = Path::new(env!("CARGO_TARGET_TMPDIR"));
-        fs::create_dir_all(scratch)?;
+        let scratch = scratch_root();
+        fs::create_dir_all(&scratch)?;
         let directory = tempfile::Builder::new()
             .prefix("variant-admission-")
-            .tempdir_in(scratch)?;
+            .tempdir_in(&scratch)?;
         let root = directory.path().to_path_buf();
         let source = root.join("fixture");
         fs::create_dir_all(source.join("src"))?;
@@ -125,17 +131,42 @@ impl Fixture {
     }
 
     /// Describe a family that builds this fixture into the shared profile.
+    ///
+    /// The nested Cargo commands run from the stable scratch root with an
+    /// explicit `--manifest-path`, the same directory the record key resolves
+    /// Cargo configuration and probes the compiler from. Cargo resolves a
+    /// relative `CARGO_HOME` against the command's directory and discovers
+    /// configuration by walking up from it, so running the fixture two
+    /// directories deeper would let a relative home or a scratch-root
+    /// configuration change the build without changing the key.
     pub(super) fn preparation(&self, family: &str, variant: &str) -> io::Result<Preparation> {
         let environment = env_for_directory(&self.target, ProfileDestination::ChildScratch)?;
         let mut preparation = Preparation::new(
             Sources::new(family, variant, INPUTS),
-            Directories::new(self.root.clone(), self.source.clone()),
+            Directories::new(self.root.clone(), scratch_root()),
             environment,
         )?;
         preparation.owned_packages = vec![PACKAGE.to_owned()];
         Ok(preparation)
     }
+
+    /// The manifest path the family's nested Cargo commands build.
+    ///
+    /// Passed through [`fixture_command`] so every command names the fixture
+    /// crate even though its working directory is the scratch root the key
+    /// resolves configuration and probes the compiler from.
+    pub(super) fn manifest_path(&self) -> String {
+        self.source.join("Cargo.toml").display().to_string()
+    }
 }
+
+/// Cargo's integration-test scratch root.
+///
+/// The fixture Cargo commands run here and the record key resolves its Cargo
+/// configuration and compiler probe here, so the two halves of a preparation
+/// cannot disagree about a relative `CARGO_HOME` or the configuration walk
+/// that starts at the command's directory.
+pub(super) fn scratch_root() -> PathBuf { PathBuf::from(env!("CARGO_TARGET_TMPDIR")) }
 
 /// The published record's stable path below Cargo's integration-test scratch root.
 ///
@@ -143,16 +174,7 @@ impl Fixture {
 /// `TempDir` drops, so the record cannot live beside their stamps. Cargo's
 /// scratch root is stable for the target directory the binary was built in,
 /// including an isolated validation target root, and is removed with that tree.
-pub(super) fn record_path() -> PathBuf { Path::new(env!("CARGO_TARGET_TMPDIR")).join(RECORD_FILE) }
-
-/// The bound for the next fixture Cargo spawn under `deadline`.
-///
-/// The smaller of the shared per-command cap and what remains of the shared
-/// experiment budget; a spent deadline returns `TimedOut` before anything is
-/// spawned. Split out so the cap arithmetic is testable without a Cargo build.
-pub(super) fn spawn_bound(deadline: Deadline, what: &str) -> io::Result<std::time::Duration> {
-    deadline.cap(PREPARATION_COMMAND_TIMEOUT, what)
-}
+pub(super) fn record_path() -> PathBuf { scratch_root().join(RECORD_FILE) }
 
 /// A fresh deadline for a reader's toolchain probe.
 pub(super) fn reader_deadline() -> Deadline { Deadline::starting_now(PREPARATION_COMMAND_TIMEOUT) }
@@ -181,95 +203,6 @@ pub(super) fn is_preparation_activated() -> bool {
 /// preparation period of 80 m with five minutes left for reporting.
 pub(super) fn experiment_window() -> Deadline {
     Deadline::starting_now(PREPARATION_COMMAND_TIMEOUT.saturating_mul(3))
-}
-
-/// Run one bounded `cargo` command with the preparation's environment.
-///
-/// Every spawn is capped by `deadline`: the smaller of the shared
-/// [`PREPARATION_COMMAND_TIMEOUT`] and what is left of the 75-minute budget
-/// across both experiments. A spent budget refuses to spawn and returns
-/// `TimedOut`, so a wedged build is reported by name with its captured output
-/// rather than as a runner slow-timeout. `step` only labels the command in the
-/// optional report channel; it never changes the command.
-pub(super) fn cargo_within(
-    preparation: &Preparation,
-    step: &str,
-    args: &[&str],
-    deadline: Deadline,
-) -> io::Result<CapturedOutput> {
-    let bound = spawn_bound(deadline, &format!("cargo {}", args.join(" ")))?;
-    let mut command = cargo_command(&preparation.environment, &preparation.working_directory);
-    command.args(args);
-    let attempt = run_bounded_with_timeout(&mut command, bound);
-    // Record the attempt whatever happened: a spawn failure or timeout is
-    // still a fixture command the workflow must count, so a failed preparation
-    // can never look like one that ran zero fixture commands.
-    let (captured, attempt_error) = match attempt {
-        Ok(output) => (CapturedOutput::from(output), None),
-        Err(error) => (
-            CapturedOutput {
-                status: false,
-                stdout: String::new(),
-                stderr: error.to_string(),
-            },
-            Some(error),
-        ),
-    };
-    record_command(step, args, &captured);
-    if let Some(error) = attempt_error {
-        return Err(error);
-    }
-    if captured.status {
-        return Ok(captured);
-    }
-    Err(io::Error::other(format!(
-        "cargo {} failed:\n{captured}",
-        args.join(" ")
-    )))
-}
-
-/// Prepare `preparation` and return the units its build compiled.
-pub(super) fn prepare_within(
-    preparation: &Preparation,
-    features: Option<&str>,
-    deadline: Deadline,
-) -> io::Result<usize> {
-    let features = features.map(str::to_owned);
-    let mut compiled = 0usize;
-    prepare_now_reported(
-        preparation,
-        Instruments::new(|| Ok(IDENTITY.to_owned()), |_: &str| {}),
-        || {
-            let mut args = vec!["build", "--offline"];
-            if let Some(feature) = features.as_deref() {
-                args.extend(["--features", feature]);
-            }
-            let output = cargo_within(
-                preparation,
-                &format!("prepare-{features:?}"),
-                &args,
-                deadline,
-            )?;
-            compiled = count_compiling(output.stderr.as_bytes());
-            Ok(PreparationSummary {
-                compiled_units: compiled,
-            })
-        },
-    )?;
-    Ok(compiled)
-}
-
-/// Evict every variant of the package, as the rebuild experiment does.
-pub(super) fn clean_package_within(
-    preparation: &Preparation,
-    deadline: Deadline,
-) -> io::Result<CapturedOutput> {
-    cargo_within(
-        preparation,
-        "control-clean",
-        &["clean", "--offline", "-p", PACKAGE],
-        deadline,
-    )
 }
 
 /// Ask whether the family may reuse its tree without preparing it.

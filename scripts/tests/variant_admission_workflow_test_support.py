@@ -12,9 +12,27 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import variant_admission_workflow_judgements as judge
 import variant_admission_workflow_step as step
-from variant_admission_workflow_report import CommandReport, report_path
+from variant_admission_workflow_report import (
+    PHASE_FINISHED,
+    PHASE_STARTED,
+    CommandReport,
+    report_path,
+    reports_text,
+)
+
+
+def a_command(step_name: str, verb: str, compiling: int) -> list[CommandReport]:
+    """Return the started attempt and finished completion of one command."""
+    return [
+        CommandReport(step_name, verb, PHASE_STARTED, None),
+        CommandReport(step_name, verb, PHASE_FINISHED, compiling),
+    ]
+
+
+def commands(*entries: tuple[str, str, int]) -> list[CommandReport]:
+    """Return paired report lines for each ``(step, verb, compiling)`` entry."""
+    return [report for entry in entries for report in a_command(*entry)]
 
 
 def a_result(
@@ -29,7 +47,7 @@ def write_reports(target_dir: Path, reports: list[CommandReport]) -> None:
     path = report_path(target_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as handle:
-        handle.write(judge.reports_text(reports))
+        handle.write(reports_text(reports))
 
 
 def passing_lines(names: tuple[str, ...]) -> str:
@@ -49,15 +67,15 @@ def cargo_passing_lines(names: tuple[str, ...]) -> str:
 
 def a_passing_preparation() -> list[CommandReport]:
     """Return the six fixture builds, one clean and both compiling rebuilds."""
-    return [
-        CommandReport("prepare-None", "build", 3),
-        CommandReport('prepare-Some("variant-b")', "build", 2),
-        CommandReport("first-rebuild", "build", 1),
-        CommandReport("prepare-None", "build", 4),
-        CommandReport("control-clean", "clean", 0),
-        CommandReport("control-rebuild", "build", 2),
-        CommandReport("prepare-None", "build", 1),
-    ]
+    return commands(
+        ("prepare-None", "build", 3),
+        ('prepare-Some("variant-b")', "build", 2),
+        ("first-rebuild", "build", 1),
+        ("prepare-None", "build", 4),
+        ("control-clean", "clean", 0),
+        ("control-rebuild", "build", 2),
+        ("prepare-None", "build", 1),
+    )
 
 
 PREPARATION_PASSED = passing_lines((step.PREPARATION_CASE,))

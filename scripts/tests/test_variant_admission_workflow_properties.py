@@ -59,10 +59,25 @@ def test_only_well_formed_report_lines_are_parsed(text: str) -> None:
     reports = judge.parse_report_lines(text)
     for report in reports:
         assert report.verb in {"build", "clean", "test"}, report
+        if report.phase == "started":
+            assert report.compiling is None, (
+                f"an attempt carries no compiling count yet: {report}"
+            )
+        else:
+            assert report.phase == "finished", report
+            assert isinstance(report.compiling, int), report
     # A bare marker without the fields is never a report.
     assert not judge.parse_report_lines(
         "variant-admission-command: step=x verb=build"
     ), "a bare marker without the grammar fields is not a report"
+    # The phases are distinct: a started line cannot carry a count and a
+    # finished line cannot omit one.
+    assert not judge.parse_report_lines(
+        "variant-admission-command: step=x verb=build phase=started compiling=0"
+    ), "a started line with a compiling count must not parse"
+    assert not judge.parse_report_lines(
+        "variant-admission-command: step=x verb=build phase=finished"
+    ), "a finished line without a compiling count must not parse"
 
 
 @given(

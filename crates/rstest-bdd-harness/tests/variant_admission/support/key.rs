@@ -24,7 +24,7 @@ use rstest_bdd_harness::nested_cargo::{
     instruments_within,
 };
 
-use super::{INPUTS, build_settings};
+use super::{INPUTS, build_settings, scratch_root};
 use crate::record::compose_key;
 
 /// The workspace root the repository inputs live under.
@@ -44,7 +44,7 @@ pub(crate) fn workspace_root() -> PathBuf {
 /// source tree never invalidates the key that published the record.
 pub(crate) fn harness_inputs() -> io::Result<Vec<PathBuf>> {
     let workspace = workspace_root();
-    let scratch = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let scratch = scratch_root();
     let mut roots: Vec<PathBuf> = [
         "Cargo.toml",
         "Cargo.lock",
@@ -58,7 +58,7 @@ pub(crate) fn harness_inputs() -> io::Result<Vec<PathBuf>> {
     .filter(|path| path.exists())
     .collect();
     let mut configs = cargo_config_inputs_from(&workspace, &workspace)?;
-    configs.extend(cargo_config_inputs_from(&workspace, scratch)?);
+    configs.extend(cargo_config_inputs_from(&workspace, &scratch)?);
     configs.sort();
     configs.dedup();
     roots.extend(configs);
@@ -73,9 +73,9 @@ pub(crate) fn harness_inputs() -> io::Result<Vec<PathBuf>> {
 /// the preparation and every reader identify the same compiler; only
 /// build-relevant variables enter the key. The probe is bounded by `deadline`.
 pub(crate) fn describe_key(deadline: Deadline) -> io::Result<String> {
-    let scratch = Path::new(env!("CARGO_TARGET_TMPDIR"));
-    let environment = env_for_directory(scratch, ProfileDestination::ChildScratch)?;
-    let probe_preparation = probe_preparation(scratch, environment.clone())?;
+    let scratch = scratch_root();
+    let environment = env_for_directory(&scratch, ProfileDestination::ChildScratch)?;
+    let probe_preparation = probe_preparation(&scratch, environment.clone())?;
     let instruments = instruments_within(&probe_preparation, deadline);
     let toolchain = (instruments.probe)()?;
     let inputs = input_hash(&harness_inputs()?)?;

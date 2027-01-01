@@ -50,7 +50,16 @@ the outer test binary:
 14. Seed a current record, select a stand-in compiler that acknowledges
     ``-vV`` and blocks, interrupt the preparation once the acknowledgement
     arrives, and require no published record or fixture commands; after
-    restoring the configuration both direct readers must refuse.
+    restoring the configuration both direct readers must refuse. The stand-in
+    leads its own probe process group, so that group is terminated and verified
+    separately from the preparation's Make group.
+15. Seed a current record and select a compile-gating stand-in compiler that
+    delegates queries and blocks only on the fixture crate's compilation.
+    Interrupt the preparation once that compilation is announced and require
+    the command-boundary report to carry its ``phase=started`` attempt and no
+    ``phase=finished`` completion, the previous record to be discarded and not
+    republished, the stand-in process to be gone, and every reader route to
+    refuse after the configuration is restored.
 
 The check is deliberately not part of ``make test``: it starts from an empty
 private target root and pays for the outer build and the tiny fixture builds.
@@ -69,8 +78,12 @@ import tempfile
 import typing as typ
 from pathlib import Path
 
-from prepared_fixture_tree import TreeSurvivedError, terminate_tree
+from prepared_fixture_tree import TreeSurvivedError, abandon_pipes, terminate_tree
 from variant_admission_workflow_execution import run_step, start_step
+from variant_admission_workflow_interrupt import (
+    _require_interrupted_fixture_command_leaves_attempt,
+    _require_interrupted_preparation_leaves_no_record,
+)
 from variant_admission_workflow_judgements import (
     StepFailureError,
     expect_assertion_pass_without_commands,
@@ -79,7 +92,6 @@ from variant_admission_workflow_judgements import (
 )
 from variant_admission_workflow_records import (
     _require_failed_preparation_leaves_no_record,
-    _require_interrupted_preparation_leaves_no_record,
     _require_record_guards_refuse,
     find_record,
 )
@@ -177,17 +189,31 @@ class Runner:
 
     @staticmethod
     def interrupt(process: subprocess.Popen[str]) -> None:
-        """Terminate a started step's whole process tree and reap it.
+        """Terminate a started step's whole process tree and reap it within a bound.
+
+        [`terminate_tree`] sends ``SIGTERM`` and then ``SIGKILL`` to the step's
+        group and reaps the leader within its grace period. When it cannot
+        confirm the tree gone it raises [`TreeSurvivedError`]; waiting for the
+        process again here would be the unbounded wait that error exists to
+        avoid, so the process is abandoned instead: its pipes are released and
+        the error reaches the driver, which keeps the target root.
 
         Parameters
         ----------
         process : subprocess.Popen[str]
             The process group to terminate.
+
+        Raises
+        ------
+        TreeSurvivedError
+            If the tree could not be confirmed gone; the process is left
+            unreaped.
         """
         try:
             terminate_tree(process)
-        finally:
-            process.wait()
+        except TreeSurvivedError:
+            abandon_pipes(process)
+            raise
 
     def reports(self) -> list[CommandReport]:
         """Return the command-boundary reports recorded so far.
@@ -233,6 +259,7 @@ def run_workflow(runner: Runner) -> None:
     _require_record_guards_refuse(runner)
     _require_failed_preparation_leaves_no_record(runner)
     _require_interrupted_preparation_leaves_no_record(runner)
+    _require_interrupted_fixture_command_leaves_attempt(runner)
 
 
 def report(stream: typ.TextIO, message: str) -> None:

@@ -53,17 +53,17 @@ class AssertionRoute(typ.NamedTuple):
 
 ASSERTION_ROUTES = (
     AssertionRoute(
-        "step 6/14: nextest assertion-only must pass with zero commands",
+        "step 6/15: nextest assertion-only must pass with zero commands",
         nextest_run_argv(),
         uses_pinned_env=False,
     ),
     AssertionRoute(
-        "step 7/14: default nextest assertion-only must pass with zero commands",
+        "step 7/15: default nextest assertion-only must pass with zero commands",
         default_nextest_argv(),
         uses_pinned_env=True,
     ),
     AssertionRoute(
-        "step 8/14: plain cargo assertion-only must pass with zero commands",
+        "step 8/15: plain cargo assertion-only must pass with zero commands",
         plain_cargo_argv(),
         uses_pinned_env=True,
     ),
@@ -71,12 +71,12 @@ ASSERTION_ROUTES = (
 
 UNFILTERED_COLD_ROUTES = (
     AssertionRoute(
-        "step 3/14: default nextest whole binary must refuse an empty tree",
+        "step 3/15: default nextest whole binary must refuse an empty tree",
         unfiltered_nextest_argv(),
         uses_pinned_env=True,
     ),
     AssertionRoute(
-        "step 4/14: plain cargo whole binary must refuse an empty tree",
+        "step 4/15: plain cargo whole binary must refuse an empty tree",
         unfiltered_plain_cargo_argv(),
         uses_pinned_env=True,
     ),
@@ -84,12 +84,12 @@ UNFILTERED_COLD_ROUTES = (
 
 UNFILTERED_WARM_ROUTES = (
     AssertionRoute(
-        "step 9/14: default nextest whole binary must pass warm",
+        "step 9/15: default nextest whole binary must pass warm",
         unfiltered_nextest_argv(),
         uses_pinned_env=True,
     ),
     AssertionRoute(
-        "step 10/14: plain cargo whole binary must pass warm",
+        "step 10/15: plain cargo whole binary must pass warm",
         unfiltered_plain_cargo_argv(),
         uses_pinned_env=True,
     ),
@@ -104,13 +104,13 @@ def _assert_no_reports(runner: driver.Runner, message: str) -> None:
 
 def require_empty_tree_refusals(runner: driver.Runner) -> None:
     """Require both assertion routes to refuse before any preparation."""
-    runner.note("step 1/14: nextest assertion-only must refuse an empty tree")
+    runner.note("step 1/15: nextest assertion-only must refuse an empty tree")
     expect_refusal(runner.step(nextest_run_argv()))
     _assert_no_reports(
         runner,
         "an assertion-only nextest run must record zero fixture commands",
     )
-    runner.note("step 2/14: plain cargo assertion-only must refuse an empty tree")
+    runner.note("step 2/15: plain cargo assertion-only must refuse an empty tree")
     expect_refusal(runner.step(plain_cargo_argv(), env_overrides=pinned_build_env()))
     _assert_no_reports(
         runner,
@@ -141,7 +141,7 @@ def require_unfiltered_refusals(runner: driver.Runner) -> None:
 
 def require_preparation_runs_commands(runner: driver.Runner) -> int:
     """Run the focused preparation and return the report count it left."""
-    runner.note("step 5/14: focused preparation must run the real fixture commands")
+    runner.note("step 5/15: focused preparation must run the real fixture commands")
     before = len(runner.reports())
     return expect_preparation_commands(
         runner.step(preparation_argv()),
@@ -188,7 +188,7 @@ def require_unfiltered_warm_routes_pass(
 
 def require_second_preparation_reuses(runner: driver.Runner) -> None:
     """Require a repeat preparation to reuse the record without commands."""
-    runner.note("step 11/14: a second preparation must reuse the record")
+    runner.note("step 11/15: a second preparation must reuse the record")
     before = len(runner.reports())
     expect_assertion_pass_without_commands(
         runner.step(preparation_argv()),

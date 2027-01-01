@@ -1931,37 +1931,76 @@ removes the configuration and requires the unchanged record to be accepted
 again; corrupts and deletes the record in turn, requiring the Make consumer and
 both direct runner routes to refuse with zero fixture commands; makes the key
 probe fail with an unparsable Cargo configuration, requiring the failed
-preparation to leave no current record; and interrupts a fresh preparation
-through a `build.rustc` stand-in that acknowledges `-vV` and blocks, requiring
-the record to be invalidated, the process tree to be terminated and reaped, no
-record to be published, zero fixture commands, and both direct readers to
-refuse once the configuration is restored. A failed probe and an interruption
-are different failures, so neither control stands in for the other. The
+preparation to leave no current record; and runs two interruption controls. The
+first interrupts a fresh preparation through a `build.rustc` stand-in that
+acknowledges `-vV` and blocks, requiring the record to be invalidated, the
+process tree to be terminated and reaped, no record to be published, zero
+fixture commands, and both direct readers to refuse once the configuration is
+restored. The second interrupts a fixture command through a compile-gating
+stand-in that delegates compiler queries to the real `rustc` and blocks on
+compiling the fixture crate, requiring the command-boundary report to hold the
+command's `phase=started` attempt and no `phase=finished` completion, the
+previous record to be discarded and not republished, the stand-in to be gone,
+and the readers to refuse with zero new commands once the configuration is
+restored. A failed probe and an interruption are different failures, so neither
+control stands in for the other.
+
+Both stand-ins record their arguments, process id, process group and session in
+a scratch acknowledgement file. The bounded Rust runner starts every probe and
+command in a new process group, and an ambient compiler wrapper may launch the
+compiler in a group of its own, so signalling the preparation's Make group does
+not reach a stand-in; the controls terminate the recorded stand-in by its own
+group when it leads that group (`pgid == pid`) and by process id otherwise, and
+require it to be gone. Each control's cleanup runs on every failure path: once
+the preparation has started, any raised error, including a failed assertion,
+terminates the started process and the stand-in before the files the control
+seeded are restored. The driver's `Runner.interrupt` is bounded too: when the
+preparation's tree cannot be confirmed empty it abandons the pipes and raises
+rather than waiting for a survivor with no bound.
+
+Each fixture command records its working directory and manifest path the same
+way the record key resolves them: the command runs from the stable scratch root
+with an explicit `--manifest-path`, so a relative `CARGO_HOME` and the Cargo
+configuration ancestry resolve identically for the build and the key probe. The
 driver's step timeout is the preparation's own 75-minute deadline plus the
 assertion steps' two-hour bound, which also covers the outer test binary build
 each first step pays for in the empty isolated root on a contended host, so a
 preparation that legitimately spends its deadline is not killed earlier by the
-checker than by the policy it validates; the interruption control's wait for
-the stand-in's `-vV` acknowledgement uses that same whole-step allowance,
-because the started preparation builds the outer test binary against the
-isolated root before reaching the key probe, and its combined output is written
-to `variant-admission-interrupted-preparation.log` under the isolated root so a
-failed control quotes the log tail rather than an undrained pipe. Its helper
-modules are `scripts/variant_admission_workflow_step.py` (commands, environment
-and step timeout), `scripts/variant_admission_workflow_execution.py` (starting
-steps and clearing inherited activation),
-`scripts/variant_admission_workflow_routes.py` (reader route tables and their
-judgements), `scripts/variant_admission_workflow_report.py` (the
-command-boundary report grammar and reader),
-`scripts/variant_admission_workflow_judgements.py` (outcome rules) and
-`scripts/variant_admission_workflow_records.py` (record guards).
-`RSTEST_BDD_VARIANT_ADMISSION_CMD_REPORT` is the environment variable the
-binary appends its `variant-admission-command:` lines to; the driver
-(`scripts/variant_admission_workflow_execution.py`) sets its path and
+checker than by the policy it validates; the interruption controls' wait for a
+stand-in acknowledgement uses that same whole-step allowance, because the
+started preparation builds the outer test binary against the isolated root
+before reaching the stand-in, and its combined output is written to
+`variant-admission-interrupted-preparation.log` under the isolated root so a
+failed control quotes the log tail rather than an undrained pipe.
+
+Its helper modules are `scripts/variant_admission_workflow_step.py` (commands,
+environment and step timeout),
+`scripts/variant_admission_workflow_execution.py` (starting steps and clearing
+inherited activation), `scripts/variant_admission_workflow_routes.py` (reader
+route tables and their judgements),
+`scripts/variant_admission_workflow_report.py` (the command-boundary report
+grammar, reader and renderer),
+`scripts/variant_admission_workflow_judgements.py` (outcome rules),
+`scripts/variant_admission_workflow_records.py` (record guards),
+`scripts/variant_admission_workflow_standin.py` (the stand-in compiler scripts
+and acknowledgement record), `scripts/variant_admission_workflow_processes.py`
+(terminating and verifying a recorded stand-in),
+`scripts/variant_admission_workflow_controls.py` (the shared interruption
+control lifecycle, including its failure-path cleanup) and
+`scripts/variant_admission_workflow_interrupt.py` (the two interruption
+controls). `RSTEST_BDD_VARIANT_ADMISSION_CMD_REPORT` is the environment
+variable the binary appends its `variant-admission-command:` lines to; the
+driver (`scripts/variant_admission_workflow_execution.py`) sets its path and
 `scripts/prepared_fixture_step.py` owns the line grammar, so a different report
-path or grammar must change both sides and their unit tests. It is not a leg of
-`make test` and is not a required check; run it when changing the
-variant-admission preparation, record or shared preparation policy.
+path or grammar must change both sides and their unit tests. A report line is
+`variant-admission-command: step=<step> verb=<verb> phase=started` before the
+bounded wait or
+`variant-admission-command: step=<step> verb=<verb> phase=finished compiling=<n>`
+once the command returns; the judgement requires every attempt in a completed
+preparation to pair with its completion, so an unpaired attempt is evidence of
+an interruption and a completion without an attempt is a corrupted report. It
+is not a leg of `make test` and is not a required check; run it when changing
+the variant-admission preparation, record or shared preparation policy.
 
 ### The variant-admission preparation record
 

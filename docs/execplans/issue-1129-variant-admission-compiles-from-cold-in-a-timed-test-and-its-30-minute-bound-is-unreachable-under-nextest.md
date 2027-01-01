@@ -365,6 +365,45 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
   `make test` and host CI for the final repair commit remain to be recorded;
   the plan stays `IN PROGRESS` until those and the fresh assessments are clear.
 
+- [x] (2027-01-01 04:10Z) Address the third assessment round
+  (`variant-admission-execplan-20261231-03` and
+  `variant-admission-original-issue-20261231-03`). Fixture Cargo commands now
+  run from the stable scratch root with an explicit `--manifest-path`, so a
+  relative `CARGO_HOME` and the Cargo configuration ancestry resolve for the
+  build and for the key probe from the same directory; the key's input walk is
+  narrowed to the production scratch root and a library-level relative-home
+  test pins the shared configuration and the fixture working directory
+  (decision D11). Each fixture command files a `phase=started` attempt before
+  the bounded wait and a `phase=finished compiling=<n>` completion after it;
+  the report parser, renderer, judgements and property tests use the paired
+  grammar (decision D12). The interruption controls now record the stand-in's
+  process id, group and session, terminate the recorded stand-in by its own
+  group only when it leads that group and by process id otherwise, verify it is
+  gone, and clean up on every failure path including a failed assertion;
+  `Runner.interrupt` abandons the pipes and raises rather than waiting without
+  a bound when the preparation's tree cannot be confirmed empty. A second
+  interruption control (step 15) uses a compile-gating stand-in that delegates
+  compiler queries to the real `rustc` and blocks on compiling the fixture
+  crate, proving an interrupted fixture command leaves its `started` attempt
+  and no `finished` completion (decision D13). The workflow check now has
+  fifteen steps, the helper modules were split to keep every file at or below
+  400 lines (`variant_admission_workflow_controls.py`,
+  `variant_admission_workflow_interrupt.py`,
+  `variant_admission_workflow_processes.py`,
+  `variant_admission_workflow_standin.py`), failure-path and process-rule unit
+  tests were added, and `docs/developers-guide.md` describes the fifteen-step
+  check. Evidence on the working tree: the 1,080-test `scripts/tests` suite,
+  the 566-test `tests/workflow_contracts` suite, `make lint-python`
+  (interrogate 100 %, ruff, pylint 10/10, df12 pylint 10/10, ambrleaks),
+  `ty check` (one pre-existing `contextmanager` diagnostic in
+  `test_prepared_fixture_tree.py`), `make check-fmt`, `make markdownlint` (0
+  errors) and `make -B spelling`; the six `input_hash` config unit tests
+  (including the relative-home case), the 28 `variant_admission` unit tests,
+  `cargo clippy -p rstest-bdd-harness
+  --all-targets --all-features -- -D warnings`,
+  and rustfmt check all pass. The fifteen-step end-to-end rerun, full
+  `make lint`, `make test` and hosted CI on the repair head are pending.
+
 ## Surprises & discoveries
 
 - Observation: the preparation's original record key hashed the probe
@@ -460,6 +499,34 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
   `crates/rstest-bdd-harness/src/nested_cargo/preparation/input_hash.rs` and
   `input_hash/config.rs`. Impact: the record key can reuse the shared hashing
   rather than inventing a parallel one.
+
+- Observation (2027-01-01): the fixture Cargo commands previously ran from
+  `Fixture::new()`'s `tempfile::TempDir`, two directories below the scratch
+  root, while the record key resolved a relative `CARGO_HOME` and Cargo
+  configuration from the scratch root. The two halves could therefore read
+  different configuration for the same preparation. Impact: commands now run
+  from the scratch root with `--manifest-path` naming the fixture manifest, and
+  the configuration tests pin that a relative `CARGO_HOME` is resolved from the
+  directory the fixture commands run in (decision D11).
+
+- Observation (2027-01-01): an interrupted fixture command previously left no
+  trace at the command boundary because the report line was appended only after
+  the bounded wait returned, so a report with zero lines could mean no command
+  was tried or that the process died mid-command. Impact: the attempt is
+  recorded before the wait and the completion after it; the judgement requires
+  started/finished pairs, so an unfinished attempt is rejected as an
+  interruption and a completion without an attempt as corruption (decision D12).
+
+- Observation (2027-01-01): the bounded Rust runner starts every probe and
+  command in a process group of its own (`bounded/tree.rs`), and an ambient
+  compiler wrapper such as the host's compile-admission supervisor may start
+  the compiler in a group it does not share with the preparation. Signalling
+  the preparation's Make group therefore does not prove the stand-in exited,
+  and signalling a non-leader's group could reach the wrapper's own service.
+  Impact: the stand-in records its `pgid` and `sid`; termination signals the
+  group only when `pgid == pid` and the process id otherwise, verifies it is
+  gone with a bounded wait, and reaps its own child between polls (decision
+  D13).
 
 ## Decision log
 
@@ -599,6 +666,60 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
   the hook; exporting the marker in a step or recipe environment, which would
   leak into timed tests. Date/Author: 2026-12-31, agent implementing issue 1129.
 
+- D11. Decision: run every fixture Cargo command from the stable scratch root
+  with an explicit `--manifest-path` naming the fixture manifest, and compute
+  the record key's Cargo configuration and compiler probe from that same root.
+  Rationale: Cargo resolves a relative `CARGO_HOME` and discovers configuration
+  by walking up from the command's working directory, so the build and the key
+  must resolve from one directory or a relative-home preparation can be
+  accepted or refused against the wrong configuration. The key's input walk
+  covers the workspace ancestry and the production scratch ancestry only; a
+  library-level test in `input_hash/config/tests.rs` pins that a relative
+  `CARGO_HOME` from the scratch root reaches the shared configuration while the
+  same relative value from a directory beneath the scratch root does not, and
+  the support test pins the fixture command's working directory and manifest
+  path against the probe preparation's working directory. Rejected alternative:
+  probing the key from the temporary fixture directory, which changes every
+  preparation and matches neither the stable scratch root the record is
+  published under nor the build settings that exclude scratch paths.
+  Date/Author: 2027-01-01, agent implementing issue 1129.
+- D12. Decision: split the `variant-admission-command:` report line into a
+  `phase=started` attempt filed before the bounded wait and a
+  `phase=finished compiling=<n>` completion filed after the command returns,
+  and require the judgement to pair each started attempt with the immediately
+  following completion. Rationale: the assessment observed that the previous
+  single line was appended only after the command returned, so a report with
+  zero lines could not distinguish a command that never ran from one
+  interrupted mid-command; an unpaired attempt is now evidence of interruption
+  and a completion without an attempt is a corrupted report. The two suffixes
+  are anchored at end of line so a count cannot be read from an attempt and a
+  corrupted count is not read as zero. Rejected alternative: keeping one line
+  and relying on the stand-in stop alone, which leaves an interrupted real
+  command indistinguishable from no command at all. Date/Author: 2027-01-01,
+  agent implementing issue 1129.
+- D13. Decision: verify the stand-in compiler in its own process tree during
+  interruption controls, strengthen failure-path cleanup, and add a second
+  interruption control (step 15). The stand-in records `pid`, `pgid` and `sid`;
+  termination signals the group only when `pgid == pid` and the pid otherwise,
+  waits with a bound, reaps its own child, and reports a survivor as a failure
+  so the target root is kept. The control lifecycle in
+  `variant_admission_workflow_controls.py` terminates the started preparation
+  and the recorded stand-in on every failure path before restoring the seeded
+  files; `Runner.interrupt` abandons the pipes and raises on an unconfirmed
+  termination instead of waiting without a bound. Step 15 installs a
+  compile-gating stand-in that delegates compiler queries to the real `rustc`
+  and blocks on `--crate-name variant_fixture`, interrupts the preparation
+  while that fixture command runs, and requires the started attempt with no
+  finished line, no record, a gone stand-in, and refusing readers with zero new
+  commands. The module split keeps every helper at or below 400 lines. Failure-
+  path unit tests in `test_variant_admission_workflow_interrupt.py`,
+  acknowledgement-wait and record tests in
+  `test_variant_admission_workflow_acknowledgement.py`, and stand-in
+  termination rule tests in `test_variant_admission_workflow_processes.py`
+  cover the new seam. Rejected alternative: checking only Make's process group,
+  which misses a stand-in started in its own group by the bounded runner or by
+  an ambient wrapper. Date/Author: 2027-01-01, agent implementing issue 1129.
+
 ## Outcomes & retrospective
 
 Implemented; validation of the expanded check is proceeding under `IN PROGRESS`
@@ -620,7 +741,11 @@ in an isolated target root, counting fixture build and clean invocations at a
 command boundary (`RSTEST_BDD_VARIANT_ADMISSION_CMD_REPORT`) rather than
 scanning output where outer compilation would be indistinguishable. Its unit
 tests drive every judgement with plain result objects and never spawn Cargo or
-wait out a deadline.
+wait out a deadline. The driver has fifteen steps: the last two are
+interruption controls (step 14 blocks the key's `-vV` probe, step 15 blocks a
+fixture command after its `phase=started` attempt is filed), both verify the
+stand-in's own process tree, and both restore every seeded file on every
+failure path.
 
 Lessons learned: the record key must exclude scratch paths such as
 `CARGO_TARGET_TMPDIR`, hash only named inputs so publishing the record cannot
@@ -654,13 +779,14 @@ revision):
   codes into pylint's output; the test passes with `FORCE_COLOR` unset.
 - `cargo test --locked --offline -p rstest-bdd --test nextest_config`:
   16 passed.
-- `make check-variant-admission-workflow`: pass (8/8 steps) on the
-  implementing revision; after the first formal review it had nine steps
-  (stale/corrupt/missing record refusal, then the failed-probe no-record
-  control), and after the second review ten (plain-Cargo refusal checks and the
-  interrupted-preparation control). Neither later form has a completed
-  end-to-end rerun recorded; the nine-step attempt on `731bcdb` was stopped in
-  the compile queue.
+- `make check-variant-admission-workflow`: the eight-step form passed on the
+  implementing revision (`/tmp/variant-workflow2.log`); the nine- and ten-step
+  forms were not rerun before the check grew to fourteen steps; the
+  fourteen-step form passed end to end on `6dc652cdb`
+  (`/tmp/variant-workflow-14step3.log`, `RC=0`). The addendum of 2027-01-01
+  grew the check to fifteen steps and changed the fixture command working
+  directory, the report grammar and the stand-in termination; the fifteen-step
+  rerun on that head is pending.
 - `cargo test ... -p rstest-bdd-harness --test variant_admission` with
   preparation then assertion-only: 11 assertion tests pass in ~0.2 s.
 
@@ -676,10 +802,12 @@ Review-round evidence (on the review-repair revision):
   `support::tests` passed 16 tests.
 - Clippy on the `variant_admission` target with `--all-features -- -D warnings`
   and `cargo +nightly-2026-08-07 fmt --all -- --check`: pass.
-- `make check-variant-admission-workflow` end-to-end rerun and the hosted CI
-  run on the review-repair head are recorded in the pull request. The latest
-  recorded end-to-end pass is the eight-step run; the nine- and ten-step reruns
-  remain pending.
+- `make check-variant-admission-workflow` end-to-end rerun: the latest
+  recorded end-to-end pass is the fourteen-step run on `6dc652cdb`
+  (`/tmp/variant-workflow-14step3.log`, `RC=0`); the fifteen-step rerun on the
+  repair head and the hosted CI run are recorded in the pull request. The run
+  is a local check, not a hosted required check, so the recorded pass is
+  evidence for `6dc652cdb` only and is not carried forward to later heads.
 
 The full local `make test` did not complete in the implementing session because
 the shared compile-admission queue exceeded the background command limit; the
@@ -1138,5 +1266,23 @@ not recorded in `tools/public-api/rstest-bdd-harness.api`, or a stand-in
   pass remains evidence for that earlier form only. Status remains
   `IN PROGRESS` pending the fourteen-step rerun, Rust tests and gates on this
   head.
+
+- 2027-01-01: Third assessment round (decisions D11 to D13). Fixture Cargo
+  commands run from the stable scratch root with an explicit `--manifest-path`
+  so a relative `CARGO_HOME` and the Cargo configuration ancestry resolve
+  identically for the build and the key probe; the report line is split into a
+  `phase=started` attempt and a `phase=finished compiling=<n>` completion that
+  the judgement requires to pair; the interruption controls verify the
+  stand-in's own process group or pid, clean up on every failure path, and bound
+  `Runner.interrupt`; and a second interruption control (step 15) proves an
+  interrupted fixture command leaves its started attempt and no completion. The
+  workflow check has fifteen steps, the helper modules were split to keep every
+  file at or below 400 lines, and the developers guide describes the
+  fifteen-step check and the new modules. The assessment's remaining limit is
+  retained: the instrumented Linux coverage hand-off (a `prepare-command` in
+  both Linux coverage workflows) has no completed runtime evidence yet, so the
+  required CI run on the repair head is needed before merging. Status remains
+  `IN PROGRESS` pending the fifteen-step rerun, Rust and Python gates, hosted
+  CI and fresh assessments on this head.
 
 [^issue]: <https://github.com/leynos/rstest-bdd/issues/1129>

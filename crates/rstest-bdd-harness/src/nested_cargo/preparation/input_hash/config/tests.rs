@@ -8,7 +8,13 @@
 
 use std::path::PathBuf;
 
-use super::{cargo_config_inputs_with, search_root};
+use super::{
+    cargo_config_inputs_from_with,
+    cargo_config_inputs_with,
+    resolve_cargo_home,
+    search_root,
+};
+use crate::nested_cargo::input_hash;
 
 /// A checkout holding a `.cargo` directory, and a directory in it.
 ///
@@ -201,5 +207,67 @@ fn a_named_cargo_home_is_searched_last() {
         roots.last(),
         Some(&home_config),
         "the home is consulted after the walk, as Cargo does: {roots:?}"
+    );
+}
+
+#[test]
+fn a_relative_cargo_home_tracks_the_nested_directory_configuration() {
+    // Cargo resolves a relative `CARGO_HOME` against the command's working
+    // directory and walks up from that same directory for `.cargo`. The
+    // variant admission fixture commands run from the stable scratch root,
+    // the directory the record key resolves its inputs and probes the
+    // compiler from, with an explicit `--manifest-path`. This pins the rule
+    // the alignment relies on: with `CARGO_HOME=../..` from a scratch root
+    // two levels below the sandbox, the shared configuration at the sandbox
+    // root is read at the scratch root and not from a command two
+    // directories further down.
+    let sandbox = tempfile::tempdir().expect("a sandbox");
+    let root = std::fs::canonicalize(sandbox.path()).expect("resolved sandbox");
+    let scratch = root.join("target/tmp");
+    let fixture_cwd = scratch.join("variant-admission-abc/fixture");
+    std::fs::create_dir_all(&fixture_cwd).expect("the fixture directory");
+    let shared_config = root.join("config.toml");
+    std::fs::write(&shared_config, "[build]\nrustflags = [\"-Copt-level=1\"]\n")
+        .expect("the shared home configuration");
+    let relative = std::ffi::OsStr::new("../..");
+
+    let at_scratch = cargo_config_inputs_from_with(&scratch, &scratch, Some(relative))
+        .expect("configuration inputs at the scratch root");
+    let resolved_shared = |paths: &[PathBuf]| {
+        paths.iter().any(|path| {
+            std::fs::canonicalize(path).ok().as_deref() == Some(shared_config.as_path())
+        })
+    };
+    assert!(
+        resolved_shared(&at_scratch),
+        "a relative home resolved at the scratch root must report the shared config: {at_scratch:?}"
+    );
+    let before = input_hash(&at_scratch).expect("hash before");
+    std::fs::write(&shared_config, "[build]\nrustflags = [\"-Copt-level=3\"]\n")
+        .expect("the configuration edit");
+    let after = input_hash(
+        &cargo_config_inputs_from_with(&scratch, &scratch, Some(relative))
+            .expect("configuration inputs after the edit"),
+    )
+    .expect("hash after");
+    assert_ne!(
+        before, after,
+        "editing the relative Cargo home configuration must invalidate the hash"
+    );
+
+    // The library's resolution rule for the same value, called out so the
+    // expected directory is checked independently of the walk under test.
+    let home = resolve_cargo_home(&scratch, Some(relative), || None).expect("relative home");
+    assert_eq!(
+        std::fs::canonicalize(&home).ok().as_deref(),
+        Some(root.as_path()),
+        "`../..` from the scratch root names the sandbox root: {home:?}"
+    );
+    let at_fixture = cargo_config_inputs_from_with(&scratch, &fixture_cwd, Some(relative))
+        .expect("configuration inputs two directories down");
+    assert!(
+        !resolved_shared(&at_fixture),
+        "a command two directories below would resolve a different home and miss the \
+         shared configuration: {at_fixture:?}"
     );
 }

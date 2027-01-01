@@ -1,0 +1,148 @@
+//! Running the variant-admission fixture's bounded Cargo commands.
+//!
+//! The fixture commands build the scratch crate from the stable scratch root
+//! with an explicit manifest path, so Cargo resolves a relative `CARGO_HOME`
+//! and discovers configuration in the same directory the record key does.
+//! Each spawn is capped by the shared command bound and the experiment
+//! deadline, and both the attempt and its completion are filed at the command
+//! boundary so an interrupted fixture command still leaves evidence.
+
+use std::io;
+
+use rstest_bdd_harness::nested_cargo::{
+    CapturedOutput,
+    Deadline,
+    Instruments,
+    PREPARATION_COMMAND_TIMEOUT,
+    Preparation,
+    PreparationSummary,
+    cargo_command,
+    count_compiling,
+    prepare_now_reported,
+    run_bounded_with_timeout,
+};
+
+use super::{Fixture, IDENTITY, PACKAGE};
+use crate::command::{record_attempt, record_command};
+
+/// The bound for the next fixture Cargo spawn under `deadline`.
+///
+/// The smaller of the shared per-command cap and what remains of the shared
+/// experiment budget; a spent deadline returns `TimedOut` before anything is
+/// spawned. Split out so the cap arithmetic is testable without a Cargo build.
+pub(crate) fn spawn_bound(deadline: Deadline, what: &str) -> io::Result<std::time::Duration> {
+    deadline.cap(PREPARATION_COMMAND_TIMEOUT, what)
+}
+
+/// The Cargo command one fixture invocation runs.
+///
+/// The command starts in the preparation's working directory, the stable
+/// scratch root, and names the fixture manifest explicitly. Cargo resolves a
+/// relative `CARGO_HOME` and discovers configuration by walking up from the
+/// command's directory, so this is the directory the record key resolves
+/// against and probes the compiler from. Split out so the working directory
+/// and argument order are assertable without spawning Cargo.
+pub(crate) fn fixture_command(
+    fixture: &Fixture,
+    preparation: &Preparation,
+    args: &[&str],
+) -> std::process::Command {
+    let mut command = cargo_command(&preparation.environment, &preparation.working_directory);
+    command.args(args);
+    command.args(["--manifest-path", &fixture.manifest_path()]);
+    command
+}
+
+/// Run one bounded `cargo` command with the preparation's environment.
+///
+/// Every spawn is capped by `deadline`: the smaller of the shared
+/// [`PREPARATION_COMMAND_TIMEOUT`] and what is left of the 75-minute budget
+/// across both experiments. A spent budget refuses to spawn and returns
+/// `TimedOut`, so a wedged build is reported by name with its captured output
+/// rather than as a runner slow-timeout. `step` only labels the command in the
+/// optional report channel; it never changes the command. The attempt is
+/// recorded before the bounded wait and the completion after it, so a process
+/// interrupted while a fixture command runs still leaves the attempt in the
+/// report.
+pub(crate) fn cargo_within(
+    fixture: &Fixture,
+    preparation: &Preparation,
+    step: &str,
+    args: &[&str],
+    deadline: Deadline,
+) -> io::Result<CapturedOutput> {
+    let bound = spawn_bound(deadline, &format!("cargo {}", args.join(" ")))?;
+    let mut command = fixture_command(fixture, preparation, args);
+    record_attempt(step, args);
+    let attempt = run_bounded_with_timeout(&mut command, bound);
+    let (captured, attempt_error) = match attempt {
+        Ok(output) => (CapturedOutput::from(output), None),
+        Err(error) => (
+            CapturedOutput {
+                status: false,
+                stdout: String::new(),
+                stderr: error.to_string(),
+            },
+            Some(error),
+        ),
+    };
+    record_command(step, args, &captured);
+    if let Some(error) = attempt_error {
+        return Err(error);
+    }
+    if captured.status {
+        return Ok(captured);
+    }
+    Err(io::Error::other(format!(
+        "cargo {} failed:\n{captured}",
+        args.join(" ")
+    )))
+}
+
+/// Prepare `preparation` and return the units its build compiled.
+pub(crate) fn prepare_within(
+    fixture: &Fixture,
+    preparation: &Preparation,
+    features: Option<&str>,
+    deadline: Deadline,
+) -> io::Result<usize> {
+    let features = features.map(str::to_owned);
+    let mut compiled = 0usize;
+    prepare_now_reported(
+        preparation,
+        Instruments::new(|| Ok(IDENTITY.to_owned()), |_: &str| {}),
+        || {
+            let mut args = vec!["build", "--offline"];
+            if let Some(feature) = features.as_deref() {
+                args.extend(["--features", feature]);
+            }
+            let output = cargo_within(
+                fixture,
+                preparation,
+                &format!("prepare-{features:?}"),
+                &args,
+                deadline,
+            )?;
+            compiled = count_compiling(output.stderr.as_bytes());
+            Ok(PreparationSummary {
+                compiled_units: compiled,
+            })
+        },
+    )?;
+    Ok(compiled)
+}
+
+/// Evict every variant of the package, as the rebuild experiment does.
+pub(crate) fn clean_package_within(
+    fixture: &Fixture,
+    preparation: &Preparation,
+    deadline: Deadline,
+) -> io::Result<CapturedOutput> {
+    cargo_within(
+        fixture,
+        preparation,
+        "control-clean",
+        &["clean", "--offline", "-p", PACKAGE],
+        deadline,
+    )
+}

@@ -166,14 +166,14 @@ fn run_variants(deadline: Deadline) -> io::Result<ExperimentA> {
     let first = fixture.preparation("variant-a", "feature-a")?;
     let second = fixture.preparation("variant-b", "feature-b")?;
 
-    let first_build_units = prepare_within(&first, None, deadline)?;
+    let first_build_units = prepare_within(&fixture, &first, None, deadline)?;
     let first_stamp = stamp_bytes(&first)?;
     let first_recorded = recorded_paths(&first)?;
     let first_hashes = metadata_hashes(&first_recorded);
     let first_hash = single_hash(&first_hashes, &first_recorded)?;
     let first_admitted = admission(&first)? == Admission::Reusable;
 
-    let second_build_units = prepare_within(&second, Some(FEATURE), deadline)?;
+    let second_build_units = prepare_within(&fixture, &second, Some(FEATURE), deadline)?;
     let stamp_unchanged = stamp_bytes(&first)? == first_stamp;
     let first_admitted_after_sibling = admission(&first)? == Admission::Reusable;
     let second_recorded = recorded_paths(&second)?;
@@ -198,7 +198,13 @@ fn run_variants(deadline: Deadline) -> io::Result<ExperimentA> {
         .first()
         .is_some_and(|name| refusal.to_string().contains(name.as_str()));
 
-    let rebuilt = cargo_within(&first, "first-rebuild", &["build", "--offline"], deadline)?;
+    let rebuilt = cargo_within(
+        &fixture,
+        &first,
+        "first-rebuild",
+        &["build", "--offline"],
+        deadline,
+    )?;
     let rebuild_units =
         rstest_bdd_harness::nested_cargo::count_compiling(rebuilt.stderr.as_bytes());
     let restored_paths = all_paths_present(&profile, &first_recorded);
@@ -272,14 +278,15 @@ fn all_paths_present(profile: &Path, recorded: &[String]) -> bool {
 fn run_rebuild(deadline: Deadline) -> io::Result<ExperimentB> {
     let fixture = Fixture::new()?;
     let family = fixture.preparation("variant-a", "feature-a")?;
-    prepare_within(&family, None, deadline)?;
+    prepare_within(&fixture, &family, None, deadline)?;
     let before_paths = recorded_paths(&family)?;
     let initial_admission = admission(&family)? == Admission::Reusable;
 
-    let cleaned = clean_package_within(&family, deadline)?;
+    let cleaned = clean_package_within(&fixture, &family, deadline)?;
     let clean_compiling =
         rstest_bdd_harness::nested_cargo::count_compiling(cleaned.stderr.as_bytes());
     let rebuilt = cargo_within(
+        &fixture,
         &family,
         "control-rebuild",
         &["build", "--offline"],
@@ -289,7 +296,7 @@ fn run_rebuild(deadline: Deadline) -> io::Result<ExperimentB> {
         rstest_bdd_harness::nested_cargo::count_compiling(rebuilt.stderr.as_bytes());
 
     invalidate(&family)?;
-    let refreshed_units = prepare_within(&family, None, deadline)?;
+    let refreshed_units = prepare_within(&fixture, &family, None, deadline)?;
     let after_paths = recorded_paths(&family)?;
     let restored_admission = admission(&family)? == Admission::Reusable;
 

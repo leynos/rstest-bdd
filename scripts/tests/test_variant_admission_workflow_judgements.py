@@ -20,12 +20,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import variant_admission_workflow_judgements as judge
 import variant_admission_workflow_step as step
 from variant_admission_workflow_judgements import StepFailureError
-from variant_admission_workflow_report import CommandReport, report_path
+from variant_admission_workflow_report import (
+    PHASE_FINISHED,
+    PHASE_STARTED,
+    CommandReport,
+    report_path,
+    reports_text,
+)
 from variant_admission_workflow_test_support import (
     PREPARATION_PASSED,
+    a_command,
     a_passing_preparation,
     a_result,
     cargo_passing_lines,
+    commands,
     passing_lines,
     write_reports,
 )
@@ -35,13 +43,36 @@ def test_the_report_parser_reads_only_the_written_grammar() -> None:
     """A malformed line is skipped rather than counted as a fixture command."""
     text = (
         "noise\n"
-        "variant-admission-command: step=first-rebuild verb=build compiling=3\n"
-        "variant-admission-command: step=bad verb=build compiling=0oops\n"
+        "variant-admission-command: step=first-rebuild verb=build phase=started\n"
+        "variant-admission-command: step=first-rebuild verb=build "
+        "phase=finished compiling=3\n"
+        "variant-admission-command: step=bad verb=build "
+        "phase=finished compiling=0oops\n"
+        "variant-admission-command: step=bad verb=build phase=started compiling=2\n"
+        "variant-admission-command: step=bad verb=build phase=finished\n"
     )
     reports = judge.parse_report_lines(text)
-    assert reports == [
-        CommandReport(step="first-rebuild", verb="build", compiling=3)
-    ], f"the parser must keep only well-formed report lines, got {reports}"
+    expected = [
+        CommandReport("first-rebuild", "build", PHASE_STARTED, None),
+        CommandReport("first-rebuild", "build", PHASE_FINISHED, 3),
+    ]
+    assert reports == expected, (
+        f"the parser must keep only well-formed report lines, got {reports}"
+    )
+    rendered = reports_text(reports)
+    assert judge.parse_report_lines(rendered) == reports, (
+        f"the rendered grammar must round-trip through the parser: {rendered!r}"
+    )
+    expected_lines = [
+        "variant-admission-command: step=first-rebuild verb=build phase=started",
+        (
+            "variant-admission-command: step=first-rebuild verb=build "
+            "phase=finished compiling=3"
+        ),
+    ]
+    assert rendered.splitlines() == expected_lines, (
+        f"the rendered grammar must keep the started/finished suffixes: {rendered!r}"
+    )
 
 
 @pytest.mark.parametrize(
@@ -92,7 +123,9 @@ def test_preparation_requires_both_deliberate_rebuilds_and_the_clean(
         target_dir=tmp_path,
         reports_before=0,
     )
-    assert final == 7, f"all seven commands must be counted, got {final}"
+    assert final == 14, (
+        f"all seven commands' attempts and completions must be counted, got {final}"
+    )
 
 
 def test_preparation_requires_its_case_to_report_passing(tmp_path: Path) -> None:
@@ -111,54 +144,70 @@ def test_preparation_requires_its_case_to_report_passing(tmp_path: Path) -> None
     ("reports", "expected_failure"),
     [
         pytest.param(
-            [
-                CommandReport("prepare-None", "build", 3),
-                CommandReport('prepare-Some("variant-b")', "build", 2),
-                CommandReport("first-rebuild", "build", 1),
-                CommandReport("prepare-None", "build", 4),
-                CommandReport("control-clean", "clean", 0),
-                CommandReport("control-rebuild", "build", 2),
-            ],
+            commands(
+                ("prepare-None", "build", 3),
+                ('prepare-Some("variant-b")', "build", 2),
+                ("first-rebuild", "build", 1),
+                ("prepare-None", "build", 4),
+                ("control-clean", "clean", 0),
+                ("control-rebuild", "build", 2),
+            ),
             "at least six",
             id="too-few-builds",
         ),
         pytest.param(
-            [
-                CommandReport("prepare-None", "build", 3),
-                CommandReport('prepare-Some("variant-b")', "build", 2),
-                CommandReport("first-rebuild", "build", 1),
-                CommandReport("prepare-None", "build", 4),
-                CommandReport("control-rebuild", "build", 1),
-                CommandReport("prepare-None", "build", 1),
-            ],
+            commands(
+                ("prepare-None", "build", 3),
+                ('prepare-Some("variant-b")', "build", 2),
+                ("first-rebuild", "build", 1),
+                ("prepare-None", "build", 4),
+                ("control-rebuild", "build", 1),
+                ("prepare-None", "build", 1),
+            ),
             "exactly one",
             id="no-clean",
         ),
         pytest.param(
-            [
-                CommandReport("prepare-None", "build", 3),
-                CommandReport('prepare-Some("variant-b")', "build", 2),
-                CommandReport("first-rebuild", "build", 0),
-                CommandReport("prepare-None", "build", 3),
-                CommandReport("control-clean", "clean", 0),
-                CommandReport("control-rebuild", "build", 2),
-                CommandReport("prepare-None", "build", 1),
-            ],
+            commands(
+                ("prepare-None", "build", 3),
+                ('prepare-Some("variant-b")', "build", 2),
+                ("first-rebuild", "build", 0),
+                ("prepare-None", "build", 3),
+                ("control-clean", "clean", 0),
+                ("control-rebuild", "build", 2),
+                ("prepare-None", "build", 1),
+            ),
             "evicted variant",
             id="rebuild-uncompiled",
         ),
         pytest.param(
-            [
-                CommandReport("prepare-None", "build", 3),
-                CommandReport('prepare-Some("variant-b")', "build", 2),
-                CommandReport("first-rebuild", "build", 1),
-                CommandReport("prepare-None", "build", 3),
-                CommandReport("control-clean", "clean", 0),
-                CommandReport("control-rebuild", "build", 0),
-                CommandReport("prepare-None", "build", 1),
-            ],
+            commands(
+                ("prepare-None", "build", 3),
+                ('prepare-Some("variant-b")', "build", 2),
+                ("first-rebuild", "build", 1),
+                ("prepare-None", "build", 3),
+                ("control-clean", "clean", 0),
+                ("control-rebuild", "build", 0),
+                ("prepare-None", "build", 1),
+            ),
             "clean control",
             id="clean-rebuild-uncompiled",
+        ),
+        pytest.param(
+            [
+                *a_command("prepare-None", "build", 3),
+                CommandReport("prepare-None", "build", PHASE_STARTED, None),
+            ],
+            "no matching finished",
+            id="unfinished-attempt",
+        ),
+        pytest.param(
+            [
+                CommandReport("prepare-None", "build", PHASE_FINISHED, 3),
+                *a_passing_preparation()[2:],
+            ],
+            "no matching started",
+            id="completion-without-attempt",
         ),
     ],
 )
@@ -180,14 +229,14 @@ def test_preparation_rejects_missing_or_uncompiled_commands(
 
 def test_assertion_runs_must_not_append_commands(tmp_path: Path) -> None:
     """A pass with no new report lines is accepted; a command is not."""
-    write_reports(tmp_path, [CommandReport("first-rebuild", "build", 1)])
+    write_reports(tmp_path, a_command("first-rebuild", "build", 1))
     before = len(judge.parse_report_lines(report_path(tmp_path).read_text("utf-8")))
     judge.expect_assertion_pass_without_commands(
         a_result(),
         target_dir=tmp_path,
         reports_before=before,
     )
-    write_reports(tmp_path, [CommandReport("control-clean", "clean", 0)])
+    write_reports(tmp_path, a_command("control-clean", "clean", 0))
     with pytest.raises(StepFailureError) as captured:
         judge.expect_assertion_pass_without_commands(
             a_result(),

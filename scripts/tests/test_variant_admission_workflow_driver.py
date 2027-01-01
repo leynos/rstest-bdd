@@ -54,6 +54,7 @@ class _DriverFakeRunner:
         self.target_dir = tmp_path
         self.seen: list[list[str]] = []
         self.prepared = 0
+        self.starts = 0
         self.interrupted = False
 
     def _record_path(self) -> Path:
@@ -119,16 +120,34 @@ class _DriverFakeRunner:
     def start(
         self, argv: list[str], *, log_path: Path | None = None
     ) -> subprocess.Popen[str]:
-        """Simulate starting the preparation for the interrupt control."""
+        """Simulate starting the preparation for the interrupt controls."""
         self.seen.append(argv)
+        self.starts += 1
         if log_path is not None:
             log_path.parent.mkdir(parents=True, exist_ok=True)
             log_path.write_text("the stand-in blocks\n", encoding="utf-8")
         # The real preparation discards the record before probing the key; the
-        # stand-in compiler then acknowledges `-vV`.
+        # stand-in compiler then acknowledges the call the control awaits.
         self._record_path().unlink(missing_ok=True)
-        ack = self.target_dir / "tmp" / ".variant-admission-stand-in.ack"
-        ack.write_text("--version --verbose\n", encoding="utf-8")
+        if self.starts == 1:
+            ack = self.target_dir / "tmp" / ".variant-admission-stand-in.ack"
+            ack.write_text(
+                "-vV\npid=999999999\npgid=999999999\nsid=1\n", encoding="utf-8"
+            )
+        else:
+            ack = self.target_dir / "tmp" / ".variant-admission-compile-stand-in.ack"
+            ack.write_text(
+                "--crate-name variant_fixture --crate-type lib\n"
+                "pid=999999998\npgid=1\nsid=1\n",
+                encoding="utf-8",
+            )
+            path = report_path(self.target_dir)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8") as handle:
+                handle.write(
+                    "variant-admission-command: step=prepare-None verb=build "
+                    "phase=started\n"
+                )
         return typ.cast("subprocess.Popen[str]", _FakeProcess())
 
     def interrupt(self, process: subprocess.Popen[str]) -> None:
@@ -181,8 +200,10 @@ def test_the_driver_runs_every_route_and_requires_clean_refusals(
     assert fake.seen.count(step.unfiltered_plain_cargo_argv()) == 2, (
         "the whole-binary plain Cargo route must run cold and warm"
     )
-    assert fake.seen.count(step.preparation_argv()) == 4, (
+    assert fake.seen.count(step.preparation_argv()) == 5, (
         "preparation must run for the warm-up, the reuse check, the "
-        "failed-probe control and the interrupt control"
+        "failed-probe control, the probe-interrupt control and the "
+        "fixture-command-interrupt control"
     )
-    assert fake.interrupted, "the interrupt control must terminate its preparation"
+    assert fake.interrupted, "the interrupt controls must terminate their preparation"
+    assert fake.starts == 2, "both interruption controls must start a preparation"

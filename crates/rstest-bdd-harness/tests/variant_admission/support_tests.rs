@@ -50,7 +50,9 @@ fn a_spent_deadline_refuses_before_spawning_cargo() {
         environment,
     )
     .expect("preparation");
+    let fixture = Fixture::new().expect("a fixture manifest");
     let error = cargo_within(
+        &fixture,
         &preparation,
         "spent-deadline",
         &["build", "--offline"],
@@ -233,4 +235,43 @@ fn a_custom_target_tree_under_a_hashed_source_root_never_changes_the_key() -> io
         "a genuine source edit must still change the key"
     );
     Ok(())
+}
+
+#[test]
+fn the_fixture_command_runs_in_the_directory_the_key_resolves_from() {
+    let fixture = Fixture::new().expect("a fixture crate");
+    let preparation = fixture
+        .preparation("variant-a", "feature-a")
+        .expect("a preparation");
+    let command = fixture_command(&fixture, &preparation, &["build", "--offline"]);
+    assert_eq!(
+        command.get_current_dir(),
+        Some(scratch_root().as_path()),
+        "the fixture Cargo command must run in the scratch root the key resolves \
+         CARGO_HOME and configuration from"
+    );
+    let arguments: Vec<String> = command
+        .get_args()
+        .map(|argument| argument.to_string_lossy().into_owned())
+        .collect();
+    let manifest = fixture.manifest_path();
+    let manifest_flag = arguments
+        .iter()
+        .any(|argument| argument == "--manifest-path");
+    let manifest_named = arguments.iter().any(|argument| argument == &manifest);
+    assert!(
+        manifest_flag && manifest_named,
+        "the command must name the fixture manifest: {arguments:?}"
+    );
+    let probe = super::key::probe_preparation(
+        &scratch_root(),
+        env_for_directory(&fixture.target, ProfileDestination::ChildScratch)
+            .expect("probe environment"),
+    )
+    .expect("a probe preparation");
+    assert_eq!(
+        probe.working_directory, preparation.working_directory,
+        "the key's compiler probe and Cargo configuration walk must start in the \
+         fixture commands' working directory"
+    );
 }

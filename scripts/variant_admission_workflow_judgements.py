@@ -15,14 +15,12 @@ what the fixture helper did and nothing about the outer build.
 import re
 import typing as typ
 
-from prepared_fixture_step import (
-    VARIANT_ADMISSION_LINE,
-    VARIANT_ADMISSION_MARKER,
-)
 from variant_admission_workflow_report import (
+    PHASE_STARTED,
     CommandReport,
     fixture_builds,
     fixture_cleans,
+    parse_report_lines,
     read_reports,
 )
 from variant_admission_workflow_step import (
@@ -45,38 +43,6 @@ __all__ = [
 
 class StepFailureError(Exception):
     """A validation step produced the wrong outcome."""
-
-
-def parse_report_lines(text: str) -> list[CommandReport]:
-    """Parse command-boundary report *text* into typed reports.
-
-    A line that does not match the report grammar is skipped rather than
-    guessed at: the grammar is the contract with the Rust writer, and a
-    malformed line cannot be counted as a fixture command.
-
-    Parameters
-    ----------
-    text : str
-        The report file's contents.
-
-    Returns
-    -------
-    list[CommandReport]
-        The well-formed report lines, in order.
-    """
-    reports: list[CommandReport] = []
-    for line in text.splitlines():
-        match = VARIANT_ADMISSION_LINE.search(line)
-        if match is None:
-            continue
-        reports.append(
-            CommandReport(
-                step=match.group(1),
-                verb=match.group(2),
-                compiling=int(match.group(3)),
-            )
-        )
-    return reports
 
 
 def expect_refusal(
@@ -191,13 +157,15 @@ def _require_preparation_shape(added: list[CommandReport]) -> None:
     Raises
     ------
     StepFailureError
-        If any required command is missing or carries the wrong count.
+        If any required command is missing, lacks a matching attempt or
+        completion, or carries the wrong count.
     """
+    _require_paired_attempts(added)
     builds = fixture_builds(added)
     cleans = fixture_cleans(added)
     _require_minimum_builds(builds, added)
     _require_single_clean(cleans, added)
-    compiling_steps = [report.step for report in builds if report.compiling > 0]
+    compiling_steps = [report.step for report in builds if (report.compiling or 0) > 0]
     rebuild_descriptions = {
         "first-rebuild": (
             "the shared-profile experiment must rebuild the evicted variant "
@@ -215,6 +183,41 @@ def _require_preparation_shape(added: list[CommandReport]) -> None:
         msg = (
             "the preparation must record its preparation builds through the "
             f"fixture helper; steps were {[r.step for r in builds]}"
+        )
+        raise StepFailureError(msg)
+
+
+def _require_paired_attempts(added: list[CommandReport]) -> None:
+    """Require every attempt in *added* to have a matching completion.
+
+    A completed preparation starts each fixture command before the bounded
+    wait and finishes it after the command returns, so the lines must pair up
+    with the ``started`` line first. An unpaired attempt is the residue of an
+    interrupted command; a completion without an attempt is a corrupted or
+    truncated report. Neither can be accepted as a completed preparation.
+
+    Raises
+    ------
+    StepFailureError
+        If an attempt lacks its completion or a completion lacks its attempt.
+    """
+    pending: list[tuple[str, str]] = []
+    for report in added:
+        key = (report.step, report.verb)
+        if report.phase == PHASE_STARTED:
+            pending.append(key)
+            continue
+        if not pending or pending[-1] != key:
+            msg = (
+                "a finished fixture command has no matching started attempt "
+                f"immediately before it: {report}"
+            )
+            raise StepFailureError(msg)
+        pending.pop()
+    if pending:
+        msg = (
+            "started fixture commands have no matching finished line; the "
+            f"preparation was interrupted or lost its report: {pending}"
         )
         raise StepFailureError(msg)
 
@@ -369,23 +372,3 @@ def expect_assertion_pass_without_commands(
                 f"Output:\n{combined}"
             )
             raise StepFailureError(msg)
-
-
-def reports_text(reports: list[CommandReport]) -> str:
-    """Render reports in the on-disk grammar, for tests and diagnostics.
-
-    Parameters
-    ----------
-    reports : list[CommandReport]
-        The reports to render.
-
-    Returns
-    -------
-    str
-        One on-disk report line per report, in order.
-    """
-    return "".join(
-        f"{VARIANT_ADMISSION_MARKER} step={report.step} verb={report.verb} "
-        f"compiling={report.compiling}\n"
-        for report in reports
-    )
