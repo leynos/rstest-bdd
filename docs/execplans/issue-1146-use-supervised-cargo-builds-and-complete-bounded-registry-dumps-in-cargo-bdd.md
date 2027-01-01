@@ -380,6 +380,10 @@ inventory below and include contingency.
       cargo-bdd --all-targets --all-features -- -D warnings`. The PR
       description was refreshed with the new base, the 91-test count, the
       review-fix evidence and the new local gate results.
+- [x] (2027-01-01) `make typecheck` exited 0 on the rebased tree
+      (`f434496b6`, `/tmp/1146-postrebase-typecheck.out`, 22 minutes under
+      the contended admission queue), so both workspace-wide Rust gates
+      (`make lint`, `make typecheck`) have been re-run on the current base.
 - [ ] M4 remaining: the pull request is still a draft stacked on the unopened
       #1145 prerequisite; it must be retargeted and marked ready once #1145
       merges, then merged under `$pr-babysitting`. The #1115 qualification
