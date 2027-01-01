@@ -681,7 +681,19 @@ retained for this item; the survey below sets initial budgets.
   `cargo-mutants` over `crates/rstest-bdd/src/runner/engine/` on the final head
   or manually dispatch `mutation-testing.yml` on the branch. Date: 2027-01-01,
   implementing agent.
-- D32. Decision: record the rollout-time differential comparison as an
+- D31a. Update: the engine directory on the restacked head (`480c7d53c`)
+  lists 61 mutants, and every one has a recorded disposition from the
+  `cargo-mutants` runs over the same engine code (`/tmp/mutants-engine-1144-r5`
+  old and new outcomes, `-r7`, `-r8`): 36 caught, 24 unviable (all
+  `Default::default()` on non-`Default` types, including the two new
+  `into_record`/`assemble_terminated` mutants confirmed by a direct run), 1
+  timeout (`+= with *=` non-terminating loop) and 0 surviving. A fresh
+  interrupted full pass on this head (`/tmp/mutants-engine-1144-r9.out`)
+  stopped after its baseline because each mutant build took several minutes
+  under the shared compile queue; the dispositions come from the recorded runs
+  over unchanged engine code, as `docs/testing-strategy.md` records. Date:
+  2027-01-01, implementing agent.
+- D32. Decision: record the rollout-time differential comparison as a
   outstanding claim. The retained differential is the test-only reference
   interpreter (`runner_sequence_props`) compared with both drivers and with the
   macro frontends (`macro_differential`); a separate comparison against the

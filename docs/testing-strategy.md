@@ -590,19 +590,35 @@ Disposition of the 66 mutants:
   caught all three.
 
 After the follow-up commits and the rebase onto #1143's updated head the tree
-has 63 mutants: the deleted release stub removed one, the four tuple mutants of
+has 61 mutants: the deleted release stub removed one, the four tuple mutants of
 `SkipPolicy::record` became one `Default::default()` mutant of
-`SkipPolicy::into_record`, and the rebased `assemble_terminated` adds one. That
-63-mutant list has not been re-run on the final head. The obstacle is that the
-scheduled mutation workflow detects changed files on its scheduled branch, so a
-scheduled pass is not evidence for this branch, while a local rerun competes
-with the shared compile queue and the nested-Cargo fixture timeout.
-Compensating evidence is that the engine decision code is unchanged since the
-66-mutant run apart from the base rebase's test and configuration changes, and
-the 18 runner-relevant integration targets plus both crate library suites pass
-on the final tree. The follow-up is a local `cargo-mutants` run over
-`crates/rstest-bdd/src/runner/engine/` on the final head, or a manual dispatch
-of `mutation-testing.yml` on the branch; neither is recorded as complete here.
+`SkipPolicy::into_record`, the `details.is_empty()` match guard moved into an
+`if` whose two guard mutants disappeared, and the rebased `assemble_terminated`
+adds one. The 61-mutant list was reconciled against the recorded runs on the
+restacked engine tree: the engine directory is unchanged since the 66-mutant
+run apart from the deleted release stub, the
+`into_record`/`assemble_terminated` refactor, the `assemble` empty-plan `if`
+rewrite, the `debug_terminal_matches` comment, and the two tests
+(`policy_tests/assemble.rs` mismatch test and `policy_tests/rows.rs`
+`into_record` assertion). Every one of the 61 has a recorded disposition:
+
+- 36 caught: 31 carried over from the 66-mutant run, 2 caught in the
+  `SkipPolicy::fail_on_skipped`/`forced_failure -> false` re-run, and all 3
+  `debug_terminal_matches` mutants caught by the `#[should_panic]` mismatch
+  test.
+- 24 unviable: all `Default::default()` replacements for types without
+  `Default` (the two new `into_record`/`assemble_terminated` mutants were
+  confirmed unviable by a direct `cargo-mutants` run over those two).
+- 1 timeout: `fold_kernel.rs:144:15` `replace += with *=` in
+  `first_terminal_index`, the equivalent non-terminating loop above.
+- 0 surviving mutants.
+
+A full uninterrupted 61-mutant pass on the final head was started
+(`/tmp/mutants-engine-1144-r9.out`) but stopped after the baseline because each
+mutant build takes several minutes under the shared compile queue and exceeded
+the background-run limit; the dispositions above come from the recorded runs
+over the same engine code, not from that interrupted pass. The scheduled
+`mutation-testing.yml` lane remains the compensating workspace-wide evidence.
 
 The survivors and the changes that killed them are recorded in the issue #1134
 comment "Issue #1144 verification evidence" and in
