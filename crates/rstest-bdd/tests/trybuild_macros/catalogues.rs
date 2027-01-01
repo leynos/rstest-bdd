@@ -55,6 +55,7 @@ pub(super) fn run_passing_macro_tests(t: &trybuild::TestCases) {
         MacroFixtureCase::from("scenario_skip_unless_pass.rs"),
         MacroFixtureCase::from("scenario_callable_emission.rs"),
         MacroFixtureCase::from("outline_case_names_lint_clean.rs"),
+        MacroFixtureCase::from("name_allocation_collisions.rs"),
         MacroFixtureCase::from("failure_context_regular.rs"),
         MacroFixtureCase::from("failure_context_rule_outline.rs"),
         MacroFixtureCase::from("failure_context_outline_without_case_index.rs"),

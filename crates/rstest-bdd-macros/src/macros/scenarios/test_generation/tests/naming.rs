@@ -1,9 +1,9 @@
-//! Tests for generated scenario identifiers and deduplication.
+//! Tests for generated scenario identifiers and name allocation.
 
 use rstest::rstest;
 
-use super::super::super::naming::scenario_test_base_name;
-use crate::utils::name_allocation::ScenarioNameAllocator;
+use super::super::super::naming::{allocation_error_tokens, scenario_test_base_name};
+use crate::utils::name_allocation::{NameAllocationError, ScenarioNameAllocator};
 
 /// Case for the rule-aware generated-name table.
 struct NameCase {
@@ -56,5 +56,23 @@ fn deduplicates_duplicate_titles() {
     assert_eq!(
         second, "dup_same_name_1",
         "the second use must receive the `_1` suffix",
+    );
+}
+
+#[test]
+fn allocation_error_tokens_render_the_exhaustion_diagnostic() {
+    let error = NameAllocationError::Exhausted {
+        stem: "same".to_owned(),
+        last_suffix: usize::MAX,
+    };
+    let rendered = allocation_error_tokens(&error).to_string();
+    assert!(
+        rendered.contains("compile_error"),
+        "exhaustion must surface as a compile error: {rendered}",
+    );
+    assert!(
+        rendered.contains("name allocation exhausted for stem `same` at suffix")
+            && rendered.contains("no free name remains in the eligible suffix range"),
+        "the diagnostic must name the exhausted stem and suffix: {rendered}",
     );
 }

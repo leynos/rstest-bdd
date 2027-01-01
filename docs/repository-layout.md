@@ -166,6 +166,15 @@ controls.
   independently; `witnesses.rs` instantiates them; and `negative/` holds the
   four seeded controls N0–N3 (`n0_probe.rs`, `n1_kernel.rs`, `n2_kernel.rs`, and
   `n3_kernel.rs`).
+- [verus/name_allocation/](../verus/name_allocation/) is the shared first-free
+  name allocator's Verus proof tree, used by `scenarios!` and
+  Scenario Outline row labels. `main.rs` imports the production allocator kernel
+  (`crates/rstest-bdd-macros/src/utils/name_allocation/kernel.rs`) with
+  `#[path]`; `spec.rs`, `preserve.rs`, and `witnesses.rs` hold the allocator
+  invariant, the allocation contract, the invariant-preservation lemmas, and
+  concrete contract witnesses; `negative/` holds six seeded controls (A0–A5).
+  `scripts/verus_kernel_bridges.py` registers both proof roots so the bridge
+  check covers the allocator as well as the harness-borrow kernel.
 - [tools/verus/](../tools/verus/) pins the Verus release in `VERSION`, records
   its archive digest in `SHA256SUMS`, and documents the install, run, and bump
   commands.

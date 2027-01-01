@@ -1,5 +1,5 @@
-//! Seeded negative control A4: one fault in the copied allocator kernel.
-//! rows.
+//! Seeded negative control A4: one fault in the copied allocator kernel;
+//! the proof root `main_a4.rs` imports this file with `#[path]`.
 //!
 //! An allocator owns the used-name set and a monotone per-stem cursor. A fresh
 //! raw base is claimed unchanged; later collisions probe `{stem}_{suffix}` from

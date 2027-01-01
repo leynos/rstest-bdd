@@ -4342,10 +4342,10 @@ existing feature-level test. The reservation pass iterates the flattened
 scenario view once and passes each borrowed `ScenarioEntry` to
 `extract_entry_steps`, instead of re-walking the feature to reach an index. The
 shared kernel lives in `utils/name_allocation/kernel.rs` and is the verified
-unit for the `verus/name_allocation/` proof root (see "Proof inventory"); only
-generated scenario identifiers and outline row labels may call it, and the two
-namespaces must never share one allocator instance. The test-only slow
-first-free oracle and shared generators live in
+unit for the `verus/name_allocation/` proof root (see "Name-allocation proof
+root"); only generated scenario identifiers and outline row labels may call it,
+and the two namespaces must never share one allocator instance. The test-only
+slow first-free oracle and shared generators live in
 `utils/name_allocation/oracle.rs`; they are compiled under `cfg(test)` and must
 stay out of shipped code. `with_max_suffix` bounds the eligible suffix range
 for tests and bounded harnesses, while production adapters pass `usize::MAX`.
@@ -5219,70 +5219,8 @@ control root.
   preservation and reader refinement are recorded as outstanding claims in the
   ExecPlan, with the whole-buffer `proptest` oracle, boundary tests, mutation
   sweeps and code inspection as compensating evidence.
-- `verus/name_allocation/main.rs` is the second proof root. It imports the
-  production allocator kernel
-  (`crates/rstest-bdd-macros/src/utils/name_allocation/kernel.rs`) with
-  `#[path]`, and `spec.rs` defines the decimal rendering, the allocator
-  invariant, the least-free-suffix predicate, and the allocation contract.
-  `witnesses.rs` instantiates the contract on concrete states.
-- `verus/name_allocation/spec.rs` defines the allocator invariant (each stored
-  cursor covers the used suffixes below it, and `None` means every eligible
-  suffix is used) and proves the allocation contract over arbitrary inputs:
-  freshness (the emitted name is absent from the prior used set and the post
-  state adds exactly that name), preservation (the post state extends the prior
-  used set and every other cursor is unchanged), least-eligible-suffix
-  selection (the emitted suffix is the least free suffix from the stem's cursor
-  onward), and explicit exhaustion (`Exhausted`, recording `None` for the stem
-  without wrapping the counter). `preserve.rs` proves that a successful call
-  and an exhausted call both preserve the allocator invariant, and the kernel's
-  `ensures` clause states the unchanged bounds, the post-state invariant, and
-  the allocation contract; `witnesses.rs` chains a concrete allocation sequence
-  and a terminal-exhaustion repeat.
-- `verus/name_allocation/negative/` holds six committed roots: A0 is a
-  vacuity probe, and A1–A5 each replace exactly one defect in a copied
-  allocator body (A1 omits recording the minted name, A2 discards prior
-  reservations, A3 leaves the cursor on the minted suffix, A4 reports success
-  when the suffix range is full, and A5 skips the least free candidate when the
-  next suffix is free while recording `Some(suffix)` as the cursor). Each must
-  be rejected at its named region. A1–A5 carry no fault-specific proof
-  assertion; each fault is exposed at the original `allocate_contract`
-  postcondition (line 203 of the copied kernel). A5's non-skip branch is
-  identical to the shipped allocator: `minted` equals `suffix`, `cursor` is
-  `next_cursor(suffix, max_suffix)`, and both the used-set and cursor updates
-  run exactly as the production code does. On the skip path A5 emits
-  `candidate(stem, suffix + 1)` while recording `Some(suffix)`, so it violates
-  the least-free name clause (`name == candidate(stem, sv)`) and the cursor
-  clause (`Some((sv + 1) as usize)`) together. In an ad hoc isolation check on
-  2027-01-01, replacing `skip` with `false` in a temporary copy of A5 verified
-  24 functions with 0 errors; that run removes both violations together and
-  therefore isolates the skip fault from the cursor-update and used-set fields,
-  not the least-free name clause from the cursor clause. A second ad hoc check
-  on 2027-01-01 replaced the `allocate_contract` postcondition with a focused
-  clause requiring only the least-free name for a successful allocation: A5's
-  copy failed at the same line 203 (23 verified, 1 error) and the production
-  allocator body verified (24 verified, 0 errors), so the least-free name
-  clause rejects the skip fault independently. The production kernel proof (31
-  verified functions) and the A1/A3 controls cover the untouched paths.
 
-The name-allocation proof covers the production kernel body through
-`scripts/check_verus_kernel_bridge.py`, which refuses a copied kernel, a drifted
-`verus_spec` contract, or mismatched `NameAllocationError` and `NameAllocator`
-declarations between the shipped and Verus branches. Ordinary builds use
-`std::collections::HashSet` and `std::collections::HashMap`; only the
-`cfg(verus_keep_ghost)` proof build switches to the `vstd` wrapper collections
-(`StringHashSet`, `StringHashMap`), whose wrapper methods are `vstd`'s trusted
-interface boundary and are recorded as a modelled assumption rather than a
-repository admission. The bridge check proves neither that the ordinary `std`
-collections are semantically equivalent to those wrappers nor that they agree
-on iteration order; it checks the import path, the contract attribute, and the
-type declarations. The allocator adapters, sanitization, keyword handling,
-reservation ordering, and rustc acceptance stay outside the formal claim and
-are covered by unit tests, property tests, and compile fixtures. Kani is not
-wired into this repository (no `tools/kani/VERSION` or Make target), so bounded
-exhaustion is checked by the unit tests with a synthetic `max_suffix` and by
-the unbounded Verus exhaustion theorem rather than a Kani harness.
-
-The five properties are:
+The five harness-borrow properties are:
 
 - T1: the modelled `RefCell` fold succeeds exactly when the counting rule
   accepts the sequence, and its final state reports the counts.
@@ -5372,7 +5310,7 @@ failure in the named file and line region. The mapping lives in
 fails the target.
 
 The trust audit is `make verus-trust-audit`. It runs `prover-tools audit trust`
-over `VERUS_TRUST_ROOTS` (both proof roots and every control root) and requires
+over `VERUS_TRUST_ROOTS` (every proof root and every control root) and requires
 zero trusted items. It refuses wildcard imports, so the proof imports each
 `vstd` name explicitly, and the kernel declares `HarnessAccess` and
 `BorrowConflict` once per configuration branch rather than using
@@ -5386,6 +5324,73 @@ release and Z3, and `make verus`, which runs every proof file in
 three proof targets in `.github/workflows/proofs.yml`; that workflow is not a
 required check, because a path-filtered workflow that does not run reports no
 status.
+
+### Name-allocation proof root
+
+- `verus/name_allocation/main.rs` is the name-allocation proof root. It
+  imports the production allocator kernel
+  (`crates/rstest-bdd-macros/src/utils/name_allocation/kernel.rs`) with
+  `#[path]`, and `spec.rs` defines the decimal rendering, the allocator
+  invariant, the least-free-suffix predicate, and the allocation contract.
+  `witnesses.rs` instantiates the contract on concrete states.
+- `verus/name_allocation/spec.rs` defines the allocator invariant (each stored
+  cursor covers the used suffixes below it, and `None` means every eligible
+  suffix is used) and proves the allocation contract over arbitrary inputs:
+  freshness (the emitted name is absent from the prior used set and the post
+  state adds exactly that name), preservation (the post state extends the prior
+  used set and every other cursor is unchanged), least-eligible-suffix
+  selection (the emitted suffix is the least free suffix from the stem's cursor
+  onward), and explicit exhaustion (`Exhausted`, recording `None` for the stem
+  without wrapping the counter). `preserve.rs` proves that a successful call
+  and an exhausted call both preserve the allocator invariant, and the kernel's
+  `ensures` clause states the unchanged bounds, the post-state invariant, and
+  the allocation contract; `witnesses.rs` chains a concrete allocation sequence
+  and a terminal-exhaustion repeat.
+- `verus/name_allocation/negative/` holds six committed roots: A0 is a
+  vacuity probe, and A1–A5 each replace exactly one defect in a copied
+  allocator body (A1 omits recording the minted name, A2 discards prior
+  reservations, A3 leaves the cursor on the minted suffix, A4 reports success
+  when the suffix range is full, and A5 skips the least free candidate when the
+  next suffix is free while recording `Some(suffix)` as the cursor). Each must
+  be rejected at its named region. A1–A5 carry no fault-specific proof
+  assertion; each fault is exposed at the original `allocate_contract`
+  postcondition (line 203 of the copied kernel). A5's non-skip branch is
+  identical to the shipped allocator: `minted` equals `suffix`, `cursor` is
+  `next_cursor(suffix, max_suffix)`, and both the used-set and cursor updates
+  run exactly as the production code does. On the skip path A5 emits
+  `candidate(stem, suffix + 1)` while recording `Some(suffix)`, so it violates
+  the least-free name clause (`name == candidate(stem, sv)`) and the cursor
+  clause (`Some((sv + 1) as usize)`) together. In an ad hoc isolation check on
+  2027-01-01, replacing `skip` with `false` in a temporary copy of A5 verified
+  24 functions with 0 errors; that run removes both violations together and
+  therefore isolates the skip fault from the cursor-update and used-set fields,
+  not the least-free name clause from the cursor clause. A second ad hoc check
+  on 2027-01-01 replaced the `allocate_contract` postcondition with a focused
+  clause requiring only the least-free name for a successful allocation: A5's
+  copy failed at the same line 203 (23 verified, 1 error) and the production
+  allocator body verified (24 verified, 0 errors), so the least-free name
+  clause rejects the skip fault independently. The production kernel proof (31
+  verified functions) and the A1/A3 controls cover the untouched paths.
+
+### Name-allocation proof limits
+
+The name-allocation proof covers the production kernel body through
+`scripts/check_verus_kernel_bridge.py`, which refuses a copied kernel, a drifted
+`verus_spec` contract, or mismatched `NameAllocationError` and `NameAllocator`
+declarations between the shipped and Verus branches. Ordinary builds use
+`std::collections::HashSet` and `std::collections::HashMap`; only the
+`cfg(verus_keep_ghost)` proof build switches to the `vstd` wrapper collections
+(`StringHashSet`, `StringHashMap`), whose wrapper methods are `vstd`'s trusted
+interface boundary and are recorded as a modelled assumption rather than a
+repository admission. The bridge check proves neither that the ordinary `std`
+collections are semantically equivalent to those wrappers nor that they agree
+on iteration order; it checks the import path, the contract attribute, and the
+type declarations. The allocator adapters, sanitization, keyword handling,
+reservation ordering, and rustc acceptance stay outside the formal claim and
+are covered by unit tests, property tests, and compile fixtures. Kani is not
+wired into this repository (no `tools/kani/VERSION` or Make target), so bounded
+exhaustion is checked by the unit tests with a synthetic `max_suffix` and by
+the unbounded Verus exhaustion theorem rather than a Kani harness.
 
 ## Shared policy crate (`rstest-bdd-policy`)
 

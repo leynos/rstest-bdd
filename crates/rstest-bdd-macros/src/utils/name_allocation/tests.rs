@@ -181,7 +181,6 @@ proptest! {
     /// by an earlier request, are skipped exactly as the oracle skips them.
     #[test]
     fn preexisting_suffixes_are_skipped(
-        initial in 0usize..2,
         pre in proptest::collection::vec("[a-z]{1,3}", 0..4),
         raw in raw_name(),
         count in 2usize..8,
@@ -234,7 +233,6 @@ proptest! {
                     raw,
                 );
             }
-            let _ = initial;
         }
     }
 
