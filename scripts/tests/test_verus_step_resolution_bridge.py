@@ -152,8 +152,10 @@ def write_tree(root: Path, overrides: TreeOverrides | None = None) -> None:
     )
     proof = root / "verus/step_resolution/main.rs"
     proof.parent.mkdir(parents=True)
-    score_rel = Path("../..") / SCORE_PATH
-    resolution_rel = Path("../..") / RESOLUTION_PATH
+    # Rust accepts forward slashes on every platform; emitting POSIX separators
+    # also lets the fault tests below rewrite the import path portably.
+    score_rel = (Path("../..") / SCORE_PATH).as_posix()
+    resolution_rel = (Path("../..") / RESOLUTION_PATH).as_posix()
     proof.write_text(
         overrides.proof_root
         or (

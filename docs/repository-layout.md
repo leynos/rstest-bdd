@@ -148,50 +148,79 @@ truth for requirements, design rationale, process notes, and planning.
 The proofs sit outside the Cargo workspace: `make test`, `make lint`, and
 `make all` never compile them, and the Verus toolchain never replaces the
 workspace's stable channel. The [Makefile](../Makefile)'s `make lint` target
-runs the bridge check described below; it checks imports, the contract
-attribute, and the gated/shipped declaration pairs but does not run Verus, so a
-kernel-body change can invalidate the proof while the check still passes. Run
-`make verus` to validate the proofs, and `make verus-negative` for the seeded
-controls.
+runs `scripts/check_verus_proofs.py`, which validates the registry, checks
+proof-to-production linkage, and dispatches the bridge checks described below.
+It checks imports, contract attributes, witness symbols, and gated/shipped
+declaration pairs but does not run Verus, so a kernel-body change can
+invalidate the proof while the check still passes. Run `make verus` to validate
+the proofs, `make verus-negative` for the seeded controls, and
+`make verus-trust-audit` for the zero-trust audit; `make verus-check` runs the
+linkage check alone.
 
-- [verus/harness_borrow/](../verus/harness_borrow/) is the Verus proof tree for
-  the harness-borrow compatibility kernel. `main.rs` is the proof root and
-  imports the production kernel with `#[path]`; `spec.rs`, `kernel_lemmas.rs`,
-  `model_lemmas.rs`, `neutrality_lemmas.rs`, and `witnesses.rs` hold the model,
-  lemmas, and contract instantiations; `negative/` holds six seeded controls.
-- [verus/step_resolution/](../verus/step_resolution/) is the Verus proof tree
-  for the shared step-candidate resolution fold in `rstest-bdd-patterns`.
-  `main.rs` is the proof root and imports `score.rs` and `resolution.rs` with
-  `#[path]`; `spec.rs`, `order_lemmas.rs`, `fold_lemmas.rs`,
-  `max_indices_lemmas.rs`, `contract_lemmas.rs`, and `witnesses.rs` hold the
-  model, lemmas, and contract instantiations; `negative/` holds five seeded
-  controls.
+- [tools/verus/roots.json](../tools/verus/roots.json) is the authoritative
+  mapping of production sources, proof roots, bridge checks, witness symbols,
+  proof inputs, negative controls, diagnostic regions, and shared workflow
+  trigger paths.
 - [tools/verus/](../tools/verus/) pins the Verus release in `VERSION`, records
-  its archive digest in `SHA256SUMS`, and documents the install, run, and bump
-  commands.
+  its archive digest in `SHA256SUMS`, documents the registry, execution and
+  evidence layout, reproducible commands, and limits.
+- [verus/harness_borrow/](../verus/harness_borrow/) is the proof tree for the
+  harness-borrow compatibility kernel. `main.rs` imports the production kernel
+  with `#[path]`; `spec.rs`, `kernel_lemmas.rs`, `model_lemmas.rs`,
+  `neutrality_lemmas.rs`, and `witnesses.rs` hold the model, lemmas, and
+  contract instantiations; `negative/` holds six seeded controls.
+- [verus/step_resolution/](../verus/step_resolution/) is the proof tree for the
+  shared step-candidate resolution fold in `rstest-bdd-patterns`. `main.rs`
+  imports `score.rs` and `resolution.rs` with `#[path]`; `spec.rs`,
+  `order_lemmas.rs`, `fold_lemmas.rs`, `max_indices_lemmas.rs`,
+  `contract_lemmas.rs`, and `witnesses.rs` hold the model, lemmas, and contract
+  instantiations; `negative/` holds five seeded controls.
 - [tools/rust-prover-tools/REF](../tools/rust-prover-tools/REF) pins the
   `leynos/rust-prover-tools` commit that installs and runs Verus and Z3.
 - [.github/workflows/proofs.yml](../.github/workflows/proofs.yml) runs
-  `make verus`, `make verus-negative`, and `make verus-trust-audit` on a weekly
-  schedule, on manual dispatch, and on pull requests that touch a proof input.
+  `make verus-check`, `make verus`, `make verus-negative`, and
+  `make verus-trust-audit` on push, pull requests touching any registry trigger
+  path (production sources, shared verifier helpers, tool pins, manifests, the
+  workflow, and proof files), weekly schedule, and manual dispatch. It uploads
+  the check log, proof transcripts, and `target/verus-run/**` evidence.
+- [scripts/verus_proof_registry.py](../scripts/verus_proof_registry.py) is the
+  registry facade;
+  [scripts/verus_registry_model.py](../scripts/verus_registry_model.py) and
+  [scripts/verus_registry_validation.py][registry-validation] hold its typed
+  model and structural validation.
+- [scripts/check_verus_proofs.py](../scripts/check_verus_proofs.py) loads the
+  registry and runs the generic linkage checks in
+  [scripts/verus_proof_linkage.py](../scripts/verus_proof_linkage.py) plus the
+  root-specific bridge checks.
+- [scripts/run_verus_proofs.py](../scripts/run_verus_proofs.py) is the thin
+  CLI dispatcher for the three proof gates;
+  [scripts/verus_proof_runner.py](../scripts/verus_proof_runner.py) owns
+  per-root execution and evidence, and
+  [scripts/verus_proof_command.py](../scripts/verus_proof_command.py) holds the
+  bounded-child and JSON/evidence helpers.
+- [scripts/verus_bridge_common.py](../scripts/verus_bridge_common.py) holds the
+  shared proof-root import, module-resolution, witness, and conditional-import
+  helpers used by the bridge and linkage checks.
 - [scripts/check_verus_kernel_bridge.py](../scripts/check_verus_kernel_bridge.py)
-  is the bridge check run by `make lint`. It verifies that the proof root
-  imports the production kernel, that the single unconditional
-  `first_harness_conflict` definition carries the `verus_spec` contract
-  attribute (a duplicate or conditionally compiled definition is refused), and
-  that the `cfg(verus_keep_ghost)`/`cfg(not(verus_keep_ghost))` declaration
-  pairs for `HarnessAccess` and `BorrowConflict` agree. It does not run Verus;
-  use `make verus` to validate the proofs.
+  is the harness-borrow bridge handler selected by the registry. It verifies
+  that the proof root imports the production kernel, that the single
+  unconditional `first_harness_conflict` definition carries the `verus_spec`
+  contract attribute (a duplicate or conditionally compiled definition is
+  refused), and that the `cfg(verus_keep_ghost)`/`cfg(not(verus_keep_ghost))`
+  declaration pairs for `HarnessAccess` and `BorrowConflict` agree.
 - [scripts/verus_step_resolution_bridge.py](../scripts/verus_step_resolution_bridge.py)
-  is the second bridge check run by `make lint`. It verifies the
-  step-resolution proof root imports the shipped `score.rs` and
-  `resolution.rs`, that the contract attributes and Verus-native twins match
-  the shipped declarations, and that no enclosing item conditionally compiles
-  the verified definitions. Its contract-attribute checks live in
+  is the step-resolution bridge handler selected by the registry. It verifies
+  the proof root imports the shipped `score.rs` and `resolution.rs`, that the
+  contract attributes and Verus-native twins match the shipped declarations,
+  and that no enclosing item conditionally compiles the verified definitions.
+  Its contract-attribute checks live in
   [scripts/verus_step_resolution_contracts.py](../scripts/verus_step_resolution_contracts.py)
-  to keep each script under the 400-line Python budget. It does not run Verus
-  or inspect the seeded controls; use `make verus` and `make verus-negative`
-  for those.
+  to keep each script under the 400-line Python budget.
+- [scripts/tests/](../scripts/tests/) holds the registry, linkage, runner,
+  Make-contract, workflow-contract, and bridge-check tests, with the shared
+  minimal proof fixture in `verus_proof_fixtures.py`.
+
+[registry-validation]: ../scripts/verus_registry_validation.py
 
 ## Vendored support code
 

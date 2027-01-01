@@ -458,6 +458,50 @@ compare runtime lookup, editor diagnostics and all-match navigation on one
 fixture, and macro validation covers the same precedence in unit cases. See the
 [step candidate resolution decision table](step-resolution-decision-table.md).
 
+Both proof roots and all eleven seeded controls are registered in
+`tools/verus/roots.json`. `make verus-check` validates that mapping and its
+proof-to-production linkage before Verus runs, refusing missing, duplicate,
+disconnected, copied, or misrouted entries. `make verus` runs every registered
+positive root, `make verus-negative` requires every registered control to fail
+inside its named region, and `make verus-trust-audit` audits every registered
+root and control for zero trusted items. The workflow derives its push and
+pull-request path filters from the same registry, including production sources,
+the bridge checker helpers, tool pins, manifests, and proof tests; it retains
+the check log, all proof transcripts, and per-root evidence.
+
+### Reproducible proof commands and limits
+
+From the repository root, the proof evidence is reproduced with the pinned
+`rust-prover-tools` revision in `tools/rust-prover-tools/REF`:
+
+```bash
+make verus-check
+make verus
+make verus-negative
+make verus-trust-audit
+```
+
+`make verus`, `make verus-negative`, and `make verus-trust-audit` each write a
+fresh evidence directory under `target/verus-run/` (or `VERUS_RUN_DIR`);
+`make verus-check` validates linkage without writing evidence.
+`VERUS_TIMEOUT_SECONDS` bounds each child process tree (default 900 seconds).
+Each `verus run` passes `--no-install-missing`, and a timeout, missing tool,
+unexpected verification of a control, or failure outside a registered region is
+a gate failure. The pins select Linux x86_64 Verus and Z3 archives, and
+`make verus` and `make verus-negative` require a full run, as enforced by
+`--require-full` and the pinned analyser's JSON report.
+
+These Verus proofs are unbounded over sequence length and are not duplicated by
+a second prover: a bounded Kani enumeration would add runtime and maintenance
+cost without strengthening the established theorem. Kani is not used for
+`harness_borrow` or `step_resolution`; any future Kani coverage on another
+kernel must state its input bounds, runnable command, and limits separately
+from these Verus results. The proof establishes the pure kernels only; adapter
+candidate construction, regex matching, runtime lookup wiring, and editor
+diagnostics remain obligations of the property, parity, and behavioural tests.
+The seeded Verus controls remain proof-root controls, distinct from the
+generated Rust mutation controls described next.
+
 ## Negative controls come from `cargo-mutants`, not fault injection
 
 A test that asserts an invariant must be able to fail when the invariant is

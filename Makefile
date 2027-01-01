@@ -259,8 +259,7 @@ lint: ## Run Clippy and the Whitaker Dylint suite with warnings denied
 	$(PROJECT_PYTHON) scripts/check_gpui_mapping_table.py
 	$(PROJECT_PYTHON) scripts/check_example_imports.py
 	$(PROJECT_PYTHON) scripts/check_prelude_exports.py
-	$(PROJECT_PYTHON) scripts/check_verus_kernel_bridge.py --repo-root .
-	$(PROJECT_PYTHON) scripts/verus_step_resolution_bridge.py --repo-root .
+	$(PROJECT_PYTHON) scripts/check_verus_proofs.py --repo-root .
 	$(PROJECT_PYTHON) scripts/check_serial_nextest_matrix.py
 	$(PROJECT_PYTHON) scripts/check_doc_examples.py
 
@@ -358,6 +357,10 @@ stage-published-gpui-e2e: ## Package first-party crates for the published GPUI E
 	# available to the standalone fixture without changing the root workspace.
 	# Temporary patches let Cargo package dependencies not yet on crates.io;
 	# they do not appear in the normalized package manifests being extracted.
+	# `tar -m` stamps the extracted files with the current time: package
+	# tarballs otherwise carry a fixed 2006 mtime, so a restored fixture
+	# target cache treats the previous revision's crate as fresh and links a
+	# stale rlib against the newly staged macros.
 	rm -rf $(PUBLISHED_GPUI_E2E_STAGE_DIR)
 	mkdir -p $(PUBLISHED_GPUI_E2E_STAGE_DIR)
 	set -e; \
@@ -365,7 +368,7 @@ stage-published-gpui-e2e: ## Package first-party crates for the published GPUI E
 		$(CARGO) package --allow-dirty --no-verify --package "$$package" \
 			--target-dir $(PUBLISHED_GPUI_E2E_PACKAGE_TARGET) \
 			$(PUBLISHED_GPUI_E2E_PACKAGE_PATCHES); \
-		tar -xzf "$(PUBLISHED_GPUI_E2E_PACKAGE_TARGET)/package/$$package-$(PUBLISHED_GPUI_E2E_VERSION).crate" \
+		tar -xzmf "$(PUBLISHED_GPUI_E2E_PACKAGE_TARGET)/package/$$package-$(PUBLISHED_GPUI_E2E_VERSION).crate" \
 			-C $(PUBLISHED_GPUI_E2E_STAGE_DIR); \
 	done
 	@sed -n '/^\[dependencies\.gpui\]/,/^\[/p' \
@@ -607,29 +610,16 @@ else
 override PROVER_TOOLS := $(UV_ENV) $(UV) tool run --python 3.14 --from "$(PROVER_TOOLS_SOURCE)" prover-tools
 endif
 
-VERUS_PROOF_FILES ?= verus/harness_borrow/main.rs verus/step_resolution/main.rs
-# Single-root override kept for the historical `make verus VERUS_PROOF_FILE=...`
-# debugging workflow; when set it replaces VERUS_PROOF_FILES.
-ifneq ($(origin VERUS_PROOF_FILE),undefined)
-override VERUS_PROOF_FILES := $(VERUS_PROOF_FILE)
-endif
+# The authoritative mapping of proof roots, production sources, contract
+# checks, proof inputs, witness symbols, negative controls, and diagnostic
+# regions is `tools/verus/roots.json`. The targets below delegate to the Python
+# runner and carry no root or control list of their own.
 VERUS_FLAGS ?=
 VERUS_INSTALL_FLAGS ?=
-# Each entry is `<proof root>:<diagnostic region>`; the region names the file
-# and lines the analyser must report the single seeded failure in.
-VERUS_NEGATIVE_CONTROLS ?= \
-	verus/harness_borrow/negative/main_n0.rs:verus/harness_borrow/negative/n0_probe.rs:14-22 \
-	verus/harness_borrow/negative/main_n1.rs:verus/harness_borrow/negative/n1_kernel.rs:92-98 \
-	verus/harness_borrow/negative/main_n2.rs:verus/harness_borrow/negative/n2_kernel.rs:111-117 \
-	verus/harness_borrow/negative/main_n3.rs:verus/harness_borrow/negative/n3_kernel.rs:109-115 \
-	verus/harness_borrow/negative/main_n4.rs:verus/harness_borrow/negative/n4_kernel.rs:82-88 \
-	verus/harness_borrow/negative/main_n5.rs:verus/harness_borrow/negative/../model_lemmas.rs:88-98 \
-	verus/step_resolution/negative/main_s0.rs:verus/step_resolution/negative/s0_probe.rs:16-21 \
-	verus/step_resolution/negative/main_s1.rs:verus/step_resolution/negative/s1_resolution.rs:279-282 \
-	verus/step_resolution/negative/main_s2.rs:verus/step_resolution/negative/s2_resolution.rs:219-222 \
-	verus/step_resolution/negative/main_s3.rs:verus/step_resolution/negative/s3_score.rs:98-101 \
-	verus/step_resolution/negative/main_s4.rs:verus/step_resolution/negative/s4_resolution.rs:168-171
-VERUS_TRUST_ROOTS ?= $(VERUS_PROOF_FILES) $(foreach control,$(VERUS_NEGATIVE_CONTROLS),$(firstword $(subst :, ,$(control))))
+VERUS_REPO_ROOT ?= .
+VERUS_RUN_DIR ?= target/verus-run
+VERUS_TIMEOUT_SECONDS ?= 900
+VERUS_FLAG_ARGS := $(foreach flag,$(VERUS_FLAGS),--verus-flag '$(flag)')
 
 # The prover-tools runner accepts `VERUS_BIN`/`INPUT_VERUS_BIN` as an override
 # of the verifier it runs. An ambient value would let a proof target verify
@@ -637,45 +627,26 @@ VERUS_TRUST_ROOTS ?= $(VERUS_PROOF_FILES) $(foreach control,$(VERUS_NEGATIVE_CON
 # runs (the completeness assessment's reproducibility finding).
 unexport VERUS_BIN INPUT_VERUS_BIN
 
-.PHONY: install-verus verus verus-negative verus-trust-audit
+.PHONY: install-verus verus-check verus verus-negative verus-trust-audit
 
 install-verus: ## Install the pinned Verus release and Z3
 	$(PROVER_TOOLS) verus install --repo-root . $(VERUS_INSTALL_FLAGS)
 	$(PROVER_TOOLS) z3 install --repo-root .
 
-verus: ## Run every pinned Verus proof root
-	@set -e; for root in $(VERUS_PROOF_FILES); do \
-		$(PROVER_TOOLS) verus run --repo-root . --z3 pinned --proof-file "$$root" $(VERUS_FLAGS); \
-	done
+verus-check: ## Validate registered proof-to-production linkage
+	$(PROJECT_PYTHON) scripts/check_verus_proofs.py --repo-root "$(VERUS_REPO_ROOT)"
 
-verus-negative: ## Reject every seeded negative control and locate its failure
-	@set -e; for entry in $(VERUS_NEGATIVE_CONTROLS); do \
-		root=$${entry%%:*}; region=$${entry#*:}; \
-		log=$$(mktemp "$${TMPDIR:-/tmp}/verus-negative-XXXXXX.log"); \
-		if $(PROVER_TOOLS) verus run --repo-root . --z3 pinned --proof-file "$$root" >"$$log" 2>&1; then \
-			printf 'verus-negative: %s unexpectedly verified\n' "$$root" >&2; \
-			rm -f "$$log"; \
-			exit 1; \
-		fi; \
-		status=0; \
-		$(PROVER_TOOLS) verus analyse-log --log "$$log" --repo-root . --expect-failure "$$region" || status=$$?; \
-		rm -f "$$log"; \
-		if [ "$$status" -ne 0 ]; then exit "$$status"; fi; \
-	done
+verus: ## Run every registered pinned Verus proof root
+	$(PROJECT_PYTHON) scripts/run_verus_proofs.py positive --repo-root "$(VERUS_REPO_ROOT)" \
+		--run-dir "$(VERUS_RUN_DIR)" --timeout "$(VERUS_TIMEOUT_SECONDS)" \
+		$(VERUS_FLAG_ARGS) -- $(PROVER_TOOLS)
+
+verus-negative: ## Reject every registered negative control and locate its failure
+	$(PROJECT_PYTHON) scripts/run_verus_proofs.py negative --repo-root "$(VERUS_REPO_ROOT)" \
+		--run-dir "$(VERUS_RUN_DIR)" --timeout "$(VERUS_TIMEOUT_SECONDS)" \
+		-- $(PROVER_TOOLS)
 
 verus-trust-audit: ## Fail when the proof tree contains a trusted item
-	@set -e; total=0; \
-	for root in $(VERUS_TRUST_ROOTS); do \
-		out=$$($(PROVER_TOOLS) audit trust --repo-root . "$$root"); \
-		printf '%s\n' "$$out"; \
-		count=$$(printf '%s\n' "$$out" | sed -nE 's/.*audited [0-9]+ files?, ([0-9]+) trusted items?.*/\1/p' | tail -1); \
-		if [ -z "$$count" ]; then \
-			printf 'verus-trust-audit: %s produced no summary line\n' "$$root" >&2; \
-			exit 2; \
-		fi; \
-		total=$$((total + count)); \
-	done; \
-	if [ "$$total" -ne 0 ]; then \
-		printf 'verus-trust-audit: %s trusted items in the proof tree\n' "$$total" >&2; \
-		exit 1; \
-	fi
+	$(PROJECT_PYTHON) scripts/run_verus_proofs.py trust-audit --repo-root "$(VERUS_REPO_ROOT)" \
+		--run-dir "$(VERUS_RUN_DIR)" --timeout "$(VERUS_TIMEOUT_SECONDS)" \
+		-- $(PROVER_TOOLS)

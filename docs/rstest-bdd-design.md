@@ -880,7 +880,11 @@ runtime. The complete-versus-partial registry contract and compatibility notes
 live in
 [the step candidate resolution decision table](step-resolution-decision-table.md).
 The fold is verified with Verus under `verus/step_resolution/` and by
-`proptest` cases against an independent oracle.
+`proptest` cases against an independent oracle. Both production-linked proofs
+and their seeded negative controls are registered in `tools/verus/roots.json`;
+`make verus-check` validates their proof-to-production linkage, and the proof
+workflow derives its event path filters from the same registry. See
+[ADR-0045](adrs/adr-0045-registry-driven-verus-proof-infrastructure.md).
 
 The `inventory` crate provides a clean and powerful abstraction over the
 link-time collection mechanism described above. It offers "typed distributed
@@ -2571,7 +2575,10 @@ The release strategy is therefore split by compatibility risk:
   it and the first harness request. The kernel is a pure forward scan over
   `Option<HarnessAccess>`; its properties T1–T5 are machine-checked with Verus
   in `verus/harness_borrow/`, six seeded negative controls must each be
-  rejected, and a trust audit reports zero trusted items. See
+  rejected, and a trust audit reports zero trusted items. The harness-borrow
+  and step-resolution proofs share the registry-driven linkage, runner, and CI
+  path mapping described in
+  [ADR-0045](adrs/adr-0045-registry-driven-verus-proof-infrastructure.md); see
   [ADR-0041](adrs/adr-0041-typed-harness-context-extractors.md).
 
   The marker and the two legacy spellings keep compiling unchanged, except that

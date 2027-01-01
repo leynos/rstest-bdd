@@ -232,5 +232,5 @@ def test_the_fixture_cache_key_covers_both_pins_and_the_three_lockfiles() -> Non
     assert wanted <= hashed, (
         f"the key must hash {sorted(wanted)}; it hashes {sorted(hashed)}"
     )
-    assert "published-gpui-v2" in key, f"the key needs its schema generation: {key}"
+    assert "published-gpui-v3" in key, f"the key needs its schema generation: {key}"
     assert "runner.os" in key, f"the key needs the operating system: {key}"

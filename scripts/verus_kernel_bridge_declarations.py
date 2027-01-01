@@ -43,6 +43,20 @@ def _skip_line_comment(text: str, index: int) -> int:
     return len(text) if newline < 0 else newline
 
 
+def _block_comment_step(
+    text: str, index: int, depth: int
+) -> tuple[int, int, bool] | None:
+    """Return one block-comment scan step, or ``None`` outside a block comment."""
+    pair = text[index : index + 2]
+    if pair == "/*":
+        return 2, depth + 1, False
+    if pair == "*/" and depth > 0:
+        return 2, depth - 1, False
+    if depth > 0:
+        return 1, depth, False
+    return None
+
+
 def _comment_step(text: str, index: int, depth: int) -> tuple[int, int, bool]:
     """
     Classify one step of a comment-aware scan.
@@ -56,13 +70,10 @@ def _comment_step(text: str, index: int, depth: int) -> tuple[int, int, bool]:
     pair = text[index : index + 2]
     if depth == 0 and pair == "//":
         return _skip_line_comment(text, index) - index, 0, False
-    if pair == "/*":
-        return 2, depth + 1, False
-    if pair == "*/" and depth > 0:
-        return 2, depth - 1, False
-    if depth == 0:
-        return 1, depth, True
-    return 1, depth, False
+    block = _block_comment_step(text, index, depth)
+    if block is not None:
+        return block
+    return 1, depth, True
 
 
 def strip_comments(text: str) -> str:
@@ -242,12 +253,15 @@ def parse_declarations(text: str) -> DeclarationSet:
 
 
 def _declaration(declarations: tuple[Declaration, ...], name: str) -> Declaration:
-    """Return the named declaration in one configuration branch."""
-    for declaration in declarations:
-        if declaration.name == name:
-            return declaration
-    msg = f"missing {name} declaration"
-    raise BridgeError(msg)
+    """Return the unique named declaration in one configuration branch."""
+    matches = [declaration for declaration in declarations if declaration.name == name]
+    if not matches:
+        msg = f"missing {name} declaration"
+        raise BridgeError(msg)
+    if len(matches) > 1:
+        msg = f"{name} is declared more than once in one configuration branch"
+        raise BridgeError(msg)
+    return matches[0]
 
 
 def check_declaration_pair(declarations: DeclarationSet, name: str) -> None:
