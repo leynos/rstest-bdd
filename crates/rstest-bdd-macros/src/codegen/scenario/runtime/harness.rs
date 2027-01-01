@@ -154,6 +154,7 @@ fn generate_runner_closure_body(params: RunnerClosureParams<'_>) -> TokenStream2
             );
             ctx
         };
+        let mut __rstest_bdd_scope = #path::runner::ScenarioScope::new(&mut ctx);
 
         if !#run_call {
             #return_tokens

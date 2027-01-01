@@ -4,4 +4,5 @@ Feature: Multi-poll async steps clean up their fixtures
     Given the multipoll counters are zero
     And a cleanup probe is held
     When an async step yields 3 times
-    Then the async step was resumed 3 times
+    And an async step yields 3 times and returns an override
+    Then the async step was resumed 6 times

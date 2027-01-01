@@ -121,6 +121,14 @@ fn harness_scenario_hands_over_an_async_body(#[case] shape: Shape) {
         "{shape:?}: the runner must be selected from the harness's run mode: {output}"
     );
     assert!(
+        output.contains("ScenarioScope :: new (& mut ctx)"),
+        "{shape:?}: the harness body must own a scenario scope across its body: {output}"
+    );
+    assert!(
+        output.contains("run_plan_harness (& __rstest_bdd_plan , & mut __rstest_bdd_scope"),
+        "{shape:?}: the bridge must borrow the scope the body owns: {output}"
+    );
+    assert!(
         output.contains("ScenarioRunMode :: from_is_async (__rstest_bdd_run_mode . is_async () ,)"),
         "{shape:?}: the bridge must receive the run mode the harness reports: {output}"
     );
@@ -184,6 +192,14 @@ fn scenario_without_a_harness_keeps_the_direct_executor(#[case] shape: Shape) {
     assert!(
         output.contains("run_plan_sync ("),
         "{shape:?}: a synchronous scenario should call the synchronous bridge: {output}"
+    );
+    assert!(
+        output.contains("ScenarioScope :: new (& mut ctx)"),
+        "{shape:?}: the generated test must own a scenario scope across its body: {output}"
+    );
+    assert!(
+        output.contains("run_plan_sync (& __rstest_bdd_plan , & mut __rstest_bdd_scope"),
+        "{shape:?}: the bridge must borrow the scope the test owns: {output}"
     );
     assert!(
         !output.contains("__rstest_bdd_run_mode"),

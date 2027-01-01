@@ -40,7 +40,13 @@ use std::cell::Cell;
 use super::failure_context::{FailureReporting, NO_REPORTING, panic_with_failure};
 use crate::{
     StepContext,
-    runner::{ScenarioOutcome, ScenarioPlan, ScenarioScope, run_scenario, run_scenario_async},
+    runner::{
+        ScenarioOutcome,
+        ScenarioPlan,
+        ScenarioScope,
+        run_scenario_in_scope,
+        run_scenario_in_scope_async,
+    },
 };
 
 /// Publishes the pass record for a scenario that finished without an outcome.
@@ -139,6 +145,10 @@ fn passed_outcome(plan: &ScenarioPlan) -> ScenarioOutcome {
 /// failure (a forced precondition skip, or an empty plan) panics with the
 /// runner's own message.
 ///
+/// The generated test creates the [`ScenarioScope`] and keeps it alive until
+/// after its user body, so cleanup runs at the same point it did before the
+/// macro cutover. This function only borrows the scope; it never drops it.
+///
 /// # Examples
 ///
 /// ```
@@ -161,13 +171,14 @@ fn passed_outcome(plan: &ScenarioPlan) -> ScenarioOutcome {
 ///     steps: &[(StepKeyword::Given, "an undefined step", None, None, Some(2))],
 /// });
 /// let mut ctx = StepContext::default();
+/// let mut scope = rstest_bdd::runner::ScenarioScope::new(&mut ctx);
 /// let reporting = FailureReporting {
 ///     rule_name: None,
 ///     example_pairs: None,
 ///     step_sources: &[("Given", "an undefined step")],
 /// };
 /// let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-///     run_plan_sync(&plan, &mut ctx, &reporting);
+///     run_plan_sync(&plan, &mut scope, &reporting);
 /// }))
 /// .expect_err("an undefined step must fail the scenario");
 /// let message = panic.downcast_ref::<String>().map_or_else(
@@ -189,24 +200,25 @@ fn passed_outcome(plan: &ScenarioPlan) -> ScenarioOutcome {
 /// ```
 pub fn run_plan_sync(
     plan: &ScenarioPlan,
-    ctx: &mut StepContext<'_>,
+    scope: &mut ScenarioScope<'_, '_>,
     failure: &FailureReporting<'_>,
 ) -> bool {
-    let outcome = run_scenario(plan, ScenarioScope::new(ctx));
+    let outcome = run_scenario_in_scope(plan, scope);
     finish(plan, outcome, failure)
 }
 
 /// Execute `plan` asynchronously, publish its record and translate failure.
 ///
-/// The asynchronous counterpart of [`run_plan_sync`]. The scope is taken by
-/// value, so dropping a cancelled future still drops the scope and runs the
-/// cleanup guard.
+/// The asynchronous counterpart of [`run_plan_sync`]. The generated scenario
+/// owns the scope across its body, so dropping a cancelled scenario future
+/// drops the scope and runs the cleanup guard. This function only borrows the
+/// scope.
 pub async fn run_plan_async(
     plan: &ScenarioPlan,
-    ctx: &mut StepContext<'_>,
+    scope: &mut ScenarioScope<'_, '_>,
     failure: &FailureReporting<'_>,
 ) -> bool {
-    let outcome = run_scenario_async(plan, ScenarioScope::new(ctx)).await;
+    let outcome = run_scenario_in_scope_async(plan, scope).await;
     finish(plan, outcome, failure)
 }
 
@@ -215,17 +227,18 @@ pub async fn run_plan_async(
 /// A harness that drives the body synchronously ([`ScenarioRunMode::Blocking`])
 /// runs the synchronous driver without ever awaiting, and one that awaits the
 /// body (`Awaited`) runs the asynchronous driver and genuinely suspends on
-/// native `async fn` steps, matching [`run_scenario`]'s and
-/// [`run_scenario_async`]'s own split.
+/// native `async fn` steps, matching
+/// [`run_scenario`](crate::runner::run_scenario)'s and
+/// [`run_scenario_async`](crate::runner::run_scenario_async)'s own split.
 pub async fn run_plan_harness(
     plan: &ScenarioPlan,
-    ctx: &mut StepContext<'_>,
+    scope: &mut ScenarioScope<'_, '_>,
     mode: ScenarioRunMode,
     failure: &FailureReporting<'_>,
 ) -> bool {
     match mode {
-        ScenarioRunMode::Blocking => run_plan_sync(plan, ctx, failure),
-        ScenarioRunMode::Awaited => run_plan_async(plan, ctx, failure).await,
+        ScenarioRunMode::Blocking => run_plan_sync(plan, scope, failure),
+        ScenarioRunMode::Awaited => run_plan_async(plan, scope, failure).await,
     }
 }
 

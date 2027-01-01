@@ -282,3 +282,67 @@ fn an_empty_plan_records_as_a_failure_not_a_pass() {
         record.status(),
     );
 }
+
+/// The bridge borrows the winner's scope instead of dropping it: after
+/// `run_plan_sync` returns, the scope's step-returned override is still alive
+/// until the caller drops the scope.
+#[test]
+#[serial]
+fn run_plan_sync_leaves_scope_cleanup_to_the_caller() {
+    use std::cell::Cell;
+
+    use crate::{InsertOutcome, runner::ScenarioScope};
+
+    #[derive(Debug)]
+    struct BridgeProbe;
+
+    thread_local! {
+        static DROPS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    impl Drop for BridgeProbe {
+        fn drop(&mut self) { DROPS.with(|count| count.set(count.get() + 1)); }
+    }
+
+    static FIXTURE: BridgeProbe = BridgeProbe;
+
+    clear_reports();
+    let plan = ScenarioPlanBuilder::new("scope owner", "tests/features/scope.feature")
+        .at_line(3)
+        .step_at(StepKeyword::Given, "an undefined scope step", 4)
+        .build();
+    let mut ctx = StepContext::default();
+    ctx.insert("bridge_probe", &FIXTURE);
+    let inserted = ctx.insert_value(Box::new(BridgeProbe));
+    assert!(
+        matches!(inserted, InsertOutcome::Inserted(None)),
+        "the override must be recorded against the unique BridgeProbe fixture",
+    );
+    let reporting = crate::__macro_support::FailureReporting {
+        rule_name: None,
+        example_pairs: None,
+        step_sources: &[("Given", "an undefined scope step")],
+    };
+    let mut scope = ScenarioScope::new(&mut ctx).with_skip_policy(false);
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        crate::__macro_support::run_plan_sync(&plan, &mut scope, &reporting);
+    }));
+    assert!(panic.is_err(), "the undefined step must panic the bridge");
+    assert_eq!(
+        DROPS.with(Cell::get),
+        0,
+        "the bridge must not drop the scope, so the override is still alive",
+    );
+    drop(scope);
+    assert_eq!(
+        DROPS.with(Cell::get),
+        1,
+        "dropping the caller-owned scope runs cleanup and drops the override once",
+    );
+    drop(ctx);
+    assert_eq!(
+        DROPS.with(Cell::get),
+        1,
+        "the context drop must not drop the override again",
+    );
+}

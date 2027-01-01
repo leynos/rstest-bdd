@@ -48,21 +48,21 @@ pub(in crate::codegen::scenario::runtime) fn generate_run_call(shape: RunShape) 
         RunShape::Blocking => quote! {
             #path::__macro_support::run_plan_sync(
                 &__rstest_bdd_plan,
-                &mut ctx,
+                &mut __rstest_bdd_scope,
                 &__rstest_bdd_reporting,
             )
         },
         RunShape::Awaited => quote! {
             #path::__macro_support::run_plan_async(
                 &__rstest_bdd_plan,
-                &mut ctx,
+                &mut __rstest_bdd_scope,
                 &__rstest_bdd_reporting,
             ).await
         },
         RunShape::HarnessSelected => quote! {
             #path::__macro_support::run_plan_harness(
                 &__rstest_bdd_plan,
-                &mut ctx,
+                &mut __rstest_bdd_scope,
                 #path::__macro_support::ScenarioRunMode::from_is_async(
                     __rstest_bdd_run_mode.is_async(),
                 ),

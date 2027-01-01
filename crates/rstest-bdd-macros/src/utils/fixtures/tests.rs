@@ -39,6 +39,27 @@ fn non_ref_fixture_cell_ident_uses_index() {
     );
 }
 
+#[test]
+fn owned_fixture_postlude_takes_the_value_through_the_cell() {
+    let mut sig: syn::Signature = parse_quote! {
+        fn scenario(state: MyState)
+    };
+    let (_idents, code) = bind_and_extract(&mut sig).expect("fixture extraction should succeed");
+    let postlude = code
+        .postlude
+        .first()
+        .expect("owned fixtures should generate a postlude binding");
+    let postlude_str = postlude.to_string();
+    assert!(
+        postlude_str.contains("mem :: replace") && postlude_str.contains("borrow_mut"),
+        "the postlude must take the fixture value through the cell so the live scope keeps its borrow: {postlude_str}"
+    );
+    assert!(
+        !postlude_str.contains("into_inner"),
+        "the postlude must not move the cell while the scenario scope borrows the context: {postlude_str}"
+    );
+}
+
 #[rstest]
 #[case("_world", "world")]
 #[case("__world", "_world")]

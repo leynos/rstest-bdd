@@ -259,6 +259,7 @@ impl RunAndBody<'_> {
                 #(#ctx_inserts)*
                 ctx
             };
+            let mut __rstest_bdd_scope = #path::runner::ScenarioScope::new(&mut ctx);
             if !#run_call {
                 #return_tokens
             }
