@@ -3139,13 +3139,13 @@ only because pytest puts the test directory on `sys.path`, and nothing outside
 reports forbidden `make lint` or `make typecheck` commands at simple-command
 positions in a shell script without executing it. `lint_command_heredoc` owns
 the shared heredoc opener and body parsing, `lint_command_substitutions` parses
-command substitutions and neutralises quoted text, and `lint_command_parens`
+command substitutions and neutralizes quoted text, and `lint_command_parens`
 holds the quote, comment, and parenthesis scanning helpers. Its contract tests
 are `lint_command_support_test`, which pins the shell-construct regressions, and
 `lint_command_support_properties_test`, which varies quoted text, heredoc
 bodies, comments, and inert filler words; `lint_job_test.py`'s
 `test_both_checks_leave_the_paid_job` applies the matcher to every `build-test`
-step, and its parameterised
+step, and its parameterized
 `test_paid_job_command_matcher_handles_shell_heredocs` table covers heredoc and
 arithmetic shapes.
 

@@ -132,11 +132,12 @@ repair round:
   and `make >/dev/null lint` while keeping `printf '%s\n' make lint >/dev/null`
   a diagnostic.
 - Applied quote-specific backslash removal to heredoc delimiter words, so
-  `<<'E\OF'` preserves its backslash and the closing delimiter is recognised.
+  `<<'E\OF'` preserves its backslash and the closing delimiter is recognized.
 - Added `tests/workflow_contracts/lint_command_support_properties_test.py`
   with four Hypothesis properties covering quoted/heredoc data, command
   boundaries, comments, and inert filler words.
 - Documented the helper modules and the two lint-job rules in
-  `docs/developers-guide.md`; focused tests pass (74 parametrised cases plus 4
-  properties), and `make test-workflow-contracts`, `make lint-python`, and
-  `make check-fmt` passed locally.
+  `docs/developers-guide.md`; 78 focused tests pass (74 parameterized cases
+  plus 4 Hypothesis properties), `make test-workflow-contracts` passes 633
+  tests, `make lint-python` passes at 10.00/10 with 100% interrogate coverage,
+  and `make check-fmt` passes locally.
