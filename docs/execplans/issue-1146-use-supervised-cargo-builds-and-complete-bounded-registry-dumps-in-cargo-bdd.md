@@ -384,6 +384,16 @@ inventory below and include contingency.
       (`f434496b6`, `/tmp/1146-postrebase-typecheck.out`, 22 minutes under
       the contended admission queue), so both workspace-wide Rust gates
       (`make lint`, `make typecheck`) have been re-run on the current base.
+- [x] (2027-01-01) The #1145 branch was rebased onto `main` (`dd0e0277e`) and
+      pushed as `8768d64f1`, carrying main's recent wins (#997's process-wrap
+      10.0.2 and #946's `cap_std` work). Our 33 exclusive commits were replayed
+      with `git rebase --onto 8768d64f1 6dc01bb8d`. Two harness fix-up commits
+      from the earlier stack became redundant: `dc8c69f5a` was dropped as
+      already upstream, and `a04f698f5` (removing `StreamCapture` from an
+      import for a rustdoc link) is superseded because the new `bounded.rs`
+      uses `StreamCapture` in `collect_after_stop`; dropping it leaves every
+      harness file identical to `8768d64f1`. The final delta is the 20
+      cargo-bdd files, the developers' guide sentence and this ExecPlan.
 - [ ] M4 remaining: the pull request is still a draft stacked on the unopened
       #1145 prerequisite; it must be retargeted and marked ready once #1145
       merges, then merged under `$pr-babysitting`. The #1115 qualification
