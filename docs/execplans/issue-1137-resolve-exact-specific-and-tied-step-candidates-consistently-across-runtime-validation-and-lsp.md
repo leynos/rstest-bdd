@@ -185,7 +185,19 @@ the actual callers.
   guide and decision table; rewrote the server parity test to assert production
   diagnostics directly instead of computing outcomes with a test-only resolver;
   documented the strict-fixture limitation and cross-layer corpus gap in the
-  decision table.
+  decision table. Committed as `e2e886bd6` (checkpoint), followed by a
+  CodeScene-required helper split in `e23b6cee9` and the empty CI-run commit
+  `c4aaa9c51`.
+- [x] (2027-01-01) Re-ran the focused tests and proof gates on the follow-up
+  tree: `cargo test -p rstest-bdd-patterns --lib` 101 passed; raw-exact macro
+  test 2 passed; server `resolution_parity` tests 4 passed; runtime
+  `raw_exact_execution` 2 passed and `scoped_resolution_parity` 6 passed.
+  `make -B verus` 43 + 48 verified (0 errors); `make -B verus-negative` all 12
+  seeded controls matched (including S5 at `s5_resolution.rs:170:38` and S0 at
+  `s0_probe.rs:22:12`); `make -B verus-trust-audit` 0 trusted items across 14
+  roots; the bridge checker exits 0 under the repository Python 3.14. Clippy
+  `--workspace --all-targets --all-features -- -D warnings`, rustdoc, Python
+  lints, `make check-fmt`, `make spelling` and `make markdownlint` exit 0.
 - [ ] Focused adapter `cargo-mutants` campaign (changed adapter logic, about 95
   in-diff mutants across 12 files). This remains outstanding verification: the
   shared compile queue made each mutant rebuild take 90-180 s in the recorded
