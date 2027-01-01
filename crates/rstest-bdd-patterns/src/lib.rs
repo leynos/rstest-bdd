@@ -1,8 +1,10 @@
-//! Shared step-pattern parsing utilities for rstest-bdd.
+//! Shared step-pattern lexing, placeholder projection and regex compilation.
 //!
-//! The crate exposes placeholder parsing helpers reused by both the runtime
-//! and proc-macro crates so they can share validation logic without duplicating
-//! the regex construction code paths.
+//! `CompiledPattern` is the single owner of step-pattern syntax for the
+//! runtime, proc-macro and language-server crates: one lexing pass validates
+//! placeholders and returns ordered occurrences, distinct names, specificity
+//! and the compiled regex. The lower-level helpers stay public for callers
+//! that only need a regex, a type pattern or Gherkin outline references.
 
 mod capture;
 pub mod docstring;
