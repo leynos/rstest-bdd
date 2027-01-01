@@ -37,14 +37,13 @@ import typing as typ
 from pathlib import Path
 
 from cyclopts import App, Parameter
+from kernel_bridge_source import attached_attributes, comment_free_code, strip_comments
 from verus_kernel_bridge_declarations import (
     BridgeError,
     DeclarationSet,
-    attached_attributes,
     brace_depths,
     check_declaration_pair,
     parse_declarations,
-    strip_comments,
 )
 from verus_step_resolution_contracts import require_contracts
 
@@ -53,14 +52,18 @@ SCORE_PATH = Path("crates/rstest-bdd-patterns/src/score.rs")
 RESOLUTION_PATH = Path("crates/rstest-bdd-patterns/src/resolution.rs")
 
 
-def _import_path(active: str, module: str, proof_root: Path) -> str:
+def _import_path(structural: str, active: str, module: str, proof_root: Path) -> str:
     """
     Return the declared path of one proof-root module import.
 
     Parameters
     ----------
+    structural : str
+        Comment-free, literal-blanked proof root text, so a declaration-shaped
+        string literal cannot match.
     active : str
-        Comment-free proof root text.
+        Comment-free proof root text with literals kept, used to read the
+        attached attribute text.
     module : str
         Module name the root must import.
     proof_root : Path
@@ -77,8 +80,10 @@ def _import_path(active: str, module: str, proof_root: Path) -> str:
         Raised when the declaration is absent, repeated, conditional, nested,
         or lacks a `#[path]` attribute.
     """
-    match = _single_module_match(active, module, proof_root)
-    attributes = attached_attributes(active[: match.start()])
+    match = _single_module_match(structural, module, proof_root)
+    attributes = attached_attributes(
+        structural[: match.start()], active[: match.start()]
+    )
     if any(
         re.match(r"#\[\s*cfg(?:_attr)?\s*\(", attribute) for attribute in attributes
     ):
@@ -87,15 +92,17 @@ def _import_path(active: str, module: str, proof_root: Path) -> str:
             "import must be unconditional"
         )
         raise BridgeError(msg)
-    if brace_depths(active)[match.start()] != 0:
+    if brace_depths(structural)[match.start()] != 0:
         msg = f"{proof_root} imports {module} inside a nested scope"
         raise BridgeError(msg)
     return _path_attribute(attributes, module, proof_root)
 
 
-def _single_module_match(active: str, module: str, proof_root: Path) -> re.Match[str]:
-    """Return the unique `mod <module>;` declaration in comment-free text."""
-    matches = list(re.finditer(rf"\bmod\s+{re.escape(module)}\s*;", active))
+def _single_module_match(
+    structural: str, module: str, proof_root: Path
+) -> re.Match[str]:
+    """Return the unique `mod <module>;` declaration in literal-blanked text."""
+    matches = list(re.finditer(rf"\bmod\s+{re.escape(module)}\s*;", structural))
     if not matches:
         msg = f"{proof_root} does not import a module named {module} by #[path]"
         raise BridgeError(msg)
@@ -143,8 +150,12 @@ def _require_imported(root: Path, module: str, expected_path: Path) -> Path:
     if not proof_root.is_file():
         msg = f"proof root does not exist: {PROOF_ROOT}"
         raise BridgeError(msg)
-    active = strip_comments(proof_root.read_text(encoding="utf-8"))
-    imported = (proof_root.parent / _import_path(active, module, PROOF_ROOT)).resolve()
+    text = proof_root.read_text(encoding="utf-8")
+    structural = comment_free_code(text)
+    active = strip_comments(text)
+    imported = (
+        proof_root.parent / _import_path(structural, active, module, PROOF_ROOT)
+    ).resolve()
     expected = (root / expected_path).resolve()
     if imported != expected:
         msg = f"{PROOF_ROOT} imports {imported}, expected {expected}"

@@ -5133,12 +5133,13 @@ Verus owns the pure decision over every sequence length, and the classifier,
 code generation, and run-time contract stay covered by tables, snapshots,
 compile tests, and behavioural tests.
 
-`make verus` must report zero errors for all proof roots, and each root's
+`make verus` must report zero errors for every proof root, and each root's
 verified-function count is a revision measurement recorded in the ExecPlan's
 transcripts: a silent drop means part of the proof stopped being checked. The
 roots are named by `VERUS_PROOF_FILE` (`verus/harness_borrow/main.rs`),
-`VERUS_DOCSTRING_PROOF_FILE` (`verus/docstring_location/main.rs`), and
-`VERUS_EXTRA_PROOF_FILES` (`verus/source_admission/main.rs`), which
+`VERUS_DOCSTRING_PROOF_FILE` (`verus/docstring_location/main.rs`),
+`VERUS_EXTRA_PROOF_FILES` (`verus/source_admission/main.rs`), and
+`VERUS_STEP_RESOLUTION_PROOF_FILE` (`verus/step_resolution/main.rs`), which
 `VERUS_PROOF_FILES` combines for `make verus` and `make verus-trust-audit`.
 `VERUS_NEGATIVE_CONTROLS` lists every seeded control root and its named
 diagnostic region, and `VERUS_TRUST_ROOTS` is `VERUS_PROOF_FILES` plus each
@@ -5272,13 +5273,41 @@ failure in the named file and line region. The mapping lives in
 `VERUS_NEGATIVE_CONTROLS` in the Makefile, so a control that starts passing
 fails the target.
 
+### Step-resolution proof root
+
+`verus/step_resolution/main.rs` is the proof root for the shared
+step-candidate resolution fold in `rstest-bdd-patterns`. It imports the shipped
+`crates/rstest-bdd-patterns/src/score.rs` and `resolution.rs` with `#[path]`;
+`spec.rs` models the score order, the candidate rank order (`is_exact` above
+every regex-only row), and the `is_resolution_of` postcondition, while
+`order_lemmas.rs`, `fold_lemmas.rs`, `max_indices_lemmas.rs`, and
+`contract_lemmas.rs` prove the executable `resolve_candidates` fold meets it.
+`witnesses.rs` instantiates the specification on concrete inputs, showing the
+contract is not vacuous. Candidate construction, regex matching, and adapter
+diagnostics stay outside the proved fold.
+
+The root has six seeded controls in `verus/step_resolution/negative/`
+(S0–S5), each rejected at its named region: S0 is a vacuity probe that assumes
+the resolution contract before asserting false; S1 drops a tied row from the
+tie set; S2 stops a strictly greater row replacing the best; S3 inverts the
+typed-placeholder tie-break in the score order; S4 reverses the specificity
+order for regex rows; S5 reverses exact priority. The bridge check
+`scripts/verus_step_resolution_bridge.py` (run by `make lint`) checks the
+proof-root imports, the unconditional contract attributes, the absence of
+enclosing `cfg` guards, and the agreement of the `cfg(verus_keep_ghost)` and
+shipped `SpecificityScore`, `CandidateRank`, and `CandidateResolution`
+declarations; its contract-attribute checks live in
+`scripts/verus_step_resolution_contracts.py` to keep each script under the
+Python 400-line budget.
+
 The trust audit is `make verus-trust-audit`. It runs `prover-tools audit trust`
-over `VERUS_TRUST_ROOTS` (both proof roots and every control root) and requires
+over `VERUS_TRUST_ROOTS` (every proof root and every control root) and requires
 zero trusted items. It refuses wildcard imports, so the proof imports each
 `vstd` name explicitly, and the kernel declares `HarnessAccess` and
 `BorrowConflict` once per configuration branch rather than using
 `external_type_specification`, which the audit treats as trust. The bridge
-scripts check the two branches and the docstring contracts mechanically.
+scripts check the branches and the docstring and step-resolution contracts
+mechanically.
 
 The other targets are `make install-verus`, which installs the pinned Verus
 release and Z3, and `make verus`, which runs every proof file in

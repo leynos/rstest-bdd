@@ -11,15 +11,12 @@ compiled item. It is imported by `verus_step_resolution_bridge.py`, which owns
 the proof-root import checks and the command-line entry point.
 """
 
+import dataclasses
 import re
 import typing as typ
 
-from verus_kernel_bridge_declarations import (
-    BridgeError,
-    attached_attributes,
-    brace_depths,
-    strip_comments,
-)
+from kernel_bridge_source import attached_attributes, comment_free_code, strip_comments
+from verus_kernel_bridge_declarations import BridgeError, brace_depths
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
@@ -31,6 +28,15 @@ _CONTRACT_ATTRIBUTE = re.compile(
     r"verus_spec\s*\((?P<body>.*)\)\s*\)\s*\]",
     flags=re.DOTALL,
 )
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _SourceViews:
+    """One file's comment-free views and the verified definition's offset."""
+
+    active: str
+    structural: str
+    offset: int
 
 
 def _is_contract(attribute: str, body_pattern: re.Pattern[str]) -> bool:
@@ -113,17 +119,17 @@ def _check_contract_attributes(
         raise BridgeError(msg)
 
 
-def _closes_attribute(active: str, close_index: int) -> bool:
+def _closes_attribute(structural: str, close_index: int) -> bool:
     """Return whether the `]` at `close_index` closes a `#[...]` attribute."""
     depth = 0
     for index in range(close_index, -1, -1):
-        match active[index]:
+        match structural[index]:
             case "]":
                 depth += 1
             case "[":
                 depth -= 1
                 if depth == 0:
-                    return index > 0 and active[index - 1] == "#"
+                    return index > 0 and structural[index - 1] == "#"
     return False
 
 
@@ -136,43 +142,49 @@ def _is_item_terminator(char: str, char_depth: int, header_depth: int) -> bool:
     return False
 
 
-def _item_header_prefix(active: str, open_index: int) -> str:
+def _item_header_end(structural: str, open_index: int) -> int:
     """
-    Return the source prefix ending at an item header's last attribute.
+    Return the offset of an item header's last attached attribute.
 
     Scanning back from the opening brace stops at the first attribute close
     bracket so a multi-line header whose brace sits on its own line still
-    reports the `#[cfg(..)]` attribute attached above it. A preceding item
+    reaches the `#[cfg(..)]` attribute attached above it. A preceding item
     terminator ends the search, so an earlier item's attributes are never
     attributed to this one.
 
     Returns
     -------
-    str
-        The prefix through the header's last attribute, or through the opening
-        brace when no attribute is attached.
+    int
+        The offset just past the header's last attribute, or the opening
+        brace's offset when no attribute is attached.
     """
-    depths = brace_depths(active)
+    depths = brace_depths(structural)
     depth = depths[open_index]
     for index in range(open_index - 1, -1, -1):
-        char = active[index]
-        if char == "]" and _closes_attribute(active, index):
-            return active[: index + 1]
+        char = structural[index]
+        if char == "]" and _closes_attribute(structural, index):
+            return index + 1
         if _is_item_terminator(char, depths[index], depth):
             break
-    return active[:open_index]
+    return open_index
 
 
-def _enclosing_item_attributes(active: str, offset: int) -> list[list[str]]:
+def _enclosing_item_attributes(
+    structural: str, active: str, offset: int
+) -> list[list[str]]:
     """
     Return the attached attributes of every block enclosing `offset`.
 
     Parameters
     ----------
+    structural : str
+        Comment-free, literal-blanked source text, so a brace or bracket inside
+        a string literal cannot shift the enclosing-item scan.
     active : str
-        Comment-free source text.
+        Comment-free source text with literals kept, used to read the attached
+        attribute text.
     offset : int
-        Offset of the verified definition inside `active`.
+        Offset of the verified definition inside `structural`.
 
     Returns
     -------
@@ -180,7 +192,7 @@ def _enclosing_item_attributes(active: str, offset: int) -> list[list[str]]:
         Attribute blocks attached to each enclosing item header, outermost
         last. Each entry is the attribute list of one enclosing block.
     """
-    depths = brace_depths(active)
+    depths = brace_depths(structural)
     depth = depths[offset] if offset < len(depths) else 0
     enclosing: list[list[str]] = []
     limit = offset
@@ -188,28 +200,25 @@ def _enclosing_item_attributes(active: str, offset: int) -> list[list[str]]:
         depth -= 1
         open_index = -1
         for index in range(limit - 1, -1, -1):
-            if active[index] == "{" and depths[index] == depth:
+            if structural[index] == "{" and depths[index] == depth:
                 open_index = index
                 break
         if open_index < 0:
             break
-        enclosing.append(attached_attributes(_item_header_prefix(active, open_index)))
+        end = _item_header_end(structural, open_index)
+        enclosing.append(attached_attributes(structural[:end], active[:end]))
         limit = open_index
     return enclosing
 
 
-def _check_enclosing_guards(
-    active: str, offset: int, path: Path, signature: str
-) -> None:
+def _check_enclosing_guards(views: _SourceViews, path: Path, signature: str) -> None:
     """
     Reject a verified definition inside a conditionally compiled item.
 
     Parameters
     ----------
-    active : str
-        Comment-free source text.
-    offset : int
-        Offset of the verified definition inside `active`.
+    views : _SourceViews
+        The comment-free source views and the verified definition's offset.
     path : Path
         File declaring the function, for error messages.
     signature : str
@@ -220,7 +229,9 @@ def _check_enclosing_guards(
     BridgeError
         Raised when an enclosing item carries a `cfg` or `cfg_attr` guard.
     """
-    for attributes in _enclosing_item_attributes(active, offset):
+    for attributes in _enclosing_item_attributes(
+        views.structural, views.active, views.offset
+    ):
         if any(
             re.match(r"#\[\s*cfg(?:_attr)?\s*\(", attribute) for attribute in attributes
         ):
@@ -253,10 +264,14 @@ def _require_contract(
     is conditionally compiled.
     """
     active = strip_comments(text)
-    match = _find_unique_definition(active, path, signature)
-    attributes = attached_attributes(active[: match.start()])
+    structural = comment_free_code(text)
+    match = _find_unique_definition(structural, path, signature)
+    views = _SourceViews(active=active, structural=structural, offset=match.start())
+    attributes = attached_attributes(
+        views.structural[: views.offset], views.active[: views.offset]
+    )
     _check_contract_attributes(attributes, path, signature, body_pattern)
-    _check_enclosing_guards(active, match.start(), path, signature)
+    _check_enclosing_guards(views, path, signature)
 
 
 def require_contracts(

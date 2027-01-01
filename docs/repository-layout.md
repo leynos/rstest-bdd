@@ -171,7 +171,7 @@ controls.
   `main.rs` is the proof root and imports `score.rs` and `resolution.rs` with
   `#[path]`; `spec.rs`, `order_lemmas.rs`, `fold_lemmas.rs`,
   `max_indices_lemmas.rs`, `contract_lemmas.rs`, and `witnesses.rs` hold the
-  model, lemmas, and contract instantiations; `negative/` holds five seeded
+  model, lemmas, and contract instantiations; `negative/` holds six seeded
   controls.
 - [tools/verus/](../tools/verus/) pins the Verus release in `VERSION`, records
   its archive digest in `SHA256SUMS`, and documents the install, run, and bump
@@ -187,8 +187,8 @@ controls.
   `first_harness_conflict` definition carries the `verus_spec` contract
   attribute (a duplicate or conditionally compiled definition is refused), and
   that the `cfg(verus_keep_ghost)`/`cfg(not(verus_keep_ghost))` declaration
-  pairs for `HarnessAccess` and `BorrowConflict` agree. Both bridge checkers
-  search a comment- and literal-blanked view from
+  pairs for `HarnessAccess` and `BorrowConflict` agree. All three bridge
+  checkers search a comment- and literal-blanked view from
   [scripts/kernel_bridge_source.py](../scripts/kernel_bridge_source.py), so a
   declaration-shaped string or comment cannot satisfy a check. They do not run
   Verus; use `make verus` to validate the proofs.
