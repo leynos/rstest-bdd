@@ -35,15 +35,24 @@ fn invalid_placeholder(start: usize, placeholder: Option<&str>) -> PatternError 
 
 /// Parse a placeholder at `start` and return its exclusive end and metadata.
 ///
+/// The caller already holds `pattern` as UTF-8 text, so no whole-pattern
+/// revalidation happens per placeholder.
+///
 /// # Errors
 ///
 /// Returns a [`PatternError`] for an invalid placeholder, a missing closing
 /// brace, or a hint containing a brace or escaped brace.
 pub(crate) fn parse_placeholder(
-    bytes: &[u8],
+    pattern: &str,
     start: usize,
 ) -> Result<(usize, PlaceholderSpec), PatternError> {
-    let pattern = std::str::from_utf8(bytes).map_err(|_| invalid_placeholder(start, None))?;
+    let bytes = pattern.as_bytes();
+    let name_end = scan_name(bytes, start);
+    let after_whitespace = skip_whitespace(bytes, name_end);
+    if after_whitespace != name_end && is_forbidden_whitespace_byte(bytes.get(after_whitespace)) {
+        let name = pattern_name(pattern, bytes, start);
+        return Err(invalid_placeholder(start, name));
+    }
     match scan_placeholder(bytes, start) {
         PlaceholderScan::Closed { close, hint } => build_spec(pattern, bytes, start, (close, hint)),
         PlaceholderScan::InvalidHint { .. } => {
@@ -61,6 +70,12 @@ pub(crate) fn parse_placeholder(
     }
 }
 
+/// Return whether `byte` is a byte that may not follow whitespace after the
+/// placeholder name.
+fn is_forbidden_whitespace_byte(byte: Option<&u8>) -> bool {
+    matches!(byte, Some(b':' | b'}'))
+}
+
 /// Return the name run following the opening brace, if it is valid UTF-8.
 fn pattern_name<'a>(pattern: &'a str, bytes: &[u8], start: usize) -> Option<&'a str> {
     let end = scan_name(bytes, start);
@@ -70,11 +85,6 @@ fn pattern_name<'a>(pattern: &'a str, bytes: &[u8], start: usize) -> Option<&'a 
 /// Return whether `byte` is a name-start byte, rejecting whitespace-led names.
 fn is_name_start(byte: Option<u8>) -> bool {
     byte.is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
-}
-
-/// Return whether whitespace before `:` or `}` is not allowed here.
-fn is_forbidden_whitespace(rest: Option<&str>) -> bool {
-    rest.is_some_and(|rest| rest.starts_with(':') || rest.is_empty())
 }
 
 /// Build the validated placeholder from a closed scan result.
@@ -91,12 +101,6 @@ fn build_spec(
     let Some(name) = pattern_name(pattern, bytes, start) else {
         return Err(invalid_placeholder(start, None));
     };
-    let name_end = scan_name(bytes, start);
-    let after_whitespace = skip_whitespace(bytes, name_end);
-    let trimmed = pattern.get(after_whitespace..close);
-    if after_whitespace != name_end && is_forbidden_whitespace(trimmed) {
-        Err(invalid_placeholder(start, Some(name)))?;
-    }
     let hint = hint
         .map(|(hint_start, hint_end)| parse_hint(pattern, (hint_start, hint_end), name, start))
         .transpose()?;
@@ -185,6 +189,20 @@ mod tests {
         assert!(
             err.to_string()
                 .contains("invalid placeholder in step pattern")
+        );
+    }
+
+    #[test]
+    fn whitespace_before_colon_precedes_missing_closing_brace() {
+        let err = parse_err("{value :u32");
+        let message = err.to_string();
+        assert!(
+            message.contains("invalid placeholder in step pattern"),
+            "expected invalid placeholder, got: {message}",
+        );
+        assert!(
+            !message.contains("missing closing"),
+            "unterminated hint must not mask whitespace before ':', got: {message}",
         );
     }
 
