@@ -5,8 +5,9 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS (pre-merge review follow-up; rebased onto live main;
-Windows CRLF trybuild staging fix)
+Status: COMPLETE (milestones M1-M4 delivered; the recorded outstanding claims
+are accepted under the issue's outstanding-claim clause and the approved coding
+plan's deferral of `#1138` and `#1147`)
 
 Branch:
 `issue-1139-share-step-bounded-docstring-location-and-avoid-reparsing-unchanged-feature-sources`
@@ -76,8 +77,9 @@ step's parsed range (see `Outcomes & retrospective`).
   (`find_docstring_span`, unbounded), called only from
   `index_steps_for_container` in
   `crates/rstest-bdd-server/src/indexing/feature/mod.rs`.
-- Issue `#1138` is being implemented concurrently in another session and no
-  PR exists yet; the shared snapshot API from it is not available on this
+- Issue `#1138` is being implemented concurrently in another session; at plan
+  time no PR existed yet, and at this revision its draft PR `#1173` is still in
+  another session, so the shared snapshot API from it is not available on this
   branch. This work therefore keeps its loader cache holding the source
   snapshot alongside the parsed AST (one read, one snapshot) so that `#1138`
   can reuse it without changing the docstring contract.
@@ -675,7 +677,16 @@ AST offsets are assumed to describe the source snapshot handed to `locate`
 fixture); a mismatched pair is reported as `InvalidRange` or
 `UnexpectedStatement` by the existing range checks.
 
-Outstanding claims:
+Outstanding claims. Decision (2027-01-01): these claims are accepted as the
+issue's own verification clause permits ("Record assumptions, bounds and any
+outstanding claim with its obstacle, compensating evidence and follow-up") and
+as the approved coding plan
+([comment `8237042379`](https://github.com/leynos/rstest-bdd/issues/1139#issuecomment-8237042379))
+states: "`#1138` and `#1147` are open; this plan uses their snapshot and proof
+registration work without duplicating it", "wire both callers after the
+snapshot contract is available", and "record any production claim that remains
+open". The plan's own M1-M4 milestones are complete; the items below name the
+follow-ups that stay open with their owning issues.
 
 - Local workspace `make test`, the Whitaker Dylint suite and `make public-api`.
   Obstacle: the same shared queue made a full workspace nextest run impractical
@@ -687,27 +698,30 @@ Outstanding claims:
   the repository's own gate for these.
 - `#1138` shared-snapshot integration. Obstacle: `#1138` ("Bound feature reads
   and retain one source snapshot for parsing, indexing and spans") is still
-  open and its shared API is not on this branch; the macro loader retains its
-  own `Arc<FeatureEntry>` (source snapshot plus `Arc<Feature>`) so a hit reuses
-  both, and the server indexes each saved document's own normalized buffer.
-  Compensating evidence: `cache_aliases_share_one_snapshot_and_ast` proves a
-  symlink spelling and its canonical target share one cache entry, AST and
-  snapshot without re-reading or re-parsing (the target is removed before the
-  second load); server save tests prove a replacement document refreshes the
-  snapshot and its spans. Follow-up: adopt the `#1138` snapshot contract in the
-  loader and server when it lands; this ExecPlan does not claim `#1138`
-  delivered.
+  open and its draft PR `#1173` is in another session, so its shared API is not
+  on this branch; the macro loader retains its own `Arc<FeatureEntry>` (source
+  snapshot plus `Arc<Feature>`) so a hit reuses both, and the server indexes
+  each saved document's own normalized buffer. Compensating evidence:
+  `cache_aliases_share_one_snapshot_and_ast` proves a symlink spelling and its
+  canonical target share one cache entry, AST and snapshot without re-reading
+  or re-parsing (the target is removed before the second load); server save
+  tests prove a replacement document refreshes the snapshot and its spans.
+  Follow-up: adopt the `#1138` snapshot contract in the loader and server when
+  it lands; this ExecPlan does not claim `#1138` delivered.
 - Scanner progress, delimiter-family agreement and byte preservation are not
   Verus-proved (the Verus root covers only the pure arithmetic kernel).
   Obstacle: the scanner is a string loop over `&str` with no small integer
   kernel; proving it would need a byte-slice model and a proof of the parser's
-  `nl()` rule. Compensating evidence: `proptest` suites over both fence
-  families, closing shapes, CRLF/LF, annotations and astral text;
-  parser-differential unit tests for every closing shape; byte-preservation
-  assertions on rewrite and splice; the in-place mutation sweeps (275 mutants,
-  with every real survivor now pinned by a test) and the four seeded Verus
-  negative controls. Follow-up: extract a byte-index kernel if a proof is later
-  required.
+  `nl()` rule, and the approved coding plan assigns the executable-scanner
+  root's production linkage to `#1147` (still open; the plan's Task 3 says
+  "record any production claim that remains open"). Compensating evidence:
+  `proptest` suites over both fence families, closing shapes, CRLF/LF,
+  annotations and astral text; parser-differential unit tests for every closing
+  shape; byte-preservation assertions on rewrite and splice; the in-place
+  mutation sweeps (275 mutants, with every real survivor now pinned by a test)
+  and the four seeded Verus negative controls. Follow-up: `#1147`
+  (production-linked second kernel) and extracting a byte-index scanner kernel
+  if a proof is later required.
 - Pre-change baseline benchmark requested by the incorporated coding plan
   (Task 2): measured, no longer outstanding. `benchmark_docstring_load` in
   `loader_bench.rs` (ignored, release profile, run with
@@ -959,4 +973,10 @@ Run, sequentially and logged under `/tmp`:
   `next_body_position`) that hang the suite instead of failing. Replaced the
   "full sweep outstanding" claim in `Outcomes & retrospective` with the
   completed totals and removed the manual-only mutation rationale. No
+  production DocString behaviour changed.
+
+- 2027-01-01 (status close-out): Recorded that the outstanding claims are
+  accepted under the issue's outstanding-claim clause and the approved coding
+  plan's deferral of `#1138` and `#1147`, set the status to `COMPLETE`, and
+  corrected the `#1138` evidence note to name its draft PR `#1173`. No
   production DocString behaviour changed.
