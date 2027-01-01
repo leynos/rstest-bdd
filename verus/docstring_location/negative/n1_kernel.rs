@@ -1,16 +1,16 @@
 //! Seeded-fault negative control N1 for the DocString range and splice kernel.
 //!
 //! This is a copy of `crates/rstest-bdd-patterns/src/docstring/kernel.rs` with
-//! one deliberate fault: `ranges_disjoint` returns `true` for every input, so
-//! the overlap check no longer rejects an invalid or unsorted deletion list.
-//! The rest of the module, including the Verus specifications, matches the
+//! one deliberate fault: `ranges_disjoint` always returns `true`, so the
+//! overlap check no longer rejects an invalid or unsorted deletion list. The
+//! rest of the module, including the Verus specifications, matches the
 //! production kernel.
 //!
 //! The file is not compiled into the crate. The proof root
-//! `verus/docstring_location/negative/main_n1.rs` imports it by `#[path]` and
-//! `make verus-negative` requires the Verus failure to land at the seeded
-//! fault, which proves the specification actually constrains the shipped
-//! implementation.
+//! `verus/docstring_location/negative/main_n1.rs` imports it by `#[path]`, and
+//! `make verus-negative` requires a Verus failure at the named diagnostic
+//! region: the `ranges_disjoint` postcondition on line 84 of this copy. A
+//! failing control shows the specification constrains the shipped kernel.
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::{SpecAdd, SpecEq, SpecOrd, SpecSub, int, nat, proof, verus, verus_spec};

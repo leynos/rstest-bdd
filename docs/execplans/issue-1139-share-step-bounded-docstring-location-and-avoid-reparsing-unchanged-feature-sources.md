@@ -844,9 +844,13 @@ Run, sequentially and logged under `/tmp`:
   structural view and extracts attribute text from the aligned active view,
   with bracket-in-doc-literal conditional-import regression tests for both
   bridge checkers; rewrote the N1-N3 `//!` docs to name each seeded fault, the
-  production kernel it mirrors and its `main_nN.rs` / `make verus-negative`
-  consumer, and updated the `VERUS_NEGATIVE_CONTROLS` diagnostic regions to the
-  shifted lines (`n1_kernel.rs:84-84`, `n2_kernel.rs:183-183`,
-  `n3_kernel.rs:50-50`). The negative-control line shifts are arithmetic from
-  removing three to six `//!` lines; hosted Proofs on `af90b994c` re-check
-  them. No production DocString behaviour changed.
+  production kernel it mirrors, its `main_nN.rs` / `make verus-negative`
+  consumer, and the named diagnostic region where Verus reports the failure (the
+  `ranges_disjoint` postcondition at `n1_kernel.rs:84`, the `spliced_len` loop
+  invariant at `n2_kernel.rs:183`, and the `range_bounds` postcondition at
+  `n3_kernel.rs:50`, matching the updated `VERUS_NEGATIVE_CONTROLS`); dropped
+  the unfulfilled Windows `expect(dead_code)` on `LoaderFixture::path`, which
+  `write` reaches on every target. The negative-control line shifts are
+  arithmetic from removing three to six `//!` lines; hosted Proofs on
+  `27673ce68` passed with these regions. No production DocString behaviour
+  changed.

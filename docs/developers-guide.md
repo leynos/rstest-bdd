@@ -4872,10 +4872,12 @@ The DocString proof root has four negative controls in
   specification lemma from `spec.rs`. It probes the proof context for
   inconsistency over the specification, not a kernel function's contract, so it
   is not a mutation of any kernel item.
-- N1 replaces the `ranges_disjoint` loop body with `true` (`n1_kernel.rs`),
-  so the overlap check no longer rejects an invalid list.
+- N1 replaces the `ranges_disjoint` body with `true` (`n1_kernel.rs`), so
+  the overlap check no longer rejects an invalid list; its diagnostic region is
+  the `ranges_disjoint` postcondition.
 - N2 makes `spliced_len` subtract zero width for every pair (`n2_kernel.rs`),
-  so the length contract is wrong.
+  so the length contract is wrong; its diagnostic region is the `spliced_len`
+  loop invariant, not the postcondition directly.
 - N3 makes `range_bounds` ignore the next-step and table starts
   (`n3_kernel.rs`), so the end bound can run past the owning step.
 

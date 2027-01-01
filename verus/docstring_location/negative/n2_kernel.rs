@@ -2,14 +2,14 @@
 //!
 //! This is a copy of `crates/rstest-bdd-patterns/src/docstring/kernel.rs` with
 //! one deliberate fault: `spliced_len` subtracts zero width for every pair, so
-//! the function returns the source length unchanged and the length contract is
-//! wrong.
+//! it returns the source length unchanged and breaks the function's contract.
 //!
 //! The file is not compiled into the crate. The proof root
-//! `verus/docstring_location/negative/main_n2.rs` imports it by `#[path]` and
-//! `make verus-negative` requires the Verus failure to land at the seeded
-//! fault, which proves the specification actually constrains the shipped
-//! implementation.
+//! `verus/docstring_location/negative/main_n2.rs` imports it by `#[path]`, and
+//! `make verus-negative` requires a Verus failure at the named diagnostic
+//! region: the `spliced_len` loop invariant on line 183 of this copy, not the
+//! postcondition directly. A failing control shows the specification
+//! constrains the shipped kernel.
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::{SpecAdd, SpecEq, SpecOrd, SpecSub, int, nat, proof, verus, verus_spec};
