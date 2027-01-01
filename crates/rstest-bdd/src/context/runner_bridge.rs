@@ -137,6 +137,32 @@ fn passed_outcome(plan: &ScenarioPlan) -> ScenarioOutcome {
     )
 }
 
+/// Wrap a generated scenario's context in the scope its test owns.
+///
+/// The generated test keeps the scope alive across its fixture postlude and
+/// user body, then drops it at function exit. Unlike [`ScenarioScope::new`],
+/// which catches and logs cleanup destructor panics for the public runner
+/// contract, this scope logs each panic and then resumes the first one after
+/// draining every override, provided no unwind is already in progress. That
+/// restores the pre-migration generated-test behaviour: a passing scenario
+/// whose retained override has a panicking destructor fails its test.
+///
+/// # Examples
+///
+/// ```
+/// use rstest_bdd::{__macro_support::generated_scenario_scope, StepContext};
+///
+/// let mut ctx = StepContext::default();
+/// let scope = generated_scenario_scope(&mut ctx);
+/// drop(scope);
+/// ```
+#[must_use]
+pub fn generated_scenario_scope<'ctx, 'fix>(
+    ctx: &'ctx mut StepContext<'fix>,
+) -> ScenarioScope<'ctx, 'fix> {
+    ScenarioScope::for_generated_test(ctx)
+}
+
 /// Execute `plan` synchronously, publish its record and translate failure.
 ///
 /// The panic text matches the pre-migration generated test: a step failure

@@ -26,6 +26,7 @@ use super::{
     sequence::Arrangement,
     steps::{self, FEATURE_PATH, snapshot_log},
 };
+use crate::oracle_suite::DifferentialOracleHarness;
 
 /// What one harness invocation handed its body.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -161,6 +162,18 @@ fn value_scenario_awaiting_harness() {}
     attributes = []
 )]
 fn value_scenario_refusing_harness() {}
+
+/// The `#[scenario]` outline rows compared with the oracle by the harness.
+///
+/// `#[scenario]` generates one rstest case per Examples row; the harness runs
+/// inside each case and checks that row's action log against the oracle
+/// prediction, matching the comparison the `scenarios!` oracle suite performs.
+#[rstest_bdd_macros::scenario(
+    path = "tests/features/macro_differential/vocabulary.feature",
+    name = "Outline rows substitute <row>",
+    harness = DifferentialOracleHarness
+)]
+fn outline_rows_under_the_oracle_harness(row: &'static str) { let _ = row; }
 
 /// Run a harnessed value scenario and compare record, log and metadata.
 fn check_harnessed(run: fn(), polled_as_future: bool) {

@@ -67,15 +67,30 @@ pub use rstest_bdd_harness::panic_message;
 /// asserts both arms, and `tests/runner_panics.rs` drives all three drop sites
 /// through `run_scenario`.
 pub(crate) fn drop_guarded<T>(value: T) -> Option<String> {
+    drop_guarded_payload(value).map(|payload| panic_message(payload.as_ref()))
+}
+
+/// Drop a value, returning the caught panic payload when its destructor panics.
+///
+/// The raw-payload counterpart of [`drop_guarded`]. Most drop sites only need
+/// the rendered message, but run-end cleanup in a generated scenario test
+/// resumes the first destructor panic to match the pre-migration test
+/// behaviour, and `resume_unwind` needs the original payload rather than a
+/// re-rendered string.
+///
+/// `pub(crate)` for the same reason as [`drop_guarded`]: this crate's public
+/// surface is permanent.
+///
+/// # Panics
+///
+/// Does not panic. A panicking destructor is caught and returned.
+pub(crate) fn drop_guarded_payload<T>(value: T) -> Option<Box<dyn Any + Send>> {
     // `T` is not `UnwindSafe`: a `Box<dyn Any>` holding a step-returned value
     // carries no such guarantee, and the moved-into-a-`FnOnce` form does not
     // require one. Asserting it is sound in the sense that matters here — the
     // value is dropped exactly once, so no other reference can observe a
     // partial drop.
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || drop(value))) {
-        Ok(()) => None,
-        Err(payload) => Some(panic_message(payload.as_ref())),
-    }
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || drop(value))).err()
 }
 
 /// Log a destructor panic reported by [`drop_guarded`], and do nothing else.

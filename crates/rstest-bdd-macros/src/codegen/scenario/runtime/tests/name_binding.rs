@@ -9,7 +9,7 @@ use super::super::{
     CaseMetadata,
     ScenarioLiteralsInput,
     create_scenario_literals,
-    generate_scenario_name_binding,
+    literals::generate_scenario_name_binding,
 };
 
 /// Build one outline case carrying `display_name` and no tags.

@@ -14,7 +14,7 @@ Feature: Macro differential vocabulary
     Scenario: Rule background precedes its scenario steps
       Then the differential log is [ruled]
 
-    Scenario Outline: Outline rows substitute
+    Scenario Outline: Outline rows substitute <row>
       Given the differential log is empty
       And the differential log records ruled
       When the differential row <row> is recorded

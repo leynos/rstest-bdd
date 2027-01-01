@@ -64,6 +64,7 @@ pub use super::{
         PassRecorder,
         ScenarioRunMode,
         finish_precondition,
+        generated_scenario_scope,
         run_plan_async,
         run_plan_harness,
         run_plan_sync,

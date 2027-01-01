@@ -62,3 +62,6 @@ mod props;
 
 #[path = "macro_differential/harness_and_suites.rs"]
 mod harness_and_suites;
+
+#[path = "macro_differential/oracle_suite.rs"]
+mod oracle_suite;

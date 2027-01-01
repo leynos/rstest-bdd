@@ -489,10 +489,15 @@ The runner's decision logic is checked from three directions.
   runs the same vocabulary and policy features through callable `#[scenario]`
   bindings, `scenarios!` suites (full and tag-filtered), an outline with
   per-row tags, and blocking, awaiting, and refusing custom harnesses, and
-  compares the resulting records and action logs with the oracle. It is the
-  conformance check that roadmap 13.2.1 requires after the cutover: generated
-  tests and the direct runner API must agree on step order, fixture errors,
-  return propagation, skips, bypassed steps, and failures.
+  compares the resulting records and action logs with the oracle. The generated
+  `scenarios!` cases and `#[scenario]` outline rows run under
+  `DifferentialOracleHarness`, which compares each generated case's action log
+  with the oracle prediction for its metadata scenario name; failing and
+  unattributed-skip scenarios remain compared through the callable bindings
+  because generating them would fail the suite (D37). It is the conformance
+  check that roadmap 13.2.1 requires after the cutover: generated tests and the
+  direct runner API must agree on step order, fixture errors, return
+  propagation, skips, bypassed steps, and failures.
 - **Multi-poll cleanup** (`crates/rstest-bdd/tests/runner_multi_poll.rs` and
   `crates/rstest-bdd-harness-tokio/tests/multi_poll_cleanup.rs`) resume a
   suspending `async fn` step across several polls, assert one cleanup on

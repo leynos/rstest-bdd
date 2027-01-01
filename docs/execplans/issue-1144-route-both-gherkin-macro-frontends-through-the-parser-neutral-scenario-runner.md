@@ -5,7 +5,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS
+Status: IN PROGRESS (implementation and local verification complete; the draft
+pull request 1172 is open and under review)
 
 Branch:
 `issue-1144-route-both-gherkin-macro-frontends-through-the-parser-neutral-scenario-runner`
@@ -343,8 +344,35 @@ retained for this item; the survey below sets initial budgets.
   in D30-D32. Evidence: 33 bridge contract tests pass,
   `scripts/check_verus_kernel_bridge.py --repo-root .` exits 0, and focused
   `step_return_lifetime` and `runner_multi_poll` tests pass.
-- [ ] `EP-M5` remaining: open the draft PR, run `coderabbit review --agent`,
-  clear findings, babysit CI to merge.
+- [x] (2027-01-01) Opened draft PR #1172 with `(#1144)`, `Closes #1144` and the
+  Lody session link; hosted CI run 53125936240 was green on `91082138c`,
+  assessments were posted through the manual-comment route, and their findings
+  were repaired and restacked onto #1143's head `a7cc0b81c` (D33). Hosted CI
+  run 53151831879 was started on `8e17c7543`, and the CodeScene delta findings
+  from the restacked head were cleared (checker split, test assertion grouping,
+  stale architecture passages rewritten).
+- [x] (2027-01-01) Second PR #1172 assessment repairs. Restacked onto #1143's
+  head `d4458df0f` (D35). Generated scenario tests now use the hidden
+  `__macro_support::generated_scenario_scope` so a panicking retained override
+  destructor fails the test as it did before the cutover, while the public
+  `ScenarioScope::new` keeps catch-and-log and a step failure keeps precedence
+  during an unwind (D36; `tests/cleanup_panic.rs` covers `#[scenario]`, a
+  harness, a failing scenario and a `scenarios!` child process;
+  `runner_panics/cleanup.rs` pins the hidden scope's drain-then-resume order).
+  Generated `scenarios!` cases and `#[scenario]` outline rows now run under
+  `DifferentialOracleHarness`, which compares each case's action log with the
+  oracle prediction for its metadata name, with the failing and
+  unattributed-skip policy cases compared through callable bindings (D37). The
+  proof comments in `policy.rs` and `verus/scenario_fold/spec.rs` and the
+  design/guide wording were corrected to name the abstract driver model and the
+  debug check's index-only comparison. Evidence on the working tree:
+  `cargo check -p rstest-bdd -p rstest-bdd-macros --all-targets --offline`
+  clean; `cargo test -p rstest-bdd-macros --lib` (949 passed); `cleanup_panic`
+  (5 passed, 3 ignored), `macro_differential` (30 passed, 1 ignored),
+  `runner_panics` (11 passed), `runner_sequence_props` (33 passed) and
+  `step_return_lifetime` (3 passed, 1 ignored).
+- [ ] `EP-M5` remaining: run the base-worktree probe, clear the remaining
+  review findings and babysit CI and the stacked base PR #1166 to merge.
 
 ## Surprises & discoveries
 
@@ -664,6 +692,47 @@ retained for this item; the survey below sets initial budgets.
   2,649 deletions, a net increase of 4,631 lines (limit 4,000); both thresholds
   remain exceeded for the same reasons recorded in D30, and the escalation
   stands. Date: 2027-01-01, implementing agent.
+- D35. Decision: restack the branch onto #1143's head `d4458df0f`, which
+  advances the base from `a7cc0b81c` with the awaited-scenario completion guard
+  and its lint fixes. The local history is a replay onto `d4458df0f`; the
+  remote branch still points at the earlier `8e17c7543` history, so publishing
+  this restack requires a force-with-lease push. The restack keeps the awaited
+  completion body wrapped as `(async #block).await` with the outcome bound
+  before `PassRecorder::complete`, matching the base's completion contract
+  while keeping the completion call reachable and lint-clean. Date: 2027-01-01,
+  implementing agent.
+- D36. Decision: preserve the pre-migration destructor-panic behaviour for
+  generated scenario tests without changing the public runner contract. The
+  public `ScenarioScope::new` keeps its documented catch-and-log behaviour;
+  macro output instead calls the hidden
+  `__macro_support::generated_scenario_scope`, whose `CleanupGuard` logs every
+  destructor panic, drains every retained override, and then resumes the first
+  panic payload when no unwind is already in progress.
+  `StepContext::clear_values` now returns that first payload while still
+  logging later ones, and `panic_support::drop_guarded_payload` exposes the raw
+  payload for the resume. During an existing unwind the destructor panic is
+  logged rather than resumed, avoiding a double-panic abort and keeping the
+  original step failure. This is a deliberate compatibility decision for the
+  failing-scenario case: the base's raw `StepContext` drop aborts on a
+  destructor panic while the scenario failure is unwinding, while the cutover
+  preserves the step failure. Date: 2027-01-01, implementing agent.
+- D37. Decision: complete the generated-case macro comparison with a
+  per-case oracle harness and amend the remaining coverage explicitly. A new
+  `DifferentialOracleHarness` runs inside `scenarios!`-generated tests and
+  `#[scenario]` outline rows, reads the scenario name from the harness
+  metadata, and compares the thread-local action log against the reference
+  interpreter's prediction for that case. The vocabulary outline title now
+  names its row (`Outline rows substitute <row>`) so each generated row has a
+  distinct metadata name; the vocabulary and allowed-skip policy directories
+  are generated with the harness, and a `#[scenario]` outline binding exercises
+  the outline rows through the attribute frontend. Amendment: the failing and
+  unattributed-skip scenarios in the policy feature cannot be generated by
+  `scenarios!` without failing the suite, so they remain compared through
+  callable `#[scenario(..., attributes = [])]` bindings, which use the same
+  lowering and bridge; record and bypass identity for every plan is compared
+  there and by the generated-plan property tests, while the generated tests
+  compare the executed action-log sequence per case. Date: 2027-01-01,
+  implementing agent.
 
 ## Outcomes & retrospective
 
@@ -683,7 +752,8 @@ macro boundary, as roadmap 13.2.1 requires.
 
 Verification rests on four independent surfaces: the sequence properties and
 reference-interpreter oracle (`runner_sequence_props`), the macro differential
-fixtures (`macro_differential`), the multi-poll cleanup tests, the
+fixtures (`macro_differential`, including the per-case oracle harness for
+generated `scenarios!` and outline tests), the multi-poll cleanup tests, the
 `cargo-mutants` sweep over `runner/engine/` (findings recorded in
 `docs/testing-strategy.md`), and the Verus proof of the production fold kernel
 (`verus/scenario_fold`) with its six negative controls and zero-trust audit.
@@ -789,10 +859,12 @@ into a status, steps, skip and failure.
 - INV-differential: for generated plans, both drivers, and equivalent macro
   fixtures produce the same status, step statuses, action log and bypass
   records. Method: the retained reference interpreter is compared with both
-  drivers and with the macro frontends; a separate rollout-time comparison
-  against pre-migration macro output was not retained (D32), with the unchanged
-  pre-existing macro suites and failure-context goldens as compensating
-  evidence.
+  drivers, with the callable macro bindings, and with every generated
+  `scenarios!` case and `#[scenario]` outline row through
+  `DifferentialOracleHarness` (D37); the failing and unattributed-skip policy
+  rows remain compared through callable bindings because generating them would
+  fail the suite. A separate rollout-time comparison against pre-migration
+  macro output was not retained (D32).
 - INV-multipoll: an `Async`-mode step that yields several times runs all polls
   and cleanup counts match. Method: behavioural test with manual poll.
 
@@ -983,6 +1055,11 @@ checkpoint commit; every commit is independently gated.
   fold contract checker (D29), and recorded the tolerance escalation (D30),
   outstanding mutation-run claim (D31) and rollout-time differential claim
   (D32).
+- 2027-01-01: Second assessment repairs. Restacked onto #1143's head
+  `d4458df0f` (D35), preserved the generated-test destructor-panic behaviour
+  (D36) and added the per-case oracle harness for generated `scenarios!` and
+  outline cases (D37). The base-worktree probe and the follow-up replies remain
+  outstanding.
 - 2027-01-01: Restacked onto #1143's head `a7cc0b81c` (D33), re-measured the
   tolerance escalation against the new base (D34) and re-ran the focused gates
   on the restacked tree. The awaited non-harness body now wraps its unit block

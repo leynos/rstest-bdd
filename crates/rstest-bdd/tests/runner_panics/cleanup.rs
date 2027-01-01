@@ -102,37 +102,17 @@ static COUNTER_FIXTURE: ArmedDrop<Counter> = ArmedDrop {
     marker: PhantomData,
 };
 
-/// Run an empty plan to completion, unwinding past `run_scenario` on an escape.
+/// Seed two armed overrides into `ctx`, checking the scaffolding held.
 ///
-/// The plan is deliberately empty, and that is what makes the count below mean
-/// what it says: with no steps, the only override drops in the whole call are
-/// the ones cleanup performs when the scope drops at the end of `run_scenario`.
-/// A step returning a value would add a fourth drop site and blur which one was
-/// under test.
-///
-/// Both overrides are armed. A single armed value cannot distinguish the two
-/// implementations — `clear` still runs exactly that one destructor before
-/// unwinding — so a one-armed row would pass either way.
-///
-/// The context is left to drop when this frame ends, and that is safe rather
-/// than merely tidy: a value stranded by a panicking `clear` is never dropped,
-/// even when its map is. Measured over the same 4,200 layouts, not one of the
-/// stranded values ran its destructor later with the map. So the late drop
-/// cannot silently repair the defect and hide it from the count.
-fn run_cleanup_catching() -> Result<ScenarioOutcome, Box<dyn std::any::Any + Send>> {
-    // The `catch_unwind` below covers the `run_scenario` call, not this
-    // function, so the seeding here cannot be caught: a scaffolding assertion
-    // that failed inside a window would reach the caller as an escape and be
-    // reported as a runner defect.
-    let mut ctx = StepContext::default();
+/// Through `insert_value`, not `insert_owned`: only a value in the context's
+/// *override* map is what cleanup clears. A fixture would sit in the other map,
+/// untouched by `clear_values`, and the test would pass on an empty subject. A
+/// failure here means the scaffolding is wrong rather than the runner, so the
+/// messages say which expectation the setup just failed.
+fn seed_armed_overrides(ctx: &mut StepContext<'_>) {
     ctx.insert("payload", &PAYLOAD_FIXTURE);
     ctx.insert("counter", &COUNTER_FIXTURE);
 
-    // Through `insert_value`, not `insert_owned`: only a value in the context's
-    // *override* map is what cleanup clears. A fixture would sit in the other
-    // map, untouched by `clear_values`, and the test would pass on an empty
-    // subject. A failure here means this scaffolding is wrong rather than the
-    // runner, so the messages say which expectation the setup just failed.
     let payload = ctx.insert_value(Box::new(ArmedDrop::<Payload> {
         panics: true,
         marker: PhantomData,
@@ -156,6 +136,32 @@ fn run_cleanup_catching() -> Result<ScenarioOutcome, Box<dyn std::any::Any + Sen
             "live, which is why these are two distinct types rather than two values of one",
         ),
     );
+}
+
+/// Run an empty plan to completion, unwinding past `run_scenario` on an escape.
+///
+/// The plan is deliberately empty, and that is what makes the count below mean
+/// what it says: with no steps, the only override drops in the whole call are
+/// the ones cleanup performs when the scope drops at the end of `run_scenario`.
+/// A step returning a value would add a fourth drop site and blur which one was
+/// under test.
+///
+/// Both overrides are armed. A single armed value cannot distinguish the two
+/// implementations — `clear` still runs exactly that one destructor before
+/// unwinding — so a one-armed row would pass either way.
+///
+/// The context is left to drop when this frame ends, and that is safe rather
+/// than merely tidy: a value stranded by a panicking `clear` is never dropped,
+/// even when its map is. Measured over the same 4,200 layouts, not one of the
+/// stranded values ran its destructor later with the map. So the late drop
+/// cannot silently repair the defect and hide it from the count.
+fn run_cleanup_catching() -> Result<ScenarioOutcome, Box<dyn std::any::Any + Send>> {
+    // The `catch_unwind` below covers the `run_scenario` call, not this
+    // function, so the seeding here cannot be caught: a scaffolding assertion
+    // that failed inside a window would reach the caller as an escape and be
+    // reported as a runner defect.
+    let mut ctx = StepContext::default();
+    seed_armed_overrides(&mut ctx);
 
     let plan = ScenarioPlanBuilder::new("Cleanup", "notes/panics.md").build();
     // The scope is moved into `run_scenario` and dropped as its frame ends, so
@@ -217,5 +223,38 @@ fn cleanup_drops_every_armed_override() {
             "unwinds out of the rest and the untouched values are then unreachable and never dropped ",
             "again. A count of 0 means cleanup dropped nothing at all.",
         ),
+    );
+}
+
+/// The generated-test scope resumes the first destructor panic after draining.
+///
+/// The pre-migration generated test kept retained overrides in its
+/// `StepContext` until the test ended, so a panicking override destructor failed
+/// the test. Macro-generated tests now use this hidden scope constructor, which
+/// restores that behaviour while still draining the whole map first: every
+/// armed destructor runs before the first payload is resumed. The public
+/// `ScenarioScope::new` contract above is unaffected.
+#[test]
+fn generated_test_scope_resumes_the_first_destructor_panic_after_draining() {
+    let before = ARMED_CLEANUP_DROPS.with(Cell::get);
+    let escaped = silenced(|| {
+        let mut ctx = StepContext::default();
+        seed_armed_overrides(&mut ctx);
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let scope = rstest_bdd::__macro_support::generated_scenario_scope(&mut ctx);
+            drop(scope);
+        }))
+    });
+    let payload =
+        escaped.expect_err("a panicking override destructor must escape a generated-test scope");
+    let dropped = ARMED_CLEANUP_DROPS.with(Cell::get) - before;
+    assert_eq!(
+        dropped, 2,
+        "the generated-test scope must still drop every armed override before resuming the first panic",
+    );
+    let message = rstest_bdd::panic_message(payload.as_ref());
+    assert!(
+        message.contains("deliberate panic from a step-returned override's destructor"),
+        "the resumed panic must be the destructor's own payload; got: {message}",
     );
 }

@@ -9,9 +9,10 @@
 //! invocation is bypassed, and everything before it passed.
 //!
 //! The model is not part of the trusted base: `model_lemmas.rs` proves the
-//! properties that connect the kernel to the driver loop: the recorded
-//! statuses have the first-terminal shape, `first_terminal_index` recovers the
-//! driver's stop, and the harness fold's verdict follows the policy.
+//! properties that connect the kernel to this abstract driver model (not to
+//! the production drivers): the statuses `driver_statuses` records for a plan
+//! have the first-terminal shape, `first_terminal_index` recovers that model's
+//! stop, and the harness fold's verdict follows the policy.
 
 use vstd::prelude::{int, nat, verus, SpecEq, SpecOrd, SpecSub};
 use vstd::seq::Seq;

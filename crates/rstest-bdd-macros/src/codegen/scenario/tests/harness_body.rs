@@ -97,6 +97,26 @@ fn render_with(shape: Shape, harness: Option<&syn::Path>, runtime: RuntimeMode) 
     .to_string()
 }
 
+/// Check that `output` contains every expected fragment, naming the shape.
+fn assert_contains_all(shape: Shape, output: &str, expected: &[&str]) {
+    for fragment in expected {
+        assert!(
+            output.contains(fragment),
+            "{shape:?}: expected `{fragment}` in the generated code: {output}"
+        );
+    }
+}
+
+/// Check that `output` omits every unexpected fragment, naming the shape.
+fn assert_contains_none(shape: Shape, output: &str, unexpected: &[&str]) {
+    for fragment in unexpected {
+        assert!(
+            !output.contains(fragment),
+            "{shape:?}: unexpected `{fragment}` in the generated code: {output}"
+        );
+    }
+}
+
 #[rstest]
 #[case::regular(Shape::Regular)]
 #[case::outline(Shape::Outline)]
@@ -104,41 +124,26 @@ fn harness_scenario_hands_over_an_async_body(#[case] shape: Shape) {
     let harness: syn::Path = syn::parse_quote!(rstest_bdd_harness::StdHarness);
     let output = render(shape, Some(&harness));
 
-    assert!(
-        output.contains("ScenarioRunner :: new_async"),
-        "{shape:?}: the harness must receive the async body form: {output}"
+    assert_contains_all(
+        shape,
+        &output,
+        &[
+            "ScenarioRunner :: new_async",
+            "__rstest_bdd_run_mode : :: rstest_bdd_harness :: RunMode",
+            "run_plan_harness (",
+            "__macro_support :: generated_scenario_scope (& mut ctx)",
+            "run_plan_harness (& __rstest_bdd_plan , & mut __rstest_bdd_scope",
+            "ScenarioRunMode :: from_is_async (__rstest_bdd_run_mode . is_async () ,)",
+            ". await",
+        ],
     );
-    assert!(
-        !output.contains("ScenarioRunner :: new ("),
-        "{shape:?}: a blocking-only body would deny the harness the awaited path: {output}"
-    );
-    assert!(
-        output.contains("__rstest_bdd_run_mode : :: rstest_bdd_harness :: RunMode"),
-        "{shape:?}: the body must accept the run mode from the harness API crate: {output}"
-    );
-    assert!(
-        output.contains("run_plan_harness ("),
-        "{shape:?}: the runner must be selected from the harness's run mode: {output}"
-    );
-    assert!(
-        output.contains("ScenarioScope :: new (& mut ctx)"),
-        "{shape:?}: the harness body must own a scenario scope across its body: {output}"
-    );
-    assert!(
-        output.contains("run_plan_harness (& __rstest_bdd_plan , & mut __rstest_bdd_scope"),
-        "{shape:?}: the bridge must borrow the scope the body owns: {output}"
-    );
-    assert!(
-        output.contains("ScenarioRunMode :: from_is_async (__rstest_bdd_run_mode . is_async () ,)"),
-        "{shape:?}: the bridge must receive the run mode the harness reports: {output}"
-    );
-    assert!(
-        output.contains("run_plan_harness") && output.contains(". await"),
-        "{shape:?}: the harness runner call must be awaited so an async step can suspend: {output}"
-    );
-    assert!(
-        !output.contains("fn __rstest_bdd_execute_single_step"),
-        "{shape:?}: no generated step executor may be emitted beside the harness call: {output}",
+    assert_contains_none(
+        shape,
+        &output,
+        &[
+            "ScenarioRunner :: new (",
+            "fn __rstest_bdd_execute_single_step",
+        ],
     );
 }
 
@@ -153,10 +158,11 @@ fn harness_scenario_records_a_pass_only_after_the_body_completes(#[case] shape: 
         output.contains("PassRecorder :: new (__rstest_bdd_plan , true)"),
         "{shape:?}: a harness body must require completion before recording a pass: {output}"
     );
-    assert!(
-        output.contains("__rstest_bdd_pass_recorder . complete (")
-            && !output.contains("let __rstest_bdd_scenario_outcome"),
-        "{shape:?}: completion must be the last thing the body reports: {output}"
+    assert_contains_all(
+        shape,
+        &output,
+        &["let __rstest_bdd_scenario_outcome = (|| { }) () ; \
+             __rstest_bdd_pass_recorder . complete (__rstest_bdd_scenario_outcome)"],
     );
 }
 
@@ -168,21 +174,16 @@ fn an_awaited_scenario_without_a_harness_records_a_pass_only_after_completion(
 ) {
     let output = render_with(shape, None, RuntimeMode::TokioCurrentThread);
 
-    assert!(
-        output.contains("PassRecorder :: new (__rstest_bdd_plan , true)"),
-        "{shape:?}: dropping an awaited scenario at a suspension point must not record a pass: {output}"
-    );
-    assert!(
-        output.contains(
+    assert_contains_all(
+        shape,
+        &output,
+        &[
+            "PassRecorder :: new (__rstest_bdd_plan , true)",
             "let __rstest_bdd_scenario_outcome = (async { }) . await ; \
-             __rstest_bdd_pass_recorder . complete (__rstest_bdd_scenario_outcome)"
-        ),
-        "{shape:?}: the awaited body must report completion before the recorder can drop: {output}"
+             __rstest_bdd_pass_recorder . complete (__rstest_bdd_scenario_outcome)",
+        ],
     );
-    assert!(
-        !output.contains("ScenarioRunner"),
-        "{shape:?}: no runner should be built without a harness: {output}"
-    );
+    assert_contains_none(shape, &output, &["ScenarioRunner"]);
 }
 
 #[rstest]
@@ -191,30 +192,17 @@ fn an_awaited_scenario_without_a_harness_records_a_pass_only_after_completion(
 fn scenario_without_a_harness_keeps_the_direct_executor(#[case] shape: Shape) {
     let output = render(shape, None);
 
-    assert!(
-        output.contains("run_plan_sync ("),
-        "{shape:?}: a synchronous scenario should call the synchronous bridge: {output}"
+    assert_contains_all(
+        shape,
+        &output,
+        &[
+            "run_plan_sync (",
+            "__macro_support :: generated_scenario_scope (& mut ctx)",
+            "run_plan_sync (& __rstest_bdd_plan , & mut __rstest_bdd_scope",
+            "PassRecorder :: new (__rstest_bdd_plan , false)",
+        ],
     );
-    assert!(
-        output.contains("ScenarioScope :: new (& mut ctx)"),
-        "{shape:?}: the generated test must own a scenario scope across its body: {output}"
-    );
-    assert!(
-        output.contains("run_plan_sync (& __rstest_bdd_plan , & mut __rstest_bdd_scope"),
-        "{shape:?}: the bridge must borrow the scope the test owns: {output}"
-    );
-    assert!(
-        !output.contains("__rstest_bdd_run_mode"),
-        "{shape:?}: no run mode exists without a harness to report one: {output}"
-    );
-    assert!(
-        !output.contains("ScenarioRunner"),
-        "{shape:?}: no runner should be built without a harness: {output}"
-    );
-    assert!(
-        output.contains("PassRecorder :: new (__rstest_bdd_plan , false)"),
-        "{shape:?}: a test function that cannot be abandoned records its pass on drop: {output}"
-    );
+    assert_contains_none(shape, &output, &["__rstest_bdd_run_mode", "ScenarioRunner"]);
 }
 
 #[test]

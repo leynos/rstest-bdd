@@ -38,24 +38,49 @@ pub struct NoHooks;
 /// context in a form that outlives cleanup. Dropping it clears every
 /// step-returned override value. The guard holds no `catch_unwind` of its own:
 /// it delegates to [`StepContext::clear_values`], which drains the map and drops
-/// each value through `crate::panic_support::drop_guarded`. A destructor that
-/// panics therefore becomes a logged warning rather than an unwind out of the
-/// run, and the drain is what keeps the *other* values from being stranded — the
-/// map is emptied before the first drop runs, so a panic mid-way cannot leave
-/// anything unreachable.
+/// each value through `crate::panic_support::drop_guarded_payload`. A destructor
+/// that panics is always logged, and the drain keeps the *other* values from
+/// being stranded — the map is emptied before the first drop runs, so a panic
+/// mid-way cannot leave anything unreachable.
+///
+/// The guard carries one policy bit: whether the first destructor panic is
+/// resumed after every value has been dropped. The public runner's
+/// [`ScenarioScope::new`] leaves it off, keeping `run_scenario`'s documented
+/// catch-and-log contract. Generated scenario tests use
+/// [`ScenarioScope::for_generated_test`], which turns it on so a panicking
+/// retained override fails the test as it did before the parser-neutral
+/// cutover. When an unwind is already in progress the payload is only logged:
+/// resuming there would be a panic during unwinding and abort the process.
 ///
 /// There is deliberately no flag to skip cleanup. The plan's lifecycle matrix
 /// has no row on which override values must survive the run, and an unexercised
-/// branch inside a destructor is the hardest kind of code to keep honest. The
-/// flag arrives with the first hook that needs it, not before.
+/// branch inside a destructor is the hardest kind of code to keep honest. A
+/// skip-cleanup flag would arrive only with the first hook that needs it, not
+/// before.
 pub(super) struct CleanupGuard<'ctx, 'fix> {
     /// The context whose override values are cleared on drop.
     ctx: &'ctx mut StepContext<'fix>,
+    /// Whether the first destructor panic is resumed after draining.
+    propagate_panic: bool,
 }
 
 impl<'ctx, 'fix> CleanupGuard<'ctx, 'fix> {
     /// Take ownership of the borrow that cleanup will end.
-    pub(super) const fn new(ctx: &'ctx mut StepContext<'fix>) -> Self { Self { ctx } }
+    pub(super) const fn new(ctx: &'ctx mut StepContext<'fix>) -> Self {
+        Self {
+            ctx,
+            propagate_panic: false,
+        }
+    }
+
+    /// Take ownership for a generated scenario test, resuming the first
+    /// destructor panic after draining.
+    pub(super) const fn for_generated_test(ctx: &'ctx mut StepContext<'fix>) -> Self {
+        Self {
+            ctx,
+            propagate_panic: true,
+        }
+    }
 
     /// Borrow the context for a run.
     ///
@@ -69,11 +94,17 @@ impl Drop for CleanupGuard<'_, '_> {
     fn drop(&mut self) {
         // No guard is needed around this call, and adding one would be worse
         // than redundant: `clear_values` already drops each value through
-        // `drop_guarded`, so it cannot unwind, and an outer `catch_unwind` would
-        // *restore* the leak it was there to prevent — the map is drained before
-        // the guards run, so an unwind escaping mid-drain would strand every
-        // value the loop had not reached.
-        self.ctx.clear_values();
+        // `drop_guarded_payload`, so it cannot unwind, and an outer
+        // `catch_unwind` would *restore* the leak it was there to prevent — the
+        // map is drained before the guards run, so an unwind escaping mid-drain
+        // would strand every value the loop had not reached.
+        let first_panic = self.ctx.clear_values();
+        if self.propagate_panic
+            && let Some(payload) = first_panic
+            && !std::thread::panicking()
+        {
+            std::panic::resume_unwind(payload);
+        }
     }
 }
 
@@ -134,6 +165,26 @@ impl<'ctx, 'fix> ScenarioScope<'ctx, 'fix, NoHooks> {
     pub fn new(ctx: &'ctx mut StepContext<'fix>) -> Self {
         Self {
             guard: CleanupGuard::new(ctx),
+            fail_on_skipped: config::fail_on_skipped(),
+            hooks: std::marker::PhantomData,
+        }
+    }
+
+    /// Wrap a context for a macro-generated scenario test.
+    ///
+    /// Identical to [`new`](Self::new) except that dropping the scope logs and
+    /// then resumes the first destructor panic from a step-returned override
+    /// once every override has been dropped, provided no unwind is already in
+    /// progress. That restores the pre-migration generated-test behaviour where
+    /// a retained override with a panicking destructor failed the test, while
+    /// the public runner's [`new`](Self::new) keeps its catch-and-log contract.
+    ///
+    /// Called only by the hidden `generated_scenario_scope` bridge that macro
+    /// output invokes; the constructor is `pub(crate)` so the public surface is
+    /// unchanged.
+    pub(crate) fn for_generated_test(ctx: &'ctx mut StepContext<'fix>) -> Self {
+        Self {
+            guard: CleanupGuard::for_generated_test(ctx),
             fail_on_skipped: config::fail_on_skipped(),
             hooks: std::marker::PhantomData,
         }

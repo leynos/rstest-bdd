@@ -189,6 +189,67 @@ def require_kernel_contract(text: str) -> None:
     _require_contract_attributes(attributes)
 
 
+def _fold_definition(active: str, function: str) -> int:
+    """
+    Return the start offset of the one definition of `function`.
+
+    Parameters
+    ----------
+    active : str
+        Comment-free kernel text.
+    function : str
+        Kernel function name to locate.
+
+    Returns
+    -------
+    int
+        Offset of the function's `fn` keyword in ``active``.
+
+    Raises
+    ------
+    BridgeError
+        Raised when `function` is absent or defined more than once.
+    """
+    pattern = re.compile(
+        r"\bpub(?:\s*\([^)]*\))?\s+(?:const\s+)?fn\s+" + re.escape(function) + r"\b"
+    )
+    matches = list(pattern.finditer(active))
+    if len(matches) != 1:
+        msg = (
+            f"{FOLD_KERNEL_PATH} must define {function} exactly once for the "
+            f"proof root {FOLD_PROOF_ROOT}"
+        )
+        raise BridgeError(msg)
+    return matches[0].start()
+
+
+def _carries_fold_contract(
+    attributes: list[str], body_pattern: re.Pattern[str]
+) -> bool:
+    """
+    Return whether one attribute applies a fold contract with the exact body.
+
+    Parameters
+    ----------
+    attributes : list[str]
+        Attribute blocks attached directly to a fold kernel definition.
+    body_pattern : re.Pattern[str]
+        Exact postcondition-body pattern for the kernel function.
+
+    Returns
+    -------
+    bool
+        Whether a `verus_spec` attribute matches the exact body.
+    """
+    for attribute in attributes:
+        contract_attribute = _CONTRACT_ATTRIBUTE.fullmatch(attribute)
+        if contract_attribute is not None and body_pattern.fullmatch(
+            contract_attribute.group("body")
+        ):
+            return True
+    return False
+
+
 def require_fold_contracts(text: str) -> None:
     """
     Check each fold kernel function carries its verified contract.
@@ -205,27 +266,9 @@ def require_fold_contracts(text: str) -> None:
     """
     active = strip_comments(text)
     for function, contract in FOLD_CONTRACTS.items():
-        pattern = re.compile(
-            r"\bpub(?:\s*\([^)]*\))?\s+(?:const\s+)?fn\s+" + re.escape(function) + r"\b"
-        )
-        matches = list(pattern.finditer(active))
-        if len(matches) != 1:
-            msg = (
-                f"{FOLD_KERNEL_PATH} must define {function} exactly once for the "
-                f"proof root {FOLD_PROOF_ROOT}"
-            )
-            raise BridgeError(msg)
-        attributes = attached_attributes(active[: matches[0].start()])
-        body_pattern = _FOLD_CONTRACT_BODIES[function]
-        matched = False
-        for attribute in attributes:
-            contract_attribute = _CONTRACT_ATTRIBUTE.fullmatch(attribute)
-            if contract_attribute is not None and body_pattern.fullmatch(
-                contract_attribute.group("body")
-            ):
-                matched = True
-                break
-        if not matched:
+        start = _fold_definition(active, function)
+        attributes = attached_attributes(active[:start])
+        if not _carries_fold_contract(attributes, _FOLD_CONTRACT_BODIES[function]):
             msg = (
                 f"{FOLD_KERNEL_PATH} does not attach the verified {contract} "
                 f"(verus_spec) to {function}"

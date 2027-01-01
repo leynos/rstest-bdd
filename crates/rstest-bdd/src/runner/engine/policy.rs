@@ -287,14 +287,14 @@ pub(crate) fn step_outcome(
     }
 }
 
-/// Whether the recorded step statuses have the first-terminal shape the
-/// kernel's `first_terminal_index` defines for the captured terminal.
+/// Whether the first terminal index of the recorded statuses matches the
+/// captured terminal.
 ///
-/// A debug-only check: the proof in `verus/scenario_fold` establishes that a
-/// driver's records always satisfy this, and checking it here catches a
-/// driver that breaks or skips an invocation out of order in development. The
-/// `debug_assert!` in [`assemble`] elides the call when debug assertions are
-/// off, so the function needs no separate release stub.
+/// Debug-only: compares the first terminal index with the captured index and
+/// nothing else, so a recorded skip followed by a passed status still passes.
+/// The proof in `verus/scenario_fold` establishes the first-terminal shape for
+/// its abstract driver model, not the production drivers. The `debug_assert!`
+/// in [`assemble`] elides the call in release builds.
 fn debug_terminal_matches(details: &[StepOutcome], terminal: Option<&Terminal>) -> bool {
     use crate::runner::outcome::StepStatus;
     let statuses: Vec<StepStatus> = details.iter().map(StepOutcome::status).collect();

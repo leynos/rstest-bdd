@@ -16,7 +16,7 @@ use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 
 use super::{
-    generate_scenario_name_binding,
+    literals::generate_scenario_name_binding,
     types::{CodeComponents, ScenarioLiterals, ScenarioTokenInputs, TokenAssemblyContext},
 };
 
@@ -154,7 +154,8 @@ fn generate_runner_closure_body(params: RunnerClosureParams<'_>) -> TokenStream2
             );
             ctx
         };
-        let mut __rstest_bdd_scope = #path::runner::ScenarioScope::new(&mut ctx);
+        let mut __rstest_bdd_scope =
+            #path::__macro_support::generated_scenario_scope(&mut ctx);
 
         if !#run_call {
             #return_tokens
@@ -165,9 +166,12 @@ fn generate_runner_closure_body(params: RunnerClosureParams<'_>) -> TokenStream2
         // A harness may drop this body at a suspension point. Reporting
         // completion here, after the last thing that can suspend or fail,
         // is what stops an abandoned scenario from being recorded as passed.
-        // Passing the block straight to `complete` keeps a diverging user
-        // block from making the call unreachable.
-        __rstest_bdd_pass_recorder.complete(#block)
+        // The block is already wrapped by `wrap_scenario_block`, so a
+        // diverging user block stays inside that wrapper and the completion
+        // call remains reachable. Binding the outcome before the call ends any
+        // borrow the wrapper takes on the recorder before `complete` needs it.
+        let __rstest_bdd_scenario_outcome = #block;
+        __rstest_bdd_pass_recorder.complete(__rstest_bdd_scenario_outcome)
     }
 }
 

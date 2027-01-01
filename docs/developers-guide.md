@@ -4269,7 +4269,8 @@ enters the shared skip handler and returns before the fixture prelude; the
 later skip state is initialized to `None` and is not populated by the
 precondition. In a harness scenario the assembler emits the binding and branch
 before `HarnessAdapter::run`, so a rejected precondition never constructs the
-adapter. The step loop stays guarded when a precondition exists.
+adapter. The runner call is skipped when the precondition rejects, so a
+rejected precondition never extracts a fixture or runs a step.
 
 `ScenarioTokenInputs` carries the resolved tag literals and the
 `CasePolicyLiterals` policy into both the plain and the harness assembly, so
@@ -4305,33 +4306,29 @@ scenario outlines alike.
 
 #### Failure-context rendering
 
-`codegen/scenario/runtime/generators/failure_context.rs` owns the private
-`__rstest_bdd_failure_context` helper emitted inside every generated deferred
-step-failure panic. The generator receives the optional rule name, the per-case
-example pairs, and whether the outline case index exists; the regular and
-outline loop generators pass their step-source pairs to it only inside the
-failure branch. `StepSource` and `ParsedStep.source` in
-`crates/rstest-bdd-macros/src/parsing/feature/mod.rs` carry the authored
-keyword and the one-based source line from Gherkin; `line: None` means no
-usable position was recorded, and the generator omits the `at` line rather than
-inventing one. `step_to_tokens` records the same substituted executor text in
-`ProcessedStepTokens::step_sources` as an `(authored keyword, executed text)`
-pair, so diagnostics cannot disagree with the executed step.
-`format_example_pairs` in `crates/rstest-bdd-macros/src/parsing/examples.rs`
-renders a retained row's header/value pairs in header order. The helper
-resolves the five `failure-context-*` Fluent ids through the resolved
-`rstest_bdd` crate path and the active localization loader. Keep the `at`
-location as one argument so Fluent's direction markers wrap the clickable
-`path:line` pair together, and keep the helper out of the skip and
-`fail_on_skipped` paths, which retain their existing `at` suffix.
-
-When roadmap 13.2.1 moves generated scenarios to the shared runner, the runner's
-`ScenarioOutcome::terminal_source()` and failed invocation index can supply
-the location for the `at` line and the failing step selection, so the macro
-frontend will not need to carry `step_lines` forever. The authored keyword and
-the Examples values still belong to the Gherkin frontend: they are not present
-in the parser-neutral runtime error, and a frontend must keep supplying them,
-together with the scenario and rule names, when rendering this block.
+`crates/rstest-bdd/src/context/failure_context.rs` owns the localized
+failure-context renderer used by the runner bridge. The generated test builds a
+`FailureReporting` value with the optional rule name, the per-case example
+pairs and its authored `(keyword, text)` step sources; the plan supplies the
+scenario path and each invocation's source line, and the bridge appends the
+rendered block to a step failure's message at the panic boundary. The renderer
+reads the failing invocation's terminal coordinates from
+`ScenarioOutcome::terminal_source()` and its failed index, so generated code no
+longer carries a step-line array of its own. `StepSource` and
+`ParsedStep.source` in `crates/rstest-bdd-macros/src/parsing/feature/mod.rs`
+carry the authored keyword and the one-based source line from Gherkin;
+`line: None` means no usable position was recorded, and the renderer omits the
+`at` line rather than inventing one. `step_to_tokens` records the same
+substituted executor text in `ProcessedStepTokens::step_sources` as an
+`(authored keyword, executed text)` pair, so diagnostics cannot disagree with
+the executed step. `format_example_pairs` in
+`crates/rstest-bdd-macros/src/parsing/examples.rs` renders a retained row's
+header/value pairs in header order. The renderer resolves the five
+`failure-context-*` Fluent ids through the resolved `rstest_bdd` crate path and
+the active localization loader. Keep the `at` location as one argument so
+Fluent's direction markers wrap the clickable `path:line` pair together, and
+keep the block out of the skip and `fail_on_skipped` paths, which retain their
+existing `at` suffix.
 
 ### Row-tag child matrix
 
@@ -4835,11 +4832,12 @@ transcripts: a silent drop means part of the proof stopped being checked.
 - `verus/scenario_fold/spec.rs` states those contracts and the inductive driver
   model `expected_prefix`: the statuses a driver records when it breaks at the
   first terminal (earlier invocations passed, the stop is the skip or the
-  failure, later invocations are bypassed). `model_lemmas.rs` proves the driver
-  transition correspondence (`first_terminal_contract` holds of
-  `driver_statuses(plan)` at the driver's stop) and the prefix order;
-  `fold_lemmas.rs` proves the forced-skip rule, the fold precedence, and the
-  terminal identity; `witnesses.rs` shows the contract classes are reachable.
+  failure, later invocations are bypassed). `model_lemmas.rs` proves the
+  model's driver transition correspondence (`first_terminal_contract` holds of
+  the abstract `driver_statuses(plan)` at the model's stop) and the prefix
+  order; `fold_lemmas.rs` proves the forced-skip rule, the fold precedence, and
+  the terminal identity; `witnesses.rs` shows the contract classes are
+  reachable.
 - `verus/scenario_fold/negative/` holds six committed controls in the same
   N0–N5 shape: N0 the vacuity probe, N1 `terminal_of` calls a passed status a
   skip, N2 `first_terminal_index` reports the index after the stop, N3
@@ -5147,18 +5145,18 @@ generated body uses it to select each step's synchronous or native async handler
   complete without suspending when it receives `RunMode::Blocking`. Query the
   mode with `RunMode::is_async` rather than matching on it.
 
-In `rstest-bdd-macros`, three types under `codegen/scenario/runtime` own the
+In `rstest-bdd-macros`, two helpers under `codegen/scenario/runtime` own the
 selection, and new scenario shapes must reuse them rather than branch on
 `is_async` or on the presence of a harness directly:
 
-- `StepDriver` (`driver.rs`) selects the step executor for a scenario and is
-  the only place that decides between the blocking, awaited, and
-  harness-selected executors. It also decides, through `PassRecording`, whether
-  the report guard records a pass when it is dropped or only once the body has
-  completed.
-- `StepCall` (`generators/step_loop.rs`) describes the call a step loop makes.
-  The regular and outline loop generators both take one, so neither can call a
-  different executor from the other.
+- `RunShape::for_scenario` (`generators/run.rs`) selects the runner call for a
+  scenario: the synchronous driver, the awaited driver, or the harness-selected
+  bridge. `generate_run_call` emits the matching `run_plan_sync`,
+  `run_plan_async` or `run_plan_harness` call, and a harness takes precedence
+  whatever the test function's signature says. The bridge (`run_plan_harness`)
+  applies the harness's run mode, and the generated body passes
+  `PassRecorder::new(plan, complete_before_drop)` so an awaited body records a
+  pass only after it calls `complete`.
 - `BlockPlacement` (`body.rs`) describes where the scenario function's block is
   placed, and keeps it in a synchronous closure inside a harness-driven body.
 
@@ -7111,10 +7109,12 @@ can import the shipping functions with `#[path]`:
   pass.
 
 `SkipPolicy::resolve` and `SkipPolicy::forced_failure` call the policy kernel;
-`assemble` asserts, in debug builds only, that the first terminal the kernel
-finds in the recorded statuses is the one the driver captured; and
-`into_harness_result` matches on the kernel's verdict. The contracts and the
-inductive driver model live in `verus/scenario_fold/`, and the bridge check
+`assemble` asserts, in debug builds only, that the first terminal index the
+kernel finds in the recorded statuses equals the captured terminal's index; it
+does not inspect the statuses after that index, so a recorded skip followed by
+a passed status still satisfies the check. `into_harness_result` matches on the
+kernel's verdict. The contracts and the inductive driver model live in
+`verus/scenario_fold/`, and the bridge check
 `scripts/check_verus_kernel_bridge.py` verifies that the proof root imports
 this file and that each kernel function carries its `verus_spec` contract
 attribute. Change a kernel function and you must re-run `make verus`,
@@ -7338,6 +7338,14 @@ by `context/__macro_support.rs`:
   a pass may, a skip may not. Holding the scope across the body keeps
   step-returned overrides alive until the generated test ends, matching the
   pre-migration destructor order while the scope still owns cleanup.
+- `generated_scenario_scope` creates that scope with the pre-migration cleanup
+  panic policy: `StepContext::clear_values` drains and logs every destructor
+  panic and returns the first payload, and the generated-test scope resumes it
+  after the drain when no unwind is already in progress. The public
+  `ScenarioScope::new` leaves the panic logged, preserving `run_scenario`'s
+  single-failure-channel contract; during an existing unwind both scopes log
+  rather than aborting the process. `cleanup_panic.rs` pins the generated-test
+  behaviour through `#[scenario]`, a harness and `scenarios!`.
 - `PassRecorder` records a pass on drop only when no other path recorded an
   outcome, no unwind is in progress, and a body that can be abandoned at a
   suspension point has reached `complete`. A fallible body returning `Err` calls
