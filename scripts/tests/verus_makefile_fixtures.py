@@ -28,6 +28,8 @@ from makefile_contract_support import (
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MAKEFILE = REPO_ROOT / "Makefile"
+#: Guard against a recursive Make variable reference such as `A ?= $(A)`.
+MAX_EXPANSION_DEPTH = 8
 PROOF_ROOT = "verus/harness_borrow/main.rs"
 DOCSTRING_PROOF_ROOT = "verus/docstring_location/main.rs"
 EXTRA_PROOF_ROOT = "verus/source_admission/main.rs"
@@ -84,7 +86,7 @@ run_mode=0
 for argument in "$@"; do
     if [ "$previous" = "--proof-file" ]; then
         case "$argument" in
-            *main.rs) ;;
+            *main.rs) run_mode=0 ;;
             *) run_mode=1 ;;
         esac
     fi
@@ -104,8 +106,8 @@ exit 0
 """
 
 
-def make_variable_with_continuations(name: str) -> str:
-    """Return a Makefile variable value, joining continuation lines."""
+def _raw_variable(name: str) -> str:
+    """Return the unexpanded value of one Makefile variable."""
     text = MAKEFILE.read_text(encoding="utf-8")
     match = re.search(
         rf"^{re.escape(name)}\s*(?:\?=|:=|=)\s*(?P<value>(?:.*\\\n)*.*)$",
@@ -116,6 +118,19 @@ def make_variable_with_continuations(name: str) -> str:
         msg = f"{name} should be assigned in the Makefile"
         raise ValueError(msg)
     return " ".join(match.group("value").replace("\\\n", " ").split())
+
+
+def make_variable_with_continuations(name: str, *, depth: int = 0) -> str:
+    """Return a Makefile variable value, joining lines and expanding references."""
+    value = _raw_variable(name)
+    if depth > MAX_EXPANSION_DEPTH:
+        msg = f"recursive expansion of {name} did not terminate"
+        raise ValueError(msg)
+
+    def expand(match: re.Match[str]) -> str:
+        return make_variable_with_continuations(match.group(1), depth=depth + 1)
+
+    return re.sub(r"\$\(([A-Za-z0-9_]+)\)", expand, value)
 
 
 @dc.dataclass(frozen=True, slots=True)

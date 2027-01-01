@@ -15,13 +15,12 @@ comment-aware Rust parsing they depend on.
 import re
 from pathlib import Path
 
+from kernel_bridge_source import attached_attributes, comment_free_code, strip_comments
 from verus_kernel_bridge_declarations import (
     BridgeError,
     Declaration,
-    attached_attributes,
     brace_depths,
     parse_declarations,
-    strip_comments,
 )
 from verus_outline_reservation import require_new_output_twins
 
@@ -96,14 +95,14 @@ def _declared_path(attributes: list[str]) -> str:
     raise BridgeError(msg)
 
 
-def _outline_kernel_import(active: str) -> str:
+def _outline_kernel_import(text: str) -> str:
     """
     Return the `#[path]` of the outline proof root's one kernel import.
 
     Parameters
     ----------
-    active : str
-        Comment-free proof root text.
+    text : str
+        Proof root text.
 
     Returns
     -------
@@ -116,15 +115,19 @@ def _outline_kernel_import(active: str) -> str:
         Raised when the import is missing, repeated, conditional, nested, or
         lacks a `#[path]` attribute.
     """
-    matches = list(re.finditer(r"\bmod\s+kernel\s*;", active))
+    structural = comment_free_code(text)
+    active = strip_comments(text)
+    matches = list(re.finditer(r"\bmod\s+kernel\s*;", structural))
     if len(matches) != 1:
         msg = f"{OUTLINE_PROOF_ROOT} must import kernel exactly once by #[path]"
         raise BridgeError(msg)
     match = matches[0]
-    if brace_depths(active)[match.start()] != 0:
+    if brace_depths(structural)[match.start()] != 0:
         msg = f"{OUTLINE_PROOF_ROOT} imports kernel inside a nested scope"
         raise BridgeError(msg)
-    attributes = attached_attributes(active[: match.start()])
+    attributes = attached_attributes(
+        structural[: match.start()], active[: match.start()]
+    )
     if any(_CFG_ANY_ATTRIBUTE.match(attribute) for attribute in attributes):
         msg = f"{OUTLINE_PROOF_ROOT} imports kernel conditionally"
         raise BridgeError(msg)
@@ -155,8 +158,7 @@ def _require_outline_proof_import(root: Path) -> Path:
     if not proof_root.is_file():
         msg = f"proof root does not exist: {OUTLINE_PROOF_ROOT}"
         raise BridgeError(msg)
-    active = strip_comments(proof_root.read_text(encoding="utf-8"))
-    declared = _outline_kernel_import(active)
+    declared = _outline_kernel_import(proof_root.read_text(encoding="utf-8"))
     imported = (proof_root.parent / declared).resolve()
     expected = (root / OUTLINE_KERNEL_PATH).resolve()
     if imported != expected:
@@ -170,14 +172,14 @@ def _require_outline_proof_import(root: Path) -> Path:
     return imported
 
 
-def _render_active_attributes(active: str) -> list[str]:
+def _render_active_attributes(text: str) -> list[str]:
     """
     Return the attributes attached to the one `render_active` definition.
 
     Parameters
     ----------
-    active : str
-        Comment-free outline kernel text.
+    text : str
+        Outline kernel text.
 
     Returns
     -------
@@ -189,11 +191,14 @@ def _render_active_attributes(active: str) -> list[str]:
     BridgeError
         Raised when the function is absent or defined more than once.
     """
-    matches = list(_RENDER_ACTIVE.finditer(active))
+    structural = comment_free_code(text)
+    active = strip_comments(text)
+    matches = list(_RENDER_ACTIVE.finditer(structural))
     if len(matches) != 1:
         msg = f"{OUTLINE_KERNEL_PATH} must define render_active exactly once"
         raise BridgeError(msg)
-    return attached_attributes(active[: matches[0].start()])
+    start = matches[0].start()
+    return attached_attributes(structural[:start], active[:start])
 
 
 def _require_unconditional_contract(attributes: list[str]) -> None:
@@ -237,18 +242,20 @@ def _require_outline_contract(text: str) -> None:
     text : str
         The outline kernel file's text.
     """
-    attributes = _render_active_attributes(strip_comments(text))
+    attributes = _render_active_attributes(text)
     _require_unconditional_contract(attributes)
 
 
-def _declaration_body(active: str, open_index: int) -> str:
+def _declaration_body(structural: str, active: str, open_index: int) -> str:
     """
     Return the whitespace-collapsed body of the brace group at `open_index`.
 
     Parameters
     ----------
+    structural : str
+        Comment- and literal-blanked source text.
     active : str
-        Comment-free source text.
+        Comment-free, literal-preserving source text with matching offsets.
     open_index : int
         Index of the opening `{`.
 
@@ -262,10 +269,10 @@ def _declaration_body(active: str, open_index: int) -> str:
     BridgeError
         Raised when the brace group is not closed.
     """
-    depths = brace_depths(active)
+    depths = brace_depths(structural)
     body_depth = depths[open_index] + 1
-    for index in range(open_index + 1, len(active)):
-        if active[index] == "}" and depths[index] == body_depth:
+    for index in range(open_index + 1, len(structural)):
+        if structural[index] == "}" and depths[index] == body_depth:
             return " ".join(active[open_index + 1 : index].split())
     msg = "shipped OutlinePlaceholder body is not closed"
     raise BridgeError(msg)
@@ -273,23 +280,27 @@ def _declaration_body(active: str, open_index: int) -> str:
 
 def _shipped_outline_placeholder(text: str) -> Declaration:
     """Parse the shipped `OutlinePlaceholder` from the patterns crate."""
+    structural = comment_free_code(text)
     active = strip_comments(text)
     pattern = re.compile(
         r"(?P<derives>(?:#\[derive\([^)]*\)\]\s*)*)"
         r"pub\s+struct\s+OutlinePlaceholder\s*\{"
     )
-    match = pattern.search(active)
+    match = pattern.search(structural)
     if match is None:
         msg = f"{PATTERNS_OUTLINE_PATH} does not declare OutlinePlaceholder"
         raise BridgeError(msg)
     derives = tuple(
         sorted(
             part.strip()
-            for group in re.findall(r"#\[derive\(([^)]*)\)\]", match.group("derives"))
+            for group in re.findall(
+                r"#\[derive\(([^)]*)\)\]",
+                active[match.start("derives") : match.end("derives")],
+            )
             for part in group.split(",")
         )
     )
-    body = _declaration_body(active, match.end() - 1)
+    body = _declaration_body(structural, active, match.end() - 1)
     return Declaration("struct", "OutlinePlaceholder", derives, body)
 
 

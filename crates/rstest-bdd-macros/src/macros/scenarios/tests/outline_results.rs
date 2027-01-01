@@ -77,7 +77,7 @@ fn bulk_skips_a_zero_case_outline_without_a_filter() -> Result<(), String> {
         resolutions: &resolutions,
     });
 
-    let result = process_index(&feature, &context, 0).map_err(|error| error.to_string())?;
+    let result = process_index(&feature.feature, &context, 0).map_err(|error| error.to_string())?;
     assert!(
         result.is_none(),
         "a zero-case outline must not produce a phantom bulk test",
@@ -108,8 +108,8 @@ fn bulk_keeps_populated_sibling_when_zero_case_outline_is_skipped() -> Result<()
         resolutions: &resolutions,
     });
 
-    let first = process_index(&feature, &context, 0).map_err(|error| error.to_string())?;
-    let second = process_index(&feature, &context, 1).map_err(|error| error.to_string())?;
+    let first = process_index(&feature.feature, &context, 0).map_err(|error| error.to_string())?;
+    let second = process_index(&feature.feature, &context, 1).map_err(|error| error.to_string())?;
     assert!(first.is_none(), "the header-only outline should be skipped");
     let second = second.ok_or_else(|| "the populated outline should generate".to_owned())?;
     let rendered = second.to_string();

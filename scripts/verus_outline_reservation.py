@@ -14,12 +14,8 @@ correspondence boundary between the proved kernel and the shipped one.
 
 import re
 
-from verus_kernel_bridge_declarations import (
-    BridgeError,
-    attached_attributes,
-    brace_depths,
-    strip_comments,
-)
+from kernel_bridge_source import attached_attributes, comment_free_code, strip_comments
+from verus_kernel_bridge_declarations import BridgeError, brace_depths
 
 _FN_DECLARATION = re.compile(r"\bfn\s+new_output\b")
 _SHIPPED_CFG = re.compile(
@@ -46,30 +42,37 @@ def _normalize(text: str) -> str:
     return tight.replace(",)", ")").replace(",}", "}").rstrip(",")
 
 
-def _function_body(active: str, open_index: int) -> str:
+def _function_body(structural: str, active: str, open_index: int) -> str:
     """Return the whitespace-collapsed body of the brace group at `open_index`."""
-    depths = brace_depths(active)
+    depths = brace_depths(structural)
     body_depth = depths[open_index] + 1
-    for index in range(open_index + 1, len(active)):
-        if active[index] == "}" and depths[index] == body_depth:
+    for index in range(open_index + 1, len(structural)):
+        if structural[index] == "}" and depths[index] == body_depth:
             return " ".join(active[open_index + 1 : index].split())
     msg = "new_output body is not closed"
     raise BridgeError(msg)
 
 
-def _top_level_declarations(active: str) -> list[Twin]:
+def _top_level_declarations(text: str) -> list[Twin]:
     """Return the top-level `new_output` definitions with their attributes."""
-    depths = brace_depths(active)
+    structural = comment_free_code(text)
+    active = strip_comments(text)
+    depths = brace_depths(structural)
     declarations: list[Twin] = []
-    for match in _FN_DECLARATION.finditer(active):
+    for match in _FN_DECLARATION.finditer(structural):
         if depths[match.start()] != 0:
             continue
-        attributes = attached_attributes(active[: match.start()])
-        open_index = active.find("{", match.end())
+        attributes = attached_attributes(
+            structural[: match.start()], active[: match.start()]
+        )
+        open_index = structural.find("{", match.end())
         if open_index < 0:
             msg = "new_output declaration has no body"
             raise BridgeError(msg)
-        declarations.append((attributes, _function_body(active, open_index)))
+        declarations.append((
+            attributes,
+            _function_body(structural, active, open_index),
+        ))
     return declarations
 
 
@@ -114,11 +117,11 @@ def _cfg_branches(attributes: list[str]) -> tuple[bool, bool]:
     return shipped, ghost
 
 
-def _partition_twins(active: str) -> tuple[list[Twin], list[Twin]]:
+def _partition_twins(text: str) -> tuple[list[Twin], list[Twin]]:
     """Split top-level `new_output` definitions into shipped and ghost twins."""
     shipped: list[Twin] = []
     ghost: list[Twin] = []
-    for attributes, body in _top_level_declarations(active):
+    for attributes, body in _top_level_declarations(text):
         is_shipped, is_ghost = _cfg_branches(attributes)
         if is_shipped == is_ghost:
             msg = "new_output must be selected by exactly one cfg branch"
@@ -170,7 +173,7 @@ def require_new_output_twins(text: str) -> None:
         Raised when either twin is missing, duplicated, carries an unexpected
         cfg attribute, or differs from its documented body and contract.
     """
-    shipped, ghost = _partition_twins(strip_comments(text))
+    shipped, ghost = _partition_twins(text)
     if len(shipped) != 1 or len(ghost) != 1:
         msg = (
             "kernel must declare one shipped and one ghost new_output twin; "

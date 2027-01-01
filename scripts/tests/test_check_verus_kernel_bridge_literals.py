@@ -2,14 +2,10 @@
 
 import typing as typ
 
+import outline_bridge_fixtures as fixtures
 import pytest
 from check_verus_kernel_bridge import BridgeError, check_bridge
-from test_check_verus_kernel_bridge import (
-    GATED_TYPES,
-    SHIPPED_TYPES,
-    _write_proof_import,
-    write_tree,
-)
+from test_check_verus_kernel_bridge import _write_proof_import
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
@@ -17,7 +13,7 @@ if typ.TYPE_CHECKING:
 
 def _literal_import_root(tmp_path: Path) -> None:
     """Replace the proof root with one whose import is only a string literal."""
-    write_tree(tmp_path)
+    fixtures.write_tree(tmp_path)
     kernel = (
         "../../crates/rstest-bdd-macros/src/codegen/wrapper/args/"
         "harness_borrow/kernel.rs"
@@ -53,11 +49,13 @@ def test_doc_attribute_with_comment_shaped_text_is_accepted(tmp_path: Path) -> N
 
 def test_brace_in_a_literal_does_not_close_the_verus_block(tmp_path: Path) -> None:
     """A `}` inside a doc attribute literal does not end the `verus!` block."""
-    gated = GATED_TYPES.replace(
+    gated = fixtures.HARNESS_GATED_TYPES.replace(
         "verus! {\n\n",
         'verus! {\n\n#[doc = "/* } */"]\n',
     )
-    write_tree(tmp_path, preamble=gated + "\n" + SHIPPED_TYPES)
+    fixtures.write_tree(
+        tmp_path, preamble=gated + "\n" + fixtures.HARNESS_SHIPPED_TYPES
+    )
 
     check_bridge(tmp_path)
 
