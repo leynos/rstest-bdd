@@ -4,6 +4,8 @@ use std::collections::HashSet;
 
 use proc_macro2::{Span, TokenStream};
 use quote::quote;
+#[cfg(feature = "compile-time-validation")]
+use serial_test::serial;
 use syn::LitStr;
 
 use super::{
@@ -13,6 +15,11 @@ use super::{
     scenarios_args,
     test_context,
     write_feature,
+};
+#[cfg(feature = "compile-time-validation")]
+use crate::{
+    StepKeyword,
+    validation::steps::{clear_registered_steps_for_tests, register_step},
 };
 use crate::{
     codegen::SharedPolicyDiagnostics,
@@ -220,11 +227,19 @@ fn empty_result_check_reports_only_when_other_output_is_absent() {
 }
 
 #[test]
+#[cfg_attr(feature = "compile-time-validation", serial)]
 fn bulk_renders_outline_values_without_rescanning_them() -> Result<(), String> {
     // The `second` column's value looks like the `first` reference, so a
     // double-substitution defect would emit `x` instead of `<first>` in the
     // generated step text. Both the title and the step must carry the value
     // verbatim.
+    #[cfg(feature = "compile-time-validation")]
+    clear_registered_steps_for_tests();
+    #[cfg(feature = "compile-time-validation")]
+    register_step(
+        StepKeyword::Given,
+        &LitStr::new("the pair <first> / <second>", Span::call_site()),
+    );
     let tokens = expand_contents(concat!(
         "Feature: Reference-looking values\n",
         "  Scenario Outline: echo <first> then <second>\n",
@@ -234,6 +249,8 @@ fn bulk_renders_outline_values_without_rescanning_them() -> Result<(), String> {
         "      | x     | <first> |\n",
     ))?;
 
+    #[cfg(feature = "compile-time-validation")]
+    clear_registered_steps_for_tests();
     assert!(
         tokens.contains("echo x then <first>"),
         "the rendered title must keep a reference-looking value verbatim: {tokens}",
@@ -263,11 +280,24 @@ fn large_outline_feature(rows: usize, steps: usize) -> String {
 }
 
 #[test]
+#[cfg_attr(feature = "compile-time-validation", serial)]
 fn large_outline_expands_within_a_bounded_time() -> Result<(), String> {
     // A realistic outline (40 rows, 6 steps) and a large one (400 rows, 12
     // steps) both expand through the shared plan. The bound is generous so a
     // contended host does not flake; the test's purpose is to pin that
     // expansion completes and that each row renders its own values.
+    #[cfg(feature = "compile-time-validation")]
+    clear_registered_steps_for_tests();
+    #[cfg(feature = "compile-time-validation")]
+    for index in 0..12 {
+        register_step(
+            StepKeyword::Given,
+            &LitStr::new(
+                &format!("step {index} uses <plan> and <item>"),
+                Span::call_site(),
+            ),
+        );
+    }
     for (rows, steps) in [(40usize, 6usize), (400, 12)] {
         let feature = large_outline_feature(rows, steps);
         let started = std::time::Instant::now();
@@ -290,5 +320,7 @@ fn large_outline_expands_within_a_bounded_time() -> Result<(), String> {
             "expanding {rows} rows x {steps} steps took {elapsed:?}, beyond the 60 s bound",
         );
     }
+    #[cfg(feature = "compile-time-validation")]
+    clear_registered_steps_for_tests();
     Ok(())
 }
