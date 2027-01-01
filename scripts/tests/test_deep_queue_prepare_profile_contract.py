@@ -21,6 +21,7 @@ from makefile_contract_support import (
     LOCAL_PROFILE,
     PINNED_FLAGS,
     PREPARATION_FILTER,
+    PREPARATION_MARKER,
     SUITE,
     TARGET,
     dry_run,
@@ -168,6 +169,10 @@ def test_every_preparation_pass_keeps_the_filter_and_build_environment() -> None
         f"{TARGET} must keep the anchored preparation filter "
         f"{PREPARATION_FILTER!r}, got {recipe_lines!r}"
     )
+    assert "--run-ignored all" not in "\n".join(recipe_lines), (
+        f"{TARGET} must activate the hook through a command-local marker, not "
+        f"--run-ignored all, got {recipe_lines!r}"
+    )
     assert 'RUSTFLAGS="-D warnings' in "\n".join(nextest_lines), (
         f"{TARGET} must keep the pinned build environment expanded, got "
         f"{nextest_lines!r}"
@@ -195,9 +200,15 @@ def test_the_no_nextest_fallback_runs_the_same_selection() -> None:
     assert PINNED_FLAGS in fallback, (
         f"the fallback must keep the pinned build environment, got {fallback!r}"
     )
+    assert PREPARATION_MARKER in fallback, (
+        f"the fallback must set the command-local preparation marker, got {fallback!r}"
+    )
+    assert "-- --include-ignored" not in "\n".join(lines), (
+        f"the fallback must not need ignored-test selection, got {lines!r}"
+    )
     assert any(
         line.strip().startswith("nested_fixture_preparation;") for line in lines
-    ), f"the fallback must run the preparation test name, got {lines!r}"
+    ), f"the fallback must run the preparation test explicitly, got {lines!r}"
 
 
 def test_a_failed_warm_up_stops_the_timed_suite() -> None:

@@ -78,4 +78,8 @@ insta.workspace = true
 proptest.workspace = true
 rstest.workspace = true
 rstest-bdd-test-macros.workspace = true
+# The variant-admission regression records its experiments' observations
+# between the preparation process and the timed assertions.
+serde.workspace = true
+serde_json.workspace = true
 tempfile.workspace = true

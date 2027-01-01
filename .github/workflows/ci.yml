@@ -658,6 +658,22 @@ jobs:
           all-targets: 'true'
           doctests: 'true'
           use-cargo-nextest: 'true'
+          # Warm the variant-admission fixture builds before the timed coverage
+          # step. The assertion cases read a record that only the binary's
+          # `nested_fixture_preparation` test publishes; without a preparation
+          # that test would run inside the timed pass and charge its fixture
+          # builds to the coverage watchdog. The preparation runs through
+          # `cargo llvm-cov` with the ambient instrumented environment
+          # (`RUSTC_WRAPPER=cargo-llvm-cov` and `RUSTFLAGS` from the matrix),
+          # so the record key matches the timed run, and it writes the same
+          # target tree the timed coverage step reads. The `cargo` feature
+          # selection and environment come from the job; the offline-proof
+          # profile is inherited from this step's `NEXTEST_PROFILE`.
+          prepare-command: >-
+            RSTEST_BDD_VARIANT_ADMISSION_PREPARE=1 cargo llvm-cov nextest
+            --no-report --offline --locked
+            -p rstest-bdd-harness --test variant_admission --all-features
+            -E 'test(/nested_fixture_preparation$/)'
           # Run the Python coverage suite serially: its lockfile and Makefile
           # contracts invoke Cargo, so parallel xdist workers race on the
           # cargo package-cache lock. This is an explicit worker count, never

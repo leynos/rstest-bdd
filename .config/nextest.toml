@@ -55,8 +55,10 @@ max-threads = 1
 [[profile.default.overrides]]
 # The named preparation tests compile the dependency graphs that the nested
 # Cargo suites would otherwise compile inside their own timed bodies: the
-# `cargo-bdd` fixture, the shared trybuild tree, the UI-lint tree, and the
-# rebuild-invalidation and feature-addition scratch fixtures.
+# `cargo-bdd` fixture, the shared trybuild tree, the UI-lint tree, the
+# rebuild-invalidation and feature-addition scratch fixtures, and the
+# variant-admission scratch fixtures, whose deliberate eviction rebuild and
+# `cargo clean -p` rebuild run under one shared 75-minute deadline.
 #
 # Order matters more than usual here. Each preparation test lives in the same
 # test binary as the timed assertions it prepares, so the per-binary overrides
@@ -69,8 +71,8 @@ max-threads = 1
 # This budget is not a deadline on any assertion, and it is not sized to be
 # spent. `make test` runs the `prepare-nested-fixtures` target before each of
 # its nextest passes, with that pass's own package selection and features, so
-# a cold build is paid in this lane, outside the timed pass. The six
-# preparation tests are also ordinary members of the suite, and `priority`
+# a cold build is paid in this lane, outside the timed pass. The preparation
+# tests are also ordinary members of the suite, and `priority`
 # below starts them early, so on a prepared tree they stamp in seconds and the
 # timed assertions that follow spend only the read. The same target serves the
 # *filtered* case — a single timed test run on its own, where nothing else
@@ -150,12 +152,17 @@ slow-timeout = { period = "180s", terminate-after = 1, grace-period = "5s" }
 test-group = "cargo-spawning"
 
 [[profile.default.overrides]]
-# The variant-admission regression builds a tiny fixture crate three times —
-# once per feature selection and once more to reproduce the first request —
-# into a temporary target directory under `CARGO_TARGET_TMPDIR`. Each command
-# carries its own 300 s bound in the harness, so this period only guards the
-# combined worst case on a host whose shared compile-admission queue is deep.
-# It joins the serialized lane so it cannot overlap another nested-Cargo test.
+# The variant-admission regression's assertion cases read the record its
+# `nested_fixture_preparation` test publishes, so they compile nothing; they
+# stay in this binary override at 600 s as a hang detector for local reads. The
+# preparation hook is gated on the command-local
+# `RSTEST_BDD_VARIANT_ADMISSION_PREPARE=1` marker `make prepare-nested-fixtures`
+# sets, so an ordinary run executes it as a no-op; an activated preparation
+# pass matches the first preparation override above, which nextest applies
+# before this one, and runs the real fixture builds, the deliberate eviction
+# rebuild and the `cargo clean -p` rebuild under the shared 75-minute deadline.
+# Both entries remain in the serialized lane so no nested-Cargo test overlaps
+# another.
 filter = "binary_id(rstest-bdd-harness::variant_admission)"
 slow-timeout = { period = "600s", terminate-after = 1, grace-period = "5s" }
 test-group = "cargo-spawning"
@@ -268,11 +275,12 @@ slow-timeout = { period = "120m", terminate-after = 1, grace-period = "5s" }
 test-group = "cargo-spawning"
 
 [[profile.local.overrides]]
-# The variant-admission test's nested fixture builds queue behind the shared
-# compile-admission pool on a loaded development host. Its harness gives each
-# command a 30-minute hang bound and the test runs up to four, so this local
-# period keeps a healthy queued build inside the test's budget. The default
-# profile keeps its 600 s period for CI, where the queue is short; no CI limit
+# The variant-admission assertion cases read a prepared record and compile
+# nothing, so this local period is only a long hang detector for the reads and
+# for a preparation test if it ever matched here; the preparation test matches
+# the local preparation override above first. The real fixture builds run in
+# that preparation hook under the shared 25-minute command cap and 75-minute
+# deadline. The default profile keeps its 600 s period for CI; no CI limit
 # moves here.
 filter = "binary_id(rstest-bdd-harness::variant_admission)"
 slow-timeout = { period = "150m", terminate-after = 1, grace-period = "5s" }

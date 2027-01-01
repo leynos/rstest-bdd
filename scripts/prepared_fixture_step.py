@@ -75,6 +75,31 @@ GATE_SOURCE = "gate"
 #: ``crates/cargo-bdd/tests/cli/preparation/nested_build.rs``.
 TIMED_SOURCE = "timed"
 
+#: The report source the variant-admission fixture's command boundary files.
+#:
+#: Matches the marker in ``crates/rstest-bdd-harness/tests/variant_admission/
+#: command.rs``. The variant-admission check lives in its own module and
+#: driver; these constants are shared so both workflows parse one grammar.
+#:
+#: Each fixture command files a ``phase=started`` line before the bounded wait
+#: and a ``phase=finished`` line carrying its ``Compiling`` count once the
+#: command returns. The started line is what keeps an interrupted fixture
+#: command visible: a process killed mid-command never returns to file a
+#: completion, and without the attempt the report would read as a preparation
+#: that issued no command at all.
+#:
+#: The two phases have distinct suffixes on purpose: a ``started`` line has no
+#: count yet and a ``finished`` line must carry one. Both anchor at end of
+#: line, so a corrupted suffix such as ``compiling=0oops`` is not accepted as a
+#: zero and a count cannot be read off an attempt.
+VARIANT_ADMISSION_MARKER = "variant-admission-command:"
+VARIANT_ADMISSION_LINE = re.compile(
+    rf"{re.escape(VARIANT_ADMISSION_MARKER)}\s+step=(?P<step>\S+)\s+"
+    r"verb=(?P<verb>\S+)\s+"
+    r"(?:(?P<started>phase=started)|phase=finished\s+compiling=(?P<compiling>\d+))$"
+)
+VARIANT_ADMISSION_REPORT_ENV = "RSTEST_BDD_VARIANT_ADMISSION_CMD_REPORT"
+
 #: The sources a passing reuse run must file, exactly once each.
 #:
 #: A run that files only one of them is not evidence about the other fact. The

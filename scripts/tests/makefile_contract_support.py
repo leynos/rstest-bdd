@@ -45,6 +45,9 @@ DEEP_QUEUE_OPT_IN = "DEEP_QUEUE_PREPARE=1"
 #: The anchored filter that selects the preparation tests.
 PREPARATION_FILTER = "-E 'test(/nested_fixture_preparation$/)'"
 
+#: The command-local marker that activates the variant-admission preparation hook.
+PREPARATION_MARKER = "RSTEST_BDD_VARIANT_ADMISSION_PREPARE=1"
+
 #: A target-specific variable assignment, such as
 #: ``test: export RECEIPT := path``. It shares the ``target:`` prefix with the
 #: rule that follows it, so recipe discovery must skip it.

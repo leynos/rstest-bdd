@@ -1701,7 +1701,12 @@ refusal at the artefact layer over the classic layout, and
 `two_feature_variants_in_one_profile_admit_only_the_recorded_request` fixes the
 same refusal over real Cargo builds while
 `an_unchanged_request_reproduces_its_recorded_paths` fixes the rebuild the rule
-must still admit.
+must still admit. Those last two read a versioned record that the binary's
+`nested_fixture_preparation` test publishes after running both real Cargo
+experiments; they never compile a fixture themselves, and a missing or stale
+record fails with the focused `make prepare-nested-fixtures` command.
+`make check-variant-admission-workflow` proves that split end to end by
+counting fixture commands at the command boundary in an isolated target root.
 
 `.fingerprint` is covered by **both**, which is worth being precise about
 because it is easy to understate. It is checked for being populated, as part of
@@ -1902,6 +1907,156 @@ candidate ref, run
 pull request check and not a required check. Run
 `make check-prepared-fixture-workflow` locally when changing the preparation,
 the stamp or either target.
+
+`make check-variant-admission-workflow` runs
+`scripts/check_variant_admission_workflow.py` for the variant-admission
+binary's own workflow. It starts from an isolated target root and counts the
+fixture build and clean invocations the binary makes at the command boundary,
+so the outer compilation of the test binary is never mistaken for fixture
+compilation. It requires the assertion-only selection and the whole binary to
+refuse an empty preparation with the focused
+`make prepare-nested-fixtures PREPARE_FLAGS='-p rstest-bdd-harness --test
+variant_admission'`
+command under both nextest and plain Cargo, with no record published and zero
+fixture commands; the focused preparation to perform the real builds, the
+`cargo clean -p` and both forced recompiles; the assertion-only selection to
+pass with zero fixture commands under `make nextest-run`, the default nextest
+profile and plain Cargo with the Makefile's pinned `RUSTFLAGS`; the whole
+binary to pass warm under both default nextest and plain Cargo with every case
+reported, zero fixture commands and the record bytes unchanged; and a second
+preparation to reuse the record with zero commands. It also makes the published
+record stale through a real scratch `[build] jobs = 1` Cargo configuration with
+the JSON bytes left untouched, requires every reader route to refuse, then
+removes the configuration and requires the unchanged record to be accepted
+again; corrupts and deletes the record in turn, requiring the Make consumer and
+both direct runner routes to refuse with zero fixture commands; makes the key
+probe fail with an unparsable Cargo configuration, requiring the failed
+preparation to leave no current record; and runs two interruption controls. The
+first interrupts a fresh preparation through a `build.rustc` stand-in that
+acknowledges `-vV` and blocks, requiring the record to be invalidated, the
+process tree to be terminated and reaped, no record to be published, zero
+fixture commands, and both direct readers to refuse once the configuration is
+restored. The second interrupts a fixture command through a compile-gating
+stand-in that delegates compiler queries to the real `rustc` and blocks on
+compiling the fixture crate, requiring the command-boundary report to hold the
+command's `phase=started` attempt and no `phase=finished` completion, the
+previous record to be discarded and not republished, the stand-in to be gone,
+and the readers to refuse with zero new commands once the configuration is
+restored. A failed probe and an interruption are different failures, so neither
+control stands in for the other.
+
+Both stand-ins record their arguments, process id, process group and session in
+a scratch acknowledgement file. The bounded Rust runner starts every probe and
+command in a new process group, and an ambient compiler wrapper may launch the
+compiler in a group of its own, so signalling the preparation's Make group does
+not reach a stand-in; the controls terminate the recorded stand-in by its own
+group when it leads that group (`pgid == pid`) and by process id otherwise, and
+require it to be gone. Each control's cleanup runs on every failure path: once
+the preparation has started, any raised error, including a failed assertion,
+attempts both terminations — the started process tree and the recorded stand-in
+— even when the first raises, and the seeded files are restored on every path.
+When either process cannot be confirmed gone the control raises
+`UnknownTerminationError`, which the driver does not treat as an ordinary step
+failure: it keeps the isolated target root, because a process that may still be
+running may still be writing into it. A preparation whose Make leader has
+already exited is still checked: a descendant may remain in the leader's
+process group, so the group is probed (never signalled, because the reaped
+leader's id may have been reused) and a group that still has a member raises
+`TreeSurvivedError`, which likewise keeps the isolated target root. The driver's
+`Runner.interrupt` is bounded too: when the preparation's tree cannot be
+confirmed empty it abandons the pipes and raises rather than waiting for a
+survivor with no bound.
+
+Each fixture command records its working directory and manifest path the same
+way the record key resolves them: the command runs from the stable scratch root
+with an explicit `--manifest-path`, so a relative `CARGO_HOME` and the Cargo
+configuration ancestry resolve identically for the build and the key probe. The
+driver's step timeout is the preparation's own 75-minute deadline plus the
+assertion steps' two-hour bound, which also covers the outer test binary build
+each first step pays for in the empty isolated root on a contended host, so a
+preparation that legitimately spends its deadline is not killed earlier by the
+checker than by the policy it validates; the interruption controls' wait for a
+stand-in acknowledgement uses that same whole-step allowance, because the
+started preparation builds the outer test binary against the isolated root
+before reaching the stand-in, and its combined output is written to
+`variant-admission-interrupted-preparation.log` under the isolated root so a
+failed control quotes the log tail rather than an undrained pipe.
+
+Its helper modules are `scripts/variant_admission_workflow_step.py` (commands,
+environment and step timeout),
+`scripts/variant_admission_workflow_execution.py` (starting steps and clearing
+inherited activation), `scripts/variant_admission_workflow_routes.py` (reader
+route tables and their judgements),
+`scripts/variant_admission_workflow_report.py` (the command-boundary report
+grammar, reader and renderer),
+`scripts/variant_admission_workflow_judgements.py` (outcome rules),
+`scripts/variant_admission_workflow_records.py` (record guards),
+`scripts/variant_admission_workflow_standin.py` (the stand-in compiler scripts
+and acknowledgement record), `scripts/variant_admission_workflow_processes.py`
+(terminating and verifying a recorded stand-in),
+`scripts/variant_admission_workflow_controls.py` (the shared interruption
+control lifecycle, including its failure-path cleanup) and
+`scripts/variant_admission_workflow_interrupt.py` (the two interruption
+controls). `RSTEST_BDD_VARIANT_ADMISSION_CMD_REPORT` is the environment
+variable the binary appends its `variant-admission-command:` lines to; the
+driver (`scripts/variant_admission_workflow_execution.py`) sets its path and
+`scripts/prepared_fixture_step.py` owns the line grammar, so a different report
+path or grammar must change both sides and their unit tests. A report line is
+`variant-admission-command: step=<step> verb=<verb> phase=started` before the
+bounded wait or
+`variant-admission-command: step=<step> verb=<verb> phase=finished compiling=<n>`
+once the command returns; the judgement requires every attempt in a completed
+preparation to pair with its completion, so an unpaired attempt is evidence of
+an interruption and a completion without an attempt is a corrupted report. It
+is not a leg of `make test` and is not a required check; run it when changing
+the variant-admission preparation, record or shared preparation policy.
+
+### The variant-admission preparation record
+
+`crates/rstest-bdd-harness/tests/variant_admission/record.rs` publishes one
+versioned record, `.variant-admission-record.json`, under `CARGO_TARGET_TMPDIR`
+(Cargo's integration-test scratch root for the resolved target directory), so
+it is removed with the target tree and is shared by the preparation test and
+the two assertion cases of the same binary. `FORMAT_VERSION` is `2`; any other
+`format` value is a miss, and so is a record whose key differs. Its key is
+`compose_key` over four length-prefixed parts: the `input_hash` of the harness
+and repository inputs (workspace `Cargo.toml`, `Cargo.lock`,
+`crates/rstest-bdd-harness/Cargo.toml`, the harness `src` and the
+variant-admission test sources), the Cargo configuration for both the workspace
+ancestry and the fixture scratch ancestry (through `cargo_config_inputs_from`),
+the effective nested build settings (the sorted build-relevant variables from
+`build_settings`) and the resolved toolchain identity probed from the scratch
+root. Scratch paths (`CARGO_TARGET_DIR`, `CARGO_TARGET_TMPDIR`) and runner-only
+variables such as `NEXTEST_RUN_ID` and `LLVM_PROFILE_FILE` are excluded, and
+the walk hashes only named files and directories and skips any directory
+carrying Cargo's `CACHEDIR.TAG` signature, so publishing the record and writing
+build output beneath a hashed source tree cannot invalidate the key even when a
+custom target directory is not named `target`. Publication is atomic: the
+previous record is removed before the key probe runs, the observation is
+written to a temporary sibling and renamed into place only after both
+experiments finish, and a failed or interrupted preparation leaves no current
+record. A current record is written back without re-running the experiments, so
+a repeat warm-up is a local file read.
+
+When a key input changes, the record is stale and the assertion cases refuse
+with the focused preparation command; run it again. A contributor who changes
+the harness source, the fixture manifest, the Cargo configuration, a
+build-relevant environment variable (including `RUSTFLAGS`), the Cargo or
+`rustc` toolchain, or `compose_key`'s shape, must rebuild the record through
+`make prepare-nested-fixtures` rather than editing it: `FORMAT_VERSION` is the
+one field to bump when the stored `Observed` shape changes, and the record is
+never checked in. `nested_fixture_preparation` is gated on the exact
+command-local value `RSTEST_BDD_VARIANT_ADMISSION_PREPARE=1`. Without it the
+hook returns success immediately, so an unfiltered Nextest or plain Cargo run
+cannot start the fixture builds inside the suite and cannot race a reader
+against the record's discard-before-probe window.
+`make prepare-nested-fixtures` sets the marker as a command-local assignment in
+both its nextest and plain Cargo branches; both Linux coverage
+`prepare-command`s and the trunk fixture warm-up do the same. The marker is
+excluded from the record key and from the timed consumer environment. The
+record guards in the workflow check
+(`scripts/variant_admission_workflow_records.py`) mirror these rules against an
+isolated target root.
 
 The same workflow runs the `stable-cases` job. Users on stable Rust receive
 policy warnings through deprecated items, a route compiled only under
@@ -2290,12 +2445,16 @@ The file sets the timeout policy for the test suite:
   `make prepare-nested-fixtures`. Plain `cargo test` has no per-test limit, so
   a scenario there always runs its experiment itself and reads no record.
 - Another override raises the `slow-timeout` to 600 s for
-  `rstest-bdd-harness::variant_admission`, whose cases prepare two feature
-  variants into one shared profile, evict one selectively, and rebuild the
-  first request in a disposable target. Each nested `cargo` command carries the
-  harness's 30-minute queue-aware bound; the 600 s period is a hang detector
-  for the whole test on CI, whose compile queue is short, not a budget for a
-  cold build.
+  `rstest-bdd-harness::variant_admission`, whose assertion cases read the
+  observations the binary's `nested_fixture_preparation` test recorded. The
+  preparation test builds two feature variants into one shared profile, evicts
+  one selectively, rebuilds the first request directly, and runs the separate
+  `cargo clean -p` control; every spawn is capped by the shared 25-minute
+  `PREPARATION_COMMAND_TIMEOUT` and one 75-minute deadline across both
+  experiments. The preparation override is first in the file, so nextest gives
+  the preparation test its 80 m period and priority instead of this binary's
+  600 s assertion period. The 600 s period is a hang detector for the reads on
+  CI, not a budget for a cold build.
 - All eight overrides also place matching tests, including
   `variant_admission`, in a `cargo-spawning` test group (`max-threads = 1`), so
   nested Cargo builds do not contend with each other. The 140 m
@@ -2315,10 +2474,11 @@ The file sets the timeout policy for the test suite:
   raise can therefore pass the test while leaving the prose stale.
 
   The `variant_admission` override is outside that projection: it is a harness
-  self-test that builds its own disposable target rather than one of the
-  prepared downstream families, so R-6 does not include it. Its 600 s default
-  period is a hang detector, and the `local` profile's 150 m period exists only
-  for the shared development queue.
+  self-test whose fixture builds run in its `nested_fixture_preparation` hook
+  under the first preparation override, so R-6 does not count a separate cold
+  build for it. Its 600 s default period is a hang detector for the assertion
+  cases that read the record, and the `local` profile's 150 m period exists
+  only for the shared development queue.
 
   The `nested_cargo_env` contract joins the same serialized group, but it
   spawns shell stubs rather than a fixture build, so its period is a hang
@@ -2361,14 +2521,15 @@ Windows; use a TOML serializer for any broader configuration-writing need.
   deep queue opt-in below is set. Neither coverage workflow runs those recipes.
   The profile raises the run's `global-timeout` to 360 m and, through its own
   `[[profile.local.overrides]]` entries, the preparation tests' `slow-timeout`
-  to 240 m, the `rstest-bdd-harness::variant_admission` test's to 150 m, and
-  the four compile-test binaries' to 120 m. The variant-admission period covers
-  up to four nested commands, each with the harness's 30-minute queue-aware
-  bound, on a development host whose compile queue is deep. nextest checks a
-  profile's own overrides before `profile.default.overrides`, so those entries
-  win over the default ones for the tests they match; everything else,
-  including the 60 s hang detector, the other per-binary periods and the
-  `cargo-spawning` group, is inherited from the default profile.
+  to 240 m, the `rstest-bdd-harness::variant_admission` assertion cases' to 150
+  m, and the four compile-test binaries' to 120 m. The variant-admission
+  preparation test matches the local preparation override first and runs its
+  fixture builds under the shared 25-minute command cap and 75-minute deadline;
+  the 150 m entry covers only the assertion reads. nextest checks a profile's
+  own overrides before `profile.default.overrides`, so those entries win over
+  the default ones for the tests they match; everything else, including the 60
+  s hang detector, the other per-binary periods and the `cargo-spawning` group,
+  is inherited from the default profile.
 
   The profile exists for development hosts whose shared compile-admission queue
   is hundreds of requests deep. Every nested `rustc` waits there for a slot,
