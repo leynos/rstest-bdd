@@ -246,7 +246,17 @@ def substitution_end(text: str, start: int) -> int | None:
 
 
 def _scan_arithmetic(text: str, cursor: int) -> int:
-    """Return the index after the ``))`` closing an arithmetic body."""
+    """Return the index after the ``))`` closing an arithmetic body.
+
+    Comments are skipped for boundary detection, while substitution extraction
+    runs on the raw arithmetic text so a ``#`` in heredoc data or before a
+    substitution does not hide it.
+
+    Returns
+    -------
+    int
+        The index immediately after the closing ``))``.
+    """
     scan = _ParenScan(2)
     while cursor < len(text):
         if comment_start(text, cursor):

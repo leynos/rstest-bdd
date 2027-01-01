@@ -12,12 +12,7 @@ and in each collected substitution body.
 
 import re
 
-from lint_command_heredoc import (
-    HeredocOpener,
-    blank_shell_comments,
-    heredoc_body_chunk,
-    heredoc_opener,
-)
+from lint_command_heredoc import HeredocOpener, heredoc_body_chunk, heredoc_opener
 from lint_command_parens import (
     arithmetic_command_end,
     arithmetic_end,
@@ -191,19 +186,21 @@ class _Scanner:
 
     def _consume_arithmetic(self) -> None:
         """Replace an arithmetic expansion with a placeholder and its bodies."""
-        self._consume_arithmetic_text(arithmetic_end(self._script, self._index))
+        end = arithmetic_end(self._script, self._index)
+        self._consume_arithmetic_text(3, end)
 
     def _consume_arithmetic_command(self) -> bool:
         """Replace an arithmetic command with a placeholder and its bodies."""
         if not self._script.startswith("((", self._index):
             return False
         end = arithmetic_command_end(self._script, self._index)
-        self._consume_arithmetic_text(end)
+        self._consume_arithmetic_text(2, end)
         return True
 
-    def _consume_arithmetic_text(self, end: int) -> None:
+    def _consume_arithmetic_text(self, prefix: int, end: int) -> None:
         """Replace the arithmetic text before *end* with its executable bodies."""
-        chunk = blank_shell_comments(self._script[self._index : end])
+        inner_end = end - 2 if self._script[end - 2 : end] == "))" else end
+        chunk = self._script[self._index + prefix : inner_end]
         self._fragments.extend(substitution_bodies(chunk))
         self._out.append("_")
         self._index = end

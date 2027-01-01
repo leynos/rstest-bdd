@@ -136,6 +136,11 @@ _TYPECHECK = "make typecheck"
         ("cat <<EOF\n# $(make lint)\nEOF\n", [_LINT]),
         ("cat <<'EOF'\n# $(make lint)\nEOF\n", []),
         ("((1 << 2)); # make lint", []),
+        ("(( # $(make lint >&2)\n1 )) || true\n", [_LINT]),
+        ("(( # $(make typecheck >&2)\n1 )) || true\n", [_TYPECHECK]),
+        ("n=$(( # $(make lint >&2)\n1 + 1 )) || true\n", [_LINT]),
+        ("(( # real comment\n1 )) || true\n", []),
+        ('result="$( (( # $(make lint >&2)\n1 )) || true )"\n', [_LINT]),
     ],
 )
 def test_paid_job_command_matcher_handles_executable_shell_constructs(

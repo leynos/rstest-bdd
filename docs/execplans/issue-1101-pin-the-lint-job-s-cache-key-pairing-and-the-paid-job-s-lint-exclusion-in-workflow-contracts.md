@@ -280,3 +280,26 @@ Hypothesis properties, and 29 lint-job contract tests),
 10.00/10 with 100% interrogate coverage, `make check-fmt` and
 `make -B spelling` pass locally, `cs delta` reports no issues, and the
 disposable mutation harness passes 49 checks.
+
+## Review round 8 validation
+
+The reassessment on `487ea0c29` found that comment blanking still removed a
+hash-prefixed substitution in arithmetic text, for example
+`(( # $(make lint >&2)\n1 )) || true`. The scanner now extracts substitutions
+from the raw inner arithmetic text between the outer `$((`/`((` and the closing
+`))`, so a `#` in heredoc data or before a substitution no longer hides it. The
+intermediate `blank_shell_comments` helper was removed; the arithmetic boundary
+scanner still skips comments for depth tracking.
+
+Regression rows cover both targets inside an unquoted heredoc body in
+arithmetic, an arithmetic expansion, quoted heredoc data, unquoted heredoc data
+outside arithmetic, an actual shell comment after an arithmetic command, and
+hash-prefixed substitutions in arithmetic commands, expansions, and
+substitutions.
+
+Validation: 118 focused tests pass (85 parameterized matcher cases, 4
+Hypothesis properties, and 29 lint-job contract tests),
+`make test-workflow-contracts` passes 673 tests, `make lint-python` passes at
+10.00/10 with 100% interrogate coverage, `make check-fmt` and
+`make -B spelling` pass locally, `cs delta` reports no issues, and the
+disposable mutation harness passes 51 checks.
