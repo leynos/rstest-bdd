@@ -816,9 +816,11 @@ Invariants and lemmas:
   records terminal exhaustion (`None`) instead of a next suffix.
 - `I4` Determinism: replaying the same sequence of bases yields the same
   sequence of emitted names.
-- `I5` Explicit exhaustion: when every suffix from the current cursor through
-  `usize::MAX` is used, allocation records terminal exhaustion (`None`) and
-  returns the exhaustion error without wrapping a counter.
+- `I5` Explicit exhaustion: when the raw base is already used and every suffix
+  from the current cursor through `usize::MAX` is used, allocation records
+  terminal exhaustion (`None`) and returns the exhaustion error without
+  wrapping a counter; a fresh base is still returned before the cursor is
+  consulted.
 - `I6` Reservation order: feature-level reservations precede rule-owned
   allocations expansion-wide; row labels are allocated before tag filtering and
   all-empty rows consume none.
