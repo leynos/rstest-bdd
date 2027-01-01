@@ -35,10 +35,17 @@ enum Role {
 }
 
 /// Strategy generating a parameter: underscore run, base name, and role.
+///
+/// The base is filtered to a non-keyword identifier because the test parses
+/// the parameter name with `syn::parse_str::<syn::Ident>`; a raw lower-case
+/// generator could otherwise produce a reserved word such as `do`.
 fn parameters() -> impl Strategy<Value = (usize, String, Role)> {
     (
         0usize..=3,
-        "[a-z][a-z0-9]{0,4}",
+        "[a-z][a-z0-9]{0,4}".prop_filter(
+            "base must parse as a non-keyword identifier",
+            |base| syn::parse_str::<syn::Ident>(base).is_ok(),
+        ),
         prop::sample::select(vec![
             Role::Tier,
             Role::Explicit,

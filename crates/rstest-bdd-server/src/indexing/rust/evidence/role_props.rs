@@ -39,10 +39,16 @@ fn param_spec() -> impl Strategy<Value = GeneratedParam> {
                 key: Some(key),
             }
         }),
-        "[a-z][a-z0-9]{0,4}".prop_map(|name| GeneratedParam {
-            source: format!("#[from({name})] value_{name}: String"),
-            role: ParameterRole::NamedCapture,
-            key: Some(name),
+        // Prefix the generated name so `#[from(...)]` never names a Rust
+        // keyword; the classifier rejects keyword paths as unprovable, which
+        // the table case would otherwise mistake for a role error.
+        "[a-z][a-z0-9]{0,4}".prop_map(|name| {
+            let name = format!("arg_{name}");
+            GeneratedParam {
+                source: format!("#[from({name})] value_{name}: String"),
+                role: ParameterRole::NamedCapture,
+                key: Some(name),
+            }
         }),
         Just(GeneratedParam {
             source: "#[harness_context] cx: &Ctx".to_owned(),

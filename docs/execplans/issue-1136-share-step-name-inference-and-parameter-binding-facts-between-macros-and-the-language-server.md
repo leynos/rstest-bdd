@@ -249,8 +249,39 @@ and normalization" section.
       started but the nested-fixture preparation stage (trybuild compile
       fixtures) was killed by the 2-hour background limit on a contended host,
       and `make prepare-nested-fixtures` is being resumed in stages.
-- [ ] Milestone M4 remaining: complete `make test`, `make public-api` and the
-      Verus proof gates; CodeRabbit; #1134 evidence note; draft PR and merge.
+- [x] 2027-01-01: detached `make prepare-nested-fixtures` finished all 7
+      preparation tests (`EXIT_PREP=0`) and the first full `make test` pass
+      reported one failure:
+      `rstest-bdd-patterns::pattern_props projection_matches_grammar_oracle`
+      (`UnmatchedBrace('{'), Literal(""), UnmatchedBrace('{')`). The generator's
+      `separate_raw_braces` looked only at the immediately preceding segment, so
+      an empty `Literal("")` between two raw-brace segments broke the adjacency
+      check and rendered `{{`, which the production lexer reads as an escaped
+      literal `{`. Upstream #1135 later fixed the same generator by dropping
+      empty literals (`1e20d614a`); the rebase onto that tip keeps the upstream
+      fix and keeps the new regression seed in
+      `pattern_props.proptest-regressions`.
+- [x] 2027-01-01: the full workspace nextest run also exposed two
+      proptest-generator defects in the new adapter tests, both fixed:
+      `role_props.rs` generated `#[from(do)]`, and `syn` rejects reserved
+      words as identifiers, so the classifier correctly marked the signature
+      unprovable while the table expected a role; the generator now prefixes
+      explicit names with `arg_`. `args_oracle.rs` generated a raw lower-case
+      base that could be a keyword for `syn::parse_str::<Ident>`, so the base
+      is filtered to a non-keyword identifier. `step_macros_compile`
+      (trybuild) failed only because the checkout was based on the older
+      #1135 tip that lacked the reviewed stderr snapshots
+      (`9856482b3`); the branch was rebased onto the current #1135 tip
+      `8efd15aab`, which also carries upstream fixes to `pattern_props.rs`,
+      `characterization.rs`, the Verus bridge scripts and the docs. The rebase
+      kept the upstream versions of those overlapping files and kept all #1136
+      changes; the branch diff against `8efd15aab` is now 53 files.
+- [x] 2027-01-01: working-tree `make check-fmt` (before the rebase) passed;
+      the post-rebase `make check-fmt`, `make lint`, `make typecheck` and
+      `make test` are being re-run.
+- [ ] Milestone M4 remaining: finish the post-rebase gates, `make public-api`
+      and the Verus proof gates; CodeRabbit; #1134 evidence note; draft PR and
+      merge.
 
 ### Milestone M1 detail
 
