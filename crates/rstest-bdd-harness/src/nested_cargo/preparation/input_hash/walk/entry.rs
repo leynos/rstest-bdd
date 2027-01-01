@@ -264,13 +264,15 @@ fn hash_resolved_entry<H: Hasher>(
     resolved: &Resolved<'_>,
     walk: &mut Walk<'_, H>,
 ) -> std::io::Result<()> {
-    #[cfg(test)]
-    if let Some(mut before_open) = walk.take_before_entry_open() {
-        before_open()?;
-    }
     let metadata = resolved.parent.symlink_metadata(resolved.name)?;
     if metadata.file_type().is_symlink() {
         return hash_link_from(resolved, walk);
+    }
+    // The hook runs after the classification and before the no-follow open,
+    // so a test can replace the classified entry in that window.
+    #[cfg(test)]
+    if let Some(mut before_open) = walk.take_before_entry_open() {
+        before_open()?;
     }
     if metadata.is_dir() {
         return hash_resolved_directory(resolved, walk);

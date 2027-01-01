@@ -21,7 +21,7 @@ use std::{
 use cap_std::{ambient_authority, fs::Dir};
 
 use super::{Walk, hash_names};
-use crate::nested_cargo::preparation::authority::MAX_SYMLINK_TRAVERSALS;
+use crate::nested_cargo::preparation::authority::{MAX_SYMLINK_TRAVERSALS, loop_error};
 
 /// Hash `names` below `directory` through a walk whose directory open is
 /// preceded by `hook`.
@@ -206,41 +206,43 @@ fn a_file_replaced_by_a_link_before_its_read_is_hashed_as_a_link() -> io::Result
 
 /// A link target replaced by an in-capability link after resolution is counted.
 ///
-/// The link `entry` resolves to the file `target/real`. A hook runs immediately
-/// before the resolved entry is read and replaces `real` with a link into a
-/// chain that spends the remaining lookup budget plus one. The metadata and
-/// read must not follow that replacement for free: the walk reclassifies it
-/// as a link and charges the link, so the combined chain exceeds the kernel's
-/// bound exactly as a complete baseline lookup would.
+/// The link `entry` resolves to the regular file `target/real`. The hook runs
+/// after that file is classified and before the no-follow open, replacing it
+/// with a link to `target/chain/link0`, a chain of
+/// `MAX_SYMLINK_TRAVERSALS - 1` links ending at a regular file. With the hook
+/// the complete baseline lookup follows the entry link, the replacement link
+/// and the chain - one link past the kernel's bound - and reports the
+/// platform's loop error. The walk must charge the replacement link rather
+/// than following it through the uncounted open, and report the same loop
+/// error. Without the hook both succeed.
 #[test]
 fn a_final_link_target_replaced_by_a_link_after_resolution_is_counted() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
     let root = fs::canonicalize(temp.path())?;
     let target = root.join("target");
     fs::create_dir(&target)?;
-    let chain = root.join("chain");
+    let real = target.join("real");
+    fs::write(&real, b"x")?;
+    let chain = target.join("chain");
     let end = chain.join("end");
     fs::create_dir_all(&end)?;
-    fs::write(end.join("real"), b"x")?;
-    symlink("real", end.join("data"))?;
-    // The `entry` link and the `chain/link0` link are already charged; keep
-    // the remaining chain one past the bound from the walk's current count.
-    let last = MAX_SYMLINK_TRAVERSALS - 3;
+    fs::write(end.join("real"), b"y")?;
+    let last = MAX_SYMLINK_TRAVERSALS - 1;
     for index in (0..last).rev() {
         let next = if index + 1 == last {
-            "end".to_string()
+            "end/real".to_string()
         } else {
             format!("link{}", index + 1)
         };
         symlink(&next, chain.join(format!("link{index}")))?;
     }
-    let real = target.join("real");
-    fs::write(&real, b"x")?;
     symlink("target/real", root.join("entry"))?;
     let moved = root.join("moved");
     let capability = Dir::open_ambient_dir(&root, ambient_authority())?;
 
+    // Before the replacement the path is within the bound and both agree.
     digest_names_with_hook(&capability, &root, &["entry"], None)?;
+    fs::metadata(root.join("entry"))?;
 
     let real_hook = real.clone();
     let moved_hook = moved.clone();
@@ -251,13 +253,19 @@ fn a_final_link_target_replaced_by_a_link_after_resolution_is_counted() -> io::R
     });
     let replaced = digest_names_with_hook(&capability, &root, &["entry"], Some(hook));
     let baseline = fs::metadata(root.join("entry"));
-    let error = replaced.expect_err("the walk must refuse the replaced final link chain as a loop");
+    let error = replaced.expect_err("the walk must refuse the replaced final link as a loop");
     let baseline = baseline.expect_err("the operating system refuses the replaced chain as a loop");
+    let loop_code = loop_error().raw_os_error();
 
     assert_eq!(
-        error.raw_os_error(),
         baseline.raw_os_error(),
-        "a replaced final link past the bound must keep the baseline's loop code: {error}"
+        loop_code,
+        "the baseline must report the platform's loop error: {baseline}"
+    );
+    assert_eq!(
+        error.raw_os_error(),
+        loop_code,
+        "the walk must report the platform's loop error: {error}"
     );
     assert_eq!(
         error.kind(),

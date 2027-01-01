@@ -523,3 +523,20 @@ covers both kinds (not run locally, as Windows is not available here).
 replace the component in the classification-to-open window and checks the
 relative replacement, an absolute replacement (followed by re-anchoring, not
 refused by the sandbox) and past-budget links report the loop.
+
+The same window was closed on the remaining paths. In the link-target resolver,
+`follow_final_link` now starts a `RelativeWalk` with no pending components and
+calls `RelativeWalk::follow`, so a rooted final replacement link re-anchors at
+its own volume root instead of being read as a relative target from the current
+handle; `link_target/open_tests.rs` adds an absolute final-replacement case.
+The input walk's resolved non-directory target, previously read with
+`Dir::metadata` and `Dir::read` that follow a replacement link, is classified
+with `symlink_metadata` and read through `authority::open_nofollow`
+(directories through `authority::open_dir_nofollow`); a link discovered there
+is re-resolved through the counted walk, and `input_hash/walk_open_tests.rs`
+adds a final link-target replacement whose chain exceeds the lookup bound.
+`authority/create.rs` now opens and reopens a missing component with the
+no-follow open and follows a discovered link through `Creation::follow` with
+the shared count; `authority/create/open_tests.rs` installs a link in the open
+window and the creation window through test-only hooks and checks the count,
+the target and the past-budget loop for an intermediate component.
