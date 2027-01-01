@@ -25,8 +25,9 @@
 //!     "      {\"id\": 7}\n",
 //!     "      \"\"\"\n",
 //! );
-//! let range_start = source
-//!     .rfind('\n', 0, source.find("\"\"\"").expect("fence exists"))
+//! let fence_start = source.find("\"\"\"").expect("fence exists");
+//! let range_start = source[..fence_start]
+//!     .rfind('\n')
 //!     .map_or(0, |offset| offset + 1);
 //! let doc = find_doc_string(source, range_start..source.len())
 //!     .expect("the fence is inside the range");
@@ -248,7 +249,11 @@ fn find_closing(lines: &[Line<'_>], opening: usize, fence: DocStringFence) -> Op
 /// use rstest_bdd_patterns::docstring::find_doc_string;
 ///
 /// let source = "    Given a step\n      ```json\n      []\n      ```\n";
-/// let found = find_doc_string(source, 0..source.len()).expect("a fence is found");
+/// let fence_start = source.find("```").expect("fence exists");
+/// let range_start = source[..fence_start]
+///     .rfind('\n')
+///     .map_or(0, |offset| offset + 1);
+/// let found = find_doc_string(source, range_start..source.len()).expect("a fence is found");
 /// assert_eq!(found.annotation(), Some("json"));
 /// assert_eq!(found.body_source(source), Some("\n      []\n      "));
 /// assert_eq!(found.indent(), "      ");
