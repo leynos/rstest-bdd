@@ -143,8 +143,12 @@ After this change:
   `__rstest_bdd_scenario_guard.complete(..)` so a future cancelled and dropped
   before completion never records a pass; the `StepDriver::pass_recording` rule
   is `OnDrop` only for the blocking driver and `OnCompletion` for `Awaited` and
-  `HarnessSelected`. The fallible async wrapper marks `recorded` on `Err` before
-  `complete` runs, so a returned error publishes nothing.
+  `HarnessSelected`. A non-fallible awaited block is wrapped in
+  `(async #block).await` and the outcome is bound before the tail-position
+  `complete` call, so a diverging user block does not trigger unreachable-code
+  diagnostics and the awaited block cannot borrow the guard across the call.
+  The fallible async wrapper marks `recorded` on `Err` before `complete` runs,
+  so a returned error publishes nothing.
 - **D6 — Reporter ownership.** `reporting::conversion` owns projection;
   generated code owns publication timing and harness presentation; JSON, JUnit
   and registry dump own serialization only. `reporting::junit::counts(record)`
@@ -458,10 +462,26 @@ canonical fold used by the skip and failure handlers.
   `PassRecording::OnCompletion` with a `complete(..)` call before the guard can
   drop, the count table reconciled, the proof path filters extended, the Kani
   decision kernel split and harnessed, and the Verus proof restructured with
-  stronger controls. Kani `conversion_decision_is_total` (43 checks, 0 failed)
-  and the re-bounded `an_empty_pass_is_not_converted` both verify under Kani
-  0.67.0 / CBMC 6.8.0; Verus reports 17 verified, 0 errors, and
-  `make verus-negative` matches all eight controls.
+  stronger controls. Kani `conversion_decision_is_total` (167 checks, 0 failed,
+  0.82 s after decomposing the harness for CodeScene) and the re-bounded
+  `an_empty_pass_is_not_converted` both verify under Kani 0.67.0 / CBMC 6.8.0;
+  Verus reports 17 verified, 0 errors, and `make verus-negative` matches all
+  eight controls. The harness decomposition, the `TokenAssemblyContext` literal
+  construction (dropping its five-argument constructor), the
+  `generate_block_tail` helper, the `PlanSpec::invocation_at` helper and the
+  `pair_for` decomposition leave `cs delta origin/main` with no issues. One-off
+  mutation checks: removing the `completed` condition from the guard's pass
+  predicate fails both cancellation tests (the step test through the
+  conversion's step-count refusal), and returning `Decision::Passed` for
+  `FailureShape::EmptyPlan` fails `conversion_decision_is_total` with "a failed
+  outcome must convert to a failed record or a typed error".
+- 2027-01-01: `cargo clippy -p rstest-bdd --tests --all-features -- -D warnings`
+  initially rejected the awaited completion tail: a diverging user block
+  followed by `complete(..)` produced an unreachable call, and wrapping the
+  block in a closure tripped the `fallible_scenario` async borrow check. The
+  non-fallible awaited block is now `(async #block).await`, with the outcome
+  bound before a tail-position `complete` call; the macro codegen tests were
+  updated for the new expansion shape.
 
 ## Decision log
 

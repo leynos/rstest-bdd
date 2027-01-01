@@ -149,8 +149,7 @@ fn harness_scenario_records_a_pass_only_after_the_body_completes(#[case] shape: 
         "{shape:?}: dropping the guard at a suspension point must not record a pass: {output}"
     );
     assert!(
-        output.contains("__rstest_bdd_scenario_guard . complete (")
-            && !output.contains("let __rstest_bdd_scenario_outcome"),
+        output.contains("__rstest_bdd_scenario_guard . complete ("),
         "{shape:?}: completion must be the last thing the body reports: {output}"
     );
 }
@@ -170,8 +169,7 @@ fn an_awaited_scenario_without_a_harness_records_a_pass_only_after_completion(
         "{shape:?}: dropping an awaited scenario at a suspension point must not record a pass: {output}"
     );
     assert!(
-        output.contains("__rstest_bdd_scenario_guard . complete (")
-            && !output.contains("let __rstest_bdd_scenario_outcome"),
+        output.contains("__rstest_bdd_scenario_guard . complete ("),
         "{shape:?}: the awaited body must report completion before the guard can drop: {output}"
     );
     assert!(

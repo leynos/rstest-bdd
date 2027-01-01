@@ -45,7 +45,8 @@ pub(super) fn wrap_scenario_block(
     if !return_kind.is_fallible() {
         return match placement {
             BlockPlacement::HarnessBody => quote! { (|| #block)() },
-            BlockPlacement::SyncFunction | BlockPlacement::AsyncFunction => quote! { #block },
+            BlockPlacement::SyncFunction => quote! { #block },
+            BlockPlacement::AsyncFunction => quote! { (async #block).await },
         };
     }
 
@@ -99,7 +100,7 @@ mod tests {
     #[case::async_unit(
         BlockPlacement::AsyncFunction,
         ScenarioReturnKind::Unit,
-        "{ body () ; }"
+        "(async { body () ; }) . await"
     )]
     #[case::harness_unit(
         BlockPlacement::HarnessBody,

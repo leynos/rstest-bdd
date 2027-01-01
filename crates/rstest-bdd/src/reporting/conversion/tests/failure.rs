@@ -203,7 +203,7 @@ fn forced_skip_failure_outcome(
 ) -> ScenarioOutcome {
     ScenarioOutcome::new(ScenarioOutcomeParts {
         status: RunnerStatus::Failed,
-        steps: vec![StepOutcome::skipped(0, &planned(&plan, 0), None)],
+        steps: vec![StepOutcome::skipped(0, &planned(plan, 0), None)],
         skip: None,
         failure: Some(ScenarioFailure::forced_skip(
             ScenarioIdentity::of(plan),

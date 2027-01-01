@@ -119,9 +119,12 @@ fn an_uncancelled_awaited_scenario_records_one_pass() {
         1,
         "the uncancelled control should publish exactly one record"
     );
+    let Some(record) = records.first() else {
+        panic!("the uncancelled control should publish one record");
+    };
     assert!(
-        matches!(records[0].status(), ScenarioStatus::Passed),
+        matches!(record.status(), ScenarioStatus::Passed),
         "the uncancelled control should publish a pass, got {:?}",
-        records[0].status()
+        record.status()
     );
 }
