@@ -67,6 +67,13 @@ _TYPECHECK = "make typecheck"
         ("cat <<'E\\OF'\ndiagnostic\nE\\OF\nmake lint\n", [_LINT]),
         ('cat <<"E\\OF"\ndiagnostic\nE\\OF\nmake lint\n', [_LINT]),
         ("cat <<\\EOF\ndiagnostic\nEOF\nmake lint\n", [_LINT]),
+        ("make >$(printf /dev/null) lint", [_LINT]),
+        ("make 2>$(printf /dev/null) lint", [_LINT]),
+        ("make >`printf /dev/null` lint", [_LINT]),
+        ("printf '%s\\n' make lint >$(printf /dev/null)", []),
+        ('echo "$(printf %s /dev/null)" make lint', []),
+        ("make >$(make typecheck) lint", [_LINT, _TYPECHECK]),
+        ("printf '%s\\n' x >$(make lint)", [_LINT]),
     ],
 )
 def test_paid_job_command_matcher_handles_executable_shell_constructs(

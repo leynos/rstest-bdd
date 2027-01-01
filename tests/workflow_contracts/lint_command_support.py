@@ -5,7 +5,9 @@ The paid ``build-test`` job owns neither target: both run in the hosted
 quoted diagnostics, or heredoc text, so this helper scans shell syntax
 conservatively while keeping data separate from executable commands. It does
 not execute the script; it blanks quoted text, comments, and heredoc bodies,
-then matches complete ``make`` target words at command boundaries.
+replaces executable command substitutions with inert placeholders, and then
+matches complete ``make`` target words at command boundaries in the outer text
+and in each collected substitution body.
 """
 
 import re
@@ -14,11 +16,9 @@ from lint_command_heredoc import HeredocOpener, heredoc_body_chunk, heredoc_open
 from lint_command_parens import blank_arithmetic_comments
 from lint_command_substitutions import (
     backtick_end,
-    dollar_substitution_end,
     matching_paren,
     neutralize_text,
-    substitution_form,
-    substitution_forms,
+    substitution_bodies,
 )
 
 _REDIRECTION = re.compile(
@@ -50,11 +50,17 @@ class _Scanner:
         self._script = script
         self._index = 0
         self._out: list[str] = []
+        self._fragments: list[str] = []
         self._pending: list[HeredocOpener] = []
         self._body: list[str] = []
         self._quote = ""
         self._at_start = True
         self._word_start = True
+
+    @property
+    def fragments(self) -> list[str]:
+        """Executable bodies collected while scanning."""
+        return self._fragments
 
     def strip(self) -> str:
         """Return *script* with data regions blanked."""
@@ -67,9 +73,7 @@ class _Scanner:
             else:
                 self._consume_unquoted()
         if self._body:
-            self._out.append(
-                substitution_forms("\n".join(self._body), _neutralize_inner)
-            )
+            self._collect_heredoc_substitutions()
         return "".join(self._out)
 
     def _consume_body(self) -> None:
@@ -83,14 +87,17 @@ class _Scanner:
         if closed:
             self._pending.pop(0)
             if not opener.quoted:
-                self._out.append(
-                    substitution_forms("\n".join(self._body), _neutralize_inner)
-                )
-            self._body.clear()
+                self._collect_heredoc_substitutions()
         elif not opener.quoted:
             self._body.append(content)
         self._out.append("\n" * count)
         self._at_start = self._word_start = True
+
+    def _collect_heredoc_substitutions(self) -> None:
+        """Record substitutions executed by the pending unquoted heredoc body."""
+        if self._body:
+            self._fragments.extend(substitution_bodies("\n".join(self._body)))
+            self._body.clear()
 
     def _consume_quoted(self) -> None:
         """Consume one character inside a single or double quote."""
@@ -107,27 +114,41 @@ class _Scanner:
         self._at_start = self._word_start = False
 
     def _consume_quoted_substitution(self) -> bool:
-        """Consume a substitution inside double quotes as one unit."""
+        """Replace a double-quoted substitution with an inert placeholder."""
         char = self._script[self._index]
-        end = self._quoted_substitution_end(char)
-        if end is None:
+        captured = self._quoted_substitution(char)
+        if captured is None:
             return False
-        self._out.append(self._script[self._index : end])
+        body, end = captured
+        self._fragments.append(body)
+        self._out.append("_")
         self._index = end
         self._at_start = self._word_start = False
         return True
 
-    def _quoted_substitution_end(self, char: str) -> int | None:
-        """Return the end index of a double-quoted substitution, if any."""
-        if char == "$" and self._script.startswith("$(", self._index):
-            if self._script.startswith("$((", self._index):
-                return None
-            captured = matching_paren(self._script, self._index + 2)
-            return captured[1] if captured is not None else None
+    def _quoted_substitution(self, char: str) -> tuple[str, int] | None:
+        """Return a double-quoted substitution body and its end index."""
         if char == "`":
-            end = backtick_end(self._script, self._index + 1)
-            return end + 1 if end != -1 else None
-        return None
+            return self._quoted_backticks()
+        return self._quoted_dollar_substitution(char)
+
+    def _quoted_dollar_substitution(self, char: str) -> tuple[str, int] | None:
+        """Return a double-quoted ``$(...)`` body and its end index."""
+        is_command_substitution = (
+            char == "$"
+            and self._script.startswith("$(", self._index)
+            and not self._script.startswith("$((", self._index)
+        )
+        if not is_command_substitution:
+            return None
+        return matching_paren(self._script, self._index + 2)
+
+    def _quoted_backticks(self) -> tuple[str, int] | None:
+        """Return a double-quoted backtick body and its end index."""
+        end = backtick_end(self._script, self._index + 1)
+        if end == -1:
+            return None
+        return self._script[self._index + 1 : end], end + 1
 
     def _is_quoted_escape(self, char: str) -> bool:
         """Report whether *char* escapes the next double-quoted character."""
@@ -161,14 +182,15 @@ class _Scanner:
         return True
 
     def _consume_arithmetic(self) -> None:
-        """Copy arithmetic expansion, protecting shifts from heredoc matching."""
+        """Replace an arithmetic expansion with a placeholder and its bodies."""
         end = self._script.find("))", self._index + 3)
         if end == -1:
             end, close = len(self._script), ""
         else:
             close = "))"
-        chunk = self._script[self._index : end]
-        self._out.append(blank_arithmetic_comments(chunk) + close)
+        chunk = blank_arithmetic_comments(self._script[self._index : end])
+        self._fragments.extend(substitution_bodies(chunk))
+        self._out.append("_")
         self._index = end + len(close)
         self._at_start = self._word_start = False
 
@@ -194,12 +216,13 @@ class _Scanner:
         return char == "<" and self._consume_heredoc()
 
     def _consume_dollar_substitution(self) -> bool:
-        """Consume an unquoted ``$(...)`` substitution as executable views."""
-        end = dollar_substitution_end(self._script, self._index)
-        if end is None:
+        """Replace an unquoted ``$(...)`` substitution with an inert word."""
+        captured = matching_paren(self._script, self._index + 2)
+        if captured is None:
             return False
-        body = self._script[self._index + 2 : end - 1]
-        self._out.append(substitution_form(body, _neutralize_inner))
+        body, end = captured
+        self._fragments.append(body)
+        self._out.append("_")
         self._index = end
         self._at_start = self._word_start = False
         return True
@@ -210,7 +233,8 @@ class _Scanner:
         if end == -1:
             return False
         body = self._script[self._index + 1 : end]
-        self._out.append(substitution_form(body, _neutralize_inner))
+        self._fragments.append(body)
+        self._out.append("_")
         self._index = end + 1
         self._at_start = self._word_start = False
         return True
@@ -242,9 +266,11 @@ class _Scanner:
         self._word_start = char in _WORD_STOP
 
 
-def _neutralize_inner(text: str) -> str:
-    """Blank quotes and comments in an executable fragment."""
-    return neutralize_text(_Scanner(text).strip(), _neutralize_inner, _TARGETS)
+def _scan_text(text: str) -> tuple[str, list[str]]:
+    """Return neutralized outer text and executable bodies for *text*."""
+    scanner = _Scanner(text)
+    outer = scanner.strip()
+    return neutralize_text(outer, _TARGETS), scanner.fragments
 
 
 def _strip_redirections(text: str) -> str:
@@ -338,5 +364,11 @@ def direct_make_commands(script: str) -> list[str]:
     list[str]
         Each forbidden command found, such as ``make lint``.
     """
-    text = neutralize_text(_Scanner(script).strip(), _neutralize_inner, _TARGETS)
-    return _segment_commands(text)
+    found: list[str] = []
+    pending = [script]
+    while pending:
+        text = pending.pop(0)
+        outer, fragments = _scan_text(text)
+        found.extend(_segment_commands(outer))
+        pending.extend(fragments)
+    return found

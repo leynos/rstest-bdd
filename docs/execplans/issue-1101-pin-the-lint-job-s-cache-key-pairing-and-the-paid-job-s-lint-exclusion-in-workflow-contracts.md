@@ -141,3 +141,25 @@ repair round:
   plus 4 Hypothesis properties), `make test-workflow-contracts` passes 633
   tests, `make lint-python` passes at 10.00/10 with 100% interrogate coverage,
   and `make check-fmt` passes locally.
+
+## Review round 2 validation
+
+CodeRabbit's inline reply on the redirection finding at `46a27e4b8` reported
+that `make >$(printf /dev/null) lint` was still missed because the earlier
+substitution view inserted a command separator and split the outer command. The
+repair replaces executable command substitutions in scanned text with inert `_`
+placeholders and collects each substitution body as a separate fragment, so the
+outer command keeps its words around redirection operands while every fragment
+is scanned for forbidden commands. Regression rows now cover substitutions in
+redirection operands before and after the command, backtick operands, nested
+substitutions, and diagnostic commands with substituted redirections.
+`make >$(printf /dev/null) lint` yields `make lint`,
+`make >$(make typecheck) lint` yields both targets, and
+`printf '%s\n' make lint >$(printf /dev/null)` remains inert.
+
+Validation: 85 focused tests pass (52 parameterized matcher cases, 4 Hypothesis
+properties, and 29 lint-job contract tests), `make test-workflow-contracts`
+passes 640 tests, `make lint-python` passes at 10.00/10 with 100% interrogate
+coverage, `make check-fmt` and `make -B spelling` pass locally, and `cs delta`
+reports no issues. The developers' guide now records that substitutions are
+scanned wherever they appear in a step, including redirection operands.

@@ -16,9 +16,6 @@ from lint_command_parens import (
     paren_step,
 )
 
-if typ.TYPE_CHECKING:
-    import collections.abc as cabc
-
 
 def _heredoc_at(text: str, index: int) -> tuple[HeredocOpener | None, int]:
     """Return a heredoc opener at *index* when it starts a ``<<`` token."""
@@ -133,75 +130,6 @@ def _capture_substitution(text: str, index: int) -> tuple[str | None, int] | Non
     return None
 
 
-def dollar_substitution_end(text: str, index: int) -> int | None:
-    """Return the index after a ``$(...)`` substitution opening at *index*.
-
-    Parameters
-    ----------
-    text : str
-        Shell text containing the substitution.
-    index : int
-        Index of the ``$`` that opens the candidate substitution.
-
-    Returns
-    -------
-    int | None
-        The index of the character immediately after the matching ``)``, or
-        ``None`` when *index* does not open a ``$(`` or the ``)`` is missing.
-        A ``$((`` arithmetic expansion is left for the scanner to copy, so it
-        also returns ``None`` here.
-    """
-    if not text.startswith("$(", index) or text.startswith("$((", index):
-        return None
-    captured = matching_paren(text, index + 2)
-    return captured[1] if captured is not None else None
-
-
-def substitution_form(body: str, neutralize: cabc.Callable[[str], str]) -> str:
-    """Return the executable view of one command-substitution *body*.
-
-    Parameters
-    ----------
-    body : str
-        Raw text between the substitution delimiters.
-    neutralize : collections.abc.Callable[[str], str]
-        Callable that blanks quotes and comments in the extracted body.
-
-    Returns
-    -------
-    str
-        A leading command separator, the neutralized body, and a trailing inert
-        word. No closing parenthesis is emitted: the substitution terminator
-        must not be treated as a command boundary for the containing command's
-        later arguments.
-    """
-    return f"; {neutralize(body)} _"
-
-
-def substitution_forms(text: str, neutralize: cabc.Callable[[str], str]) -> str:
-    """Return executable views of every command substitution in *text*.
-
-    Parameters
-    ----------
-    text : str
-        Shell text to scan for substitutions.
-    neutralize : collections.abc.Callable[[str], str]
-        Callable that blanks quotes and comments in one extracted body.
-
-    Returns
-    -------
-    str
-        For each substitution, a leading separator, the neutralized body, and a
-        trailing inert word. The separator puts the body at a command boundary;
-        the trailing word stops the containing command's later arguments from
-        becoming another command, and no closing parenthesis is emitted so the
-        substitution terminator is not mistaken for a command boundary.
-    """
-    return "".join(
-        substitution_form(body, neutralize) for body in substitution_bodies(text)
-    )
-
-
 def _dquote_step(text: str, index: int) -> int:
     """Advance one double-quoted token and return the next index."""
     char = text[index]
@@ -225,20 +153,15 @@ def _dquote_end(text: str, start: int) -> int:
     return index
 
 
-def neutralize_text(
-    text: str,
-    neutralize: cabc.Callable[[str], str],
-    targets: frozenset[str],
-) -> str:
+def neutralize_text(text: str, targets: frozenset[str]) -> str:
     """Neutralize quoted spans in an already-scanned fragment.
 
     Parameters
     ----------
     text : str
-        Scanned shell fragment whose comments and heredoc bodies are blank.
-    neutralize : collections.abc.Callable[[str], str]
-        Callable that blanks quotes and comments in an extracted substitution
-        body.
+        Scanned shell fragment whose comments, heredoc bodies, and command
+        substitutions have already been blanked or replaced with inert
+        placeholders by the scanner.
     targets : frozenset[str]
         Exact quoted words that remain executable command words, such as
         ``make``, ``lint``, and ``typecheck``.
@@ -250,8 +173,7 @@ def neutralize_text(
         is in *targets*. A quoted span adjacent to another word keeps its
         characters while its shell separators become ``_``, so ``make li'nt'``
         still reads as ``make lint`` while ``printf note"; make lint;"`` stays
-        inside the argument word. Command substitutions inside double quotes
-        are replaced by their executable forms.
+        inside the argument word.
     """
     out: list[str] = []
     index = 0
@@ -265,8 +187,6 @@ def neutralize_text(
         adjacent = _is_adjacent(text, index, end)
         span = _QuoteSpan(
             value=text[index + 1 : end],
-            quote=char,
-            neutralize=neutralize,
             targets=targets,
             adjacent=adjacent,
         )
@@ -299,8 +219,6 @@ class _QuoteSpan(typ.NamedTuple):
     """Parameters describing one quoted shell span."""
 
     value: str
-    quote: str
-    neutralize: cabc.Callable[[str], str]
     targets: frozenset[str]
     adjacent: bool
 
@@ -309,9 +227,6 @@ def _neutralize_span(span: _QuoteSpan) -> str:
     """Keep executable command words while blanking quoted data."""
     if span.value in span.targets:
         return span.value
-    forms = substitution_forms(span.value, span.neutralize)
-    if span.quote == '"' and forms:
-        return "_" + f" {forms}"
     if span.adjacent:
         return "".join("_" if char in " \t\n;&|()<>" else char for char in span.value)
     return "_"
