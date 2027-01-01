@@ -245,12 +245,49 @@ def substitution_end(text: str, start: int) -> int | None:
     return None
 
 
+def _arithmetic_comment_end(text: str, cursor: int) -> int | None:
+    """Return the index after a same-line arithmetic close in a ``#`` line.
+
+    Parameters
+    ----------
+    text : str
+        Shell text containing an arithmetic body.
+    cursor : int
+        Index of the ``#`` that starts the line.
+
+    Returns
+    -------
+    int | None
+        The index immediately after a ``))`` before the newline, skipping
+        quoted spans and nested substitutions, or ``None`` when the ``#`` line
+        has no same-line close. Bash reports an arithmetic error for a ``#``
+        inside arithmetic text but still evaluates later guarded commands on
+        the same line, so that ``))`` is the arithmetic boundary; otherwise the
+        ``#`` line is skipped to the newline.
+    """
+    newline = line_end(text, cursor)
+    index = cursor
+    while index < newline:
+        skipped = paren_skip(text, index)
+        if skipped is not None:
+            index = skipped
+            continue
+        nested = _skip_substitution(text, index)
+        if nested is not None:
+            index = nested
+            continue
+        if text.startswith("))", index):
+            return index + 2
+        index += 1
+    return None
+
+
 def _scan_arithmetic(text: str, cursor: int) -> int:
     """Return the index after the ``))`` closing an arithmetic body.
 
-    Comments are skipped for boundary detection, while substitution extraction
-    runs on the raw arithmetic text so a ``#`` in heredoc data or before a
-    substitution does not hide it.
+    ``#`` is not a shell comment inside arithmetic text, but an arithmetic
+    close on the same line still ends the arithmetic form, and a ``#`` line
+    without one is skipped as a comment line for depth tracking.
 
     Returns
     -------
@@ -260,6 +297,9 @@ def _scan_arithmetic(text: str, cursor: int) -> int:
     scan = _ParenScan(2)
     while cursor < len(text):
         if comment_start(text, cursor):
+            closed = _arithmetic_comment_end(text, cursor)
+            if closed is not None:
+                return closed
             cursor = line_end(text, cursor)
             continue
         advanced = _advance_nested(text, cursor, scan, heredocs=False)

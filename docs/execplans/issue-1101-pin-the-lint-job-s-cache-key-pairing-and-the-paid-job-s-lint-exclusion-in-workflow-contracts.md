@@ -303,3 +303,28 @@ Hypothesis properties, and 29 lint-job contract tests),
 10.00/10 with 100% interrogate coverage, `make check-fmt` and
 `make -B spelling` pass locally, `cs delta` reports no issues, and the
 disposable mutation harness passes 51 checks.
+
+## Review round 9 validation
+
+The reassessment on `84d3c2813` found that the arithmetic boundary scan still
+treated a `#` line as a shell comment for closing-parenthesis detection, so
+`(( # 1 )) || true; make lint` was missed: the scan skipped the closing `))` on
+that line and consumed the later guarded `make lint` as arithmetic text. Bash
+reports an arithmetic error there but still runs the guarded command after
+`|| true`.
+
+`_arithmetic_comment_end` now looks for a same-line `))` after a `#` word
+boundary, skipping quoted spans and nested substitutions, and ends the
+arithmetic form there; a `#` line with no same-line close is still skipped to
+the newline for depth tracking.
+
+Regression rows cover both targets after a guarded arithmetic command close on a
+`#` line, an arithmetic expansion with the same shape, and a quoted `))`
+inside a same-line substitution.
+
+Validation: 122 focused tests pass (89 parameterized matcher cases, 4
+Hypothesis properties, and 29 lint-job contract tests),
+`make test-workflow-contracts` passes 677 tests, `make lint-python` passes at
+10.00/10 with 100% interrogate coverage, `make check-fmt` and
+`make -B spelling` pass locally, `cs delta` reports no issues, and the
+disposable mutation harness passes 52 checks.
