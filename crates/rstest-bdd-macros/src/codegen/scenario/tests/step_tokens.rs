@@ -267,6 +267,42 @@ fn diagnostic_sources_carry_authored_keywords_and_substituted_text() {
 }
 
 #[test]
+fn outline_width_failure_names_the_failing_step_field() {
+    let mut block = block_for(&["count", "item"]);
+    block.line = 1;
+    let cases = [
+        (
+            step_with_content("I have <item>", None, None),
+            "step 1 text in Examples block 1 (line 1), row 2",
+        ),
+        (
+            step_with_content("plain step", Some("subtotal: <item>"), None),
+            "step 1 DocString in Examples block 1 (line 1), row 2",
+        ),
+        (
+            step_with_content(
+                "plain step",
+                None,
+                Some(vec![vec!["plain".to_owned(), "<item>".to_owned()]]),
+            ),
+            "step 1 table cell (row 1, column 2) in Examples block 1 (line 1), row 2",
+        ),
+    ];
+    for (step, expected_field) in cases {
+        let mut plan = SubstitutionPlan::for_block(&block);
+        let cell_values = vec!["5".to_owned()];
+        let Err(tokens) = process_outline_steps(&[step], &mut plan, &cell_values, 2) else {
+            panic!("a row missing a referenced column must not render: {expected_field}");
+        };
+        let message = tokens.to_string();
+        assert!(
+            message.contains(expected_field),
+            "the width diagnostic must name `{expected_field}`: {message}",
+        );
+    }
+}
+
+#[test]
 fn diagnostic_sources_fall_back_to_the_semantic_keyword_for_synthetic_steps() {
     let step = step_with_content("a synthetic step", None, None);
 

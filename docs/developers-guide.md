@@ -5315,10 +5315,12 @@ each to `prover-tools verus run` as a repeated `--proof-file`.
   adjacent references with a zero-length gap, and a multibyte character before
   a reference.
 - `verus/outline_substitution/negative/` holds two seeded controls. The
-  missing-cell control accepts a row one cell short (`accept_row`), so its
-  postcondition fails; the double-substitution control treats a cell beginning
-  with `<` as reference-looking inserted text and appends one extra character
-  after it, so the fill loop's invariant fails.
+  missing-cell control accepts a row one cell short, so its `accept_row`
+  postcondition fails; it is a sensitivity control for the width predicate and
+  does not itself render a missing cell as empty text. The double-substitution
+  control appends one `!` after a cell beginning with `<`; it checks
+  sensitivity to extra inserted output and is not a literal second placeholder
+  scan.
 
 The bridge check also compares the kernel's `new_output` configuration twins:
 the shipped body must reserve with `String::with_capacity(capacity)` and the
@@ -5328,7 +5330,9 @@ buffer because Verus has no allocator model, while the accepted-length capacity
 test pins the shipped reservation. The kernel's refusal path is outside the
 postcondition: an intermediate checked total that would exceed `usize::MAX`
 returns `LengthOverflow` instead of wrapping, and the proof states only that a
-successful checked length equals the emitted byte count.
+successful checked length equals the emitted byte count. That refusal is
+conservative rather than a proof that the final mathematical length is
+unrepresentable, because a later replacement could reduce the running total.
 
 The verified properties are: each original gap appears exactly once, each
 reference selects its owning row's cell, inserted material is never revisited,

@@ -250,17 +250,21 @@ pub(crate) fn process_outline_steps(
     let row = RowView::new(cells, local_row);
     let mut rendered = Vec::with_capacity(steps.len());
     for (index, step) in steps.iter().enumerate() {
-        let place = format!("step {}", index + 1);
-        let text = render_field(plan, &place, &step.text, row)?;
+        let step_number = index + 1;
+        let text_field = format!("step {step_number} text");
+        let text = render_field(plan, &text_field, &step.text, row)?;
         let docstring = step
             .docstring
             .as_deref()
-            .map(|content| render_field(plan, &place, content, row))
+            .map(|content| {
+                let field = format!("step {step_number} DocString");
+                render_field(plan, &field, content, row)
+            })
             .transpose()?;
         let table = step
             .table
             .as_deref()
-            .map(|rows| render_outline_table(plan, &place, rows, row))
+            .map(|rows| render_outline_table(plan, step_number, rows, row))
             .transpose()?;
         rendered.push((step, text, docstring, table));
     }
@@ -290,15 +294,24 @@ pub(crate) fn process_outline_steps(
 /// Render one step's data table, cell by cell, for one outline row.
 fn render_outline_table(
     plan: &mut SubstitutionPlan<'_>,
-    place: &str,
+    step_number: usize,
     rows: &[Vec<String>],
     row: RowView<'_>,
 ) -> Result<Vec<Vec<String>>, TokenStream2> {
     rows.iter()
-        .map(|cells| {
+        .enumerate()
+        .map(|(row_index, cells)| {
             cells
                 .iter()
-                .map(|cell| render_field(plan, place, cell, row))
+                .enumerate()
+                .map(|(cell_index, cell)| {
+                    let field = format!(
+                        "step {step_number} table cell (row {}, column {})",
+                        row_index + 1,
+                        cell_index + 1,
+                    );
+                    render_field(plan, &field, cell, row)
+                })
                 .collect()
         })
         .collect()

@@ -188,8 +188,8 @@ pub(crate) fn render_active(
         },
 ))]
 fn accept_row(cells: &[String], expected_cells: usize) -> Result<(), RenderError> {
-    // FAULT: a short row is accepted, so a missing cell is rendered as empty
-    // text instead of a contextual failure.
+    // FAULT: a short row is accepted. This checks `accept_row`'s
+    // postcondition; it does not render a missing cell as empty text.
     if cells.len() <= expected_cells {
         Ok(())
     } else {
@@ -328,7 +328,7 @@ pub(crate) fn describe(error: &RenderError) -> String {
         }
         RenderError::MalformedReference => "reference range is reversed".to_owned(),
         RenderError::LengthOverflow => {
-            "rendered outline text exceeds the addressable byte length".to_owned()
+            "outline substitution length overflows the addressable byte length".to_owned()
         }
     }
 }

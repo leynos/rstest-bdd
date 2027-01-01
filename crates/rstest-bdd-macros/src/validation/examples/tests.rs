@@ -202,61 +202,50 @@ fn reports_raw_table_width_mismatch(#[case] source: &str, #[case] expected_error
 }
 
 #[test]
-fn span_validation_catches_a_row_the_parser_truncated() -> Result<(), String> {
-    let source = concat!(
-        "Feature: f\n",
-        "  Scenario Outline: s\n",
-        "    Given a step <a>\n",
-        "    Examples:\n",
-        "      | a | b |\n",
-        "      | 1 | 2 | 3 |\n",
-    );
-    let feature = Feature::parse(source, GherkinEnv::default())
-        .expect("gherkin truncates the overlong row and accepts the feature");
-    let table = feature
-        .scenarios
-        .first()
-        .and_then(|scenario| scenario.examples.first())
-        .and_then(|examples| examples.table.as_ref())
-        .expect("the fixture should expose the parsed Examples table");
-    let parsed_width = table.row_width();
-    assert_eq!(
-        parsed_width, 2,
-        "the parser should have truncated the row before validation sees it",
-    );
-    assert_span_error(
-        source,
-        "Malformed Examples table at line 5: row 2 has 3 columns, expected 2",
-    )
-}
-
-#[test]
-fn span_validation_catches_a_truncated_final_row_without_a_final_newline() -> Result<(), String> {
-    let source = concat!(
-        "Feature: f\n",
-        "  Scenario Outline: s\n",
-        "    Given a step <a>\n",
-        "    Examples:\n",
-        "      | a |\n",
-        "      | apple | orange |",
-    );
-    let feature = Feature::parse(source, GherkinEnv::default())
-        .expect("gherkin truncates the overlong final row and accepts the feature");
-    let table = feature
-        .scenarios
-        .first()
-        .and_then(|scenario| scenario.examples.first())
-        .and_then(|examples| examples.table.as_ref())
-        .expect("the fixture should expose the parsed Examples table");
-    assert_eq!(
-        table.row_width(),
-        1,
-        "the parser should have truncated the final row before validation sees it",
-    );
-    assert_span_error(
-        source,
-        "Malformed Examples table at line 5: row 2 has 2 columns, expected 1",
-    )
+fn span_validation_catches_rows_the_parser_truncated() -> Result<(), String> {
+    let cases = [
+        (
+            concat!(
+                "Feature: f\n",
+                "  Scenario Outline: s\n",
+                "    Given a step <a>\n",
+                "    Examples:\n",
+                "      | a | b |\n",
+                "      | 1 | 2 | 3 |\n",
+            ),
+            2,
+            "Malformed Examples table at line 5: row 2 has 3 columns, expected 2",
+        ),
+        (
+            concat!(
+                "Feature: f\n",
+                "  Scenario Outline: s\n",
+                "    Given a step <a>\n",
+                "    Examples:\n",
+                "      | a |\n",
+                "      | apple | orange |",
+            ),
+            1,
+            "Malformed Examples table at line 5: row 2 has 2 columns, expected 1",
+        ),
+    ];
+    for (index, (source, parsed_width, expected_error)) in cases.into_iter().enumerate() {
+        let feature = Feature::parse(source, GherkinEnv::default())
+            .expect("gherkin truncates the overlong row and accepts the feature");
+        let table = feature
+            .scenarios
+            .first()
+            .and_then(|scenario| scenario.examples.first())
+            .and_then(|examples| examples.table.as_ref())
+            .expect("the fixture should expose the parsed Examples table");
+        assert_eq!(
+            table.row_width(),
+            parsed_width,
+            "case {index}: the parser should have truncated the row before validation sees it",
+        );
+        assert_span_error(source, expected_error)?;
+    }
+    Ok(())
 }
 
 #[test]

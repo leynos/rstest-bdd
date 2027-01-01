@@ -326,7 +326,7 @@ pub(crate) fn describe(error: &RenderError) -> String {
         }
         RenderError::MalformedReference => "reference range is reversed".to_owned(),
         RenderError::LengthOverflow => {
-            "rendered outline text exceeds the addressable byte length".to_owned()
+            "outline substitution length overflows the addressable byte length".to_owned()
         }
     }
 }

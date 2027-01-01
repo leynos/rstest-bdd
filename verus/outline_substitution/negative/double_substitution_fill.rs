@@ -1,11 +1,11 @@
-//! Seeded control: a splice that revisits inserted cell text.
+//! Seeded control: a splice whose inserted text receives extra output.
 //!
-//! The production loop is copied verbatim except for one fault: after
-//! appending a cell, inserted text that begins with `<` is treated as a
-//! reference to a further substituted value and appends one extra character,
-//! modelling a second substitution pass over inserted material. The
-//! postcondition (`encode_utf8(out) == old + full_out(template, refs, cells)`)
-//! cannot hold for that body, so the control must fail to verify.
+//! The production loop is copied verbatim except for one fault: a cell
+//! beginning with `<` (reference-looking inserted text) receives one extra `!`
+//! character. This sensitivity control for extra inserted output does not scan
+//! the cell for a declared header. The postcondition
+//! (`encode_utf8(out) == old + full_out(template, refs, cells)`) cannot hold
+//! for that body, so the control must fail to verify.
 
 use crate::kernel::OutlinePlaceholder;
 
@@ -141,9 +141,9 @@ pub(crate) fn fill_output(
                 base,
             );
         }
-        // FAULT: inserted cell text is revisited as if it were still template;
-        // a cell starting with `<` (reference-looking inserted text) appends
-        // one extra character that `full_out` does not model.
+        // FAULT: a cell starting with `<` (reference-looking inserted text)
+        // receives one extra character that `full_out` does not model. This
+        // sensitivity control does not scan the cell for a declared header.
         let cell_bytes = cell.as_bytes();
         if cell_bytes.len() > 0 && cell_bytes[0] == b'<' {
             out.push('!');

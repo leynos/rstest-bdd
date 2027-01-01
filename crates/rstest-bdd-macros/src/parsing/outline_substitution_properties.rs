@@ -15,6 +15,10 @@ use proptest::prelude::*;
 
 use super::{RowView, SubstitutionPlan, TemplateSpec};
 
+#[cfg(test)]
+#[path = "outline_substitution_field_properties.rs"]
+mod field_properties;
+
 /// Generate headers over a small alphabet so templates and headers overlap.
 fn header_strategy() -> impl Strategy<Value = String> {
     prop_oneof![Just("a"), Just("b"), Just("ab"), Just("a>"), Just("c")].prop_map(str::to_owned)

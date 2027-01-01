@@ -182,8 +182,11 @@ impl<'h> SubstitutionPlan<'h> {
 
     /// Register `spec` once and return the slot shared by all its rows.
     ///
-    /// Registration runs once per row per field, so an existing slot is found
-    /// by borrowed comparison instead of allocating a fresh lookup key.
+    /// Registration runs once per row per field. A borrowed linear scan over
+    /// the plan's slots compares slices and allocates nothing; a nested hash
+    /// index measured more allocation calls (one per distinct slot) and no
+    /// consistent time advantage on a 111-field outline, so the simpler scan
+    /// is kept. A new slot allocates its template and field names once.
     pub(crate) fn register(&mut self, spec: &TemplateSpec<'_>) -> PlanSlot {
         if let Some(index) = self
             .slots
@@ -197,12 +200,12 @@ impl<'h> SubstitutionPlan<'h> {
         {
             self.match_list_builds += 1;
         }
-        let slot = PlanSlot(self.slots.len());
         let plan = if references.is_empty() {
             SlotPlan::Inert
         } else {
             SlotPlan::Active { references }
         };
+        let slot = PlanSlot(self.slots.len());
         self.slots.push(Slot {
             template: spec.template.to_owned(),
             field: spec.field.to_owned(),
@@ -231,9 +234,6 @@ impl<'h> SubstitutionPlan<'h> {
                 message: format!("outline plan slot {} is not registered", slot.0),
             });
         };
-        let SlotPlan::Active { references } = &registered.plan else {
-            return Ok(Cow::Borrowed(spec.template));
-        };
         if registered.template != spec.template {
             return Err(SubstitutionFailure {
                 message: format!(
@@ -242,6 +242,9 @@ impl<'h> SubstitutionPlan<'h> {
                 ),
             });
         }
+        let SlotPlan::Active { references } = &registered.plan else {
+            return Ok(Cow::Borrowed(spec.template));
+        };
         let location = RowLocation::new(row.local_row, self.block_ordinal, self.block_line);
         if validate_row_width(row.cells, self.headers.len(), location).is_err() {
             return Err(SubstitutionFailure {

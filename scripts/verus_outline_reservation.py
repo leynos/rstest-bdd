@@ -73,15 +73,27 @@ def _top_level_declarations(active: str) -> list[Twin]:
     return declarations
 
 
+def _has_attribute(attributes: list[str], pattern: re.Pattern[str]) -> bool:
+    """Return whether one attribute fully matches `pattern`."""
+    return any(pattern.fullmatch(attribute) for attribute in attributes)
+
+
+def _matches_ghost_contract(attribute: str) -> bool:
+    """Return whether one attribute states the empty-buffer ghost contract."""
+    match = _GHOST_CONTRACT_ATTRIBUTE.fullmatch(attribute)
+    return match is not None and _normalize(match.group("body")) == _normalize(
+        _GHOST_CONTRACT_BODY
+    )
+
+
 def _has_ghost_contract(attributes: list[str]) -> bool:
     """Return whether `attributes` carries the empty-buffer ghost contract."""
-    for attribute in attributes:
-        match = _GHOST_CONTRACT_ATTRIBUTE.fullmatch(attribute)
-        if match is not None and _normalize(match.group("body")) == _normalize(
-            _GHOST_CONTRACT_BODY
-        ):
-            return True
-    return False
+    return any(_matches_ghost_contract(attribute) for attribute in attributes)
+
+
+def _is_allowed_cfg(attribute: str, allowed: tuple[re.Pattern[str], ...]) -> bool:
+    """Return whether one cfg attribute matches an allowed twin form."""
+    return any(pattern.fullmatch(attribute) for pattern in allowed)
 
 
 def _unexpected_cfg(
@@ -89,10 +101,17 @@ def _unexpected_cfg(
 ) -> bool:
     """Return whether a cfg attribute is outside the documented twin form."""
     return any(
-        _ANY_CFG.match(attribute)
-        and not any(pattern.fullmatch(attribute) for pattern in allowed)
+        _ANY_CFG.match(attribute) is not None
+        and not _is_allowed_cfg(attribute, allowed)
         for attribute in attributes
     )
+
+
+def _cfg_branches(attributes: list[str]) -> tuple[bool, bool]:
+    """Return whether the attributes select the shipped or ghost cfg branch."""
+    shipped = _has_attribute(attributes, _SHIPPED_CFG)
+    ghost = _has_attribute(attributes, _GHOST_CFG)
+    return shipped, ghost
 
 
 def _partition_twins(active: str) -> tuple[list[Twin], list[Twin]]:
@@ -100,15 +119,12 @@ def _partition_twins(active: str) -> tuple[list[Twin], list[Twin]]:
     shipped: list[Twin] = []
     ghost: list[Twin] = []
     for attributes, body in _top_level_declarations(active):
-        has_shipped = any(_SHIPPED_CFG.fullmatch(item) for item in attributes)
-        has_ghost = any(_GHOST_CFG.fullmatch(item) for item in attributes)
-        if has_shipped and not has_ghost:
-            shipped.append((attributes, body))
-        elif has_ghost and not has_shipped:
-            ghost.append((attributes, body))
-        else:
+        is_shipped, is_ghost = _cfg_branches(attributes)
+        if is_shipped == is_ghost:
             msg = "new_output must be selected by exactly one cfg branch"
             raise BridgeError(msg)
+        target = shipped if is_shipped else ghost
+        target.append((attributes, body))
     return shipped, ghost
 
 

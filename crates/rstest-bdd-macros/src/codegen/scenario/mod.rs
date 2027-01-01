@@ -45,6 +45,8 @@ pub(crate) mod test_attrs;
 
 use adapters::resolve_scenario_adapters;
 use emit::{ScenarioEmit, emit_scenario_test, scenario_metadata};
+#[cfg(test)]
+pub(crate) use helpers::ProcessedStepTokens;
 pub(crate) use helpers::process_steps;
 #[cfg(test)]
 pub(crate) use helpers::{generate_indexed_case_attrs, process_outline_steps};

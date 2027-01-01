@@ -116,6 +116,33 @@ fn render_refuses_a_slot_paired_with_a_different_template() {
 }
 
 #[test]
+fn inert_slot_refuses_a_different_template_before_borrowing() {
+    let header_storage = headers(&["name"]);
+    let mut plan = SubstitutionPlan::for_headers(&header_storage, 0, 1);
+    let registered = TemplateSpec::new("plain text", "step text");
+    let other = TemplateSpec::new("hello <name>", "step text");
+    let slot = plan.register(&registered);
+    let row = cells(&["ada"]);
+    let Err(failure) = plan.render(slot, &other, RowView::new(&row, 2)) else {
+        panic!("an inert slot must not borrow a template it was not registered for");
+    };
+    assert!(
+        failure
+            .message()
+            .contains("was registered for a different template"),
+        "the inert-slot refusal must name the slot/template pairing defect: {}",
+        failure.message(),
+    );
+    assert_eq!(
+        plan.render(slot, &registered, RowView::new(&row, 2))
+            .ok()
+            .as_deref(),
+        Some("plain text"),
+        "an inert slot must still borrow its own registered template",
+    );
+}
+
+#[test]
 fn into_tokens_renders_the_message_as_a_compile_error() {
     let failure = SubstitutionFailure {
         message: "slice failed".to_owned(),
@@ -217,7 +244,7 @@ fn kernel_describes_each_refusal() {
     let overflow = super::kernel::RenderError::LengthOverflow;
     assert_eq!(
         super::kernel::describe(&overflow),
-        "rendered outline text exceeds the addressable byte length",
+        "outline substitution length overflows the addressable byte length",
         "the overflow refusal must describe the checked-length failure",
     );
 }

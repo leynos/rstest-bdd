@@ -329,6 +329,46 @@ The ExecPlan for the prerequisite block-local work is
       allocation and refusal boundaries. `make verus` (43 + 32 verified, 0
       errors), `make verus-negative` (8 controls matched) and
       `make verus-trust-audit` pass.
+- [x] (2027-01-01) Addressed the second-round assessment findings on
+      `4c011d96b`: the hosted CodeScene failure (advisory `Complex Method` and
+      `Overall Code Complexity` in `scripts/verus_outline_reservation.py`, and
+      `Code Duplication` in `validation/examples/tests.rs`) was cleared by
+      splitting `_partition_twins` into `_has_attribute`, `_matches_ghost_contract`,
+      `_has_ghost_contract`, `_is_allowed_cfg`, `_cfg_branches`, and the new
+      `_partition_twins`, and by folding the two truncated-row tests into one
+      loop; local `cs check` reports 10.00 for both. `SubstitutionPlan::render`
+      now checks template identity before the inert borrow, with the
+      `inert_slot_refuses_a_different_template_before_borrowing` test, and
+      `outline_width_failure_names_the_failing_step_field` proves distinct
+      diagnostics for step text, `DocString`, and table cell (field names
+      `step N text`, `step N DocString`, and `step N table cell (row R, column C)`
+      in `helpers/steps.rs`). `outline_substitution_field_properties.rs` adds
+      `filtered_outline_fields_match_oracle_and_byte_counts`: it builds a
+      title, 1-2 steps with optional `DocString` and tables, filters two tagged
+      blocks, and compares every rendered literal and byte count with the
+      independent interpreter. The ExecPlan's overflow claim is corrected to
+      "conservative refusal"; the negative controls' docstrings now state that
+      they are sensitivity controls, not literal second scans or missing-cell
+      renders; the kernel `describe` overflow text now names outline
+      substitution; and the measurement probe details and commands are
+      recorded. A nested `HashMap` slot index was tried and reverted after a
+      many-field measurement (100x20 and 400x20, 111 fields) showed no time
+      advantage and more allocations.
+- [x] (2027-01-01) Gates on the second-round repair tree (uncommitted on
+      `4c011d96b`): `make check-fmt` (252 files formatted, 209 Markdown
+      unchanged), `make lint` (Clippy, rustdoc, Whitaker, Ruff, Pylint,
+      `df12_python_lints`, interrogate, ambrleaks, script checks),
+      `make typecheck`, `make markdownlint` (spelling + markdownlint 0 errors),
+      `make verus` (43 + 32 verified, 0 errors), `make verus-negative` (8
+      controls matched), `make verus-trust-audit` (0 trusted items),
+      `cargo test -p rstest-bdd-macros --lib --all-features` (1059 passed,
+      including 22 `outline_substitution` tests), bridge pytest 7 passed, and
+      `step_macros_compile` passed under the pinned toolchain (5364 s). The
+      first `step_macros_compile` run (6229 s) failed only on two UI snapshots
+      whose expected compiler diagnostics differ between rustc 1.102 and the
+      pinned nightly-2026-12-03; the pinned run passes them unchanged. `cs
+      check` 10.00 on each changed file and `cs delta --error-on-warnings` exit
+      0.
 - [ ] Push, assessments, review, merge.
 
 ## Surprises & discoveries
@@ -420,16 +460,22 @@ The ExecPlan for the prerequisite block-local work is
   source for inert templates and owning only spliced output. Rationale: removes
   one allocation per unreferenced field per row without changing callers' owned
   outputs (`into_owned`). Date: 2027-01-01.
-- Decision: allocate no lookup key when re-registering an already-known
-  template. Rationale: the matcher and the slot identity are per template, and
-  registration runs once per row per field; a borrowed linear scan over the few
-  distinct templates of a block compares slices and allocates nothing. Date:
+- Decision: keep the borrowed linear scan in `SubstitutionPlan::register`
+  instead of a nested `HashMap` index. Rationale: registration runs once per
+  row per field; measured on 100x20 and 400x20 outlines with 111 distinct
+  fields per row, the hash index allocated about two extra calls per distinct
+  slot (20 calls at 7 slots, 33 at 13, and 232 at 111) and showed no consistent
+  time advantage in three interleaved rounds, while adding a second map and key
+  clones for new slots. The scan compares borrowed slices and allocates
+  nothing; the measured many-field figures are recorded in Outcomes. Date:
   2027-01-01.
 - Decision: record the kernel refusal path (`Err(_) => true`) as an explicit
   proof boundary. Rationale: `checked_next` now has an `ensures` contract for
   its `Ok` result and the `usize::MAX` boundary tests pin both refusal
-  branches; an overflowing intermediate total only means the final length is
-  unrepresentable, so the refusal is sound though not proved complete. Date:
+  branches. An intermediate sum that overflows refuses conservatively; it does
+  not prove that the final mathematical length is unrepresentable, because a
+  later replacement could reduce the running total. The refusal is sound (it
+  never accepts an unrepresentable render) though not proved complete. Date:
   2027-01-01.
 
 ## Verification plan
@@ -446,21 +492,28 @@ The ExecPlan for the prerequisite block-local work is
   Method: `proptest` with reference-looking cell values; both macro entry points
   (`bulk_renders_outline_values_without_rescanning_them`,
   `filtered_outline_ties_title_and_steps_to_the_surviving_row`); Verus; and the
-  `negative/main_double_substitution.rs` control.
+  `negative/main_double_substitution.rs` control. That control appends one `!`
+  after a cell beginning with `<`; it is a sensitivity control for extra
+  inserted output, not a literal second placeholder scan.
 - Invariant: accepted rendered size equals the emitted byte count, computed
   with checked arithmetic. Method: `proptest` comparing against the
-  interpreter's length;
-  `rendered_buffer_reserves_exactly_the_accepted_length_once` pinning the
-  reserved capacity; Verus `lemma_full_out_len`.
+  interpreter's length; `filtered_outline_fields_match_oracle_and_byte_counts`
+  checking the actual title, step text, `DocString`, and table cells after tag
+  filtering; `rendered_buffer_reserves_exactly_the_accepted_length_once`
+  pinning the reserved capacity; Verus `lemma_full_out_len`.
 - Invariant: row width is enforced before rendering and a missing cell yields
   one contextual error. Method:
   `absent_row_renders_a_width_error_naming_the_field`,
+  `outline_width_failure_names_the_failing_step_field`,
   `kernel_rejects_a_reversed_reference_range`, `kernel_describes_each_refusal`,
-  and the `negative/main_missing_cell.rs` control.
+  and the `negative/main_missing_cell.rs` control. That control changes
+  `accept_row` so its postcondition fails; it is a sensitivity control for the
+  width predicate and does not itself render a missing cell as empty text.
 - Invariant: title, tags, source, row labels, and emitted steps remain
   associated after tag filtering. Method: existing
-  `retained_row_payloads_stay_aligned` property, both macro entry points, and
-  `filtered_outline_ties_title_and_steps_to_the_surviving_row`.
+  `retained_row_payloads_stay_aligned` property,
+  `filtered_outline_fields_match_oracle_and_byte_counts`, both macro entry
+  points, and `filtered_outline_ties_title_and_steps_to_the_surviving_row`.
 - Invariant: the LSP surplus-column policy stays distinct from emission.
   Method: `surplus_policy_is_distinct_from_the_value_emitted`.
 - Method: `cargo-mutants` over the new renderer module with survivor
@@ -487,8 +540,11 @@ Examples block). Superseded implementations removed: the old `substitute_text` /
 
 Verification evidence (all on this branch):
 
-- `cargo test -p rstest-bdd-macros --lib outline_substitution`: 20 passed
-  (unit + property + refusal/diagnostic tests, after the 2027-01-01 repairs).
+- `cargo test -p rstest-bdd-macros --lib outline_substitution`: 22 passed
+  (unit + property + refusal/diagnostic tests, after the 2027-01-01 repairs,
+  including `inert_slot_refuses_a_different_template_before_borrowing` and
+  `filtered_outline_fields_match_oracle_and_byte_counts`). The full lib run
+  under `--all-features` passed 1059 tests on the second-round repair tree.
 - `cargo test -p rstest-bdd-macros --lib bulk_renders_outline` and
   `filtered_outline_ties_title`: passed.
 - `cargo test -p rstest-bdd-server --test diagnostics_scenario_outline surplus_policy`:
@@ -541,30 +597,89 @@ Recorded assumptions and bounds:
 
 Compile-time and allocation evidence:
 
-- Method: one-off probe, not committed. A 40-row x 6-step and a 400-row x
-  12-step `Scenario Outline` (title and every step reference `<plan>` and
-  `<item>`; three columns, one unused) were expanded through
-  `expand_scenarios_tokens` with `clear_feature_cache()` before each of seven
-  timed iterations after one warm-up. Time is `Instant` around token expansion
-  (excluding the final `to_string()`); allocation calls and bytes come from an
-  `LD_PRELOAD` malloc interposer reset immediately before each iteration.
+- Method: one-off probe, not committed. The probe lives at
+  `crates/rstest-bdd-macros/src/macros/scenarios/tests/perf_probe.rs`, wired
+  temporarily with `#[path = "tests/perf_probe.rs"] mod perf_probe;` in
+  `crates/rstest-bdd-macros/src/macros/scenarios/tests.rs`. It defines
+  `large_outline_feature(rows, steps)` (40x6 and 400x12) and
+  `many_field_outline_feature(rows, steps, table_cells)` (100x20 and 400x20
+  with 4 table cells). Each test writes the feature through `write_feature`,
+  clears the feature cache, warms up once, then runs seven iterations. Each
+  iteration calls `clear_feature_cache()`, resets the interposer, times
+  `expand_scenarios_tokens(scenarios_args(temp.path()))` with `Instant` around
+  token expansion (excluding the final `to_string()`), and reads allocation
+  calls and requested bytes immediately after expansion. Medians of the seven
+  sorted samples are reported.
+- Generator detail: the 40x6 and 400x12 feature has title
+  `render <plan> for <item>`, steps `step {i} uses <plan> and <item>`, headers
+  `plan | item | count`, and rows `plan{i} | item{i} | {i}`. The many-field
+  feature has title `many <plan> for <item>` and 20 steps: even steps carry a
+  `DocString` (`doc {i} for <count> and <item>`), odd steps carry a 2-row x
+  4-column data table (`cell {i}.{r}.{c} <item>`), and the rows and headers
+  match the large outline. That gives 111 distinct templates per block (title,
+  20 step texts, 10 docstrings, and 80 table cells) and 111 distinct field
+  names per row.
+- Interposer: a small C library compiled from `count.c` into `count.so` with
+  `cc -shared -fPIC -O2 -ldl`, both under `/tmp/issue1141/malloc-probe/`. It
+  exports `malloc_probe_reset` and `malloc_probe_read` and intercepts `malloc`,
+  `calloc`, `realloc`, and `memalign` through `dlsym(RTLD_NEXT, ...)`, counting
+  calls and requested bytes in atomics. The probe resolves the two exported
+  functions with `dlsym(RTLD_DEFAULT, ...)`.
+- Command, run in each worktree from the repository root:
+
+  ```sh
+  LD_PRELOAD=/tmp/issue1141/malloc-probe/count.so \
+    RUSTFLAGS="-D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold" \
+    cargo test -p rstest-bdd-macros --lib measure_ -- \
+    --nocapture --test-threads=1
+  ```
+
   Baseline is the prerequisite-only commit `c9f947808`; head is this branch.
-  Three interleaved rounds on the same host.
+  Three interleaved base/head rounds ran on the same host.
 - 40x6: base medians 9.14 ms (rounds 8.48, 9.14, 12.38 ms), 22,055 allocation
-  calls, 2,490,470 bytes; head medians 8.57 ms (8.47, 8.57, 9.00 ms), 21,490
-  calls, 2,475,105 bytes. Difference: 565 fewer calls, 15,365 fewer bytes.
+  calls, 2,490,470 bytes; head 21,491 calls, 2,482,335 bytes. Difference: 564
+  fewer calls, 8,135 fewer bytes. The three interleaved rounds were on the
+  earlier head (`4c011d96b`) and gave head median 8.57 ms (8.47, 8.57, 9.00
+  ms); the final tree, whose field names are more specific, measured 10.50 ms
+  in a single contended-host run and added 7,230 bytes over that earlier head.
 - 400x12: base medians 133.8 ms (130.2, 133.8, 160.4 ms), 340,745 calls,
-  37,245,167 bytes; head medians 126.5 ms (125.2, 126.5, 146.0 ms), 328,199
-  calls, 36,709,245 bytes. Difference: 12,546 fewer calls, 535,922 fewer bytes.
+  37,245,167 bytes; head 328,200 calls, 36,805,305 bytes. Difference: 12,545
+  fewer calls, 439,862 fewer bytes. The earlier head's interleaved median was
+  126.5 ms (125.2, 126.5, 146.0 ms); the final tree measured 131.4 ms in a
+  single contended-host run.
 - The saved allocations are nearly linear: the 40x6 plan registers 1 title and
   6 step texts (7 templates) against 40 rows x 7 fields, and the 400x12 plan 13
   templates against 400 rows x 13 fields; the baseline re-ran the matcher and
   grew a fresh `Vec` per row per field, while the plan retains one match list
   per template. Most remaining allocations are `proc_macro2` tokens and
   `quote!` output, which neither tree changes.
+- Many-field outline (100 rows and 400 rows, 20 steps, 111 distinct templates
+  and fields per row): base at `c9f947808` used 255,870 calls and 25,064,898
+  bytes at 100 rows and 1,039,509 calls and 99,684,638 bytes at 400 rows; the
+  final tree uses 252,322 calls and 24,718,962 bytes, and 993,661 calls and
+  97,006,202 bytes. That is 3,548 and 45,848 fewer calls (345,936 and 2,678,436
+  fewer bytes). Three interleaved base/head timing rounds were dominated by
+  host noise (head rounds included 288 ms and 726 ms outliers), so only the
+  deterministic allocation counts are claimed; a final-tree probe run measured
+  90.9 ms at 100 rows and 384.6 ms at 400 rows. Scaling from 100 to 400 rows
+  multiplies allocation calls by 3.94 for a 4x row increase, so retained state
+  grows with rows, not the square of the distinct field count.
 - The earlier per-row key allocation in `register` (two `String`s per row per
   field) was removed after the first probe showed it cancelled the matcher
-  saving at 40x6; the figures above are from the current tree.
+  saving at 40x6; the figures above are from the current tree. A nested
+  `HashMap` index replacing the borrowed linear scan was tried and reverted:
+  three interleaved hash-versus-linear rounds gave 40x6 21,511 versus 21,491
+  calls, 400x12 328,233 versus 328,200 calls, 100x20 252,554 versus 252,322
+  calls, and 400x20 993,893 versus 993,661 calls. The extra calls scale with
+  the number of distinct slots (7, 13, 111, 111), not with the row count: the
+  index clones each field name and allocates its nested maps. Median times hash
+  versus linear were 40x6 9.25 ms versus 10.49 ms, 400x12 155.4 ms versus 137.5
+  ms, 100x20 100.7 ms versus 97.8 ms, and 400x20 440.5 ms versus 425.2 ms; the
+  linear 40x6 sample included a round with an unrelated compile running, and
+  the scans over at most 111 short slices showed no consistent time advantage
+  for hashing. The borrowed scan keeps the simpler code and the lower call
+  count. The retained tree therefore has 21,491 calls (40x6), 328,200 (400x12),
+  252,322 (100x20), and 993,661 (400x20) on the same host under the same probe.
 
 Evidence is linked under #1134 by the authorized owner; any open claim records
 its obstacle, compensating evidence, and follow-up.
@@ -592,3 +707,16 @@ assessments, review, and merge remain.
 assessments, the `gherkin` newline span discovery, the interleaved before/after
 measurements, and the revised plan-instance decision. Remaining work: commit,
 push, renew the three assessments on the new head, review, and merge.
+
+2027-01-01: recorded the second-round repairs (CodeScene refactors, inert-slot
+identity check, field-specific step diagnostics, the filtered-field property,
+the corrected overflow and negative-control claims, the probe reproduction
+details, and the reverted hash index after the many-field measurement).
+Remaining work: run gates on this tree, commit and push, renew the three
+assessments on the new head, and merge.
+
+2027-01-01: recorded the passing gates on the second-round repair tree, the
+final-tree probe measurement, and the pinned-toolchain `step_macros_compile`
+run; the earlier `step_macros_compile` failure under a different rustc was two
+UI snapshot diagnostic-wording differences, not a branch regression. Remaining
+work: commit and push, renew the three assessments on the new head, and merge.

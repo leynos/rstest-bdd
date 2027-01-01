@@ -323,7 +323,9 @@ fn emitted_length(
 /// Apply one reference's replacement delta with checked arithmetic.
 ///
 /// A replacement larger than the running total, or a sum beyond
-/// `usize::MAX`, refuses the render instead of wrapping.
+/// `usize::MAX`, refuses the render instead of wrapping. An intermediate sum
+/// that overflows refuses conservatively, even though a later replacement
+/// could reduce the mathematical final total.
 #[cfg_attr(verus_keep_ghost, verus_spec(
     result => ensures
         match result {
@@ -356,7 +358,7 @@ pub(crate) fn describe(error: &RenderError) -> String {
         }
         RenderError::MalformedReference => "reference range is reversed".to_owned(),
         RenderError::LengthOverflow => {
-            "rendered outline text exceeds the addressable byte length".to_owned()
+            "outline substitution length overflows the addressable byte length".to_owned()
         }
     }
 }
