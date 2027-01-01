@@ -169,12 +169,14 @@ fn an_awaited_scenario_without_a_harness_records_a_pass_only_after_completion(
     let output = render_with(shape, None, RuntimeMode::TokioCurrentThread);
 
     assert!(
-        output.contains("PassRecorder :: new (__rstest_bdd_plan , true ,)"),
+        output.contains("PassRecorder :: new (__rstest_bdd_plan , true)"),
         "{shape:?}: dropping an awaited scenario at a suspension point must not record a pass: {output}"
     );
     assert!(
-        output.contains("__rstest_bdd_pass_recorder . complete (")
-            && !output.contains("let __rstest_bdd_scenario_outcome"),
+        output.contains(
+            "let __rstest_bdd_scenario_outcome = (async { }) . await ; \
+             __rstest_bdd_pass_recorder . complete (__rstest_bdd_scenario_outcome)"
+        ),
         "{shape:?}: the awaited body must report completion before the recorder can drop: {output}"
     );
     assert!(

@@ -48,6 +48,9 @@ pub(super) fn wrap_scenario_block(
         return match placement {
             BlockPlacement::HarnessBody => quote! { (|| #block)() },
             BlockPlacement::SyncFunction => quote! { #block },
+            // The awaited block is wrapped so a diverging user block has the
+            // block's own unit type rather than `!`, keeping the completion
+            // call that follows it reachable.
             BlockPlacement::AsyncFunction => quote! { (async #block).await },
         };
     }

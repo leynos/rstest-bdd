@@ -630,8 +630,8 @@ retained for this item; the survey below sets initial budgets.
   rebase's test/config changes, and the 18 runner-relevant integration targets
   plus both crate lib suites pass on the final tree. Follow-up: run
   `cargo-mutants` over `crates/rstest-bdd/src/runner/engine/` on the final head
-  or manually dispatch `mutation-testing.yml` on the branch. Date:
-  2027-01-01, implementing agent.
+  or manually dispatch `mutation-testing.yml` on the branch. Date: 2027-01-01,
+  implementing agent.
 - D32. Decision: record the rollout-time differential comparison as an
   outstanding claim. The retained differential is the test-only reference
   interpreter (`runner_sequence_props`) compared with both drivers and with the
@@ -645,6 +645,25 @@ retained for this item; the survey below sets initial budgets.
   Follow-up: if a stronger comparison is required, run a one-off probe on a
   base worktree against the same feature vocabulary. Date: 2027-01-01,
   implementing agent.
+- D33. Decision: restack onto #1143's head `a7cc0b81c` (D33). Base PR #1166
+  advanced by two commits (`78188aeb6`, `a7cc0b81c`) after the assessment
+  repairs were pushed; the rebase used a plain diff3 merge for Markdown files
+  because the Weave driver placed base blocks inside the replaced sections. The
+  rebase adopts base's `PassRecording::OnCompletion` behaviour on awaited
+  non-harness scenarios. The cutover's generated awaited body wraps the unit
+  block in `(async #block).await`, binds the outcome, and passes it to
+  `PassRecorder::complete`, so a future dropped at a suspension point records
+  nothing while a diverging user block keeps the completion call reachable; the
+  `#[test_attr]` pass-through keeps `cancel_after_first_poll` driving the
+  cancellation regression. The rebase also takes base's `EmptyPlan` precedence,
+  `record_from` step validation, `decision` Kani kernel and restructured
+  reporting proof. Date: 2027-01-01, implementing agent.
+- D34. Decision: re-measured the escalation of D30 against the new base
+  `a7cc0b81c`. The diff now changes 108 non-ExecPlan files (limit 80) and 97
+  code files under `crates/`, `verus/` and `scripts/` with 7,280 additions and
+  2,649 deletions, a net increase of 4,631 lines (limit 4,000); both thresholds
+  remain exceeded for the same reasons recorded in D30, and the escalation
+  stands. Date: 2027-01-01, implementing agent.
 
 ## Outcomes & retrospective
 
@@ -771,9 +790,9 @@ into a status, steps, skip and failure.
   fixtures produce the same status, step statuses, action log and bypass
   records. Method: the retained reference interpreter is compared with both
   drivers and with the macro frontends; a separate rollout-time comparison
-  against pre-migration macro output was not retained (D32), with the
-  unchanged pre-existing macro suites and failure-context goldens as
-  compensating evidence.
+  against pre-migration macro output was not retained (D32), with the unchanged
+  pre-existing macro suites and failure-context goldens as compensating
+  evidence.
 - INV-multipoll: an `Async`-mode step that yields several times runs all polls
   and cleanup counts match. Method: behavioural test with manual poll.
 
@@ -789,8 +808,8 @@ bounds). The proof root imports the production kernel via `#[path]`, with
 negative controls and trust audit wired into `Makefile` and `proofs.yml`. Its
 claim is the status-level kernel and abstract driver model only; payload
 identity, production driver loops and the proof/production enum boundary are
-covered by the oracle, differential fixtures, golden tests and mutation run,
-as recorded in D29 and the INV-terminal-identity row.
+covered by the oracle, differential fixtures, golden tests and mutation run, as
+recorded in D29 and the INV-terminal-identity row.
 
 Proposed BDD acceptance feature (exercised by `failure_context.rs`,
 `skip_policy_matrix.rs`, `parser_neutral_runner.rs` rather than a new runner):
@@ -964,3 +983,8 @@ checkpoint commit; every commit is independently gated.
   fold contract checker (D29), and recorded the tolerance escalation (D30),
   outstanding mutation-run claim (D31) and rollout-time differential claim
   (D32).
+- 2027-01-01: Restacked onto #1143's head `a7cc0b81c` (D33), re-measured the
+  tolerance escalation against the new base (D34) and re-ran the focused gates
+  on the restacked tree. The awaited non-harness body now wraps its unit block
+  in `(async #block).await` so both the unreachable-code warning and the
+  cancellation regression stay clean.

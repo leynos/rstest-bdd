@@ -23,9 +23,9 @@
 //! A generated test that finishes its steps and body without a terminal event
 //! records a pass. [`PassRecorder`] owns that decision: it records a pass on
 //! drop only when nothing else recorded an outcome and no unwind is in
-//! progress, and a harness-driven body records only after
-//! [`PassRecorder::complete`] marks the body finished, so a harness that
-//! drops the body future at a suspension point never produces a pass.
+//! progress, and a body that a harness awaits or that is an `async fn` test
+//! records only after [`PassRecorder::complete`] marks the body finished, so a
+//! future dropped at a suspension point never produces a pass.
 //!
 //! # Bypassed-step diagnostics
 //!
@@ -55,7 +55,7 @@ use crate::{
 /// recorder is dropped at the end of the generated test function; if no other
 /// path recorded a skip or failure and no unwind is in progress, that drop
 /// publishes one `Passed` record. A fallible body that returns `Err` marks the
-/// recorder first, and a harness body only records after [`complete`]. A plan
+/// recorder first, and an awaited body only records after [`complete`]. A plan
 /// with no steps is never a pass: its drop panic comes from the production
 /// conversion, which cannot build a passing record for an empty plan.
 ///
@@ -74,9 +74,9 @@ pub struct PassRecorder {
 impl PassRecorder {
     /// Start recording passes for `plan`.
     ///
-    /// A test function records on drop; a harness body records only after
-    /// [`complete`](Self::complete), because the harness may drop the body
-    /// future at a suspension point.
+    /// A blocking test function records on drop; an awaited body records only
+    /// after [`complete`](Self::complete), because a caller or harness may
+    /// drop the body future at a suspension point.
     #[must_use]
     pub fn new(plan: ScenarioPlan, require_completion: bool) -> Self {
         Self {
@@ -93,7 +93,7 @@ impl PassRecorder {
     /// mutable binding, which an infallible body would warn on.
     pub fn mark_recorded(&self) { self.recorded.set(true); }
 
-    /// Mark the harness body finished and return its outcome unchanged.
+    /// Mark the awaited body finished and return its outcome unchanged.
     pub fn complete<T>(&self, outcome: T) -> T {
         self.completed.set(true);
         outcome

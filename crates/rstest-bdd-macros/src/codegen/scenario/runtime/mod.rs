@@ -227,7 +227,10 @@ impl RunAndBody<'_> {
     /// An awaited scenario is a future a caller may drop at a suspension
     /// point, so it reports completion after the body returns normally and
     /// before the recorder drops; a blocking function cannot be abandoned and
-    /// keeps the plain block.
+    /// keeps the plain block. The awaited block is wrapped in
+    /// `(async #block).await` by [`wrap_scenario_block`], so a diverging user
+    /// block stays inside the async block and the completion call remains
+    /// reachable.
     fn tokens(&self) -> TokenStream2 {
         let path = crate::codegen::rstest_bdd_path();
         let Self {
@@ -244,11 +247,15 @@ impl RunAndBody<'_> {
         } else {
             quote! { return; }
         };
-        // The outcome is passed straight into `complete` so a user block that
-        // diverges stays the tail of the function instead of making the call
-        // that follows it unreachable code.
+        // The awaited block is already wrapped by `wrap_scenario_block`, so a
+        // diverging user block stays inside that wrapper and the completion
+        // call remains reachable. Binding the outcome before the call then
+        // reporting it as the tail keeps the call in tail position.
         let block_tail = if *complete_before_drop {
-            quote! { __rstest_bdd_pass_recorder.complete(#block) }
+            quote! {
+                let __rstest_bdd_scenario_outcome = #block;
+                __rstest_bdd_pass_recorder.complete(__rstest_bdd_scenario_outcome)
+            }
         } else {
             quote! { #block }
         };
@@ -264,10 +271,7 @@ impl RunAndBody<'_> {
                 #return_tokens
             }
             let __rstest_bdd_pass_recorder =
-                #path::__macro_support::PassRecorder::new(
-                    __rstest_bdd_plan,
-                    #complete_before_drop,
-                );
+                #path::__macro_support::PassRecorder::new(__rstest_bdd_plan, #complete_before_drop);
             #(#ctx_postlude)*
             #block_tail
         }

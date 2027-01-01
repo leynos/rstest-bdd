@@ -462,13 +462,13 @@ abstract driver model `expected_prefix`. It does not model failure payloads
 (message, error and source), prove the production driver loops, or compare its
 `StepStatus`, `TerminalKind` and `FoldVerdict` declarations with the production
 enums; those are inspected boundaries. The production `first_terminal_index`
-call is the debug assertion in `assemble`, not the release dispatch
-transition. Payload identity, driver correspondence, the registry lookup and
-the conversion stay covered by the sequence properties, the reference
-interpreter, the failure-context golden tests and the macro differential
-fixtures. `scripts/verus_kernel_bridge_contracts.py` requires each fold kernel
-function's exact verified postcondition body, so a weakened disjunction that
-still names the contract is refused.
+call is the debug assertion in `assemble`, not the release dispatch transition.
+Payload identity, driver correspondence, the registry lookup and the conversion
+stay covered by the sequence properties, the reference interpreter, the
+failure-context golden tests and the macro differential fixtures.
+`scripts/verus_kernel_bridge_contracts.py` requires each fold kernel function's
+exact verified postcondition body, so a weakened disjunction that still names
+the contract is refused.
 
 ## Sequence properties, reference oracle, and macro differential
 
@@ -577,11 +577,11 @@ has 63 mutants: the deleted release stub removed one, the four tuple mutants of
 63-mutant list has not been re-run on the final head. The obstacle is that the
 scheduled mutation workflow detects changed files on its scheduled branch, so a
 scheduled pass is not evidence for this branch, while a local rerun competes
-with the shared compile queue and the nested-Cargo fixture timeout. Compensating
-evidence is that the engine decision code is unchanged since the 66-mutant run
-apart from the base rebase's test and configuration changes, and the 18
-runner-relevant integration targets plus both crate library suites pass on the
-final tree. The follow-up is a local `cargo-mutants` run over
+with the shared compile queue and the nested-Cargo fixture timeout.
+Compensating evidence is that the engine decision code is unchanged since the
+66-mutant run apart from the base rebase's test and configuration changes, and
+the 18 runner-relevant integration targets plus both crate library suites pass
+on the final tree. The follow-up is a local `cargo-mutants` run over
 `crates/rstest-bdd/src/runner/engine/` on the final head, or a manual dispatch
 of `mutation-testing.yml` on the branch; neither is recorded as complete here.
 

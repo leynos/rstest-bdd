@@ -4855,13 +4855,13 @@ its abstract driver model only. It does not model failure payloads (message,
 error and source), prove the production driver loops, or compare the proof's
 `StepStatus`, `TerminalKind` and `FoldVerdict` declarations with the production
 enums; those are inspected boundaries. The production `first_terminal_index`
-call is the debug assertion in `assemble`, not the release dispatch
-transition. Payload identity, driver correspondence, registry lookup and the
-conversion are covered by the sequence properties, the reference-interpreter
-oracle, the failure-context golden tests and the macro differential fixtures
-described in `docs/testing-strategy.md`. The bridge checker requires each fold
-kernel function's exact verified postcondition body, so a weakened disjunction
-that still names the contract is refused.
+call is the debug assertion in `assemble`, not the release dispatch transition.
+Payload identity, driver correspondence, registry lookup and the conversion are
+covered by the sequence properties, the reference-interpreter oracle, the
+failure-context golden tests and the macro differential fixtures described in
+`docs/testing-strategy.md`. The bridge checker requires each fold kernel
+function's exact verified postcondition body, so a weakened disjunction that
+still names the contract is refused.
 
 The harness-borrow properties are:
 
@@ -7122,8 +7122,8 @@ attribute. Change a kernel function and you must re-run `make verus`,
 run the prover.
 
 Because the proof talks about one run's recorded statuses, not about the
-drivers or failure payloads, the proof does not replace the sequence
-properties or the macro differential fixtures.
+drivers or failure payloads, the proof does not replace the sequence properties
+or the macro differential fixtures.
 `crates/rstest-bdd/tests/runner_sequence_props/oracle.rs` is an independent
 reference interpreter that predicts status, step outcomes, skip and failure
 data, the action log, bypassed indices, and the harness fold from a plan and an
@@ -7340,10 +7340,10 @@ by `context/__macro_support.rs`:
   pre-migration destructor order while the scope still owns cleanup.
 - `PassRecorder` records a pass on drop only when no other path recorded an
   outcome, no unwind is in progress, and a body that can be abandoned at a
-  suspension point has reached `complete`. A fallible body returning `Err`
-  calls `mark_recorded` first, and an awaited body passes its outcome straight
-  into `complete`, so a future dropped at a suspension point in a step or in
-  the user body never reaches `complete` and its recorder publishes nothing.
+  suspension point has reached `complete`. A fallible body returning `Err` calls
+  `mark_recorded` first, and an awaited body passes its outcome straight into
+  `complete`, so a future dropped at a suspension point in a step or in the
+  user body never reaches `complete` and its recorder publishes nothing.
   Passing the block directly keeps a diverging user block from making the
   completion call unreachable code.
 - `finish_precondition` hands a rejected `skip_unless` to
