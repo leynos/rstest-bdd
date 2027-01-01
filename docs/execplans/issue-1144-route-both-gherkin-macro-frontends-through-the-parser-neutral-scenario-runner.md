@@ -794,6 +794,34 @@ retained for this item; the survey below sets initial budgets.
   child processes, all non-aborting), `cleanup_panic` (5 passed, 3 ignored),
   `runner_panics` (11 passed) and `step_return_lifetime` (3 passed, 1 ignored).
   Date: 2027-01-01, implementing agent.
+- D41. Decision: restack onto #1143's head `607bdc695` after its conversion
+  repair ("Bind conversion to the executed plan and classify empty plans") and
+  its Kani/CodeScene follow-ups. The replay resolved two Markdown conflicts by
+  keeping both sides: the pre-rebase `finish_precondition` in
+  `context/outcome_publisher.rs` was dropped by the cutover's commit in favour
+  of the bridge, and the design document merged the base's empty-plan
+  classification paragraph with this branch's generated-code summary. The base
+  change added `reporting/conversion/validate.rs`, `runner/plan_labels.rs`,
+  `FailureKind::EmptyPlan`, the plan-label identity snapshot,
+  `tests/precondition_bridge.rs` and a private
+  `ScenarioOutcome::scenario_identity()`; all survive the replay. Because the
+  branch's `runner_bridge::finish_precondition` owns precondition publication,
+  the new empty-plan precondition case initially panicked only with the generic
+  fold display; the bridge now special-cases `FailureSite::EmptyPlan` to panic
+  with the base wording and the `(feature, scenario)` location, and
+  `precondition_bridge` passes both cases (empty plan, forced skip).
+  Re-measured tolerance against `607bdc695`: 118 non-ExecPlan files (limit 80)
+  and 107 code files with 8,416 additions and 2,799 deletions, net +5,617 lines
+  (limit 4,000); the escalation stands. Evidence on the replayed tree:
+  `cargo clippy -p rstest-bdd --all-features --all-targets -- -D warnings`
+  clean; `rstest-bdd --lib` 276 passed; `cleanup_panic` 5 passed/3 ignored;
+  `cleanup_panic_payload` 4 passed/2 ignored; `runner_panics` 11 passed;
+  `macro_differential` 30 passed/1 ignored; `runner_sequence_props` 33 passed;
+  `precondition_bridge` 2 passed; `failure_context` 4 passed;
+  `conversion_integration` 6 passed; `reporting_conversion_props` 8 passed;
+  `reporting_reporter` 8 passed; `skip_policy_matrix` 10 passed/2 ignored;
+  `skip_precondition_fixture_order` 3 passed/1 ignored. Date: 2027-01-01,
+  implementing agent.
 
 ## Outcomes & retrospective
 
@@ -1132,3 +1160,8 @@ checkpoint commit; every commit is independently gated.
   and hostile-payload child tests. Remaining: re-run the repository gates on
   the final head, update the PR body, reply to the assessment comments, and
   babysit CI and the stacked base PR #1166 to merge.
+- 2027-01-01: Restacked onto #1143's conversion repair head `607bdc695` (D41),
+  resolved the `outcome_publisher.rs` and design-document conflicts, and made
+  the bridge's empty-plan precondition diagnostic name the feature and scenario
+  so `precondition_bridge` passes. Remaining: push the restack and babysit the
+  host CI/proofs and the stacked base PR #1166.
