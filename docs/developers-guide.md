@@ -3847,11 +3847,10 @@ empties. Three mechanisms keep those facts apart.
   process group or terminates the Windows job object, and the adapter polls the
   leader for at most `REAP_BOUND`.
 - Output collection has a separate bound, `DRAIN_GRACE`.
-  [Drain bound](#a-bound-must-bound-its-own-bookkeeping) describes it. The
-  grace applies to each stream independently: stdout and stderr are collected
-  one after the other. A descendant that keeps one pipe write end open can
-  therefore delay the call by up to two grace periods (about four seconds), not
-  one, and no longer.
+  [Drain bound](#a-bound-must-bound-its-own-bookkeeping) describes it. Both
+  streams share one absolute collection cutoff, set when the child stops, so a
+  descendant that keeps one pipe write end open delays the call by at most one
+  grace period (about two seconds), not one per stream.
 
 Completion never depends on the Windows job-notification drain.
 `Spawned::drain_job_notifications` exists only on Windows, and `wait_bounded`
