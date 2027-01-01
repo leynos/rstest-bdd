@@ -120,7 +120,7 @@ def _seed_record(target_dir: Path) -> Path:
 
 
 def test_a_control_that_fails_after_acknowledgement_still_stops_the_process(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A failed invalidation assertion must not leave the preparation running."""
     _seed_record(tmp_path)
@@ -131,6 +131,7 @@ def test_a_control_that_fails_after_acknowledgement_still_stops_the_process(
         ack_text=ack,
         leave_record=True,
     )
+    monkeypatch.setattr(controls, "terminate_recorded", lambda _record: True)
     with pytest.raises(judge.StepFailureError) as caught:
         interrupt._require_interrupted_preparation_leaves_no_record(
             typ.cast("driver.Runner", runner)
@@ -154,6 +155,7 @@ def test_a_control_that_meets_an_unexpected_invocation_stops_everything(
     """An acknowledgement naming another invocation fails and still cleans up."""
     monkeypatch.setattr(controls, "ACK_TIMEOUT_SECONDS", 0.05)
     monkeypatch.setattr(controls, "ACK_POLL_SECONDS", 0.01)
+    monkeypatch.setattr(controls, "terminate_recorded", lambda _record: True)
     _seed_record(tmp_path)
     runner = _ControlRunner(
         tmp_path,

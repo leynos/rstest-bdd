@@ -451,6 +451,22 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
   `/tmp/lint-issue1129-r8.log`). The fifteen-step workflow rerun on the
   rebased head and the hosted CI run remain pending.
 
+- [x] (2027-01-01 10:20Z) Make the workflow Python tests platform-neutral
+  (decision D16) after hosted CI run 53108725776 on `bacea571d` failed both
+  Windows `build-test` lanes on seven script tests: the driver, interrupt and
+  processes tests reached `os.killpg` and `signal.SIGKILL`, which Windows does
+  not define. The processes tests map `SIGKILL` to a literal `9` and install
+  `signal.SIGKILL` as a monkeypatched seam; the driver and interrupt cases
+  stand in for `controls.terminate_recorded`. The fifteen-step workflow check
+  passed on the rebased head (log
+  `/tmp/variant-workflow-15step-issue1129-r2.log`, `REV_START=b53497bbc`,
+  `REV_END=bacea571d`, `RC=0`), and assessment 06 (comments 8276649658 and
+  8276677143) reported the prior reaped-leader finding addressed with no
+  other in-scope defect. Verified in a subprocess with `signal.SIGKILL` and
+  `os.killpg` removed: all six workflow test modules pass (48 tests); the full
+  `scripts/tests` suite passes (1,196) and `make lint-python` passes. Hosted CI
+  on the repair head remains pending.
+
 ## Surprises & discoveries
 
 - Observation: the preparation's original record key hashed the probe
@@ -831,6 +847,23 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
   reused group), and signalling the group from `stop_tree` directly
   (`terminate_tree` already owns the probe-only rule for a reaped leader).
   Date/Author: 2027-01-01, agent implementing issue 1129.
+- D16. Decision: make the workflow Python tests platform-neutral after the
+  first hosted CI run on the fifth-round head failed both Windows `build-test`
+  lanes on seven script tests. The failure was mine: `terminate_recorded`
+  reaches `os.killpg` and `signal.SIGKILL`, which Windows does not define, and
+  the driver and interrupt tests called it with a seeded fake `pgid == pid`
+  record. The processes tests now map `SIGKILL` to a literal `KILL = 9` and
+  install `signal.SIGKILL` as a `monkeypatch` seam with `raising=False`; the
+  driver and interrupt tests that exercise control cleanup replace
+  `controls.terminate_recorded` with a stand-in that reports the recorded
+  stand-in gone, because those cases assert the control lifecycle rather than
+  OS signal delivery. Verified by running all six workflow test modules in a
+  subprocess with `signal.SIGKILL` and `os.killpg` removed: 48 passed. Hosted
+  Windows `build-test` on the repair head is the final confirmation. Rejected
+  alternative: listing the modules in `POSIX_ONLY_MODULES` in
+  `scripts/tests/conftest.py`, which would drop their coverage from the Windows
+  coverage lanes and hide the platform-neutral lifecycle rules. Date/Author:
+  2027-01-01, agent implementing issue 1129.
 
 ## Outcomes & retrospective
 
@@ -1417,5 +1450,11 @@ not recorded in `tools/public-api/rstest-bdd-harness.api`, or a stand-in
   `crates`, `scripts` and `tests`; 6,418 with executable Makefile recipes). Full
   `make lint` passes on `87662bb7f`; the fifteen-step workflow rerun and
   hosted CI remain pending for the repair head.
+
+- 2027-01-01: Hosted CI on the fifth-round head failed both Windows lanes on
+  the new Python workflow tests, and the fifteen-step check passed on the
+  rebased head. Decision D16 makes the workflow tests platform-neutral by
+  stubbing the OS signal seams; assessment 06 cleared the reaped-leader finding
+  with no other in-scope defect. Hosted CI on the repair head is pending.
 
 [^issue]: <https://github.com/leynos/rstest-bdd/issues/1129>

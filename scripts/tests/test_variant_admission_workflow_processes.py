@@ -25,6 +25,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import variant_admission_workflow_processes as processes
 import variant_admission_workflow_standin as standin
 
+#: The ``SIGKILL`` value, which Windows does not define as a signal name.
+KILL = 9
+
 
 class _Signals:
     """Record signals sent and answer existence probes from a script."""
@@ -39,7 +42,7 @@ class _Signals:
     def pid(self, pid: int, sig: int) -> None:
         """Record a pid signal; SIGKILL ends the target when killable."""
         self.sent.append(("pid", pid, sig))
-        if sig == signal.SIGKILL and self.killable:
+        if sig == KILL and self.killable:
             self.alive = False
         if sig == 0 and not self.alive:
             raise ProcessLookupError(pid)
@@ -47,7 +50,7 @@ class _Signals:
     def group(self, group: int, sig: int) -> None:
         """Record a group signal; SIGKILL ends the target when killable."""
         self.sent.append(("group", group, sig))
-        if sig == signal.SIGKILL and self.killable:
+        if sig == KILL and self.killable:
             self.alive = False
         if sig == 0 and not self.alive:
             raise ProcessLookupError(group)
@@ -67,6 +70,7 @@ def _install(monkeypatch: pytest.MonkeyPatch, signals: _Signals) -> None:
     monkeypatch.setattr(processes, "_signal_group", signals.group)
     monkeypatch.setattr(processes, "_reap", signals.reaped.append)
     monkeypatch.setattr(processes, "_await", signals.await_target)
+    monkeypatch.setattr(signal, "SIGKILL", KILL, raising=False)
 
 
 def _record(pid: int, pgid: int) -> StandInRecord:
@@ -101,7 +105,7 @@ def test_a_stand_in_is_terminated_by_the_process_it_owns(
     )
     expected = [
         (kind, 123, signal.SIGTERM),
-        (kind, 123, signal.SIGKILL),
+        (kind, 123, KILL),
     ]
     assert _signals_sent(signals) == expected, (
         f"{description}: {_signals_sent(signals)}"
@@ -118,7 +122,7 @@ def test_a_survivor_is_reported_not_gone(monkeypatch: pytest.MonkeyPatch) -> Non
     )
     assert _signals_sent(signals) == [
         ("pid", 123, signal.SIGTERM),
-        ("pid", 123, signal.SIGKILL),
+        ("pid", 123, KILL),
     ], f"both signals must have been tried: {_signals_sent(signals)}"
 
 

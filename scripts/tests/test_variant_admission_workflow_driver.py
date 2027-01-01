@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import check_variant_admission_workflow as driver
+import variant_admission_workflow_controls as controls
 import variant_admission_workflow_judgements as judge
 import variant_admission_workflow_step as step
 from variant_admission_workflow_report import report_path
@@ -176,11 +177,12 @@ def is_unfiltered_route(argv: list[str]) -> bool:
 
 
 def test_the_driver_runs_every_route_and_requires_clean_refusals(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The driver asks for nextest, plain Cargo and the focused preparation."""
     fake = _DriverFakeRunner(tmp_path)
     runner = typ.cast("driver.Runner", fake)
+    monkeypatch.setattr(controls, "terminate_recorded", lambda _record: True)
     driver.run_workflow(runner)
     assert fake.seen[0] == step.nextest_run_argv(), (
         "the first step must be nextest-only"
