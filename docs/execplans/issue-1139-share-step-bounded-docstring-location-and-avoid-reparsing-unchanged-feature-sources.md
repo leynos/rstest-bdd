@@ -261,23 +261,41 @@ exact commands, and the draft PR is pushed.
       `benchmark_docstring_load` adds the in-memory cold parse and
       normalization timings and the comparison against `1bf8d5eab` recorded in
       `Outcomes & retrospective`.
-- [x] M4 mutation evidence. The full scoped `cargo-mutants` 27.1.0 sweep
-      (`-f` over `docstring/{mod,locate,scan,fence,ast,splice}.rs`, 220 mutants)
-      was first aborted on a cold queue (146 s build + 2 s test for one mutant
-      on this contended host). In-place runs on a warm target (`--in-place
-      --package rstest-bdd-patterns --test-package rstest-bdd-patterns
-      --all-features`, `--baseline skip`, about 73 s per mutant) completed
-      `docstring/fence.rs` (5 mutants: 3 caught, 2 unviable) and
-      `docstring/mod.rs` plus `docstring/locate.rs` (56 mutants: 34 caught, 16
-      unviable, 6 missed); the four real gaps the missed mutants exposed are
-      covered by new tests and the rerun caught five of the six, with the sixth
-      an equivalent mutant (below). The same in-place run covered
-      `docstring/ast.rs`, `docstring/splice.rs` and `docstring/scan/newline.rs`
-      (72 mutants: 36 caught, 20 unviable, 16 missed); new tests for sequence
-      indexing, each range-check clause and the CR/LF shapes leave one
-      equivalent survivor (below). `docstring/scan.rs` (104 mutants) and
-      `docstring/kernel.rs` (40 mutants) remain to be swept the same way. The
-      first aborted result was also a real gap and is fixed:
+- [x] M4 mutation evidence. The initial scoped `cargo-mutants` 27.1.0 sweep
+      (`-f` over the DocString files) was aborted on a cold queue (146 s build
+      + 2 s test for one mutant on this contended host). In-place runs on a
+      warm target (`--in-place --package rstest-bdd-patterns --test-package
+      rstest-bdd-patterns --all-features`, `--baseline skip`, about 73 s per
+      mutant) completed all 275 mutants across `docstring/fence.rs` (5
+      mutants: 3 caught, 2 unviable), `docstring/mod.rs` plus
+      `docstring/locate.rs` (56 mutants: 34 caught, 16 unviable, 6 missed; the
+      four real gaps the missed mutants exposed are covered by new tests and
+      the rerun caught five of the six, with the sixth an equivalent mutant,
+      below), `docstring/ast.rs`, `docstring/splice.rs` and
+      `docstring/scan/newline.rs` (72 mutants: 36 caught, 20 unviable, 16
+      missed; new tests for sequence indexing, each range-check clause and the
+      CR/LF shapes leave one equivalent survivor, below),
+      `docstring/kernel.rs` (38 mutants: 35 caught, 1 missed, 2 timeouts) and
+      `docstring/scan.rs` (104 mutants: 76 caught, 13 unviable, 7 missed,
+      8 timeouts). The one kernel survivor is the equivalent
+      `range_bounds` `>` → `>=` (when `start == end` the assignment is a
+      no-op); the two timeouts are `+=` → `*=` loop mutations in
+      `ranges_disjoint` and `spliced_len` that never terminate. Six of the
+      seven scan survivors were real gaps now pinned by tests in
+      `docstring/tests/scan.rs` and caught on rerun: all three `&&` clauses of
+      `range_within`'s bounds check (mutating any to `||` accepts a range that
+      escapes the outer bounds or splits a character), `next_body_position`'s
+      `inside && next <= search_end` (a cursor inside a character and a range
+      ending before the next character), and `tag_follower_len`'s
+      `leading > 0` and `tag_char` clauses (a body closed by a directly
+      attached `@tag` and by a non-tag space-`xy` tail). The
+      seventh (`newline_ending` `index > 0` → `index >= 0`) is equivalent
+      because `index` is the offset of the `\n`, so at `index == 0` the
+      preceding byte cannot be `\r`. The eight scan timeouts are non-terminating
+      mutations (`lines`'s `offset >= text.len()` guard and its `+ 1` offset
+      arithmetic, and `next_body_position`'s cursor step and resume check) that
+      loop instead of failing. The first aborted result was also a real gap
+      and is fixed:
       `DocStringScanError`'s `Display` was untested;
       `scan_error_display_names_the_problem` now pins every variant's message.
       Manual compiling mutations (each applied to the file, the targeted
@@ -622,20 +640,26 @@ The pure arithmetic kernel (`clamp_to`, `range_bounds`, `ranges_disjoint`,
 `spliced_len`) is Verus-verified over the production file through the bridge
 checker, with four negative controls and a zero-trusted-item audit; AST
 ownership is covered separately by macro and server tests. Mutation evidence
-was collected with manual compiling mutations because a 220-mutant sweep on
-this contended host was impractical; the one surviving gap it exposed (untested
-error `Display` messages) was closed. Hosted CI supplied the full workspace
-`make test`, lint and Dylint runs that the shared compile-admission queue made
-impractical locally. Attributed bindings, handler signatures and caller-owned
-decoding remain with `#1017` and ADR-0032.
+comes from in-place `cargo-mutants` 27.1.0 sweeps over every production
+DocString module (275 mutants: `fence.rs` 5, `mod.rs` + `locate.rs` 56,
+`ast.rs` + `splice.rs` + `scan/newline.rs` 72, `kernel.rs` 38, `scan.rs` 104;
+an earlier manual set of 14 compiling mutations is retained as corroboration).
+The survivors that exposed real gaps (untested error `Display` messages, empty
+ranges, the column-zero closer, sequence indexing, each `splice_removals` range
+clause, CR/LF shapes, `range_within` bounds and the tag-follower tail) are
+covered by new tests and caught on rerun; the remaining survivors are recorded
+below as equivalents or non-terminating timeouts. Hosted CI supplied the full
+workspace `make test`, lint and Dylint runs that the shared compile-admission
+queue made impractical locally. Attributed bindings, handler signatures and
+caller-owned decoding remain with `#1017` and ADR-0032.
 
 Verification boundary and assumptions. The Verus claims range over the pure
 kernel only: arbitrary `usize` inputs to `clamp_to`, `range_bounds`,
 `ranges_disjoint` and `spliced_len`, with `usize` cast to mathematical `int` so
 arithmetic cannot overflow. Scanner progress within the supplied range,
 delimiter-family agreement and byte preservation outside the chosen annotation
-are established by the `proptest` suites, the edge and unit tests, and the 14
-compiled manual mutations rather than by a Verus proof of the scanner loop. The
+are established by the `proptest` suites, the edge and unit tests, and the
+in-place mutation sweeps rather than by a Verus proof of the scanner loop. The
 AST offsets are assumed to describe the source snapshot handed to `locate`
 (they come from `gherkin::Feature::parse` of that same text, or from a
 fixture); a mismatched pair is reported as `InvalidRange` or
@@ -643,13 +667,6 @@ fixture); a mismatched pair is reported as `InvalidRange` or
 
 Outstanding claims:
 
-- Full scoped `cargo-mutants` sweep (220 mutants). Obstacle: each mutant
-  rebuilds the package behind the shared compile-admission queue (146 s build
-  plus 2 s test for one mutant on this host). Compensating evidence: the 14
-  compiled manual mutations, the four seeded Verus negative controls, and the
-  property suites. Follow-up: rerun `cargo-mutants 27.1.0 -f` over
-  `crates/rstest-bdd-patterns/src/docstring/{mod,locate,scan,fence,ast,splice}.rs`
-  on an uncontended host.
 - Local workspace `make test`, the Whitaker Dylint suite and `make public-api`.
   Obstacle: the same shared queue made a full workspace nextest run impractical
   in this session, and the sandbox's Whitaker installer flipped between the
@@ -677,9 +694,10 @@ Outstanding claims:
   `nl()` rule. Compensating evidence: `proptest` suites over both fence
   families, closing shapes, CRLF/LF, annotations and astral text;
   parser-differential unit tests for every closing shape; byte-preservation
-  assertions on rewrite and splice; the 14 compiled manual mutations and the
-  four seeded Verus negative controls. Follow-up: extract a byte-index kernel
-  if a proof is later required.
+  assertions on rewrite and splice; the in-place mutation sweeps (275 mutants,
+  with every real survivor now pinned by a test) and the four seeded Verus
+  negative controls. Follow-up: extract a byte-index kernel if a proof is later
+  required.
 - Pre-change baseline benchmark requested by the incorporated coding plan
   (Task 2): measured, no longer outstanding. `benchmark_docstring_load` in
   `loader_bench.rs` (ignored, release profile, run with
@@ -910,5 +928,23 @@ Run, sequentially and logged under `/tmp`:
   parse seam plus `rewrite_source_if_needed`) and ran it against an equivalent
   temporary harness at baseline `1bf8d5eab` in a detached worktree. Recorded
   the measured medians in `Outcomes & retrospective`, resolving the coding
-  plan's pre-change baseline outstanding claim. No production DocString
-  behaviour changed.
+  plan's pre-change baseline outstanding claim. Extracted `ColdFixture`,
+  `cold_fixtures` and `median_cold_micros` so `benchmark_docstring_load` no
+  longer nests loops (the CodeScene "Bumpy Road Ahead" finding on the previous
+  head); the report lines are unchanged. No production DocString behaviour
+  changed.
+
+- 2027-01-01 (kernel and scan sweeps): Completed the in-place sweeps of
+  `kernel.rs` (38 mutants: 35 caught, 1 missed equivalent `range_bounds` `>` →
+  `>=`, 2 non-terminating `+=` → `*=` timeouts) and `scan.rs` (104 mutants: 76
+  caught, 13 unviable, 7 missed, 8 non-terminating timeouts). Six real scan
+  survivors are now pinned by tests in `docstring/tests/scan.rs`
+  (`range_within`'s start and end clauses, `next_body_position`'s range-end
+  guard and resume jump, `tag_follower_len`'s leading-whitespace and tag-char
+  clauses) and caught on rerun; the seventh (`newline_ending` `index > 0` →
+  `index >= 0`) is equivalent because `index` is the `\n` offset. The scan
+  timeouts are loop-guard and step-arithmetic mutations (`lines` and
+  `next_body_position`) that hang the suite instead of failing. Replaced the
+  "full sweep outstanding" claim in `Outcomes & retrospective` with the
+  completed totals and removed the manual-only mutation rationale. No
+  production DocString behaviour changed.

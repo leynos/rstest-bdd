@@ -174,6 +174,56 @@ fn annotated_large_and_cached_features_parse_at_comparable_cost()
     Ok(())
 }
 
+/// One fixture for the in-memory benchmark: its name, source, and load count.
+struct ColdFixture {
+    /// Label printed with the timing.
+    name: &'static str,
+    /// The generated feature source.
+    source: String,
+    /// Loads timed in each sample.
+    repeats: usize,
+}
+
+/// The four benchmarks: small and large ordinary and annotated fixtures.
+fn cold_fixtures() -> [ColdFixture; 4] {
+    [
+        ColdFixture {
+            name: "small",
+            source: multi_step_feature(1, false),
+            repeats: 200,
+        },
+        ColdFixture {
+            name: "small-annotated",
+            source: multi_step_feature(1, true),
+            repeats: 200,
+        },
+        ColdFixture {
+            name: "large",
+            source: multi_step_feature(60, false),
+            repeats: 40,
+        },
+        ColdFixture {
+            name: "large-annotated",
+            source: multi_step_feature(60, true),
+            repeats: 40,
+        },
+    ]
+}
+
+/// Median microseconds for `fixture.repeats` cold loads, or the first error.
+fn median_cold_micros(fixture: &ColdFixture) -> Result<u128, Box<dyn std::error::Error>> {
+    let mut samples = Vec::with_capacity(5);
+    for _ in 0..5 {
+        let start = Instant::now();
+        for _ in 0..fixture.repeats {
+            std::hint::black_box(parse_and_normalize(&fixture.source)?);
+        }
+        samples.push(start.elapsed().as_micros());
+    }
+    samples.sort_unstable();
+    Ok(samples.get(2).copied().unwrap_or(0))
+}
+
 /// Time the loader's in-memory parse and normalization work without file I/O.
 ///
 /// Run with `cargo test --release -p rstest-bdd-macros --lib --all-features
@@ -184,32 +234,20 @@ fn annotated_large_and_cached_features_parse_at_comparable_cost()
 #[test]
 #[ignore = "release benchmark; run explicitly with --ignored --nocapture"]
 fn benchmark_docstring_load() -> Result<(), Box<dyn std::error::Error>> {
-    let fixtures = [
-        ("small", multi_step_feature(1, false)),
-        ("small-annotated", multi_step_feature(1, true)),
-        ("large", multi_step_feature(60, false)),
-        ("large-annotated", multi_step_feature(60, true)),
-    ];
+    let fixtures = cold_fixtures();
     // Warm the parser and scanner paths before timing.
-    let _ = parse_and_normalize(&fixtures[0].1)?;
-    for (name, source) in &fixtures {
-        let repeats = if name.starts_with("small") { 200 } else { 40 };
-        let mut samples = Vec::with_capacity(5);
-        for _ in 0..5 {
-            let start = Instant::now();
-            for _ in 0..repeats {
-                std::hint::black_box(parse_and_normalize(source)?);
-            }
-            samples.push(start.elapsed().as_micros());
-        }
-        samples.sort_unstable();
-        // The crate denies the print macros, so write the report through the
-        // fallible I/O trait instead; a benchmark exists to report timings.
-        let mut report = std::io::stdout().lock();
+    if let Some(first) = fixtures.first() {
+        let _ = parse_and_normalize(&first.source)?;
+    }
+    // The crate denies the print macros, so write the report through the
+    // fallible I/O trait instead; a benchmark exists to report timings.
+    let mut report = std::io::stdout().lock();
+    for fixture in &fixtures {
+        let micros = median_cold_micros(fixture)?;
         writeln!(
             report,
-            "parse+normalize {name}: median {} us for {repeats} loads",
-            samples.get(2).copied().unwrap_or(0)
+            "parse+normalize {}: median {micros} us for {} loads",
+            fixture.name, fixture.repeats
         )?;
     }
     Ok(())
