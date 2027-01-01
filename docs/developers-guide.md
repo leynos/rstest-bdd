@@ -1482,7 +1482,7 @@ the generated manifest depends on.
 
 ### Trybuild fixture staging rules
 
-The core `rstest-bdd` staging has three rules for a new compile-fail case.
+The core `rstest-bdd` staging has four rules for a new compile-fail case.
 
 - A committed `.stderr` snapshot that contains `$WORKSPACE/target` must be
   listed in `TARGET_ROOT_SNAPSHOTS` in
@@ -1502,6 +1502,21 @@ The core `rstest-bdd` staging has three rules for a new compile-fail case.
   `trybuild_macros/normalized.rs` and the normalizer in `wrappers.rs`.
   `gherkin::ParseError` renders a `HashSet`, so the raw token order varies
   between calls.
+- A fixture whose diagnostic names the trybuild target root can move with a
+  wrapper's target redirection: `mbx` and similar wrappers leave `target` as a
+  symlink to a cache directory, so the nested compiler reports the physical
+  cache path while `CARGO_TARGET_DIR` names the lexical root. The runner
+  resolves that root once through `effective_target_root` in
+  `staging/target_root.rs`, and `normalize_effective_target_root` in
+  `wrappers/effective_root.rs` folds only paths under
+  `<effective root>/tests/trybuild` back to `$WORKSPACE/target`, using forward
+  slashes on every host. Path-only diagnostics use
+  `compile_fail_with_normalized_output` with `target_path_normalizer`;
+  `scenario_missing_file`, `scenarios_autodiscovery_invalid_path`,
+  `scenarios_missing_dir`, `scenario_parse_error`, and `scenario_invalid_utf8`
+  are registered in `trybuild_macros/normalized.rs`. Relative paths, unrelated
+  absolute paths, already-normalized output, and an ordinary external
+  `--target-dir` keep their existing behaviour.
 
 ### Stamps live inside the artefact directory
 
@@ -1940,12 +1955,13 @@ limitation predates the cap and is recorded in the ExecPlans that rely on it.
 ## Rust documentation policy and gates
 
 The workspace denies missing documentation on Rust items and crate roots. It
-also denies broken or private intra-doc links, bare URLs, invalid HTML tags,
-invalid code-block attributes, and unescaped backticks through the
-`[workspace.lints.rust]` and `[workspace.lints.rustdoc]` tables in
-`Cargo.toml`. Workspace crates inherit these lints with
-`lints.workspace = true`; keep new modules and public APIs documented instead
-of suppressing a lint.
+also denies `clippy::missing_errors_doc`, `clippy::missing_panics_doc`, and
+`clippy::missing_docs_in_private_items` through `[workspace.lints.clippy]`, and
+denies broken or private intra-doc links, bare URLs, invalid HTML tags, invalid
+code-block attributes, and unescaped backticks through `[workspace.lints.rust]`
+and `[workspace.lints.rustdoc]` in `Cargo.toml`. Workspace crates inherit these
+lints with `lints.workspace = true`; keep new modules and public APIs
+documented instead of suppressing a lint.
 
 `make lint` builds the workspace documentation after Clippy with:
 
@@ -1959,6 +1975,45 @@ diagnostics. The committed default enables `docsrs`-conditional documentation
 and promotes every Rustdoc warning to an error. `--workspace` checks every
 member crate, while `--no-deps` keeps the gate focused on documentation owned
 by this repository.
+
+## Canonical documentation standard for public API
+
+The examples rule in the assistant instructions applies to **public API
+functions**: non-`#[doc(hidden)]` crate-root re-exports, locally-defined `pub`
+functions in any crate root's `lib.rs` (the `crates/` and `examples/` workspace
+members alike), and procedural-macro entry points. Types, constants, and
+functions reachable only through a module path remain subject to `missing_docs`
+and, where fallible, `missing_errors_doc`, but are out of scope for the
+examples checker. The scope and its rationale are recorded in
+[ADR-0042](adrs/adr-0042-scope-documentation-examples-to-public-api.md).
+
+- **Ownership:** `[workspace.lints.clippy]` in `Cargo.toml` owns the `# Errors`
+  and `# Panics` requirements through `missing_errors_doc` and
+  `missing_panics_doc`. `scripts/check_doc_examples.py` owns the examples rule
+  and runs from `make lint`. Widening or narrowing the checker's surface is a
+  policy change recorded in ADR-0042, not a local script edit.
+- **Permitted call-sites:** every public API function must carry a fenced code
+  block, conventionally under an `# Examples` heading. Every public function
+  that returns `Result` must carry an `# Errors` section describing the failure
+  conditions, whether or not the function is a crate-root export. Every public
+  function that can panic must carry a `# Panics` section.
+- **Composition rules:** add the example or error section to the item's own
+  `///` block; do not move the contract into a module document where the
+  generated item page cannot show it. When a `Result`-returning function has no
+  meaningful error contract, place
+  `#[expect(clippy::missing_errors_doc, reason = "...")]` on that item with a
+  specific reason; crate-level or module-level suppression is forbidden. Record
+  a known examples gap in `scripts/doc-examples-allowlist.txt` as
+  `<repository-relative path>:<item name>`, one entry per line, using `#`
+  comments to name the tracking work. The checker's integrity pass fails when
+  an entry no longer matches a violation, so adding an example requires
+  deleting its entry in the same change. Prefer writing the example over
+  extending the allowlist.
+
+The checker reports every violation on standard error and exits non-zero; it
+does not rewrite sources. Its unit and command-line behaviour are pinned by
+`scripts/tests/test_check_doc_examples.py` and
+`scripts/tests/test_check_doc_examples_cli.py`.
 
 ## Rust formatting and workspace lints (ADR-0016)
 
@@ -2785,6 +2840,12 @@ tests for the table checker live in
 
 ## Hosted lint job (`make lint` and `make typecheck`)
 
+`make lint` first runs `make yamllint` over every tracked YAML file and
+`make actionlint`, so both tools, with ShellCheck, must be on `PATH`. CI
+installs them with the shared `install-yaml-lint` action; locally,
+`uv tool install yamllint` and the upstream actionlint and ShellCheck releases
+provide them.
+
 `make lint` and `make typecheck` run in the `lint` job of
 `.github/workflows/ci.yml`, not in the paid `build-test` lanes. It is a
 GitHub-hosted `ubuntu-24.04` job that needs only the config-only classifier, so
@@ -3536,6 +3597,70 @@ cap with `run_bounded_with_timeout_and_output_limit`. The default helpers keep
 the whole stream, because callers such as the feature-rebuild harness parse
 Cargo JSON to locate a test executable and cannot recover a discarded record.
 
+#### Completion and tree termination are separate guarantees
+
+`run_bounded_with_timeout` returns when the *leader* exits, not when its tree
+empties. Three mechanisms keep those facts apart.
+
+- Completion is the leader's own exit status, read from the child beneath the
+  `process-wrap` wrapper. `process-wrap` 10 reports a Windows job-object child
+  as running until every process in the job has exited, so trusting the
+  wrapper's completion rule would let a descendant that outlives its parent
+  turn a finished build into a timeout. Asking the leader's child also avoids a
+  Unix path where the wrapper reaps the leader before its inner
+  `std::process::Child` can report it.
+- Tree termination runs only on the timeout path: `start_kill` signals the Unix
+  process group or terminates the Windows job object, and the adapter polls the
+  leader for at most `REAP_BOUND`.
+- Output collection has a separate bound, `DRAIN_GRACE`.
+  [Drain bound](#a-bound-must-bound-its-own-bookkeeping) describes it. The
+  grace applies to each stream independently: stdout and stderr are collected
+  one after the other. A descendant that keeps one pipe write end open can
+  therefore delay the call by up to two grace periods (about four seconds), not
+  one, and no longer.
+
+Completion never depends on the Windows job-notification drain.
+`Spawned::drain_job_notifications` exists only on Windows, and `wait_bounded`
+calls it only when the `nested-cargo-process-tree` feature is enabled: its job
+object is the only thing that posts notifications to a completion port. Each
+poll runs the drain so a long build cannot grow that queue without bound. A
+drain failure is logged as a warning and polling continues, because the drain
+is bookkeeping, not the completion signal — the leader's own exit is. The
+warning is emitted once per failure transition (a persistent error does not
+fill the log at the poll interval) and re-armed by the next successful drain.
+Keeping the two apart is what lets `try_wait` stay a pure query over the leader.
+
+On Windows the job object is owned by the `process-wrap` wrapper: it creates
+the child suspended, assigns it to the job, and resumes its threads. The
+dependency floor is load-bearing. Version 9.1.1 returned a job-creation or
+thread-resume error with the child still suspended and never resumed; 10.x
+attempts to terminate the child on each of those failure paths instead, and
+ignores an error from that termination call, so the cleanup holds when the
+termination itself succeeds. Keep the floor unless a later release demonstrably
+keeps that cleanup.
+
+The native proof is
+`crates/rstest-bdd-harness/tests/nested_cargo_tree_kill_windows.rs`, which has
+two tests. Each helper publishes its pid and Win32 creation stamp to a fresh,
+exclusively created per-test readiness directory. An observer thread opens
+owned process handles for the leader and descendant while the bounded call
+runs, rejects a handle whose creation stamp does not match the published one so
+a reused pid is never armed for cleanup, and confirms both handles are
+unsignalled before the timeout, so an early fixture exit fails instead of
+vacuous success. The call and the observer run on worker threads behind an
+independent outer bound, so a hung runner under test fails the test itself
+rather than waiting on the test runner's watchdog.
+`run_bounded_kills_the_descendants_of_a_timed_out_child` starts a leader that
+spawns a descendant, confirms both handles are unsignalled before the bound
+expires, times the call out, and requires both handles to signal.
+`run_bounded_returns_when_a_successful_child_leaves_a_pipe_holding_descendant`
+has a leader exit while its descendant keeps the inherited pipes open, and
+requires `Ok`, a success status, the output written before the exit, a return
+inside the drain bound, and a descendant still alive at that moment. That
+second test is what would fail if completion reverted to the wrapper's job-wide
+rule. The Unix tests in `nested_cargo_env.rs` remain the behavioural baseline
+for the group kill and for the Unix success-with-lingering-descendant path.
+
 ### Harness test-support modules
 
 `binary_test_support` and `macrotest_support` compile only with
@@ -3545,6 +3670,155 @@ not enable it does not build `cargo_metadata` through the harness. A crate
 whose tests use either module enables the feature on its dev-dependency; the
 harness's own self dev-dependency does the same. Neither module is part of the
 supported public surface.
+
+### Capability-scoped filesystem access in the nested-Cargo preparation
+
+`nested_cargo::preparation` opens and traverses prepared trees only through
+`cap_std::fs::Dir` capabilities. The `preparation/authority` module is the
+single place that opens one from an ambient path, and the only place the
+operating system's own path resolution is used instead of one directory's; the
+component resolver that implements the second role lives in its `resolver`
+child module. The shared `preparation::link_target` module resolves a symbolic
+link target from the capability that listed the link, for both the input hash
+and fingerprint-record inspection:
+
+- `canonical_path` resolves `.`, `..` and symbolic links component by
+  component. `Dir::canonicalize` cannot answer this: it refuses an absolute
+  link target and any `..` above its own root, both of which occur in fixture
+  trees. The link-target resolver uses it for the target of a link that is
+  rooted or absolute, whose position is its own and may lie outside the
+  directory holding the link — which a capability deliberately refuses to
+  follow. A relative link target is resolved from the capability that listed
+  the link by `preparation::link_target`, climbing with `Dir::open_parent_dir`
+  through this same boundary, so it stays bound to the listed tree if the
+  directory's path is renamed or replaced; a target that cannot be bound fails
+  rather than falling back to the logical path. A Windows root-relative target
+  (`\data\file`) is anchored at the root of the volume containing the link,
+  read from the open directory handle by `authority::volume_root` rather than
+  from the process's drive or a logical path; the same re-anchoring applies
+  when a link chain reaches such a target. Fingerprint record directories
+  reached through relative or absolute outward links are inspected with this
+  shared resolver, so they are recorded as the baseline recorded them without
+  reopening a replaceable path.
+- `directory_identity` answers the input walk's cycle check from the open
+  directory handle — device and inode on Unix, volume serial number and file
+  index through `GetFileInformationByHandle` on Windows, and a canonical path
+  only on platforms with neither — so the identity belongs to the tree that was
+  read. On macOS cap-primitives 4.0.3 opens directories for reading rather than
+  with `O_PATH`, so a searchable but unreadable parent (`--x`) fails with
+  `PermissionDenied` where the baseline succeeded; ADR 0043 records this as an
+  accepted compatibility limitation, since macOS is not a CI lane here. Linux
+  keeps the baseline behaviour through `O_PATH`, pinned by a test.
+
+Every other module names its work below a capability: the stamp is read,
+written and removed relative to `Preparation::directory`, the discovery walk
+descends with `Dir::open_dir` from the profile it was given, and the input hash
+holds one capability per directory it walks. Stamp-directory creation holds a
+capability on the directory reached so far: each component is entered or
+created through that handle, `..` opens the parent through it, and a symbolic
+link is read and resolved from it by `preparation::link_target`. Creation
+carries the traversal count across components and into each link's target, so
+the whole path keeps the operating system's single `ELOOP` bound, and the
+refusal reports the platform's own loop error (`authority::loop_error`, `ELOOP`
+on Unix and `ERROR_CANT_RESOLVE_FILENAME` on Windows) rather than a synthetic
+error; the Linux regression
+`creation_preserves_the_baseline_link_traversal_limit` compares capability
+creation with `std::fs::create_dir_all` at and below the bound, including the
+raw operating-system code and the kind of the refusal. Refusals for dangling
+links and non-directory entries keep the baseline codes too: `AlreadyExists`
+for a dangling link and for a final non-directory, `NotADirectory` for a
+non-directory with further components, as pinned by the Linux regressions
+`create_dir_all_refuses_a_dangling_link_as_the_baseline` and
+`create_dir_all_matches_baseline_refusals_for_non_directories`. The stamp read
+resolves an outward link the same way from the opened stamp-directory handle; a
+link whose target is a directory is resolved to its name below the open parent
+rather than opened as a search-only capability, so the read opens that name as
+`std::fs::read_to_string` did and reports `EISDIR` for a readable directory
+(including one whose mode denies search) and `EACCES` for one whose mode denies
+read. A target ending in a `.` component needs search permission on the
+directory it follows, so a readable but non-searchable directory spelled
+`stamp/.` is `EACCES` while `stamp` alone is `EISDIR`; the resolver records
+that final `.` before component decomposition drops it and returns the opened
+directory handle so the read of `.` comes from the directory that was checked,
+and a rooted target ending in `.` walks from its volume root through the same
+resolver. A target ending in `/` keeps the directory requirement through the
+read: the named entry is marked as required to be a directory and
+`stamp/file.rs` opens its name with the separator still attached, so a
+replacement file is refused with `ENOTDIR` while a readable directory opens with
+`EISDIR` (including one whose mode denies search) and an unreadable one with
+`EACCES`. On Windows an absolute named target is canonicalized at the authority
+boundary, which reports whether the path or its final link target ended in a
+separator, and `named_rooted` carries that requirement into the named entry so
+the read keeps it; the Windows regression
+`a_directory_stamp_target_retains_its_requirement_through_the_windows_read`
+verifies the stored separator survives, replaces the directory after
+resolution, and compares the capability's refusal with
+`std::fs::read_to_string`. The Linux regression
+`a_stamp_link_to_a_directory_matches_the_baseline_refusal` parameterizes the
+directory cases `readable_directory`, `readable_directory_separator`,
+`unreadable_directory`, `non_searchable_directory`, `relative_dot`,
+`absolute_dot`, `relative_separator`, `absolute_separator` and
+`relative_unreadable_separator`, while
+`an_outward_stamp_link_to_a_directory_keeps_the_baseline_diagnostic` and
+`an_outward_stamp_link_ending_in_dot_keeps_the_baseline_diagnostic` pin the
+refusal, `Admission::Unreadable` text and gate refusal against the baseline;
+each proves the permission mode is enforced before comparing, with mode `0444`
+proved by `PermissionDenied` on a missing name beneath the directory. The Unix
+regression
+`a_directory_stamp_target_stays_bound_to_its_directory_through_the_read`
+parameterizes the `/.` and trailing-separator spellings, replaces the resolved
+directory with a regular file holding a matching stamp between resolution and
+the read, and checks the replacement is refused. Renaming and replacing the
+logical directory after opening therefore cannot redirect creation or
+substitute another tree's stamp. A directory target spelled with a final `.` is
+searched through its opened handle for every caller, so a record link to a
+non-searchable `locked/.` is excluded as `Path::is_dir` excluded it. The check
+asks the handle for its own metadata (`.`) rather than for a listing, so a
+searchable but unlistable `0111` directory stays a record directory; on Unix
+every rooted target walks from its volume root through the same handle walk, so
+an absolute target keeps the check. Fresh raw-link resolutions count the link
+the caller already read as the first traversal (`authority::link_traversed`),
+so a stamp link followed by one fewer than the platform's link limit further
+links resolves and one followed by that many reports the loop. The limit is the
+baseline's own: `authority::lookup_path` uses the kernel lookup bound (40 on
+Linux, 32 on macOS) for `metadata`, `read_to_string` and the input walk's root
+entry, and `authority::canonical_path` uses `canonicalize`'s `realpath` bound
+(40 on Linux, 33 on macOS). The input walk keeps one budget across the whole
+path, as `std::fs::metadata` did: `authority::lookup_path_counting` reports the
+links an ancestor path followed, the walk carries that count in `Entry` and
+`Walk` state, and the entry's own link and its target continue from it, so
+links split between the ancestor path and the final entry are refused past the
+lookup bound. The walk binds the count to the capability the resolver reached
+(`resolve_parent_counting` and `resolve_dir_counting` return the handle, not a
+spelling reopened by name), and the resolver's `..` step resolves from the open
+handle through `authority::open_parent_dir`. Each directory component the
+resolver opens is opened without following links
+(`cap_fs_ext::DirExt::open_dir_nofollow`), so a link that replaces a classified
+directory in the open window is discovered by the refused open and followed
+through the resolver's own counter instead of being followed by the kernel for
+free; both relative and absolute replacement targets are followed through that
+counter. The input walk binds its classified directory entries the same way
+(`input_hash/walk/entry.rs` opens through `authority::open_dir_nofollow` and
+hashes a discovered link as a link), and its classified regular files through
+`authority::open_nofollow` so a replacement link is reclassified and counted;
+the link-target resolver's `open_child` uses the no-follow open for both
+intermediate components and final directories, and stamp-directory creation
+opens and reopens missing components without following links too. The requested
+final directory (`resolve_dir_counting`) keeps the operating system's
+`NotADirectory` on Windows, where a non-directory interior component is still
+reported as absence to match `std::fs::canonicalize`. Stamp-directory creation
+keeps its caller-owned count. A path that canonicalizes to a filesystem root,
+such as a configuration link to `/`, is read through the root's own capability
+and keeps the operating system's refusal. On a case-insensitive macOS volume
+`canonical_path` returns the supplied component spelling where `realpath` would
+return the stored case; ADR 0043 records this as an accepted limitation
+alongside the execute-only parent limitation. New filesystem work in this
+module follows the same rule rather than opening an ambient path directly. The
+compiler probe in `preparation/toolchain.rs` and its `selection.rs` child, and
+the working-directory check in `preparation/lifecycle/staged.rs`, ask whether a
+path is a file or a directory through `authority::is_dir` and
+`authority::is_file`; both are discovery of the compiler or the directory the
+child will run in, not access to a prepared tree.
 
 ### In-crate test-support re-exports
 

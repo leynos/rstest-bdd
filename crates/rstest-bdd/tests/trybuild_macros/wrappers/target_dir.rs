@@ -9,7 +9,7 @@ use std::ffi::OsString;
 
 use camino::Utf8Path;
 
-use super::NormalizerInput;
+use super::{NormalizerInput, effective_root::normalize_effective_target_root};
 
 /// The shared token every run-specific target-directory spelling folds to.
 const TARGET_TOKEN: &str = "$WORKSPACE/target";
@@ -37,6 +37,27 @@ pub(crate) fn normalize_target_dir(
             || input.as_ref().to_owned(),
             |target_dir| normalize_dir_spelling(input, &target_dir),
         )
+}
+
+/// Fold the injected target directory and a wrapper's effective nested root
+/// into the shared token without changing any other diagnostic text.
+///
+/// The path-only counterpart to [`super::normalize_fixture_paths`]: fixtures
+/// whose snapshot keeps relative `-->` lines use it to keep their wider
+/// comparison narrow.
+pub(crate) fn normalize_target_paths(
+    input: NormalizerInput<'_>,
+    target_dir: Option<OsString>,
+    effective_root: Option<&str>,
+) -> String {
+    let folded = normalize_effective_target_root(input, effective_root);
+    let folded = normalize_target_dir(NormalizerInput::from(folded.as_str()), target_dir);
+    // Trybuild compares diagnostics independently of the host's line endings;
+    // compare the normalized text in the same way so CRLF snapshots on Windows
+    // match compiler output written with LF.
+    super::map_normalized_lines(NormalizerInput::from(folded.as_str()), |line| {
+        std::borrow::Cow::Borrowed(line)
+    })
 }
 
 /// Fold each `$WORKSPACE/<run>` staging run whose run names a target directory.
@@ -215,7 +236,7 @@ fn replace_path_components(
 }
 
 /// Whether `character` may precede a complete path-component match.
-fn is_component_boundary_before(character: char) -> bool {
+pub(super) fn is_component_boundary_before(character: char) -> bool {
     character.is_whitespace()
         || matches!(
             character,
@@ -224,7 +245,7 @@ fn is_component_boundary_before(character: char) -> bool {
 }
 
 /// Whether `character` may follow a complete path-component match.
-fn is_component_boundary_after(character: char) -> bool {
+pub(super) fn is_component_boundary_after(character: char) -> bool {
     character.is_whitespace()
         || matches!(
             character,

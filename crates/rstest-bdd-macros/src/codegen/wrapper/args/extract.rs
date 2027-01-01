@@ -290,6 +290,15 @@ fn classify_step_or_fixture(
 
 /// Extract fixture, step, data table, and doc string arguments from a function signature.
 ///
+/// # Errors
+///
+/// Returns a `syn::Error` when a parameter uses `self` or a pattern other than
+/// a simple identifier, when a special argument is misnamed or mistyped, when
+/// more than one data-table or docstring parameter is present, when a step
+/// placeholder has no matching parameter, when an argument cannot be
+/// classified, or when harness-context parameters request conflicting borrows
+/// (two exclusive borrows, or an exclusive borrow alongside a shared one).
+///
 /// # Examples
 /// ```rust,ignore
 /// use syn::parse_quote;

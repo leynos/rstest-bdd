@@ -22,6 +22,7 @@ use wrappers::{
     UiFixtureCase,
     normalize_conditional_trait_help,
     normalize_fixture_paths,
+    normalize_target_paths,
     strip_nightly_macro_backtrace_hint,
 };
 
@@ -82,7 +83,6 @@ fn run_feature_tracking_test(t: &trybuild::TestCases) {
 
 fn run_failing_macro_tests(t: &trybuild::TestCases) {
     for case in [
-        MacroFixtureCase::from("scenario_missing_file.rs"),
         MacroFixtureCase::from("scenario_malformed_examples_docstring.rs"),
         MacroFixtureCase::from("scenario_missing_name.rs"),
         MacroFixtureCase::from("scenario_missing_name_empty.rs"),
@@ -103,7 +103,6 @@ fn run_failing_macro_tests(t: &trybuild::TestCases) {
         MacroFixtureCase::from("step_nested_pattern.rs"),
         MacroFixtureCase::from("scenarios_fixtures_duplicate.rs"),
         MacroFixtureCase::from("scenarios_fixtures_malformed.rs"),
-        MacroFixtureCase::from("scenarios_autodiscovery_invalid_path.rs"),
         MacroFixtureCase::from("scenario_harness_invalid.rs"),
         MacroFixtureCase::from("scenario_attributes_invalid.rs"),
         MacroFixtureCase::from("scenario_callable_outline.rs"),
@@ -194,6 +193,17 @@ fn function_normalizer(function: for<'a> fn(NormalizerInput<'a>) -> String) -> N
 fn fixture_path_normalizer(target_dir: Option<&OsString>) -> Normalizer {
     let target_dir = target_dir.cloned();
     Box::new(move |input| normalize_fixture_paths(input, target_dir.clone()))
+}
+
+fn target_path_normalizer(
+    target_dir: Option<&OsString>,
+    effective_root: Option<&str>,
+) -> Normalizer {
+    let target_dir = target_dir.cloned();
+    let effective_root = effective_root.map(str::to_owned);
+    Box::new(move |input| {
+        normalize_target_paths(input, target_dir.clone(), effective_root.as_deref())
+    })
 }
 
 #[rustversion::not(nightly)]

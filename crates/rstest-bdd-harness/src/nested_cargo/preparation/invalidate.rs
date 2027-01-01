@@ -14,7 +14,7 @@
 
 use std::io;
 
-use super::{Preparation, lifecycle::reporter_of, stamp::stamp_path};
+use super::{Preparation, authority, lifecycle::reporter_of, stamp::stamp_path};
 
 /// Remove the stamp that advertises `preparation` as prepared.
 ///
@@ -70,7 +70,15 @@ pub fn invalidate_reported<R: FnMut(&str)>(
     mut report: R,
 ) -> io::Result<()> {
     let stamp = stamp_path(preparation);
-    match std::fs::remove_file(&stamp) {
+    // The capability is opened on the directory holding the stamp. A missing
+    // directory means there is no stamp to remove, exactly as a missing file
+    // does; every other open fault is the caller's to see.
+    let (directory, name) = match authority::open_parent(&stamp) {
+        Ok(pair) => pair,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    match directory.remove_file(&name) {
         Ok(()) => {
             report(&format!("removed the stamp {}", stamp.display()));
             Ok(())

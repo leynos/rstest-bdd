@@ -20,7 +20,7 @@ mod target_root;
 pub(crate) use alternate_root::stage_unrelatable_feature_root;
 pub(crate) use fixtures::{macros_fixture, ui_fixture};
 pub(super) use snapshots::stage_target_root_snapshots;
-pub(crate) use target_root::trybuild_target_directory;
+pub(crate) use target_root::{effective_target_root, trybuild_target_directory};
 
 #[cfg(test)]
 #[path = "staging/tests.rs"]

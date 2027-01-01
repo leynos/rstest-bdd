@@ -272,3 +272,63 @@ fn the_metadata_fallback_is_offline_and_skips_dependencies() {
          this fallback into a network request"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn an_effective_target_root_follows_a_wrapper_symlink() -> std::io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let cache = directory.path().join("cache-target");
+    std::fs::create_dir_all(&cache)?;
+    let link = directory.path().join("workspace-target");
+    std::os::unix::fs::symlink(&cache, &link)?;
+    let link = Utf8PathBuf::from_path_buf(link)
+        .map_err(|path| std::io::Error::other(format!("not utf-8: {}", path.display())))?;
+    let expected = std::fs::canonicalize(&cache)?;
+    let expected = Utf8PathBuf::from_path_buf(expected)
+        .map_err(|path| std::io::Error::other(format!("not utf-8: {}", path.display())))?;
+    assert_eq!(
+        effective_target_root(&link)?,
+        expected,
+        "the wrapper's physical target root must be resolved",
+    );
+    Ok(())
+}
+
+#[test]
+fn an_effective_target_root_is_lexical_when_absent() -> std::io::Result<()> {
+    let missing = Utf8PathBuf::from("/definitely/not/present/target");
+    assert_eq!(
+        effective_target_root(&missing)?,
+        missing,
+        "an absent target root must stay lexical rather than guessed",
+    );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn an_effective_target_root_reports_a_non_absent_resolution_error() -> std::io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let link = directory.path().join("loop");
+    std::os::unix::fs::symlink(&link, &link)?;
+    let link = Utf8PathBuf::from_path_buf(link)
+        .map_err(|path| std::io::Error::other(format!("not utf-8: {}", path.display())))?;
+    assert!(
+        effective_target_root(&link).is_err(),
+        "a symbolic-link loop must surface as an error, not a lexical fallback",
+    );
+    Ok(())
+}
+
+#[cfg(windows)]
+#[rstest]
+#[case::drive(r"\\?\C:\work\target", r"C:\work\target")]
+#[case::unc(r"\\?\UNC\server\share\target", r"\\server\share\target")]
+#[case::plain(r"C:\work\target", r"C:\work\target")]
+fn strip_verbatim_prefix_removes_the_windows_prefix(#[case] seen: &str, #[case] expected: &str) {
+    assert_eq!(
+        strip_verbatim_prefix(Utf8PathBuf::from(seen)),
+        Utf8PathBuf::from(expected),
+        "the Windows verbatim prefix must be removed without changing the path",
+    );
+}

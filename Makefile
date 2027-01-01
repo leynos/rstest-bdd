@@ -1,6 +1,6 @@
 VALE ?= vale
 
-.PHONY: help all clean test build build-python release lint lint-python update-users-guide-links
+.PHONY: help all clean test build build-python release lint lint-python update-users-guide-links yamllint actionlint
 .PHONY: lint-whitaker typecheck fmt check-fmt markdownlint spellcheck spelling interrogate
 .PHONY: nixie publish-check check-published-workspace-dependencies
 .PHONY: check-published-gpui stage-published-gpui-e2e e2e-published-gpui
@@ -248,7 +248,7 @@ test-doc-compile-fail: ## Verify skip-probe compile-fail doctests on nightly
 target/%/$(APP): ## Build binary in debug or release mode
 	$(CARGO) build $(BUILD_JOBS) $(if $(findstring release,$(@)),--release) --bin $(APP)
 
-lint: ## Run Clippy and the Whitaker Dylint suite with warnings denied
+lint: yamllint actionlint ## Run Clippy and the Whitaker Dylint suite with warnings denied
 	$(CARGO) clippy $(CLIPPY_FLAGS)
 	RUSTDOCFLAGS="$(RUSTDOC_FLAGS)" $(CARGO) doc --workspace --no-deps
 	$(MAKE) lint-whitaker
@@ -261,6 +261,7 @@ lint: ## Run Clippy and the Whitaker Dylint suite with warnings denied
 	$(PROJECT_PYTHON) scripts/check_prelude_exports.py
 	$(PROJECT_PYTHON) scripts/check_verus_kernel_bridge.py --repo-root .
 	$(PROJECT_PYTHON) scripts/check_serial_nextest_matrix.py
+	$(PROJECT_PYTHON) scripts/check_doc_examples.py
 
 # The public-API gate is deliberately outside `lint`: it needs a nightly
 # rustdoc JSON build, the pinned cargo-public-api binary, and registry access to
@@ -665,3 +666,15 @@ verus-trust-audit: ## Fail when the proof tree contains a trusted item
 		printf 'verus-trust-audit: %s trusted items in the proof tree\n' "$$total" >&2; \
 		exit 1; \
 	fi
+
+YAMLLINT ?= yamllint
+ACTIONLINT ?= actionlint
+
+# yamllint reads `.yamllint.yml`, which extends `.yamllint-estate.yml`, and
+# resolves that path against the working directory, so it runs from the root.
+yamllint: ## Lint every tracked YAML file strictly
+	git ls-files --cached -- '*.yml' '*.yaml' >/dev/null
+	git ls-files -z '*.yml' '*.yaml' | xargs -0 -r $(YAMLLINT) --strict --
+
+actionlint: ## Lint the GitHub Actions workflows, including their shell scripts
+	$(ACTIONLINT)

@@ -4,6 +4,14 @@
 //! safe API, so ending the tree needs no `unsafe` and no helper process. This
 //! module is compiled only with the `nested-cargo-process-tree` feature, which
 //! the test crates enable and nested fixtures do not.
+//!
+//! Spawning and killing use the wrapper; completion uses the leader underneath
+//! it. `process-wrap` 10 reports a Windows job-object child as running until
+//! every process in the job has exited, while this module must release the
+//! caller as soon as the leader exits: a descendant that survives its parent
+//! only gets the bounded output drain (`DRAIN_GRACE`), never a longer wait.
+//! Asking the leader's own child also avoids a Unix trap where the wrapper
+//! reaps the leader before its inner `std::process::Child` can report it.
 
 use std::{
     io,
@@ -54,8 +62,35 @@ impl Spawned {
     /// Take the piped standard error, once.
     pub(super) fn take_stderr(&mut self) -> Option<ChildStderr> { self.0.stderr().take() }
 
-    /// Poll the child without blocking.
-    pub(super) fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> { self.0.try_wait() }
+    /// Poll the direct child's exit status without blocking, or writing.
+    ///
+    /// This is a pure query over the leader: it reads the child beneath the
+    /// wrapper and never the wrapper's own completion rule. On Windows in
+    /// `process-wrap` 10 the job-object wrapper keeps reporting `None` until
+    /// the whole job empties; using it here would turn "leader finished, a
+    /// descendant lingers" into a timeout. Output collection already bounds
+    /// such a descendant. Job-notification bookkeeping is
+    /// [`Spawned::drain_job_notifications`], which the polling caller runs
+    /// separately.
+    pub(super) fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
+        self.0.inner_mut().try_wait()
+    }
+
+    /// Consume the job-notification queue, reporting any failure.
+    ///
+    /// Only Windows has the queue: `process-wrap` posts a notification per
+    /// process start and exit onto the job's completion port, and polling the
+    /// wrapper consumes them so a long build cannot grow the queue without
+    /// bound. Unix has a process group and no such port, so this method does
+    /// not exist there and neither does its call site in `bounded`.
+    ///
+    /// This is a command with a side effect, and its error is returned rather
+    /// than discarded: the polling caller owns the decision about what a
+    /// bookkeeping failure means for the command.
+    #[cfg(windows)]
+    pub(super) fn drain_job_notifications(&mut self) -> io::Result<()> {
+        self.0.try_wait().map(|_status| ())
+    }
 
     /// End the child and its descendants, then reap the direct child within
     /// [`REAP_BOUND`].
@@ -75,8 +110,15 @@ impl Spawned {
             let _ = self.0.inner_mut().start_kill();
         }
         let deadline = Instant::now() + REAP_BOUND;
-        while matches!(self.0.try_wait(), Ok(None)) && Instant::now() < deadline {
+        while matches!(self.0.inner_mut().try_wait(), Ok(None)) && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(10));
+        }
+        if matches!(self.0.inner_mut().try_wait(), Ok(None)) {
+            tracing::warn!(
+                bound_seconds = REAP_BOUND.as_secs(),
+                "nested cargo leader was not reaped within the bound after the tree kill; \
+                 a descendant may still hold the output pipes"
+            );
         }
     }
 }

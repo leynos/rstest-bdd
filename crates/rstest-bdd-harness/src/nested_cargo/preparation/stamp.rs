@@ -77,4 +77,9 @@ pub(in crate::nested_cargo::preparation) use format::{
 pub(in crate::nested_cargo::preparation) use super::stamp_file::{render, write_stamp};
 
 #[cfg(test)]
+mod dir_tests;
+#[cfg(test)]
 mod tests;
+#[cfg(all(test, windows))]
+#[path = "stamp/windows_dir_tests.rs"]
+mod windows_dir_tests;

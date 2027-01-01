@@ -8,7 +8,8 @@
 - [Users' guide](users-guide.md) explains how to use `rstest-bdd`, its macros,
   fixture model, harness adapters, and Gherkin integration.
 - [Developer guide](developers-guide.md) explains contributor workflows,
-  maintainer conventions, and implementation practices.
+  maintainer conventions, and implementation practices, including the
+  [canonical documentation standard for public API][doc-standard].
 - [Repository layout](repository-layout.md) maps the workspace directories,
   crates, examples, support scripts, and vendored shims.
 - [Documentation style guide](documentation-style-guide.md) defines the
@@ -206,6 +207,14 @@
 - [ADR 0041: typed harness-context extractors][adr-0041] records the
   `Harness<T>`/`HarnessMut<T>` spelling set, the syntactic recognition rule,
   and the verified compile-time borrow-conflict kernel.
+- [ADR 0042: scope documentation examples to the public API][adr-0042] records
+  the public-API boundary for the examples rule, the decision to deny
+  `missing_errors_doc`, and the bespoke checker and shrinking allowlist that
+  enforce examples.
+- [ADR 0043: capability-scoped filesystem access in the nested-Cargo
+  preparation][adr-0043] records the `cap_std::fs::Dir` boundary, handle-bound
+  relative link targets and cycle identity, and the macOS execute-only-parent
+  limitation.
 
 ## Execution plans
 
@@ -247,7 +256,10 @@
 [adr-0039]: adrs/adr-0039-callable-scenario-emission.md
 [adr-0040]: adrs/adr-0040-public-api-surface-gate.md
 [adr-0041]: adrs/adr-0041-typed-harness-context-extractors.md
+[adr-0042]: adrs/adr-0042-scope-documentation-examples-to-public-api.md
+[adr-0043]: adrs/adr-0043-capability-scoped-preparation-filesystem-access.md
 [complexity-guide]: complexity-antipatterns-and-refactoring-strategies.md
+[doc-standard]: developers-guide.md#canonical-documentation-standard-for-public-api
 [cucumber-async]: cucumber-rs-migration-and-async-patterns.md
 [dependency-injection]: reliable-testing-in-rust-via-dependency-injection.md
 [fluent-guide]: localizable-rust-libraries-with-fluent.md

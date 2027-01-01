@@ -258,6 +258,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "cap-fs-ext"
+version = "4.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "56ff379b70af8e08307a8f65e7040c7301cb4a572538ade16b4984f0da77847f"
+dependencies = [
+ "cap-primitives",
+ "cap-std",
+ "io-lifetimes 3.0.1",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "cap-primitives"
 version = "4.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1763,9 +1775,9 @@ dependencies = [
 
 [[package]]
 name = "process-wrap"
-version = "9.1.1"
+version = "10.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f95f6259ebd0640685b7cd26d635861f39208df0f89b2b61ff5cf76310fa54f6"
+checksum = "89291549ac1d51b93677833a3de18d4ad0bc97b25cbea8a7b3dc5377c3990dab"
 dependencies = [
  "indexmap",
  "nix",
@@ -1959,6 +1971,7 @@ name = "rstest-bdd-harness"
 version = "0.7.0"
 dependencies = [
  "camino",
+ "cap-fs-ext",
  "cap-std",
  "cargo_metadata",
  "fluent",
@@ -1971,11 +1984,13 @@ dependencies = [
  "rstest-bdd-patterns",
  "rstest-bdd-test-macros",
  "rust-embed",
+ "rustix",
  "tempfile",
  "thiserror 2.0.21",
  "toml 1.1.8+spec-1.1.0",
  "tracing",
  "unic-langid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
