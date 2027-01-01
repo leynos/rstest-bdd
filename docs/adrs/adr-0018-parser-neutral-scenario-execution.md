@@ -491,7 +491,10 @@ decision kernel (`terminal_of`, `first_terminal_index`, `resolve_skip_policy`,
 `fold_harness_result`) is now proved in `verus/scenario_fold/` with six seeded
 negative controls and a trust audit, alongside the property and differential
 tests. The lifecycle, cancellation, skip-parity, and source-location tests of
-items 1 to 8 remain the runtime's evidence.
+items 1 to 8 remain the runtime's evidence. The proof covers the status-level
+kernel and abstract driver model; failure payload identity, production driver
+loops and the proof/production enum boundary remain with the property,
+differential, golden and mutation evidence.
 
 ## Verification strategy
 

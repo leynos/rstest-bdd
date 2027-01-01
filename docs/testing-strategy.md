@@ -457,6 +457,19 @@ kernel's Rust source is also in the scope of the next section's mutation run,
 so a mutant of the kernel that survives the Rust suite is a finding about the
 suite even though the proof would reject the same fault.
 
+The scenario-fold proof establishes the status-level kernel contracts and the
+abstract driver model `expected_prefix`. It does not model failure payloads
+(message, error and source), prove the production driver loops, or compare its
+`StepStatus`, `TerminalKind` and `FoldVerdict` declarations with the production
+enums; those are inspected boundaries. The production `first_terminal_index`
+call is the debug assertion in `assemble`, not the release dispatch
+transition. Payload identity, driver correspondence, the registry lookup and
+the conversion stay covered by the sequence properties, the reference
+interpreter, the failure-context golden tests and the macro differential
+fixtures. `scripts/verus_kernel_bridge_contracts.py` requires each fold kernel
+function's exact verified postcondition body, so a weakened disjunction that
+still names the contract is refused.
+
 ## Sequence properties, reference oracle, and macro differential
 
 The runner's decision logic is checked from three directions.
@@ -484,7 +497,11 @@ The runner's decision logic is checked from three directions.
   `crates/rstest-bdd-harness-tokio/tests/multi_poll_cleanup.rs`) resume a
   suspending `async fn` step across several polls, assert one cleanup on
   completion, and keep a single-poll failure control so a harness that never
-  suspends cannot pass vacuously.
+  suspends cannot pass vacuously. A step-returned override is dropped by scope
+  cleanup while the context is still alive, so removing cleanup fails the
+  assertion; a sibling negative control shows the deferred drop without a
+  scope. The Tokio harness multi-poll test also returns an override and checks
+  both override and fixture drops.
 
 ## Negative controls come from `cargo-mutants`, not fault injection
 
@@ -556,9 +573,17 @@ Disposition of the 66 mutants:
 After the follow-up commits and the rebase onto #1143's updated head the tree
 has 63 mutants: the deleted release stub removed one, the four tuple mutants of
 `SkipPolicy::record` became one `Default::default()` mutant of
-`SkipPolicy::into_record`, and the rebased `assemble_terminated` adds one. Not
-re-run after the rebase; the scheduled mutation lane is the follow-up to
-confirm the count on the merged tree.
+`SkipPolicy::into_record`, and the rebased `assemble_terminated` adds one. That
+63-mutant list has not been re-run on the final head. The obstacle is that the
+scheduled mutation workflow detects changed files on its scheduled branch, so a
+scheduled pass is not evidence for this branch, while a local rerun competes
+with the shared compile queue and the nested-Cargo fixture timeout. Compensating
+evidence is that the engine decision code is unchanged since the 66-mutant run
+apart from the base rebase's test and configuration changes, and the 18
+runner-relevant integration targets plus both crate library suites pass on the
+final tree. The follow-up is a local `cargo-mutants` run over
+`crates/rstest-bdd/src/runner/engine/` on the final head, or a manual dispatch
+of `mutation-testing.yml` on the branch; neither is recorded as complete here.
 
 The survivors and the changes that killed them are recorded in the issue #1134
 comment "Issue #1144 verification evidence" and in

@@ -4845,15 +4845,23 @@ transcripts: a silent drop means part of the proof stopped being checked.
   skip, N2 `first_terminal_index` reports the index after the stop, N3
   `resolve_skip_policy` ignores `fail_on_skipped`, N4 `fold_harness_result`
   checks the forced skip before the empty plan, and N5's `n5_spec.rs` replaces
-  `expected_prefix` with a model that marks earlier invocations bypassed, so
-  the driver lemmas fail.
+  `expected_prefix` with a model that marks the first passing invocation as
+  bypassed, so the driver lemmas fail.
 
 `VERUS_PROOF_FILES` in the Makefile lists every proof root; `make verus` runs
 all of them, and the negative controls, trust audit, and bridge check cover
-every root. The scenario-fold proof covers the decision kernel only: the
-drivers, the registry lookup, and the conversion are covered by the sequence
-properties, the reference-interpreter oracle, and the macro differential
-fixtures described in `docs/testing-strategy.md`.
+every root. The scenario-fold proof covers the status-level decision kernel and
+its abstract driver model only. It does not model failure payloads (message,
+error and source), prove the production driver loops, or compare the proof's
+`StepStatus`, `TerminalKind` and `FoldVerdict` declarations with the production
+enums; those are inspected boundaries. The production `first_terminal_index`
+call is the debug assertion in `assemble`, not the release dispatch
+transition. Payload identity, driver correspondence, registry lookup and the
+conversion are covered by the sequence properties, the reference-interpreter
+oracle, the failure-context golden tests and the macro differential fixtures
+described in `docs/testing-strategy.md`. The bridge checker requires each fold
+kernel function's exact verified postcondition body, so a weakened disjunction
+that still names the contract is refused.
 
 The harness-borrow properties are:
 
@@ -7114,8 +7122,8 @@ attribute. Change a kernel function and you must re-run `make verus`,
 run the prover.
 
 Because the proof talks about one run's recorded statuses, not about the
-drivers, the proof does not replace the sequence properties or the macro
-differential fixtures.
+drivers or failure payloads, the proof does not replace the sequence
+properties or the macro differential fixtures.
 `crates/rstest-bdd/tests/runner_sequence_props/oracle.rs` is an independent
 reference interpreter that predicts status, step outcomes, skip and failure
 data, the action log, bypassed indices, and the harness fold from a plan and an
@@ -7318,14 +7326,18 @@ declarations and one plan built with `macro_plan`, then drives it through the
 hidden bridge in `crates/rstest-bdd/src/context/runner_bridge.rs`, re-exported
 by `context/__macro_support.rs`:
 
-- `run_plan_sync`, `run_plan_async`, and `run_plan_harness` call
-  `run_scenario` or `run_scenario_async` (a harness's run mode decides which,
-  whatever the test signature says), record bypassed steps in the diagnostics
-  registry for a skip, publish a skip or failure record once through
-  `outcome_publisher::publish_outcome`, and panic with the translated failure
-  when `ScenarioOutcome::into_harness_result` folds to a failure. The return
-  value tells the generated body whether to continue: a pass may, a skip may
-  not.
+- `run_plan_sync`, `run_plan_async`, and `run_plan_harness` borrow the
+  `ScenarioScope` that the generated test creates after its `StepContext` and
+  holds across the fixture postlude and user body, and drive it through
+  `run_scenario_in_scope` or `run_scenario_in_scope_async` (a harness's run
+  mode decides which, whatever the test signature says). The bridge records
+  bypassed steps in the diagnostics registry for a skip, publishes a skip or
+  failure record once through `outcome_publisher::publish_outcome`, and panics
+  with the translated failure when `ScenarioOutcome::into_harness_result` folds
+  to a failure. The return value tells the generated body whether to continue:
+  a pass may, a skip may not. Holding the scope across the body keeps
+  step-returned overrides alive until the generated test ends, matching the
+  pre-migration destructor order while the scope still owns cleanup.
 - `PassRecorder` records a pass on drop only when no other path recorded an
   outcome, no unwind is in progress, and a body that can be abandoned at a
   suspension point has reached `complete`. A fallible body returning `Err`

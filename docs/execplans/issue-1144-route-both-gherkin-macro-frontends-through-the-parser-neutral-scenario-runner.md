@@ -323,6 +323,26 @@ retained for this item; the survey below sets initial budgets.
   `cargo doc -p rstest-bdd --no-deps --all-features`, Clippy on `rstest-bdd`,
   `rstest-bdd-macros`, `cargo-bdd` and `rstest-bdd-server` under the pinned
   `nightly-2026-12-03`, the multi-poll and failure-context integration tests.
+- [x] (2027-01-01T11:57Z) PR #1172 assessment repairs. The completeness
+  assessment found a cleanup regression: `run_plan_sync`/`run_plan_async`
+  created the `ScenarioScope` inside the bridge, so its cleanup cleared
+  step-returned overrides before the generated scenario body ran; at the base
+  revision overrides lived until the generated test function ended. The bridge
+  now borrows a `ScenarioScope` the generated test creates after `ctx` and
+  holds across its postlude and body (`run_scenario_in_scope`/
+  `run_scenario_in_scope_async` in `runner/mod.rs`), preserving the
+  pre-migration destructor order on return, unwind and cancellation
+  (`step_return_lifetime.rs` covers `#[scenario]`, `scenarios!` and a harness;
+  `runner_multi_poll.rs` and the Tokio harness multi-poll test now assert a
+  step-returned override is dropped by cleanup before `ctx` drops, with a
+  negative control showing the assertion fails when cleanup is absent). The
+  proof claim was narrowed to the status-level kernel and abstract driver
+  model, the fold bridge checker now rejects `true ||` tautologies with exact
+  postcondition bodies, and the N2/N5 control descriptions were corrected.
+  Tolerance escalation and the outstanding mutation/rollout claims are recorded
+  in D30-D32. Evidence: 33 bridge contract tests pass,
+  `scripts/check_verus_kernel_bridge.py --repo-root .` exits 0, and focused
+  `step_return_lifetime` and `runner_multi_poll` tests pass.
 - [ ] `EP-M5` remaining: open the draft PR, run `coderabbit review --agent`,
   clear findings, babysit CI to merge.
 
@@ -556,6 +576,75 @@ retained for this item; the survey below sets initial budgets.
   property test and touches no production code, so it cannot affect this
   branch's Rust sources, tests or public API surface; `git range-diff` reports
   all 21 patches identical. Date: 2027-01-01, implementing agent.
+- D27. Decision: preserve the pre-migration lifetime of step-returned
+  overrides in generated scenarios. `runner::run_scenario_in_scope` and
+  `run_scenario_in_scope_async` drive a plan through a borrowed
+  `ScenarioScope`; the generated test creates the scope after `ctx` and keeps
+  it alive across its fixture postlude and user body, so the scope's cleanup
+  guard still owns cleanup but runs where the pre-migration `StepContext` drop
+  ran. The bridge functions now borrow the scope instead of creating it. This
+  fixes the PR #1172 assessment finding that overrides were cleared before the
+  body; `step_return_lifetime.rs` pins the destructor order through
+  `#[scenario]`, `scenarios!` and a harness. Date: 2027-01-01, implementing
+  agent.
+- D28. Decision: the multi-poll cleanup evidence now covers a step-returned
+  override, not only an owned fixture cell. `runner_multi_poll.rs` reads the
+  override's drop count while `ctx` is still alive, so removing the scope's
+  cleanup makes the test fail; its sibling negative-control test demonstrates
+  the deferred drop when no scope exists. The Tokio harness multi-poll test
+  also returns an override and asserts both the override and fixture drop once.
+  Date: 2027-01-01, implementing agent.
+- D29. Decision: scope the Verus claim to what the proof actually establishes.
+  `verus/scenario_fold` proves the status-level kernel contracts and the
+  abstract driver model `expected_prefix`; it does not model failure payloads
+  (message, error and source), prove the production driver loops, or compare
+  the proof's status enums with the production enums. Payload identity and
+  driver correspondence remain established by the proptest oracle over both
+  drivers, the macro differential fixtures, failure-context golden tests and
+  the mutation run; the production `first_terminal_index` call is a debug
+  assertion in `assemble`, not a release dispatch transition. The proof's
+  status enums are an inspected boundary.
+  `scripts/verus_kernel_bridge_contracts.py` now requires each kernel
+  function's exact verified postcondition body, so a `true ||` tautology is
+  refused, and the N2/N5 negative-control descriptions were corrected. Date:
+  2027-01-01, implementing agent.
+- D30. Decision: record the tolerance escalation and continue. Measured against
+  the specified base `be7ec5ee4` at assessment head `91082138c`, the diff
+  changed 100 non-ExecPlan files (limit 80) and 89 code files under `crates/`,
+  `verus/` and `scripts/` with 6,707 additions and 2,616 deletions, a net
+  increase of 4,091 lines (limit 4,000); the later assessment repairs add test
+  files and keep both thresholds exceeded. The work cannot be split into a
+  smaller mergeable change without retaining the deleted duplicate generator
+  beside the new runner, which the issue forbids as compatibility machinery,
+  and all hosted checks on `91082138c` are green. The escalation is recorded
+  for the owner rather than silently absorbed; any follow-up split would be a
+  separate change. Date: 2027-01-01, implementing agent.
+- D31. Decision: record the mutation-run status as an outstanding claim. The
+  66-mutant `cargo-mutants` run was executed on the pre-rebase engine tree; the
+  current tree has 63 mutants after the rebase and the scheduled workflow only
+  detects changed files on its scheduled branch, so a 63-mutant run on the
+  final head is not yet verified. Obstacle: the host compile queue and the
+  nested-Cargo fixture timeout make a local full re-run costly, and the
+  scheduled lane is not a branch run. Compensating evidence: the engine
+  decision code is unchanged since the 66-mutant run apart from the base
+  rebase's test/config changes, and the 18 runner-relevant integration targets
+  plus both crate lib suites pass on the final tree. Follow-up: run
+  `cargo-mutants` over `crates/rstest-bdd/src/runner/engine/` on the final head
+  or manually dispatch `mutation-testing.yml` on the branch. Date:
+  2027-01-01, implementing agent.
+- D32. Decision: record the rollout-time differential comparison as an
+  outstanding claim. The retained differential is the test-only reference
+  interpreter (`runner_sequence_props`) compared with both drivers and with the
+  macro frontends (`macro_differential`); a separate comparison against the
+  pre-migration macro output was not retained as a harness because the
+  pre-migration generated loop was deleted by this cutover and keeping it for
+  comparison would reintroduce the duplicate implementation the issue removes.
+  Compensating evidence: the pre-existing macro behavioural, failure-context,
+  skip, async, harness, outline and catalogue suites pass unchanged on the
+  migrated lowering, and the failure-context golden files are unchanged.
+  Follow-up: if a stronger comparison is required, run a one-off probe on a
+  base worktree against the same feature vocabulary. Date: 2027-01-01,
+  implementing agent.
 
 ## Outcomes & retrospective
 
@@ -665,15 +754,26 @@ into a status, steps, skip and failure.
   (`one result per planned invocation`).
 - INV-terminal-identity: the terminal's index, message/error and source come
   from invocation `t` and are preserved unchanged by `assemble` and the fold.
-  Method: proptest over generated sources + Verus.
+  Status-level method: Verus proves `terminal_of` names the terminal kind and
+  `first_terminal_index` recovers the first terminal index for the abstract
+  status model; the production `first_terminal_index` call is the debug
+  assertion in `assemble`, not the release dispatch transition. Payload and
+  driver method: the failure message, error and source identity are established
+  by the proptest oracle over generated sources and both drivers, the macro
+  differential fixtures and the failure-context golden tests. The proof does
+  not model payloads, prove the production driver loops, or compare its status
+  enums with the production enums; those remain inspected boundaries, and the
+  bridge checker now requires each kernel function's exact postcondition body.
 - INV-forced-skip: a skip fails exactly when
   `!allow_skipped && fail_on_skipped`. Method: parameterized table
   (`skip_parity`), proptest, Verus.
 - INV-differential: for generated plans, both drivers, and equivalent macro
   fixtures produce the same status, step statuses, action log and bypass
-  records. Method: rollout-time differential test comparing a test-only
-  reference interpreter and the pre-migration macro output against the migrated
-  lowering; retained small oracle afterwards.
+  records. Method: the retained reference interpreter is compared with both
+  drivers and with the macro frontends; a separate rollout-time comparison
+  against pre-migration macro output was not retained (D32), with the
+  unchanged pre-existing macro suites and failure-context goldens as
+  compensating evidence.
 - INV-multipoll: an `Async`-mode step that yields several times runs all polls
   and cleanup counts match. Method: behavioural test with manual poll.
 
@@ -686,7 +786,11 @@ Formal verification decision: Verus for the pure fold because the
 first-terminal and one-result-per-invocation properties must hold for plans of
 unbounded length; Kani is unnecessary (properties do not depend on finite
 bounds). The proof root imports the production kernel via `#[path]`, with
-negative controls and trust audit wired into `Makefile` and `proofs.yml`.
+negative controls and trust audit wired into `Makefile` and `proofs.yml`. Its
+claim is the status-level kernel and abstract driver model only; payload
+identity, production driver loops and the proof/production enum boundary are
+covered by the oracle, differential fixtures, golden tests and mutation run,
+as recorded in D29 and the INV-terminal-identity row.
 
 Proposed BDD acceptance feature (exercised by `failure_context.rs`,
 `skip_policy_matrix.rs`, `parser_neutral_runner.rs` rather than a new runner):
@@ -854,3 +958,9 @@ checkpoint commit; every commit is independently gated.
 - 2027-01-01: Replayed onto #1143's head `be7ec5ee4` (D26).
 - 2027-01-01: First pull-request CI run; repaired the inner-doc, fixture
   brace, doctest and Windows CRLF failures.
+- 2027-01-01: PR #1172 assessment repairs: preserved step-returned override
+  lifetime across the generated scenario body (D27), strengthened multi-poll
+  override cleanup evidence (D28), narrowed the proof claim and tightened the
+  fold contract checker (D29), and recorded the tolerance escalation (D30),
+  outstanding mutation-run claim (D31) and rollout-time differential claim
+  (D32).

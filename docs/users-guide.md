@@ -805,7 +805,8 @@ pattern) to force treating the return value as a payload even when it is
 `Result<..>`.
 
 Returning `()` or `Ok(())` produces no stored value, so fixtures of `()` are
-not overwritten.
+not overwritten. A returned value lives until the scenario test finishes, after
+the scenario body has run, so a value with a destructor is not released early.
 
 ```rust,no_run
 use rstest::fixture;
