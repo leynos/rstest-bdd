@@ -1,4 +1,4 @@
-error: failed to parse feature file $WORKSPACE/target/tests/trybuild/rstest-bdd/invalid_utf8.feature: stream did not contain valid UTF-8
+error: failed to parse feature file $WORKSPACE/target/tests/trybuild/rstest-bdd/invalid_utf8.feature: source is not valid UTF-8 at byte 0
  --> tests/fixtures_macros/scenario_invalid_utf8.rs:7:1
   |
 7 | #[scenario(path = "invalid_utf8.feature")]

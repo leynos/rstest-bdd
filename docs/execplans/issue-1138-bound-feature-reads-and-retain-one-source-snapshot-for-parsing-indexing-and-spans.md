@@ -121,6 +121,36 @@ are now rejected with a clear diagnostic.
       caps/presets and the exact-raw-limit normalized ceiling, and a recheck
       caught all 10 affected mutants (10 caught, 0 missed). Final result: 0
       surviving mutants in the admission module. Caller-file sweep pending.
+      Gate evidence on this revision: `make check-fmt`, `make markdownlint`,
+      `make verus` (43 + 28), `make verus-negative`, `make verus-trust-audit`,
+      clippy all-targets, rustdoc, `make lint-whitaker`, `make lint-python`,
+      `make typecheck`, repository script checks, bridge pytest (40 passed),
+      `pytest scripts/tests` (1153 passed), `make check-fixture-lockfiles`,
+      full patterns/server/macro `cargo test --all-targets --all-features`,
+      `cargo test -p rstest-bdd --test feature_rebuild_invalidation
+      --all-features` (54 passed), and workspace doctests all pass. The
+      monolithic `make test` reached its 2 h wrapper limit inside the
+      serialized nested-fixture preparation stage under the shared compile
+      queue; the remaining legs are run individually.
+      Follow-up on the updated snapshot: all seven nested-fixture preparation
+      families were prepared individually under the matching environment
+      (`cargo-bdd::cli`, `feature_rebuild_invalidation`, `prelude_fixture`,
+      `trybuild_macros` plus its UI-lint sibling, `rstest-bdd-harness-gpui`,
+      `rstest-bdd-harness-tokio`, and `rstest-bdd-server
+      workspace_discovery_compile`); the first `rstest-bdd-harness-tokio` run
+      hit the 25 m preparation command bound behind a ~150-deep host compile
+      queue and passed on retry (647 s). The full workspace nextest selection
+      excluding `nested_fixture_preparation` was not re-run end to end after
+      the snapshot edit because the host queue rebuilds all ~120 trybuild
+      fixture bins at roughly 6 minutes per bin, which exceeds the test's
+      120 m nextest period; instead `runner::step_macros_compile` was run
+      filtered to `trybuild=scenario_invalid_utf8` and
+      `trybuild=scenario_feature_tracking` (680.81 s, passed), covering both
+      the corrected snapshot and the tracking dep-info assertion. Earlier in
+      the same session the unfiltered workspace nextest pass ran 4002 tests
+      with only this snapshot failing, and the pre-snapshot full suites were
+      green. The `-p rstest-bdd --all-targets --no-default-features` leg was
+      not run locally for the same queue reason.
 - [ ] `EP-M6` Draft PR, CodeRabbit review milestones, merge through
       `$pr-babysitting`.
 
@@ -141,6 +171,15 @@ are now rejected with a clear diagnostic.
   analyser requires exactly one diagnostic with a matching file/line region, so
   the off-by-one kernel control asserts a single post-condition boundary and
   its region is file-wide (the report repeats the same location twice).
+- The workspace nextest pass surfaced one expected-output drift: the committed
+  compile-fail snapshot
+  `crates/rstest-bdd/tests/fixtures_macros/scenario_invalid_utf8.stderr` still
+  carried the old `stream did not contain valid UTF-8` text from
+  `std::fs::read_to_string`. The shared admission error now distinguishes
+  malformed UTF-8 with `source is not valid UTF-8 at byte 0`; the snapshot was
+  updated to that wording. Because the fixture tree lives under `crates/`, the
+  preparation input hash changes and `make prepare-nested-fixtures` must be
+  re-run before the timed nextest pass accepts the stamp.
 
 ## Decision log
 
@@ -433,3 +472,7 @@ No new dependencies.
 - 2026-12-31: Interface names and decisions updated to the implemented
   `SourceLimits`/`AdmissionError` API, normalized rejection length semantics,
   and multi-root Verus wiring; progress updated through EP-M4.
+- 2027-01-01: Recorded the workspace-nextest discovery of the stale
+  `scenario_invalid_utf8.stderr` snapshot, its update to the shared admission
+  wording, and the per-family preparation and filtered `step_macros_compile`
+  verification; EP-M5 gate evidence and remaining host-queue limits noted.
