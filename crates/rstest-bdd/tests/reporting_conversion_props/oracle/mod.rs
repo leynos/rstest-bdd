@@ -83,7 +83,7 @@ pub(super) enum RecordStatus {
 pub(super) enum FailedCause {
     /// The step at the given index failed with the given classification.
     Step(usize, FailureKind),
-    /// The plan had no steps and no precondition.
+    /// The plan had no steps, whatever terminal event it also carried.
     EmptyPlan,
 }
 
@@ -101,15 +101,16 @@ impl Oracle {
             terminal: None,
             skip_message: None,
         };
-        if let Some(rejection) = spec.precondition.rejected() {
-            // A precondition rejection is a skip whatever the plan's step
-            // count; an empty plan still converts from the runner's skip
-            // status, while the fold separately refuses it as EmptyPlan.
-            let forced = !spec.allow_skipped && policy.fail_on_skipped;
-            return base.with_skip(rejection.clone(), None, forced);
-        }
+        // The empty-plan rule takes precedence over every terminal event: a
+        // plan with no steps is malformed whether or not its precondition also
+        // rejected it, so the outcome, the fold and the record all agree on
+        // the `EmptyPlan` failure.
         if spec.steps.is_empty() {
             return base.with_status(RecordStatus::Failed(FailedCause::EmptyPlan), None);
+        }
+        if let Some(rejection) = spec.precondition.rejected() {
+            let forced = !spec.allow_skipped && policy.fail_on_skipped;
+            return base.with_skip(rejection.clone(), None, forced);
         }
         match spec.terminal_event() {
             None => base,
@@ -212,7 +213,7 @@ impl Oracle {
 
     /// The runner status the outcome must carry.
     fn runner_status(&self, spec: &PlanSpec) -> RunnerStatus {
-        if spec.precondition.is_some() {
+        if !spec.steps.is_empty() && spec.precondition.is_some() {
             return RunnerStatus::Skipped;
         }
         match self.status {
@@ -225,7 +226,8 @@ impl Oracle {
     /// The failure site `into_harness_result` must report, if any.
     ///
     /// The fold checks the empty plan before skip policy, so an empty plan
-    /// folds to `EmptyPlan` even when its precondition skip is permitted.
+    /// folds to `EmptyPlan` even when its precondition skip is permitted, and
+    /// assembly now produces that same failure directly.
     fn folded_site(&self, spec: &PlanSpec) -> Option<FailureSite> {
         if spec.steps.is_empty() {
             return Some(FailureSite::EmptyPlan);

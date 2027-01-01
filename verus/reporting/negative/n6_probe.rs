@@ -3,7 +3,9 @@
 use vstd::prelude::{int, nat, verus, SpecAdd, SpecEq, SpecOrd, SpecSub};
 use vstd::seq::{Seq, seq};
 
-use crate::spec::{ReportStatus, total_tests, total_tests_equals_length};
+use crate::lemmas::total_tests_equals_length;
+use crate::spec::ReportStatus;
+use crate::totals::total_tests;
 
 verus! {
 

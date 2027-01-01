@@ -5,6 +5,7 @@
 //! engine's own assembly cannot produce is built by hand, so
 //! the test observes the branch firing rather than assuming it does.
 
+mod empty;
 mod failure;
 mod policy;
 mod support;
@@ -27,7 +28,6 @@ use crate::{
         SkipRecord,
         StepOutcome,
         ValueFate,
-        test_invocation,
     },
 };
 
@@ -44,17 +44,24 @@ fn plan() -> ScenarioPlan {
         .build()
 }
 
-/// The first step, passed and returning nothing.
-fn first_step() -> StepOutcome {
-    StepOutcome::passed(
-        0,
-        &test_invocation(StepKeyword::Given, "a calculator", None),
-        None,
-    )
+/// The planned invocation at `index`, cloned from `plan`.
+fn planned(plan: &ScenarioPlan, index: usize) -> crate::runner::StepInvocation {
+    let Some(invocation) = plan.steps().get(index) else {
+        panic!("planned invocation {index} is outside the plan");
+    };
+    invocation.clone()
 }
 
+/// The step at `index` of `plan`, passed and returning nothing.
+fn passed_at(plan: &ScenarioPlan, index: usize) -> StepOutcome {
+    StepOutcome::passed(index, &planned(plan, index), None)
+}
+
+/// The first step of `plan`, passed and returning nothing.
+fn first_step(plan: &ScenarioPlan) -> StepOutcome { passed_at(plan, 0) }
+
 /// A step-not-found error naming the second invocation.
-fn not_found() -> ExecutionError {
+pub(super) fn not_found() -> ExecutionError {
     ExecutionError::StepNotFound {
         index: 1,
         keyword: StepKeyword::Then,
@@ -76,14 +83,7 @@ fn a_passing_run_converts() {
     let plan = plan();
     let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
         status: RunnerStatus::Passed,
-        steps: vec![
-            first_step(),
-            StepOutcome::passed(
-                1,
-                &test_invocation(StepKeyword::Then, "the result is 4", None),
-                None,
-            ),
-        ],
+        steps: vec![first_step(&plan), passed_at(&plan, 1)],
         skip: None,
         failure: None,
         scenario: ScenarioIdentity::of(&plan),
@@ -143,12 +143,8 @@ fn a_skipped_run_converts_with_its_policy() {
     let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
         status: RunnerStatus::Skipped,
         steps: vec![
-            first_step(),
-            StepOutcome::skipped(
-                1,
-                &test_invocation(StepKeyword::Then, "the result is 4", None),
-                Some("pending".into()),
-            ),
+            first_step(&plan),
+            StepOutcome::skipped(1, &planned(&plan, 1), Some("pending".into())),
         ],
         skip: Some(skip),
         failure: None,
@@ -257,12 +253,8 @@ fn a_failed_run_converts_to_a_failed_record() {
     let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
         status: RunnerStatus::Failed,
         steps: vec![
-            first_step(),
-            StepOutcome::failed(
-                1,
-                &test_invocation(StepKeyword::Then, "the result is 4", None),
-                not_found(),
-            ),
+            first_step(&plan),
+            StepOutcome::failed(1, &planned(&plan, 1), not_found()),
         ],
         skip: None,
         failure: Some(ScenarioFailure::step(
@@ -313,7 +305,7 @@ fn a_plan_without_a_line_reports_the_gap() {
     );
     let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
         status: RunnerStatus::Passed,
-        steps: vec![first_step()],
+        steps: vec![passed_at(&plan, 0)],
         skip: None,
         failure: None,
         scenario: ScenarioIdentity::of(&plan),
@@ -341,15 +333,8 @@ fn a_skip_without_a_record_reports_the_gap() {
     let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
         status: RunnerStatus::Skipped,
         steps: vec![
-            StepOutcome::skipped(
-                0,
-                &test_invocation(StepKeyword::Given, "a calculator", None),
-                None,
-            ),
-            StepOutcome::bypassed(
-                1,
-                &test_invocation(StepKeyword::Then, "the result is 4", None),
-            ),
+            StepOutcome::skipped(0, &planned(&plan, 0), None),
+            StepOutcome::bypassed(1, &planned(&plan, 1)),
         ],
         skip: None,
         failure: None,
@@ -379,7 +364,7 @@ fn a_value_fate_does_not_reach_the_record() {
         status: RunnerStatus::Passed,
         steps: vec![StepOutcome::passed(
             0,
-            &test_invocation(StepKeyword::Given, "a calculator", None),
+            &planned(&plan, 0),
             Some(ValueFate::AmbiguousIgnored),
         )],
         skip: None,

@@ -35,6 +35,7 @@ CONVERSION_MODULE = "crates/rstest-bdd/src/reporting/conversion.rs"
 SMOKE_HARNESSES = (
     "junit_counts_are_total",
     "an_empty_pass_is_not_converted",
+    "conversion_decision_is_total",
 )
 
 EXPECTED_KANI_SMOKE_ARGUMENTS: tuple[str, ...] = (

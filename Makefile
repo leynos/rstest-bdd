@@ -619,8 +619,8 @@ VERUS_NEGATIVE_CONTROLS ?= \
 	verus/harness_borrow/negative/main_n3.rs:verus/harness_borrow/negative/n3_kernel.rs:109-115 \
 	verus/harness_borrow/negative/main_n4.rs:verus/harness_borrow/negative/n4_kernel.rs:82-88 \
 	verus/harness_borrow/negative/main_n5.rs:verus/harness_borrow/negative/../model_lemmas.rs:88-98 \
-	verus/reporting/negative/main_n6.rs:verus/reporting/negative/n6_probe.rs:14-16 \
-	verus/reporting/negative/main_n7.rs:verus/reporting/negative/n7_spec.rs:22-24
+	verus/reporting/negative/main_n6.rs:verus/reporting/negative/n6_probe.rs:14-17 \
+	verus/reporting/negative/main_n7.rs:verus/reporting/negative/../lemmas.rs:38-44
 VERUS_TRUST_ROOTS ?= $(VERUS_PROOF_FILES) $(foreach control,$(VERUS_NEGATIVE_CONTROLS),$(firstword $(subst :, ,$(control))))
 
 # The prover-tools runner accepts `VERUS_BIN`/`INPUT_VERUS_BIN` as an override
@@ -700,7 +700,7 @@ KANI_PACKAGE_FLAGS ?= -p rstest-bdd
 # verifies in seconds, each over a finite symbolic input domain with no heap
 # collections. The assembled-outcome policy matrix is measured intractable and
 # is documented, with compensating evidence, in docs/developers-guide.md.
-KANI_SMOKE_HARNESSES ?= junit_counts_are_total an_empty_pass_is_not_converted
+KANI_SMOKE_HARNESSES ?= junit_counts_are_total an_empty_pass_is_not_converted conversion_decision_is_total
 
 .PHONY: install-kani kani-check kani kani-full formal-pr formal-nightly
 

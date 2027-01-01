@@ -128,6 +128,12 @@ pub(crate) struct PlanSpec {
     pub(crate) shape: StepShape,
     /// The planned invocations, at most one non-`Pass`.
     pub(crate) steps: Vec<StepKind>,
+    /// An explicit keyword override for the paired-plan generator; `None` uses
+    /// each step kind's own keyword.
+    pub(crate) keyword_override: Option<StepKeyword>,
+    /// A line offset added to every step's location, for the paired-plan
+    /// generator; `0` leaves the locations unchanged.
+    pub(crate) line_shift: u32,
 }
 
 impl PlanSpec {
@@ -142,6 +148,8 @@ impl PlanSpec {
             precondition,
             shape: StepShape::LineAndColumn,
             steps: Vec::new(),
+            keyword_override: None,
+            line_shift: 0,
         }
     }
 
@@ -179,7 +187,14 @@ impl PlanSpec {
             builder = builder.tag(tag.clone());
         }
         for (index, kind) in self.steps.iter().enumerate() {
-            builder = builder.step(invocation(*kind, index, self.shape, self.source));
+            builder = builder.step(invocation(
+                *kind,
+                index,
+                self.shape,
+                self.source,
+                self.keyword_override,
+                self.line_shift,
+            ));
         }
         builder.build()
     }
@@ -191,19 +206,16 @@ fn invocation(
     index: usize,
     shape: StepShape,
     source: &'static str,
+    keyword_override: Option<StepKeyword>,
+    line_shift: u32,
 ) -> StepInvocation {
-    let invocation = StepInvocation::new(kind.keyword(), kind.text());
+    let keyword = keyword_override.unwrap_or_else(|| kind.keyword());
+    let invocation = StepInvocation::new(keyword, kind.text());
+    let base_index = u32::try_from(index).unwrap_or(0);
+    let line = 100 + 10 * base_index + line_shift;
     let location = match shape {
-        StepShape::LineAndColumn => Some(SourceLocation::new(
-            source,
-            100 + 10 * u32::try_from(index).unwrap_or(0),
-            Some(3 + u32::try_from(index).unwrap_or(0)),
-        )),
-        StepShape::LineOnly => Some(SourceLocation::new(
-            source,
-            100 + 10 * u32::try_from(index).unwrap_or(0),
-            None,
-        )),
+        StepShape::LineAndColumn => Some(SourceLocation::new(source, line, Some(3 + base_index))),
+        StepShape::LineOnly => Some(SourceLocation::new(source, line, None)),
         StepShape::Absent => None,
     };
     match location {

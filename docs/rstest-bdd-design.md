@@ -1711,9 +1711,13 @@ production conversion: the plan supplies the scenario's name, path, optional
 line, tags, step-library scope and its own `allow_skipped` permission, while
 the outcome supplies the status, the forced-failure consequence, the failure
 kind and the terminal invocation's coordinates. The pair is validated before a
-record is built, so a contradictory or mismatched pair is a typed
-`ConversionError` rather than a false record, and reporting depends on the
-runner without the runner depending on reporting or a frontend.
+record is built — including each recorded step's index, keyword, text and
+source against the planned invocation at that position — so a contradictory or
+mismatched pair is a typed `ConversionError` rather than a false record, and
+reporting depends on the runner without the runner depending on reporting or a
+frontend. The status and skip-policy decision lives in a heap-free `Copy`
+kernel, `reporting::conversion::decision`, which the public conversion calls
+after extracting its inputs; Kani explores that kernel symbolically.
 
 `reporting::ScenarioStatus` gains a non-exhaustive `Failed(FailedScenario)`
 variant; `FailedScenario` is opaque and carries the failure kind plus optional
@@ -1721,7 +1725,8 @@ scenario and terminal coordinates. `ScenarioRecord::line()` is `Option<u32>`
 and serializes as `null` when the frontend omitted the line. JSON, JUnit and
 the diagnostics registry dump emit the failure kind and terminal coordinates,
 and the *task* counts in JUnit follow one mapping — pass `(1, 0, 0)`, ordinary
-skip `(1, 1, 0)`, forced skip `(1, 1, 1)`, failure `(1, 0, 1)` — exposed as
+skip `(1, 1, 0)`, forced skip `(1, 1, 1)` (including a precondition skip forced
+by policy), failure or empty plan `(1, 0, 1)` — exposed as
 `reporting::junit::counts`. The compatibility boundary and the skip-permission
 rule (the record carries the plan's `@allow_skipped` decision, not the ambient
 effective permission) are recorded in ADR 0044 and the v0.8.0 migration guide.
@@ -1731,7 +1736,12 @@ runner's `absorb` and `step_outcome` in the macro support bridge, assemble with
 the runner's `assemble`, and publish once through `record_from`; the
 `skip_unless` rejection goes through `runner::precondition_skip`. A pass is
 recorded only at the completion boundary, and the guard's `recorded` flag
-prevents a second record after a failure or skip.
+prevents a second record after a failure or skip. For an awaited scenario
+without a harness, the generated body passes its outcome to the guard before
+the guard can drop, so a future cancelled at a suspension point in a step or in
+the user body publishes nothing. `assemble` treats an empty plan as an
+`EmptyPlan` failure before it interprets any terminal, including a precondition
+rejection.
 
 ### 2.7 Harness adapters and attribute policy plugins (ADR-0027, ADR-0007)
 

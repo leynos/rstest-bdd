@@ -5,13 +5,11 @@
 //! the production conversion produces.
 
 use super::{
-    first_step,
     not_found,
     plan,
-    support::{one_step_plan, skipped_outcome},
+    support::{one_step_plan, planned, skipped_outcome},
 };
 use crate::{
-    StepKeyword,
     execution::ExecutionError,
     reporting::{
         ScenarioStatus,
@@ -68,11 +66,7 @@ fn a_step_failure_carries_identity_and_terminal_coordinates() {
     let error = not_found();
     let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
         status: RunnerStatus::Failed,
-        steps: vec![StepOutcome::failed(
-            0,
-            &crate::runner::test_invocation(StepKeyword::Given, "a calculator", Some(&source)),
-            error.clone(),
-        )],
+        steps: vec![StepOutcome::failed(0, &planned(&plan, 0), error.clone())],
         skip: None,
         failure: Some(ScenarioFailure::step(
             ScenarioIdentity::of(&plan),
@@ -111,11 +105,7 @@ fn step_failure_kinds_map_from_the_error() {
         let plan = one_step_plan(false);
         let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
             status: RunnerStatus::Failed,
-            steps: vec![StepOutcome::failed(
-                0,
-                &crate::runner::test_invocation(StepKeyword::Given, "a calculator", None),
-                error.clone(),
-            )],
+            steps: vec![StepOutcome::failed(0, &planned(&plan, 0), error.clone())],
             skip: None,
             failure: Some(ScenarioFailure::step(
                 ScenarioIdentity::of(&plan),
@@ -131,27 +121,6 @@ fn step_failure_kinds_map_from_the_error() {
         };
         assert_eq!(details.kind(), expected, "unexpected kind for the error");
     }
-}
-
-/// An empty-plan failure converts to a failure with no terminal coordinates.
-#[test]
-fn an_empty_plan_failure_converts_without_a_terminal() {
-    let plan = ScenarioPlanBuilder::new("Add two numbers", "notes/arithmetic.md").build();
-    let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
-        status: RunnerStatus::Failed,
-        steps: Vec::new(),
-        skip: None,
-        failure: Some(ScenarioFailure::empty_plan(ScenarioIdentity::of(&plan))),
-        scenario: ScenarioIdentity::of(&plan),
-    });
-
-    let record = record_from(&plan, &outcome).expect("an empty-plan failure converts");
-    let ScenarioStatus::Failed(details) = record.status() else {
-        panic!("expected a failure; got {:?}", record.status());
-    };
-    assert_eq!(details.kind(), FailureKind::Other);
-    assert_eq!(details.terminal_path(), None);
-    assert_eq!(details.terminal_line(), None);
 }
 
 /// A forced-step-skip failure converts to `Failed` with `Other`, keeping the
@@ -175,7 +144,7 @@ fn a_forced_skip_failure_converts_with_its_terminal() {
         status: RunnerStatus::Failed,
         steps: vec![StepOutcome::skipped(
             0,
-            &crate::runner::test_invocation(StepKeyword::Given, "a calculator", None),
+            &planned(&plan, 0),
             Some("pending".into()),
         )],
         skip: None,
@@ -209,10 +178,7 @@ fn a_forced_precondition_skip_failure_converts_without_a_terminal() {
     );
     let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
         status: RunnerStatus::Failed,
-        steps: vec![StepOutcome::bypassed(
-            0,
-            &crate::runner::test_invocation(StepKeyword::Given, "a calculator", None),
-        )],
+        steps: vec![StepOutcome::bypassed(0, &planned(&plan, 0))],
         skip: None,
         failure: Some(ScenarioFailure::forced_skip(
             ScenarioIdentity::of(&plan),
@@ -237,11 +203,7 @@ fn forced_skip_failure_outcome(
 ) -> ScenarioOutcome {
     ScenarioOutcome::new(ScenarioOutcomeParts {
         status: RunnerStatus::Failed,
-        steps: vec![StepOutcome::skipped(
-            0,
-            &crate::runner::test_invocation(StepKeyword::Given, "a calculator", None),
-            None,
-        )],
+        steps: vec![StepOutcome::skipped(0, &planned(&plan, 0), None)],
         skip: None,
         failure: Some(ScenarioFailure::forced_skip(
             ScenarioIdentity::of(plan),
@@ -283,7 +245,7 @@ fn a_step_count_mismatch_is_rejected() {
     let plan = plan();
     let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
         status: RunnerStatus::Passed,
-        steps: vec![first_step()],
+        steps: vec![StepOutcome::passed(0, &planned(&plan, 0), None)],
         skip: None,
         failure: None,
         scenario: ScenarioIdentity::of(&plan),
@@ -305,11 +267,7 @@ fn a_failing_step_index_outside_the_plan_is_rejected() {
     let error = not_found();
     let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
         status: RunnerStatus::Failed,
-        steps: vec![StepOutcome::failed(
-            0,
-            &crate::runner::test_invocation(StepKeyword::Given, "a calculator", None),
-            error.clone(),
-        )],
+        steps: vec![StepOutcome::failed(0, &planned(&plan, 0), error.clone())],
         skip: None,
         failure: Some(ScenarioFailure::step(
             ScenarioIdentity::of(&plan),
@@ -347,11 +305,7 @@ fn a_pass_with_a_skip_payload_is_rejected() {
     );
     let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
         status: RunnerStatus::Passed,
-        steps: vec![StepOutcome::passed(
-            0,
-            &crate::runner::test_invocation(StepKeyword::Given, "a calculator", None),
-            None,
-        )],
+        steps: vec![StepOutcome::passed(0, &planned(&plan, 0), None)],
         skip: Some(skip),
         failure: None,
         scenario: ScenarioIdentity::of(&plan),
@@ -369,7 +323,10 @@ fn a_pass_with_a_skip_payload_is_rejected() {
 /// The plan's step-library scope reaches the converted record.
 #[test]
 fn the_plans_scope_reaches_the_record() {
-    use crate::registry::{GLOBAL_STEP_LIBRARY, StepLibraryId, StepScope};
+    use crate::{
+        StepKeyword,
+        registry::{GLOBAL_STEP_LIBRARY, StepLibraryId, StepScope},
+    };
 
     static LIBS: [StepLibraryId; 2] = [GLOBAL_STEP_LIBRARY, StepLibraryId::new("spec::lib")];
     let scope = StepScope::new(&LIBS);
@@ -380,11 +337,7 @@ fn the_plans_scope_reaches_the_record() {
         .build();
     let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
         status: RunnerStatus::Passed,
-        steps: vec![StepOutcome::passed(
-            0,
-            &crate::runner::test_invocation(StepKeyword::Given, "a calculator", None),
-            None,
-        )],
+        steps: vec![StepOutcome::passed(0, &planned(&plan, 0), None)],
         skip: None,
         failure: None,
         scenario: ScenarioIdentity::of(&plan),

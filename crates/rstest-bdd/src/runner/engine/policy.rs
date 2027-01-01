@@ -281,9 +281,17 @@ pub(crate) fn step_outcome(
 /// An empty plan is a [`ScenarioStatus::Failed`] outcome carrying an
 /// [`crate::runner::FailureSite::EmptyPlan`] failure, not a pass. A scenario
 /// that executed no steps proves nothing, so treating absence of errors as
-/// success would report a false green. This rule lives here, in the one place
-/// every run assembles its outcome, so a driver cannot forget it; the fold
-/// keeps its own defensive check because outcomes can be built by hand.
+/// success would report a false green. The empty-plan rule takes precedence
+/// over every terminal event: a plan with nothing to run is malformed whether
+/// or not a step skip, step failure or precondition rejection was also
+/// supplied, and the fold checks the step list before skip policy for the same
+/// reason. Without that precedence an empty plan rejected by its precondition
+/// assembled as a permitted skip while folding to an `EmptyPlan` failure, so
+/// the outcome, the fold and the published record disagreed.
+///
+/// This rule lives here, in the one place every run assembles its outcome, so
+/// a driver cannot forget it; the fold keeps its own defensive check because
+/// outcomes can be built by hand.
 ///
 /// The `#[must_use]` is deliberately absent: `ScenarioOutcome` already carries
 /// it on the type, which is D13's whole point, so repeating it here would only
@@ -294,11 +302,11 @@ pub(crate) fn assemble(
     policy: SkipPolicy,
     scenario: ScenarioIdentity,
 ) -> ScenarioOutcome {
+    if details.is_empty() {
+        let failure = ScenarioFailure::empty_plan(scenario.clone());
+        return assemble_terminated(details, scenario, Termination::Fail(failure));
+    }
     match terminal {
-        None if details.is_empty() => {
-            let failure = ScenarioFailure::empty_plan(scenario.clone());
-            assemble_terminated(details, scenario, Termination::Fail(failure))
-        }
         None => ScenarioOutcome::new(ScenarioOutcomeParts {
             status: ScenarioStatus::Passed,
             steps: details,

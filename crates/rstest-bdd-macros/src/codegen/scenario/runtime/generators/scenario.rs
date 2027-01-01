@@ -15,9 +15,10 @@ pub(in crate::codegen::scenario::runtime) enum PassRecording {
     OnDrop,
     /// Only after the scenario body has reported that it completed.
     ///
-    /// A harness-driven body is a future, and a harness may drop it at a
-    /// suspension point. Dropping the guard there must not record a pass for
-    /// a scenario that never finished.
+    /// Any generated async scenario body is a future that the caller, or a
+    /// harness driving it, may drop at a suspension point. Dropping the guard
+    /// there must not record a pass for a scenario that never finished, nor
+    /// attempt to publish a partially recorded step list.
     OnCompletion,
 }
 

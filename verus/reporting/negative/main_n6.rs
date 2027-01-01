@@ -8,6 +8,10 @@
 
 #[path = "../spec.rs"]
 mod spec;
+#[path = "../totals.rs"]
+mod totals;
+#[path = "../lemmas.rs"]
+mod lemmas;
 #[path = "../witnesses.rs"]
 mod witnesses;
 #[path = "n6_probe.rs"]
