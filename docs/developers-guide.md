@@ -204,13 +204,13 @@ one recorded exception is `.sccache`, which the two compiler-cache families
 share for the reason given in the "Compiler cache" section;
 `runner_cache_test.py` names that pair and that path and nothing else.
 
-| Cache                          | Paths                                                                                                                         | Key inputs                                                                                               |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Cargo registry                 | `~/.cargo/registry`, `~/.cargo/git`                                                                                           | toolchain, `Cargo.lock`, scope                                                                           |
-| CI tool binaries               | `~/.cargo/bin`, `~/.local/bin`, `~/.cache/uv`, `~/.local/share/uv`, `~/.cache/merman`, `.ci-tools`                            | every tool version pin, scope                                                                            |
-| Lint registry and Whitaker     | `~/.cargo/registry`, `~/.cargo/git`; `~/.local/share/whitaker`                                                                | `lint-cargo-v1` and `lint-whitaker-v1`, scope, toolchain, `Cargo.lock`, installer version, `dylint.toml` |
-| Compiler cache                 | `.sccache`                                                                                                                    | toolchain, `Cargo.lock`, scope                                                                           |
-| Publish dry-run compiler cache | `.sccache`, Windows only                                                                                                      | toolchain, `Cargo.lock`, scope                                                                           |
+| Cache                          | Paths                                                                                                                         | Key inputs                                                                                                                            |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Cargo registry                 | `~/.cargo/registry`, `~/.cargo/git`                                                                                           | toolchain, `Cargo.lock`, scope                                                                                                        |
+| CI tool binaries               | `~/.cargo/bin`, `~/.local/bin`, `~/.cache/uv`, `~/.local/share/uv`, `~/.cache/merman`, `.ci-tools`                            | every tool version pin, scope                                                                                                         |
+| Lint registry and Whitaker     | `~/.cargo/registry`, `~/.cargo/git`; `~/.local/share/whitaker`                                                                | `lint-cargo-v1` and `lint-whitaker-v1`, scope, toolchain, `Cargo.lock`, installer version, `dylint.toml`                              |
+| Compiler cache                 | `.sccache`                                                                                                                    | toolchain, `Cargo.lock`, scope                                                                                                        |
+| Publish dry-run compiler cache | `.sccache`, Windows only                                                                                                      | toolchain, `Cargo.lock`, scope                                                                                                        |
 | Published-GPUI fixtures        | `~/.cargo/registry`, `~/.cargo/git`, `tests/fixtures/published-gpui-0-2-2/target`, `tests/fixtures/published-gpui-e2e/target` | `published-gpui-v2`, `runner.os`, both toolchain pins, both fixture lockfiles, `Cargo.lock`, `crates/*/src/**`, `crates/*/Cargo.toml` |
 
 sccache is installed by the shared `install-tool` action, pinned to a full
@@ -3001,8 +3001,8 @@ dependency order, then extracts their normalized artefacts below
 modification time, so the recipe touches the extracted files after unpacking;
 otherwise a restored fixture target tree can look newer than changed
 first-party sources and Cargo reuses stale compiled crates. Cargo removes
-workspace path dependencies when packaging, so the staged GPUI harness
-manifest keeps `gpui = "0.2.2"` without the `vendor/gpui` path. The fixture's
+workspace path dependencies when packaging, so the staged GPUI harness manifest
+keeps `gpui = "0.2.2"` without the `vendor/gpui` path. The fixture's
 `[patch.crates-io]` table points only the rstest-bdd crates at those extracted
 artefacts; its own `gpui` dependency remains the crates.io package.
 
