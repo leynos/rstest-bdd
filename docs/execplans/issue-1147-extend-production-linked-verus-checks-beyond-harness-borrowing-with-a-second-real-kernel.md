@@ -149,8 +149,19 @@ infrastructure fixtures.
   behavioural freshness test; pass the test interpreter as `PROJECT_PYTHON` from
   `run_make` so Windows recipe shells do not strip the native uv path, and
   emit POSIX relative import paths in the step-resolution bridge fixture.
-- [ ] Push the repair, confirm hosted CI and CodeScene green, clear any
-  remaining review threads, and merge after #1137 lands.
+- [x] (2027-01-01) Repair the remaining Windows failure on `12181d0a1`: the
+  recipe reached the Python runner, which cannot execute the POSIX shell
+  stand-in as a native child (WinError 193). Generate the stand-in as a Python
+  script run by the test interpreter (`a6b2293ae`), which keeps the contract
+  tests portable.
+- [x] (2027-01-01) Confirm hosted CI and CodeScene green on `a6b2293ae`
+  (CI run 53084152991): `lint` including the public-API recording,
+  `published-gpui`, `build-test (linux, default features)`, both Windows
+  `build-test` legs, MSRV 1.88/1.89, CodeScene, and Proofs (push and pull
+  request) all pass. The local CodeRabbit review of the repair commit is clean
+  and the full scripts suite passes (1,243 tests).
+- [ ] Mark the pull request ready, clear any review threads, and merge after
+  #1137 lands; verify the landing SHA and post-merge main CI.
 
 ## Surprises & discoveries
 
@@ -284,19 +295,16 @@ Obligations and evidence:
 - Boundary: `VERUS_TIMEOUT_SECONDS` bounds each child process tree (default
   900 s) and evidence directories are fresh per invocation; pinned archives are
   Linux x86_64. The workflow is path-filtered and not a required check.
-- Outstanding claim: hosted pull-request CI has not yet run on the repair
-  revision. Obstacle: the repair still has to be committed and pushed; the
-  revision `ed665a404` passed both proof workflows but failed CI's `lint`
-  public-API recording, `published-gpui` on a stale restored cache rlib, and
-  the Windows strict and default-feature test legs on recipe-shell uv paths and
-  fixture path separators. Compensating evidence: the repair covers each
-  failure locally with the public-API surface recording, `tar -xzmf` staging
-  and its behavioural control, shell-safe `PROJECT_PYTHON` and POSIX fixture
-  paths, and local formatting, Markdown, spelling, Python lint, type check,
-  full script tests (1,243 passed), workflow contracts (566 passed), and
-  CodeScene 10.00 for every changed Python module are green. Follow-up: inspect
-  the draft pull request's CI and CodeScene checks on the repair head before
-  marking ready.
+- Outstanding claim: the stacked pull request is not yet merged. Obstacle:
+  #1137 owns the prerequisite branch and has not landed; the child cannot merge
+  before its base. Compensating evidence: hosted pull-request CI on `a6b2293ae`
+  (run 53084152991) is green for `lint` (including the public-API recording and
+  type check), `published-gpui`, all three `build-test` legs, MSRV 1.88/1.89,
+  CodeScene, and both proof workflows; local formatting, Markdown, spelling,
+  Python lint, full script tests (1,243 passed), workflow contracts (566
+  passed), and the repair-commit CodeRabbit review are clean. Follow-up: once
+  #1137 lands, rebase the child on `main`, re-run the gates, mark ready, and
+  merge; verify the landing SHA and post-merge main CI.
 - Outstanding claim: Kani does not cover either kernel. Obstacle: both kernels
   have unbounded Verus proofs; a bounded harness would duplicate rather than
   strengthen them. Compensating evidence: the Verus theorem, witnesses, seeded
@@ -312,3 +320,8 @@ Obligations and evidence:
 2027-01-01: Created the living plan while implementing #1147 on the stacked
 branch from #1137's proof work; recorded the registry, linkage, runner,
 fixture, workflow, and pinned proof results.
+
+2027-01-01: Repaired the hosted CI failures on the initial pull-request head
+(public-API recording, stale published-GPUI cache rlib, and Windows recipe and
+stand-in invocation paths), confirmed every hosted check green on `a6b2293ae`,
+and recorded the prerequisite-blocked merge state.
