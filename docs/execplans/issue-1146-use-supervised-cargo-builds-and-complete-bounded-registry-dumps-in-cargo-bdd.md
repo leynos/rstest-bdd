@@ -218,10 +218,29 @@ inventory below and include contingency.
       (`/tmp/test-1145-full4.out`: `step_macros_compile` hit its bound there
       too). The doctest, no-default, fixture-lockfile and pytest legs did not
       run because nextest aborts the target on the first failure.
+- [x] (2027-01-01) #1115 graph qualification evidence. The branch's eight
+      crates were packaged with #1115's `release_stage.package_train` into a
+      scratch candidate
+      (`/tmp/1146-qualify/pkg-branch`, `/tmp/1146-qualify/candidate`) and run
+      through #1115's CLI case (`release_cli.run_cli_case`, graph only, floor
+      1.89) from its unmerged PR #1162 tooling. Verdict: `fail graph`, with the
+      single offender `cargo-platform 0.3.5 (1.97)` via `cargo-bdd 0.7.0 ->
+      cargo_metadata 0.23.1`; the resolver-3 control passes at
+      `cargo-platform 0.3.2`. The identical failure and package set occur for a
+      candidate packaged from the #1145 branch base `6dc01bb8d` (and #1115's
+      ExecPlan records the same pre-existing violation on `main`), so it is
+      the #1115 floor fix not yet being landed, not this branch's feature
+      change. Combining this branch with the #1115 branch in a detached scratch
+      merge (`/tmp/1146-qualify/combined`, commit `5013d7064`) makes both the
+      resolver-2 verdict and the resolver-3 control pass with zero offenders,
+      with `process-wrap 9.1.1`, `serde_json 1.0.158`, `cargo_metadata 0.23.1`
+      and `cargo-platform 0.3.2` active and the packaged manifest carrying
+      `features = ["nested-cargo-process-tree"]` and
+      `features = ["raw_value"]`. A direct `cargo +1.88.0 check --locked
+      --workspace --exclude cargo-bdd --lib --bins` remains queued.
 - [ ] M4 remaining: `make test` (the timed-out trybuild test and the legs
       after nextest), the collector-module mutation survey, the workspace 1.88
-      floor check, the #1115 resolver-2 feature qualification evidence, and
-      review to merge.
+      floor check, and review to merge.
 
 ## Deliverable inventory
 
@@ -333,6 +352,17 @@ before owned allocation (dump preflight measures each raw entry with
 - **D5: Local `INVOCATION_TIMEOUT` pending a harness re-export.** #1145's
   `CHILD_TIMEOUT` stays `pub(super)`, so `registry::INVOCATION_TIMEOUT` names
   the same 300 s bound; when #1145 exports it the constant will be replaced.
+- **D6: #1115 qualification uses the unmerged PR #1162 tooling on a scratch
+  merge.** The `scripts/release_*.py` gate exists only on the #1115 branch
+  (`db54de171`, PR #1162), which is not yet merged to `main`; the base this
+  branch stacks on predates the `cargo-platform` floor bound, so a candidate
+  from this branch alone shows the same pre-existing `cargo-platform 0.3.5`
+  offender as the #1145 base. The feature change is therefore qualified by
+  packaging the branch with #1115's `package_train`, running its CLI case
+  graph-only, and repeating on a detached scratch merge with #1115
+  (`5013d7064`), where both resolver modes pass. Follow-up: re-run
+  `uv run python scripts/rc_release_train.py qualify --graph-only` once #1115
+  merges and this branch is rebased onto it.
 
 ## Conformance basis
 
@@ -427,10 +457,21 @@ on stream completion.
 - **Floors** — `cargo +1.89.0 check --locked -p cargo-bdd --bins` passed with
   stable `RUSTFLAGS`; the workspace 1.88 check is re-run after the mutation
   survey (see Progress).
-- **Outstanding** — `make typecheck`, `make test`, mutation survey of the
-  collector modules, workspace 1.88 floor check, review and merge.
+- **#1115 feature qualification (graph only, floor 1.89)** — this branch's
+  packaged candidate resolves `process-wrap 9.1.1` and `serde_json 1.0.158` on
+  the active CLI graph; the only resolver-2 floor offender is the pre-existing
+  `cargo-platform 0.3.5`, identical to the #1145 base candidate (so this branch
+  adds no new offender). Combined with the #1115 branch, both resolver modes
+  pass with zero offenders, and the active graph includes `process-wrap 9.1.1`,
+  `serde_json 1.0.158`, `cargo_metadata 0.23.1` and `cargo-platform 0.3.2`.
+  `process-wrap` 9.x and 10.x both declare floor 1.87, so the feature does not
+  raise the CLI floor.
+- **Outstanding** — the timed-out `step_macros_compile` test and the
+  `make test` legs after nextest, mutation survey of the collector modules, the
+  `cargo +1.88.0 check --locked --workspace --exclude cargo-bdd` run, review
+  and merge.
 
 ## Outcomes & retrospective
 
-Pending completion of `make typecheck`, `make test`, the collector mutation
-survey, the 1.88 floor check, and review.
+Pending completion of `make test`, the collector mutation survey, the 1.88
+floor check, and review.
