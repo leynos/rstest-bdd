@@ -349,10 +349,18 @@ inventory below and include contingency.
       `make lint` and `make typecheck` also exited 0 on `e09e1e317`
       (`/tmp/1146-wrap.out`, `/tmp/1146-typecheck.out`), and the pull request's
       CodeScene check passes.
+- [x] (2027-01-01) The #1145 branch was rebased onto `main` (`4ba7d0610`), so
+      its head moved from `566687f3d` to `6dc01bb8d`. Our 30 exclusive commits
+      were replayed with `git rebase --onto` onto `6dc01bb8d`; the replayed
+      tree differs from the previous one only by the new base's changes
+      (the public-API documentation scope commit and #946's `cap_std` work),
+      and our own cargo-bdd, ExecPlan and developers' guide delta is
+      byte-identical. Pushed with `--force-with-lease` bound to the previous
+      head `c791314bd`, and PR #1156 is `MERGEABLE` against the new base.
 - [ ] M4 remaining: the pull request is still a draft stacked on the unopened
-      #1145 prerequisite; it must be rebased onto `main`, retargeted and marked
-      ready once #1145 merges, then merged under `$pr-babysitting`. The #1115
-      qualification re-run also waits on #1115 landing.
+      #1145 prerequisite; it must be retargeted and marked ready once #1145
+      merges, then merged under `$pr-babysitting`. The #1115 qualification
+      re-run also waits on #1115 landing.
 
 ## Deliverable inventory
 
