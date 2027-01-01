@@ -30,18 +30,12 @@ fn record(document: DocString, journal: &RefCell<Vec<Captured>>) {
 }
 
 #[given("the conformance background docstring is recorded")]
-fn record_background(
-    #[docstring] document: DocString,
-    journal: &RefCell<Vec<Captured>>,
-) {
+fn record_background(#[docstring] document: DocString, journal: &RefCell<Vec<Captured>>) {
     record(document, journal);
 }
 
 #[given("the conformance outline docstring is recorded")]
-fn record_outline(
-    #[docstring] document: DocString,
-    journal: &RefCell<Vec<Captured>>,
-) {
+fn record_outline(#[docstring] document: DocString, journal: &RefCell<Vec<Captured>>) {
     record(document, journal);
 }
 
@@ -69,21 +63,17 @@ fn forbidden_decode_step(#[docstring(with = forbidden_decode)] value: String) {
 }
 
 #[given("the conformance bypass step asks to skip")]
-fn bypass_skip() { rstest_bdd::skip!("the conformance suite asked for a skip"); }
+fn bypass_skip() {
+    rstest_bdd::skip!("the conformance suite asked for a skip");
+}
 
 #[given("the conformance rule background docstring is recorded")]
-fn record_rule_background(
-    #[docstring] document: DocString,
-    journal: &RefCell<Vec<Captured>>,
-) {
+fn record_rule_background(#[docstring] document: DocString, journal: &RefCell<Vec<Captured>>) {
     record(document, journal);
 }
 
 #[given("the conformance rule step records its docstring")]
-fn record_rule_step(
-    #[docstring] document: DocString,
-    journal: &RefCell<Vec<Captured>>,
-) {
+fn record_rule_step(#[docstring] document: DocString, journal: &RefCell<Vec<Captured>>) {
     record(document, journal);
 }
 
@@ -124,12 +114,13 @@ fn outline_varies_content_and_annotation(
     path = "tests/features/docstring_conformance.feature",
     name = "outline annotation-only placeholder"
 )]
-fn outline_annotation_only_placeholder(
-    journal: RefCell<Vec<Captured>>,
-    fmt: &'static str,
-) {
+fn outline_annotation_only_placeholder(journal: RefCell<Vec<Captured>>, fmt: &'static str) {
     let received = captured(&journal);
-    assert_eq!(received.len(), 2, "background plus outline step: {received:?}");
+    assert_eq!(
+        received.len(),
+        2,
+        "background plus outline step: {received:?}"
+    );
     assert_eq!(
         received[1],
         owned("\nplain body\n", fmt),
@@ -147,7 +138,11 @@ fn outline_values_never_rescanned(
     second: &'static str,
 ) {
     let received = captured(&journal);
-    assert_eq!(received.len(), 2, "background plus outline step: {received:?}");
+    assert_eq!(
+        received.len(),
+        2,
+        "background plus outline step: {received:?}"
+    );
     assert_eq!(
         received[1],
         owned("\nbody:<second>\n", "fmt-<second>"),
@@ -161,10 +156,17 @@ fn outline_values_never_rescanned(
 )]
 fn literal_angle_brackets_survive(journal: RefCell<Vec<Captured>>) {
     let received = captured(&journal);
-    assert_eq!(received.len(), 3, "two steps plus the background: {received:?}");
+    assert_eq!(
+        received.len(),
+        3,
+        "two steps plus the background: {received:?}"
+    );
     assert_eq!(
         received[1],
-        owned("\n<message><item>literal</item></message>\n", "application/json"),
+        owned(
+            "\n<message><item>literal</item></message>\n",
+            "application/json"
+        ),
         "undeclared angle-bracket text stays literal in the body",
     );
     assert_eq!(
@@ -203,7 +205,6 @@ fn rule_background_and_scenario_docstring(journal: RefCell<Vec<Captured>>) {
         "feature background, Rule background, then the scenario step keep their own annotations",
     );
 }
-
 
 mod scenarios_macro_set {
     //! `scenarios!` entry-point conformance for attributed DocStrings.
@@ -245,7 +246,10 @@ mod scenarios_macro_set {
         });
     }
 
-    scenarios!("tests/features/docstring_conformance_set", tags = "@conformance");
+    scenarios!(
+        "tests/features/docstring_conformance_set",
+        tags = "@conformance"
+    );
 }
 
 /// Async attributed binding on the macro execution path.
@@ -260,16 +264,11 @@ mod async_step {
         DocStringRef,
         StepContext,
         StepKeyword,
-        runner::{
-            ScenarioPlanBuilder,
-            ScenarioScope,
-            StepInvocation,
-            run_scenario_async,
-        },
+        runner::{ScenarioPlanBuilder, ScenarioScope, StepInvocation, run_scenario_async},
     };
     use rstest_bdd_macros::{given, scenario, then};
-    use super::journal;
 
+    use super::journal;
 
     #[rstest_bdd_test_macros::allow_fixture_expansion_lints]
     #[fixture]
@@ -324,7 +323,10 @@ mod async_step {
         let background = journal.into_inner();
         assert_eq!(
             background,
-            vec![("\nbackground-body\n".to_owned(), Some("text/x-background".to_owned()))],
+            vec![(
+                "\nbackground-body\n".to_owned(),
+                Some("text/x-background".to_owned())
+            )],
             "the feature background must record its attributed docstring",
         );
     }
@@ -337,10 +339,11 @@ mod async_step {
 
     #[test]
     fn direct_async_plan_delivers_attributed_docstring() {
-        let step = StepInvocation::new(StepKeyword::Given, "a direct async attributed docstring step")
-            .with_attributed_docstring(
-                DocString::new("async direct").with_media_type("text/plain"),
-            );
+        let step = StepInvocation::new(
+            StepKeyword::Given,
+            "a direct async attributed docstring step",
+        )
+        .with_attributed_docstring(DocString::new("async direct").with_media_type("text/plain"));
         let plan = ScenarioPlanBuilder::new("Direct async docstring", "spec/direct.feature")
             .step(step)
             .build();

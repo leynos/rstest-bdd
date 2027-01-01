@@ -50,26 +50,17 @@ fn record(document: DocString, store: &RefCell<Vec<Captured>>) {
 }
 
 #[given("the owned docstring is captured with the json fence")]
-fn capture_json(
-    #[docstring] document: DocString,
-    captured: &RefCell<Vec<Captured>>,
-) {
+fn capture_json(#[docstring] document: DocString, captured: &RefCell<Vec<Captured>>) {
     record(document, captured);
 }
 
 #[given("the owned docstring is captured with the backtick fence")]
-fn capture_backtick(
-    #[docstring] document: DocString,
-    captured: &RefCell<Vec<Captured>>,
-) {
+fn capture_backtick(#[docstring] document: DocString, captured: &RefCell<Vec<Captured>>) {
     record(document, captured);
 }
 
 #[given("the owned docstring is captured with an unrecognized annotation")]
-fn capture_custom(
-    #[docstring] document: DocString,
-    captured: &RefCell<Vec<Captured>>,
-) {
+fn capture_custom(#[docstring] document: DocString, captured: &RefCell<Vec<Captured>>) {
     record(document, captured);
 }
 
@@ -110,8 +101,9 @@ fn assert_captured(captured: &RefCell<Vec<Captured>>) {
 
 fn decode_json(document: DocStringRef<'_>) -> Result<serde_json::Value, String> {
     match document.media_type() {
-        Some("json" | "application/json") => serde_json::from_str(document.content())
-            .map_err(|error| error.to_string()),
+        Some("json" | "application/json") => {
+            serde_json::from_str(document.content()).map_err(|error| error.to_string())
+        }
         other => Err(format!("expected json or application/json, got {other:?}")),
     }
 }
@@ -149,9 +141,7 @@ fn assert_payload(decoded_id: &RefCell<Option<u64>>) {
     path = "tests/features/docstring_attributed.feature",
     name = "Annotated docstrings reach the owned binding"
 )]
-fn attributed_docstrings_scenario(captured: RefCell<Vec<Captured>>) {
-    let _ = &captured;
-}
+fn attributed_docstrings_scenario(captured: RefCell<Vec<Captured>>) { let _ = &captured; }
 
 #[scenario(
     path = "tests/features/docstring_attributed.feature",
@@ -174,7 +164,10 @@ fn direct_owned(#[docstring] document: DocString) {
 
 #[given("a direct-plan numeric docstring step")]
 fn direct_decoded(#[docstring(with = decode_id)] value: u64) {
-    assert_eq!(value, 42, "the non-Serde decoder must bind its parsed value");
+    assert_eq!(
+        value, 42,
+        "the non-Serde decoder must bind its parsed value"
+    );
 }
 
 #[given("a direct-plan decoding step")]
@@ -192,14 +185,17 @@ fn direct_plan(step: StepInvocation) -> ScenarioPlan {
 #[test]
 fn direct_plan_delivers_attributed_docstring_and_argument_location() {
     let argument = SourceLocation::new_static("spec/direct.feature", 21, Some(7));
-    let invocation =
-        StepInvocation::new(StepKeyword::Given, "a plain direct-plan docstring step")
-            .at(SourceLocation::new_static("spec/direct.feature", 5, Some(3)))
-            .with_attributed_docstring(
-                DocString::new("direct body")
-                    .with_media_type("application/x-direct")
-                    .at(argument.clone()),
-            );
+    let invocation = StepInvocation::new(StepKeyword::Given, "a plain direct-plan docstring step")
+        .at(SourceLocation::new_static(
+            "spec/direct.feature",
+            5,
+            Some(3),
+        ))
+        .with_attributed_docstring(
+            DocString::new("direct body")
+                .with_media_type("application/x-direct")
+                .at(argument.clone()),
+        );
     let plan = direct_plan(invocation);
     let mut ctx = StepContext::default();
     let outcome = run_scenario(&plan, ScenarioScope::new(&mut ctx).with_skip_policy(true));
@@ -212,8 +208,9 @@ fn direct_plan_delivers_attributed_docstring_and_argument_location() {
 
 #[test]
 fn direct_plan_decodes_non_serde_target() {
-    let invocation = StepInvocation::new(StepKeyword::Given, "a direct-plan numeric docstring step")
-        .with_attributed_docstring(DocString::new(" 42 "));
+    let invocation =
+        StepInvocation::new(StepKeyword::Given, "a direct-plan numeric docstring step")
+            .with_attributed_docstring(DocString::new(" 42 "));
     let plan = direct_plan(invocation);
     let mut ctx = StepContext::default();
     let outcome = run_scenario(&plan, ScenarioScope::new(&mut ctx).with_skip_policy(true));
@@ -227,11 +224,19 @@ fn direct_plan_decodes_non_serde_target() {
 #[test]
 fn failed_decode_reports_docstring_decode_and_selects_argument_source() {
     let invocation = StepInvocation::new(StepKeyword::Given, "a direct-plan decoding step")
-        .at(SourceLocation::new_static("spec/direct.feature", 5, Some(3)))
+        .at(SourceLocation::new_static(
+            "spec/direct.feature",
+            5,
+            Some(3),
+        ))
         .with_attributed_docstring(
             DocString::new("not a number")
                 .with_media_type("text/x-number")
-                .at(SourceLocation::new_static("spec/direct.feature", 7, Some(9))),
+                .at(SourceLocation::new_static(
+                    "spec/direct.feature",
+                    7,
+                    Some(9),
+                )),
         );
     let plan = direct_plan(invocation);
     let mut ctx = StepContext::default();
@@ -270,163 +275,5 @@ fn failed_decode_reports_docstring_decode_and_selects_argument_source() {
     );
 }
 
-mod isolation {
-    //! Decoder isolation: call counts, missing arguments, and bypassed steps.
-
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    use rstest_bdd::{
-        DocString,
-        DocStringRef,
-        StepContext,
-        StepError,
-        StepKeyword,
-        runner::{
-            FailureKind,
-            ScenarioPlanBuilder,
-            ScenarioScope,
-            ScenarioStatus,
-            StepInvocation,
-            run_scenario,
-        },
-    };
-    use rstest_bdd_macros::given;
-
-    static DECODE_CALLS: AtomicUsize = AtomicUsize::new(0);
-    static BODY_CALLS: AtomicUsize = AtomicUsize::new(0);
-    static NO_DOC_DECODE_CALLS: AtomicUsize = AtomicUsize::new(0);
-    static BYPASS_DECODE_CALLS: AtomicUsize = AtomicUsize::new(0);
-    static NO_DOC_BODY_CALLS: AtomicUsize = AtomicUsize::new(0);
-
-    fn counting_decode(document: DocStringRef<'_>) -> Result<String, String> {
-        DECODE_CALLS.fetch_add(1, Ordering::SeqCst);
-        Ok(document.content().trim().to_owned())
-    }
-
-    fn no_doc_decode(document: DocStringRef<'_>) -> Result<String, String> {
-        NO_DOC_DECODE_CALLS.fetch_add(1, Ordering::SeqCst);
-        Ok(document.content().trim().to_owned())
-    }
-
-    fn bypass_decode(document: DocStringRef<'_>) -> Result<String, String> {
-        BYPASS_DECODE_CALLS.fetch_add(1, Ordering::SeqCst);
-        Ok(document.content().trim().to_owned())
-    }
-
-    #[given("an isolated counting decode step")]
-    fn isolated_decode_step(#[docstring(with = counting_decode)] value: String) {
-        BODY_CALLS.fetch_add(1, Ordering::SeqCst);
-        assert_eq!(value, "payload", "the decoder output must reach the body");
-    }
-
-    #[given("an isolated decoding step without a document")]
-    fn isolated_no_document_step(#[docstring(with = no_doc_decode)] value: String) {
-        let _ = value;
-        NO_DOC_BODY_CALLS.fetch_add(1, Ordering::SeqCst);
-    }
-
-    #[given("an isolated bypassed decode step")]
-    fn isolated_bypassed_decode_step(#[docstring(with = bypass_decode)] value: String) {
-        let _ = value;
-    }
-
-    #[given("an isolated step that asks to skip")]
-    fn isolated_skip() { rstest_bdd::skip!("isolation suite asked for a skip"); }
-
-    fn plan(steps: Vec<StepInvocation>) -> rstest_bdd::runner::ScenarioPlan {
-        let mut builder = ScenarioPlanBuilder::new("Isolated docstring scenario", "spec/iso.feature");
-        for step in steps {
-            builder = builder.step(step);
-        }
-        builder.build()
-    }
-
-    #[test]
-    fn decoder_runs_once_for_an_executed_step() {
-        DECODE_CALLS.store(0, Ordering::SeqCst);
-        BODY_CALLS.store(0, Ordering::SeqCst);
-        let step = StepInvocation::new(StepKeyword::Given, "an isolated counting decode step")
-            .with_attributed_docstring(DocString::new("payload"));
-        let mut ctx = StepContext::default();
-        let outcome = run_scenario(
-            &plan(vec![step]),
-            ScenarioScope::new(&mut ctx).with_skip_policy(true),
-        );
-        assert!(outcome.is_passed(), "the decoded step must pass");
-        assert_eq!(
-            DECODE_CALLS.load(Ordering::SeqCst),
-            1,
-            "the decoder must run exactly once for an executed step"
-        );
-        assert_eq!(
-            BODY_CALLS.load(Ordering::SeqCst),
-            1,
-            "the body must run after a successful decode"
-        );
-    }
-
-    #[test]
-    fn missing_docstring_never_calls_the_decoder() {
-        NO_DOC_DECODE_CALLS.store(0, Ordering::SeqCst);
-        NO_DOC_BODY_CALLS.store(0, Ordering::SeqCst);
-        let step = StepInvocation::new(StepKeyword::Given, "an isolated decoding step without a document");
-        let mut ctx = StepContext::default();
-        let outcome = run_scenario(
-            &plan(vec![step]),
-            ScenarioScope::new(&mut ctx).with_skip_policy(true),
-        );
-        assert!(
-            !outcome.is_passed(),
-            "a missing docstring must fail the step"
-        );
-        assert_eq!(
-            NO_DOC_DECODE_CALLS.load(Ordering::SeqCst),
-            0,
-            "the decoder must not run when no docstring is supplied"
-        );
-        assert_eq!(
-            NO_DOC_BODY_CALLS.load(Ordering::SeqCst),
-            0,
-            "the step body must not run when no docstring is supplied"
-        );
-        let error = outcome
-            .failure()
-            .and_then(rstest_bdd::runner::ScenarioFailure::error);
-        assert!(
-            matches!(
-                error,
-                Some(rstest_bdd::ExecutionError::HandlerFailed { error, .. })
-                    if matches!(error.as_ref(), StepError::ExecutionError { .. })
-            ),
-            "missing docstrings must keep the missing-argument error: {error:?}"
-        );
-        assert_ne!(
-            error.map(FailureKind::of),
-            Some(FailureKind::Argument),
-            "a missing docstring must not be classified as a conversion failure"
-        );
-    }
-
-    #[test]
-    fn bypassed_step_never_calls_the_decoder() {
-        BYPASS_DECODE_CALLS.store(0, Ordering::SeqCst);
-        let skip = StepInvocation::new(StepKeyword::Given, "an isolated step that asks to skip");
-        let decode = StepInvocation::new(StepKeyword::Given, "an isolated bypassed decode step")
-            .with_attributed_docstring(DocString::new("payload"));
-        let mut ctx = StepContext::default();
-        let outcome = run_scenario(
-            &plan(vec![skip, decode]),
-            ScenarioScope::new(&mut ctx).with_skip_policy(true),
-        );
-        assert_eq!(
-            outcome.status(),
-            ScenarioStatus::Skipped,
-            "the run must stop at the skip"
-        );
-        assert_eq!(
-            BYPASS_DECODE_CALLS.load(Ordering::SeqCst),
-            0,
-            "a bypassed step must never call its decoder"
-        );
-    }
-}
+#[path = "docstring_attributed/isolation.rs"]
+mod isolation;

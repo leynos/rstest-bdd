@@ -20,7 +20,10 @@ use crate::{PlaceholderSyntaxError, StepExecution, StepFuture, StepPattern, Step
 ///
 /// ```rust
 /// use rstest_bdd::{
-///     DocStringRef, StepContext, StepExecution, StepFuture,
+///     DocStringRef,
+///     StepContext,
+///     StepExecution,
+///     StepFuture,
 ///     test_support::poll_step_future,
 /// };
 ///

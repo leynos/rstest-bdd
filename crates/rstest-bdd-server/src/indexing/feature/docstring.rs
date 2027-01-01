@@ -52,7 +52,10 @@ pub(super) fn docstring_search_range(
 /// A DocString precedes any data table in the grammar, so a table bounds the
 /// search.
 fn docstring_end_bound(step: &Step, container_end: usize, source_len: usize) -> usize {
-    let table_start = step.table.as_ref().map_or(usize::MAX, |table: &Table| table.span.start);
+    let table_start = step
+        .table
+        .as_ref()
+        .map_or(usize::MAX, |table: &Table| table.span.start);
     table_start.min(container_end).min(source_len)
 }
 
@@ -75,7 +78,11 @@ pub(super) fn find_docstring_span(
 }
 
 /// Resolve the container end for a background span within its owner.
-pub(super) fn background_end(background: &Background, owner_end: usize, source_len: usize) -> usize {
+pub(super) fn background_end(
+    background: &Background,
+    owner_end: usize,
+    source_len: usize,
+) -> usize {
     boundary(background.span.end, owner_end, source_len)
 }
 

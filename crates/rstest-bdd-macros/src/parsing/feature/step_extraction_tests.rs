@@ -372,7 +372,8 @@ fn preserves_each_steps_source_line_including_backgrounds() {
     );
     let feature =
         Feature::parse(source, GherkinEnv::default()).expect("source fixture should parse");
-    let data = extract_scenario_steps_from_feature(&feature, Some(0)).expect("rule case should extract");
+    let data =
+        extract_scenario_steps_from_feature(&feature, Some(0)).expect("rule case should extract");
     assert_eq!(
         data.step_lines,
         vec![Some(3), Some(7), Some(10), Some(11)],

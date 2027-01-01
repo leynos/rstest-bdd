@@ -259,9 +259,7 @@ impl StepOutcome {
     /// at different lines, and both identities stay inspectable. Available for
     /// every status, including [`Bypassed`](StepStatus::Bypassed).
     #[must_use]
-    pub const fn argument_source(&self) -> Option<&SourceLocation> {
-        self.argument_source.as_ref()
-    }
+    pub const fn argument_source(&self) -> Option<&SourceLocation> { self.argument_source.as_ref() }
 
     /// Return what happened to this invocation.
     #[must_use]

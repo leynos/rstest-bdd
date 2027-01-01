@@ -24,7 +24,11 @@ use crate::runner::SourceLocation;
 ///
 /// let doc = DocString::new("{\"id\": 7}")
 ///     .with_media_type("application/json")
-///     .at(SourceLocation::new_static("specs/payload.feature", 12, Some(7)));
+///     .at(SourceLocation::new_static(
+///         "specs/payload.feature",
+///         12,
+///         Some(7),
+///     ));
 /// assert_eq!(doc.content(), "{\"id\": 7}");
 /// assert_eq!(doc.media_type(), Some("application/json"));
 /// assert_eq!(doc.source().map(SourceLocation::line), Some(12));
@@ -317,14 +321,30 @@ impl<'a> From<&'a DocString> for DocStringRef<'a> {
 /// use rstest_bdd::{DocStringRef, docstring::decode_doc_string};
 ///
 /// fn digits(document: DocStringRef<'_>) -> Result<u32, String> {
-///     document.content().trim().parse().map_err(|error| format!("{error}"))
+///     document
+///         .content()
+///         .trim()
+///         .parse()
+///         .map_err(|error| format!("{error}"))
 /// }
 ///
-/// let decoded = decode_doc_string(digits, "digits", "a number", "step", DocStringRef::new(" 42 "))
-///     .expect("digits should parse");
+/// let decoded = decode_doc_string(
+///     digits,
+///     "digits",
+///     "a number",
+///     "step",
+///     DocStringRef::new(" 42 "),
+/// )
+/// .expect("digits should parse");
 /// assert_eq!(decoded, 42);
-/// let error = decode_doc_string(digits, "digits", "a number", "step", DocStringRef::new("nope"))
-///     .expect_err("non-numeric text should fail");
+/// let error = decode_doc_string(
+///     digits,
+///     "digits",
+///     "a number",
+///     "step",
+///     DocStringRef::new("nope"),
+/// )
+/// .expect_err("non-numeric text should fail");
 /// assert!(error.to_string().contains("invalid digit"), "got: {error}");
 /// ```
 #[doc(hidden)]

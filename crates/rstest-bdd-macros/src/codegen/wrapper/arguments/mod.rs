@@ -111,10 +111,9 @@ where
 /// The binding kind chooses how the wrapper materializes the value:
 ///
 /// - [`DocStringBinding::Legacy`] copies the body into the caller's `String`.
-/// - [`DocStringBinding::Owned`] detaches the borrowed view into an owned
-///   `DocString`.
-/// - [`DocStringBinding::Decoded`] calls the caller-provided decoder once with
-///   the borrowed view and binds its `Ok` output, mapping `Err` to
+/// - [`DocStringBinding::Owned`] detaches the borrowed view into an owned `DocString`.
+/// - [`DocStringBinding::Decoded`] calls the caller-provided decoder once with the borrowed view
+///   and binds its `Ok` output, mapping `Err` to
 ///   [`StepError::DocStringDecode`](rstest_bdd::StepError::DocStringDecode).
 ///
 /// Decoder overrides such as `type_name` are deliberately not generated here;

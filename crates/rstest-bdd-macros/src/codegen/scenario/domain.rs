@@ -96,4 +96,3 @@ vec_string_wrapper!(
     ExampleRow,
     ExampleRowBase
 );
-

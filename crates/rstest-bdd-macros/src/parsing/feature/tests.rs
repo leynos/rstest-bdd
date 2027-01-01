@@ -250,8 +250,8 @@ fn tag_filter_keeps_only_selected_rows_and_their_tags() {
         GherkinEnv::default(),
     )
     .expect("fixture feature should parse");
-    let mut data =
-        extract_scenario_steps_from_feature(&feature, Some(0)).expect("scenario extraction should succeed");
+    let mut data = extract_scenario_steps_from_feature(&feature, Some(0))
+        .expect("scenario extraction should succeed");
     let expression = crate::parsing::tags::TagExpression::parse("@optional")
         .expect("tag expression should parse");
 

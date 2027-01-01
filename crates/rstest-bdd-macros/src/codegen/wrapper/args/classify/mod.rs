@@ -16,12 +16,13 @@ pub(crate) mod harness_extractor;
 mod step_struct;
 mod type_shape;
 
-pub(super) use fixture_or_step::classify_fixture_or_step;
 pub(super) use docstring_binding::classify_docstring_binding;
+pub(super) use fixture_or_step::classify_fixture_or_step;
 pub(crate) use harness_context::classify_harness_context;
 pub(super) use step_struct::{classify_step_struct, extract_step_struct_attribute};
-use super::DocStringBinding;
 use type_shape::{is_docstring_canonical, is_type_seq, should_classify_as_datatable};
+
+use super::DocStringBinding;
 
 /// Test whether `ty` is `CachedTable`, the lazily converted table representation.
 ///

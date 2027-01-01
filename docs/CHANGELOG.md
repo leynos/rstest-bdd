@@ -16,8 +16,8 @@
   `docstring: String` bindings and body-only plan conveniences are unchanged.
   The low-level optional doc string argument on `StepFn`, `AsyncStepFn`,
   `StepDoc`, `StepExecutionRequest`, and generated wrappers changed from
-  `Option<&str>` to `Option<DocStringRef<'_>>`; see the v0.8.0 migration
-  guide. `StepError` is exported from the prelude, so `use rstest_bdd::prelude::*;`
+  `Option<&str>` to `Option<DocStringRef<'_>>`; see the v0.8.0 migration guide.
+  `StepError` is exported from the prelude, so `use rstest_bdd::prelude::*;`
   now also reaches `StepError::DocStringDecode` through the enum. The recorded
   `rstest-bdd` surface under `tools/public-api/rstest-bdd.api` was refreshed
   with the new items and the changed signatures, and

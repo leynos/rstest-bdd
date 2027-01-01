@@ -31,8 +31,7 @@ const DOCSTRING_WITH_STEP_ARGS_ERROR: &str =
 const DOCSTRING_WITH_HARNESS_CONTEXT_ERROR: &str =
     "`#[docstring]` cannot be combined with `#[harness_context]`";
 /// Diagnostic for an unknown key in the `#[docstring(...)]` list.
-const DOCSTRING_UNKNOWN_KEY_ERROR: &str =
-    "`#[docstring(...)]` accepts only `with = <callable>`";
+const DOCSTRING_UNKNOWN_KEY_ERROR: &str = "`#[docstring(...)]` accepts only `with = <callable>`";
 
 /// Parsed contents of one `#[docstring]` attribute.
 #[derive(Clone)]
@@ -70,8 +69,9 @@ fn parse_marker_list(attr: &syn::Attribute, list: &syn::MetaList) -> syn::Result
         Ok(())
     });
     parser.parse2(list.tokens.clone())?;
-    let decoder = found
-        .ok_or_else(|| syn::Error::new_spanned(attr, "`#[docstring()]` requires `with = <callable>`"))?;
+    let decoder = found.ok_or_else(|| {
+        syn::Error::new_spanned(attr, "`#[docstring()]` requires `with = <callable>`")
+    })?;
     if duplicate {
         return Err(syn::Error::new_spanned(attr, DOCSTRING_UNKNOWN_KEY_ERROR));
     }
@@ -130,7 +130,11 @@ fn validate_docstring_conflicts(
         ("step_args", DOCSTRING_WITH_STEP_ARGS_ERROR),
         ("harness_context", DOCSTRING_WITH_HARNESS_CONTEXT_ERROR),
     ] {
-        if arg.attrs.iter().any(|attribute| attribute.path().is_ident(attr_name)) {
+        if arg
+            .attrs
+            .iter()
+            .any(|attribute| attribute.path().is_ident(attr_name))
+        {
             return Err(syn::Error::new_spanned(arg, message));
         }
     }

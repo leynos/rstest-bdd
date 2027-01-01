@@ -689,11 +689,11 @@ macro has a distinct role in the compile-time orchestration of the BDD tests.
   `Option<DocStringRef<'_>>`, and the wrapper clones its content into an owned
   `String` before calling the step function. As with data tables, the parameter
   must use this exact name and concrete type for detection. The wrapper fails
-  at runtime if the docstring is absent. A data table must precede any docstring
-  parameter, and feature files may delimit the block using either triple
-  double-quotes or triple backticks. Section 2.8 specifies the attributed
-  DocString and caller-provided decoding extension, implemented by the
-  `#[docstring]` and `#[docstring(with = decode)]` markers.
+  at runtime if the docstring is absent. A data table must precede any
+  docstring parameter, and feature files may delimit the block using either
+  triple double-quotes or triple backticks. Section 2.8 specifies the
+  attributed DocString and caller-provided decoding extension, implemented by
+  the `#[docstring]` and `#[docstring(with = decode)]` markers.
 
 Macro attribute expansion relies on `rstest-bdd-macros::MacroPattern` to
 compile and cache regular expressions during macro execution. The helper
@@ -2935,12 +2935,12 @@ Update both the current generated execution path and the parser-neutral runner.
 Macro migration under roadmap 13.2.1 must then preserve this same contract;
 attributed DocStrings do not require that migration to finish first.
 
-This is a source-breaking change for direct low-level callers. Earlier
-releases exposed `Option<&str>` through the function aliases, public registry
-fields, and registration macros. The implementation must use a declared breaking release,
-coordinate workspace crate versions, and provide migration examples that project
-`document.content()` where handlers previously consumed a string. Do not
-conceal the change with ambient `StepContext` metadata or parallel
+This is a source-breaking change for direct low-level callers. Earlier releases
+exposed `Option<&str>` through the function aliases, public registry fields,
+and registration macros. The implementation must use a declared breaking
+release, coordinate workspace crate versions, and provide migration examples
+that project `document.content()` where handlers previously consumed a string.
+Do not conceal the change with ambient `StepContext` metadata or parallel
 legacy/enriched registries.
 
 The compatibility promise covers existing macro-authored `docstring: String`
@@ -4065,9 +4065,8 @@ preserving formatted row and column context.
 
 The runner forwards the raw doc string as `Option<DocStringRef<'_>>` and the
 wrapper converts its content into an owned `String` before invoking the step
-function. The
-sequence below summarizes how the runner locates and executes steps when
-placeholders are present:
+function. The sequence below summarizes how the runner locates and executes
+steps when placeholders are present:
 
 For screen readers: The diagram shows `ScenarioRunner` asking `StepRegistry`
 for an exact match, then a placeholder match; equally specific matches return

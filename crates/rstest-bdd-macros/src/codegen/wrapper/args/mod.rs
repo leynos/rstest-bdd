@@ -102,7 +102,6 @@ pub enum DocStringBinding {
     },
 }
 
-
 /// Borrowed view of an [`Arg::Fixture`], so callers never re-match the variant.
 #[derive(Clone, Copy)]
 pub struct FixtureArg<'a> {

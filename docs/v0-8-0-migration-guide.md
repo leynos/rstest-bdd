@@ -27,7 +27,7 @@ Read this guide when you upgrade from `v0.7.0` to `v0.8.0`.
 | Required if called                                                  | `ServerState` folder access              | Replace `workspace_folders` with `workspace_lifecycle().folders()`.                                                                                                         |
 | Required if called                                                  | `ServerState` folder setter              | Supply startup folders through `handle_initialise`, or drop the call.                                                                                                       |
 | Required if the step reads doc strings with a media-type annotation | Doc string media types                   | Remove manual annotation stripping; the step now receives only the doc string body.                                                                                         |
-| Required if implementing a low-level step handler                   | `StepFn` / `StepDoc` argument             | Change `Option<&str>` to `Option<DocStringRef<'_>>` and project `content()`.                                                                                                 |
+| Required if implementing a low-level step handler                   | `StepFn` / `StepDoc` argument            | Change `Option<&str>` to `Option<DocStringRef<'_>>` and project `content()`.                                                                                                |
 | Optional                                                            | New lifecycle surface                    | Use `workspace_lifecycle()` and `workspace_lifecycle_mut()` directly.                                                                                                       |
 | Optional                                                            | Tag filters                              | Name tags containing `:` or `.` (for example `@stage:draft`, `@v1.2`) in `tags = "..."`.                                                                                    |
 | Optional                                                            | Non-unwinding skips                      | Use `skip_unless` or `rstest_bdd::skipped` where `skip!` cannot unwind.                                                                                                     |
@@ -261,8 +261,8 @@ contribute; a closing delimiter placed directly after the body contributes
 none. The annotation is the trimmed text after the opening delimiter on the
 opening delimiter line of a multiline doc string, whatever it spells: a media
 type, media type plus parameters, or any custom label. The framework no longer
-requires it to look like a media-type token, so a line such as
-`"""  some note` is an annotation rather than the first body line.
+requires it to look like a media-type token, so a line such as `"""  some note`
+is an annotation rather than the first body line.
 
 ### Before: manual stripping
 
@@ -347,9 +347,10 @@ reject `attributes = []`.
 `v0.8.0` exposes the whole Gherkin DocString argument — body, opaque opening
 annotation, and opening-fence location — through `rstest_bdd::DocString` and
 the copyable view `rstest_bdd::DocStringRef<'_>`. Existing `docstring: String`
-bindings keep receiving only the body text, and `StepInvocation::with_docstring`
-and `StepInvocation::docstring()` keep their body-only behaviour. Code that
-calls the low-level handler types directly must migrate.
+bindings keep receiving only the body text, and
+`StepInvocation::with_docstring` and `StepInvocation::docstring()` keep their
+body-only behaviour. Code that calls the low-level handler types directly must
+migrate.
 
 ### Required if you implement `StepFn`, `AsyncStepFn`, or `StepDoc`
 
@@ -399,17 +400,17 @@ the doc string's location through `ScenarioFailure::diagnostic_source()` while
 
 ### Optional: bind attributed DocStrings
 
-| Binding                                      | Binds                                            |
-| -------------------------------------------- | ------------------------------------------------ |
-| `docstring: String`                          | Body text only (unchanged).                      |
-| `#[docstring] document: DocString`           | Owned body, `media_type()`, and `source()`.      |
-| `#[docstring(with = decode)] value: T`       | `decode(DocStringRef<'_>) -> Result<T, E>` output. |
+| Binding                                | Binds                                              |
+| -------------------------------------- | -------------------------------------------------- |
+| `docstring: String`                    | Body text only (unchanged).                        |
+| `#[docstring] document: DocString`     | Owned body, `media_type()`, and `source()`.        |
+| `#[docstring(with = decode)] value: T` | `decode(DocStringRef<'_>) -> Result<T, E>` output. |
 
 Only one DocString parameter is permitted per step. `#[docstring]` conflicts
 with `#[from]`, `#[datatable]`, `#[step_args]`, and `#[harness_context]`, and a
 parameter named by a placeholder is rejected. A decoder returning `Err(e)`
-becomes `StepError::DocStringDecode { pattern, function, decoder, message }`
-and `FailureKind::Argument`; missing doc strings keep the existing
+becomes `StepError::DocStringDecode { pattern, function, decoder, message }` and
+`FailureKind::Argument`; missing doc strings keep the existing
 missing-argument error, and decoders never run for filtered or bypassed steps.
 The framework adds no Serde or format dependency; applications parse
 `document.content()` with their own crate.

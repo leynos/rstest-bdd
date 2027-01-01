@@ -16,7 +16,11 @@ use super::steps::{
 use crate::codegen::scenario::domain::{ExampleHeaders, ExampleRow, StepText};
 
 /// Result type for substituted step content: (text, docstring, table).
-type SubstitutedStepContent = (String, Option<SubstitutedDocString>, Option<Vec<Vec<String>>>);
+type SubstitutedStepContent = (
+    String,
+    Option<SubstitutedDocString>,
+    Option<Vec<Vec<String>>>,
+);
 
 /// Substitutes declared Examples references in one text value.
 ///

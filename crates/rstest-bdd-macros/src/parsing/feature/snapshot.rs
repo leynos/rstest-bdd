@@ -38,7 +38,10 @@ pub(crate) struct FeatureSnapshot {
 impl FeatureSnapshot {
     /// Wrap a parsed feature with the DocString metadata recovered from it.
     fn new(feature: Feature, docstrings: HashMap<usize, ParsedDocString>) -> Self {
-        Self { feature, docstrings }
+        Self {
+            feature,
+            docstrings,
+        }
     }
 
     /// Build a snapshot around an already-parsed feature with no source-backed
@@ -97,7 +100,9 @@ fn validate_feature_file_exists(feature_path: &Path) -> Result<(), syn::Error> {
 ///
 /// On parse errors, attempts to surface validation diagnostics for Examples
 /// tables where possible.
-pub(crate) fn parse_and_load_feature(path: &Path) -> Result<FeatureSnapshot, proc_macro2::TokenStream> {
+pub(crate) fn parse_and_load_feature(
+    path: &Path,
+) -> Result<FeatureSnapshot, proc_macro2::TokenStream> {
     let feature_path = std::env::var("CARGO_MANIFEST_DIR")
         .map_or_else(|_| PathBuf::from(path), |dir| PathBuf::from(dir).join(path));
 
@@ -157,4 +162,3 @@ pub(crate) fn clear_feature_cache() {
     let mut guard = FEATURE_CACHE.write_ignoring_poison();
     guard.clear();
 }
-

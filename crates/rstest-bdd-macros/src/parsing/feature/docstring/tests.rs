@@ -33,12 +33,13 @@ fn step_source(open: &str, body: &str, close: &str) -> String {
 #[rstest]
 #[case("\"\"\"", "\"\"\"")]
 #[case("```", "```")]
-fn annotated_docstrings_match_their_bare_form(
-    #[case] open: &str,
-    #[case] close: &str,
-) {
+fn annotated_docstrings_match_their_bare_form(#[case] open: &str, #[case] close: &str) {
     let body = "        {\n          \"a\": 1\n        }\n";
-    let annotated = step_source(&format!("{open}application/json; charset=utf-8"), body, close);
+    let annotated = step_source(
+        &format!("{open}application/json; charset=utf-8"),
+        body,
+        close,
+    );
     let bare = step_source(open, body, close);
     let annotated_contents = lowered_contents(&annotated).expect("annotated feature parses");
     let bare_contents = lowered_contents(&bare).expect("bare feature parses");

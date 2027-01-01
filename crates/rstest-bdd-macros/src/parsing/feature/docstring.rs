@@ -51,9 +51,7 @@ pub(crate) struct SourceSnapshot<'a> {
 
 impl<'a> SourceSnapshot<'a> {
     /// Pair the original source with the exact text handed to the parser.
-    pub(crate) fn new(original: &'a str, parsed: &'a str) -> Self {
-        Self { original, parsed }
-    }
+    pub(crate) fn new(original: &'a str, parsed: &'a str) -> Self { Self { original, parsed } }
 
     /// Borrow the parsed input text.
     fn parsed(self) -> &'a str { self.parsed }

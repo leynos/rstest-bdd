@@ -18,13 +18,7 @@ mod docstring;
 mod outline;
 mod table;
 
-use docstring::{
-    background_end,
-    feature_end,
-    find_docstring_span,
-    rule_end,
-    scenario_end,
-};
+use docstring::{background_end, feature_end, find_docstring_span, rule_end, scenario_end};
 use outline::{
     ScenarioStepIndices,
     build_scenario_outline,

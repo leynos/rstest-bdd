@@ -10,10 +10,11 @@
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{ToTokens, quote};
 
-use super::cell_to_lit;
-use super::substitution::substitute_step_content;
-use crate::codegen::scenario::domain::{ExampleHeaders, ExampleRow, StepText};
-use crate::parsing::feature::ParsedDocString;
+use super::{cell_to_lit, substitution::substitute_step_content};
+use crate::{
+    codegen::scenario::domain::{ExampleHeaders, ExampleRow, StepText},
+    parsing::feature::ParsedDocString,
+};
 
 /// DocString value with attribution after optional outline substitution.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -235,14 +236,20 @@ fn step_to_tokens(
     context: Option<&SubstitutionContext<'_>>,
 ) -> StepTokens {
     let Some(context) = context else {
-        let docstring = step.docstring.as_ref().map(SubstitutedDocString::from_parsed);
+        let docstring = step
+            .docstring
+            .as_ref()
+            .map(SubstitutedDocString::from_parsed);
         let body_tokens =
             step_content_to_tokens(&step.text, docstring.as_ref(), step.table.as_deref());
         return (body_tokens, step_source_tokens(step, &step.text));
     };
 
     let step_text = StepText::new(step.text.clone());
-    let step_docstring = step.docstring.as_ref().map(SubstitutedDocString::from_parsed);
+    let step_docstring = step
+        .docstring
+        .as_ref()
+        .map(SubstitutedDocString::from_parsed);
     let (text, docstring, table) = substitute_step_content(
         &step_text,
         step_docstring.as_ref(),
@@ -342,7 +349,11 @@ pub(crate) fn process_docstring_lines(
 ) -> Vec<TokenStream2> {
     let lines: Vec<Option<u32>> = steps
         .iter()
-        .map(|step| step.docstring.as_ref().and_then(|docstring| docstring.source.map(|(line, _)| line)))
+        .map(|step| {
+            step.docstring
+                .as_ref()
+                .and_then(|docstring| docstring.source.map(|(line, _)| line))
+        })
         .collect();
     process_step_lines(&lines)
 }

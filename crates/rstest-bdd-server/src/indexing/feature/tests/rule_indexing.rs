@@ -293,12 +293,20 @@ fn rule_owned_docstrings_stay_within_their_own_containers() {
     let spans: Vec<(String, Option<Span>)> = index
         .steps
         .iter()
-        .map(|step| (step.text.clone(), step.docstring.as_ref().map(|doc| doc.span)))
+        .map(|step| {
+            (
+                step.text.clone(),
+                step.docstring.as_ref().map(|doc| doc.span),
+            )
+        })
         .collect();
     let expected = [
         (
             "a feature step",
-            Some(expected_docstring_span(source, "      \"\"\"json\n      {\"scope\":\"feature\"}\n      \"\"\"")),
+            Some(expected_docstring_span(
+                source,
+                "      \"\"\"json\n      {\"scope\":\"feature\"}\n      \"\"\"",
+            )),
         ),
         (
             "a rule setup",

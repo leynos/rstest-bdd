@@ -11,7 +11,11 @@ use crate::runner::SourceLocation;
 #[case("{\"id\": 7}\n")]
 fn owned_docstring_preserves_content_and_optional_metadata(#[case] content: &str) {
     let bare = DocString::new(content.to_owned());
-    assert_eq!(bare.content(), content, "content should round-trip verbatim");
+    assert_eq!(
+        bare.content(),
+        content,
+        "content should round-trip verbatim"
+    );
     assert_eq!(bare.media_type(), None, "a new DocString has no annotation");
     assert_eq!(bare.source(), None, "a new DocString has no source");
 
@@ -19,7 +23,11 @@ fn owned_docstring_preserves_content_and_optional_metadata(#[case] content: &str
     let attributed = DocString::new(content.to_owned())
         .with_media_type("Application/JSON; charset=utf-8")
         .at(location.clone());
-    assert_eq!(attributed.content(), content, "content survives attribution");
+    assert_eq!(
+        attributed.content(),
+        content,
+        "content survives attribution"
+    );
     assert_eq!(
         attributed.media_type(),
         Some("Application/JSON; charset=utf-8"),
@@ -63,8 +71,16 @@ fn const_constructors_support_generated_static_arguments() {
         .at(&LOCATION);
 
     assert_eq!(VIEW.content(), "\nbody\n", "content is const-constructible");
-    assert_eq!(VIEW.media_type(), Some("json"), "annotation is const-constructible");
-    assert_eq!(VIEW.source(), Some(&LOCATION), "source reference is const-constructible");
+    assert_eq!(
+        VIEW.media_type(),
+        Some("json"),
+        "annotation is const-constructible"
+    );
+    assert_eq!(
+        VIEW.source(),
+        Some(&LOCATION),
+        "source reference is const-constructible"
+    );
 }
 
 #[test]

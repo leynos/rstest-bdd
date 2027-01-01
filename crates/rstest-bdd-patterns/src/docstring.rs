@@ -29,14 +29,11 @@
 //! let range_start = source[..fence_start]
 //!     .rfind('\n')
 //!     .map_or(0, |offset| offset + 1);
-//! let doc = find_doc_string(source, range_start..source.len())
-//!     .expect("the fence is inside the range");
+//! let doc =
+//!     find_doc_string(source, range_start..source.len()).expect("the fence is inside the range");
 //! assert_eq!(doc.fence(), DocStringFence::TripleQuotes);
 //! assert_eq!(doc.annotation(), Some("application/json"));
-//! assert_eq!(
-//!     doc.body_source(source),
-//!     Some("\n      {\"id\": 7}\n      ")
-//! );
+//! assert_eq!(doc.body_source(source), Some("\n      {\"id\": 7}\n      "));
 //! ```
 
 use std::ops::Range;

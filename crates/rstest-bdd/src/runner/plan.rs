@@ -104,7 +104,10 @@ impl StepInvocation {
     /// let step = StepInvocation::new(StepKeyword::Then, "then")
     ///     .with_attributed_docstring(DocString::new("body").with_media_type("json"))
     ///     .with_attributed_docstring(DocString::new("plain"));
-    /// assert_eq!(step.docstring_argument().and_then(|doc| doc.media_type()), None);
+    /// assert_eq!(
+    ///     step.docstring_argument().and_then(|doc| doc.media_type()),
+    ///     None
+    /// );
     /// ```
     #[must_use]
     pub fn with_attributed_docstring(mut self, docstring: DocString) -> Self {
@@ -189,9 +192,7 @@ impl StepInvocation {
     /// assert_eq!(step.docstring(), Some("because"));
     /// ```
     #[must_use]
-    pub fn docstring(&self) -> Option<&str> {
-        self.docstring.as_ref().map(DocString::content)
-    }
+    pub fn docstring(&self) -> Option<&str> { self.docstring.as_ref().map(DocString::content) }
 
     /// Borrow the attributed doc string argument, when the step has one.
     ///
@@ -200,10 +201,11 @@ impl StepInvocation {
     /// ```
     /// use rstest_bdd::{DocString, StepKeyword, runner::StepInvocation};
     ///
-    /// let step = StepInvocation::new(StepKeyword::Then, "then").with_attributed_docstring(
-    ///     DocString::new("{}").with_media_type("application/json"),
-    /// );
-    /// let argument = step.docstring_argument().expect("the step has a doc string");
+    /// let step = StepInvocation::new(StepKeyword::Then, "then")
+    ///     .with_attributed_docstring(DocString::new("{}").with_media_type("application/json"));
+    /// let argument = step
+    ///     .docstring_argument()
+    ///     .expect("the step has a doc string");
     /// assert_eq!(argument.media_type(), Some("application/json"));
     /// ```
     #[must_use]

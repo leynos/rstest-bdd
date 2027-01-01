@@ -142,8 +142,8 @@ fn filtered_rows_with_a_blank_separator_share_compact_indices() {
         GherkinEnv::default(),
     )
     .expect("fixture feature should parse");
-    let mut data =
-        extract_scenario_steps_from_feature(&feature, Some(0)).expect("scenario extraction should succeed");
+    let mut data = extract_scenario_steps_from_feature(&feature, Some(0))
+        .expect("scenario extraction should succeed");
     let expression = TagExpression::parse("@keep").expect("tag expression should parse");
     assert!(
         data.filter_by_tags(&expression),

@@ -7,14 +7,7 @@
 
 use quote::format_ident;
 
-use super::super::args::{
-    Arg,
-    DataTableArg,
-    DocStringBinding,
-    FixtureArg,
-    StepArg,
-    StepStructArg,
-};
+use super::super::args::{Arg, DataTableArg, DocStringBinding, FixtureArg, StepArg, StepStructArg};
 
 /// Wrapper-local argument bindings avoid leading underscores to keep Clippy happy.
 #[derive(Copy, Clone)]
