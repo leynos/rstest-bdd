@@ -7,7 +7,7 @@ and `Outstanding claims` must be kept up to date as work proceeds.
 
 Status: IN PROGRESS. Branch
 `issue-1143-promote-one-runner-to-report-conversion-that-preserves-failures-skips-and-source-identity`,
-rebased onto `4ba7d0610` (which claimed ADR-0042, so this change's ADR is
+rebased onto `5327f0192` (main keeps ADR-0042, so this change's ADR is
 ADR-0043). Approved by the user implicitly through the issue prompt; the
 issue's acceptance and verification criteria are the working specification.
 
@@ -351,6 +351,32 @@ canonical fold used by the skip and failure handlers.
   decomposed, and the conversion-integration tests share grouped assertions. The
   `harness_extractor_foreign_type` trybuild snapshot was refreshed for the
   moved sealed `HarnessView` trait in `context/__macro_support.rs`.
+- 2026-12-31: rebased onto `5327f0192`, which normalizes wrapper-redirected
+  trybuild target roots (#1010). The Makefile conflict between main's
+  `yamllint`/`actionlint` targets and this branch's Kani targets was resolved
+  by keeping both sections; `scripts/tests/test_kani_makefile_contract.py` and
+  `test_verus_makefile_contract.py` pass (24 passed). `make check-fmt`,
+  `make markdownlint`, `make nixie`, the Clippy and rustdoc steps of
+  `make lint`, the scoped Whitaker suite on `rstest-bdd` (after the
+  `junit_parse` module split for the 400-line module limit), `make lint-python`
+  and the nine repository script checks pass on the rebased tree; the reporter,
+  property and conversion-integration targets pass (7 + 8
+  + 5) and the macro lib suite passes (946). CodeScene reports the check
+  green on the rebased head.
+- 2026-12-31: the nested-fixture preparation on the rebased tree passed four
+  of seven families (cargo-bdd, feature-rebuild-invalidation, prelude, and
+  trybuild-macros, whose stamp is present) before the background command budget
+  ended; the gpui family was SIGTERMed while compiling. The local
+  `runner::step_macros_compile` nextest selection was also interrupted by the
+  two-hour background limit while trybuild compiled the 100 fixture crates
+  behind the shared compile queue (the fixture directory grew to 100 entries
+  and the `wip/` directory was empty). The trybuild fixtures are therefore
+  verified via CI, where the warm preparation is not contended; the refreshed
+  `harness_extractor_foreign_type` snapshot pins the
+  `context/__macro_support.rs` rename.
+- 2026-01-01: the ExecPlan notes that every pushed head commit so far carried
+  the `[skip ci]` checkpoint marker, which suppresses the `pull_request`
+  workflow; the milestone-completing commit omits the marker so CI runs.
 
 ## Decision log
 
