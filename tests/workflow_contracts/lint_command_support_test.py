@@ -114,6 +114,9 @@ _TYPECHECK = "make typecheck"
             "n=$(( $(cat <<EOF\n$(make lint)\nEOF\nprintf 1) + 1 ))\n",
             [_LINT],
         ),
+        ("n=$((1 << 2\n))\nmake lint\n", [_LINT]),
+        ("n=$((1 << 2\n))\nmake typecheck\n", [_TYPECHECK]),
+        ("n=$(( $(cat <<EOF\nprintf 1) << 2\nEOF\nmake lint) + 1 ))\n", [_LINT]),
     ],
 )
 def test_paid_job_command_matcher_handles_executable_shell_constructs(

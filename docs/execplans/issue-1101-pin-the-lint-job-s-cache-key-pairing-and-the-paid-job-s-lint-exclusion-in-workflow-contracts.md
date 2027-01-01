@@ -214,3 +214,25 @@ passes 652 tests, `make lint-python` passes at 10.00/10 with 100% interrogate
 coverage, `make check-fmt` and `make -B spelling` pass locally, `cs delta`
 reports no issues, and the disposable mutation harness passes 45 checks
 including the heredoc-in-arithmetic cases.
+
+## Review round 5 validation
+
+The reassessment on `0b46e6be8` found that the shared parenthesis scanner
+treated a left shift in arithmetic text as a heredoc opener. In `n=$((1 << 2`
+followed by a newline and `))` then `make lint`, the scanner queued a heredoc
+with delimiter `2`, found no closing delimiter line, and consumed the rest of
+the script.
+
+The scanner now enables heredoc-open detection only while matching nested
+command substitutions, where heredocs are valid shell syntax. Top-level
+arithmetic scanning treats `<<` as a shift, so multiline shifts expose targets
+after the expansion while nested heredocs inside substitutions still skip their
+bodies.
+
+Validation: 100 focused tests pass (67 parameterized matcher cases, 4
+Hypothesis properties, and 29 lint-job contract tests),
+`make test-workflow-contracts` passes 655 tests, `make lint-python` passes at
+10.00/10 with 100% interrogate coverage, `make check-fmt` and
+`make -B spelling` pass locally, `cs delta` reports no issues, and the
+disposable mutation harness passes re-run checks including the multiline-shift
+cases.

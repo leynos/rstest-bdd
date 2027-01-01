@@ -207,7 +207,9 @@ def _skip_heredoc_bodies(text: str, index: int, pending: list[HeredocOpener]) ->
     return index
 
 
-def _advance_nested(text: str, cursor: int, scan: _ParenScan) -> int | None:
+def _advance_nested(
+    text: str, cursor: int, scan: _ParenScan, *, heredocs: bool
+) -> int | None:
     """Return the next cursor when *cursor* begins a skipped construct."""
     skipped = paren_skip(text, cursor)
     if skipped is not None:
@@ -215,7 +217,7 @@ def _advance_nested(text: str, cursor: int, scan: _ParenScan) -> int | None:
     nested = _skip_substitution(text, cursor)
     if nested is not None:
         return nested
-    if text[cursor] == "<":
+    if heredocs and text[cursor] == "<":
         opener, end = heredoc_opener(text, cursor)
         if opener is not None:
             scan.pending.append(opener)
@@ -234,7 +236,7 @@ def _match_substitution(text: str, start: int) -> int | None:
         if text[cursor] == "\n" and scan.pending:
             cursor = _skip_heredoc_bodies(text, cursor + 1, scan.pending)
             continue
-        advanced = _advance_nested(text, cursor, scan)
+        advanced = _advance_nested(text, cursor, scan, heredocs=True)
         if advanced is not None:
             cursor = advanced
             continue
@@ -276,10 +278,7 @@ def arithmetic_end(text: str, index: int) -> int:
         if comment_start(text, cursor):
             cursor = line_end(text, cursor)
             continue
-        if text[cursor] == "\n" and scan.pending:
-            cursor = _skip_heredoc_bodies(text, cursor + 1, scan.pending)
-            continue
-        advanced = _advance_nested(text, cursor, scan)
+        advanced = _advance_nested(text, cursor, scan, heredocs=False)
         if advanced is not None:
             cursor = advanced
             continue
