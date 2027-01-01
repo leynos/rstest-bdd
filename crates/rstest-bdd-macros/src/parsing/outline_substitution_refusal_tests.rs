@@ -133,12 +133,12 @@ fn inert_slot_refuses_a_different_template_before_borrowing() {
         "the inert-slot refusal must name the slot/template pairing defect: {}",
         failure.message(),
     );
-    assert_eq!(
-        plan.render(slot, &registered, RowView::new(&row, 2))
-            .ok()
-            .as_deref(),
-        Some("plain text"),
-        "an inert slot must still borrow its own registered template",
+    assert!(
+        matches!(
+            plan.render(slot, &registered, RowView::new(&row, 2)),
+            Ok(std::borrow::Cow::Borrowed("plain text")),
+        ),
+        "an inert slot must still borrow its own registered template without copying it",
     );
 }
 

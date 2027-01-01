@@ -11,8 +11,10 @@
 //! the accepted emitted length. `lemmas.rs` holds the boundary, step, tail,
 //! and length lemmas the production body cites. `witnesses.rs` shows the
 //! contract is non-vacuous on concrete templates. `negative/` holds seeded
-//! controls: a kernel that accepts a short row and drops the missing cell, and
-//! a fill loop that re-visits inserted text.
+//! sensitivity controls: a kernel that accepts a short row (failing the
+//! `accept_row` width postcondition), and a fill loop that emits one extra `!`
+//! after a cell beginning with `<` (extra output, not a second placeholder
+//! scan).
 //!
 //! The crate-level `proc_macro_hygiene` feature is what lets `verus_spec`
 //! annotate loop expressions. It is gated on `verus_keep_ghost`, so ordinary

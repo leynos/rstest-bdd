@@ -369,6 +369,14 @@ The ExecPlan for the prerequisite block-local work is
       pinned nightly-2026-12-03; the pinned run passes them unchanged. `cs
       check` 10.00 on each changed file and `cs delta --error-on-warnings` exit
       0.
+- [x] (2027-01-01) Addressed the third-round assessment follow-ups on
+      `1a717b972`: corrected the many-field scaling claim (row variation at
+      111 fields does not bound field-count scaling), stated the compile-time
+      claim's scope (token expansion, not end-to-end `rustc`), appended the
+      probe and interposer sources, made the inert-slot test assert the
+      `Cow::Borrowed` variant, corrected the negative-control summary in
+      `verus/outline_substitution/main.rs`, and recorded the second focused
+      `cargo-mutants` pass (15 mutants: 13 caught, 2 unviable, 0 missed).
 - [ ] Push, assessments, review, merge.
 
 ## Surprises & discoveries
@@ -568,6 +576,16 @@ Verification evidence (all on this branch):
   `*= 1`, an infinite loop that fails nine tests) is non-equivalent and
   detected. Dispositions: 1 equivalent ghost, 3 non-compiling (no `Default`), 1
   detected-timeout, and the rest caught.
+- A second focused `cargo-mutants` pass over the lines changed by the
+  2027-01-01 repairs (`--in-diff`, `--cap-lints true`, `--in-place`,
+  `--package rstest-bdd-macros -- --all-features --lib`, output under
+  `/tmp/issue1141/mutants2-out/`) tested 15 mutants in 27 minutes: 13 caught, 0
+  missed, 0 timeout, and 2 unviable. The unviable pair are `Default::default()`
+  replacements for `SubstitutionPlan::register` and `process_outline_steps`,
+  whose return types have no `Default` implementation, the same non-compiling
+  disposition as the first pass. The baseline run passed before mutation and
+  the three production files were checksum-verified after the script restored
+  them from Git.
 
 Recorded assumptions and bounds:
 
@@ -610,6 +628,12 @@ Compile-time and allocation evidence:
   token expansion (excluding the final `to_string()`), and reads allocation
   calls and requested bytes immediately after expansion. Medians of the seven
   sorted samples are reported.
+- Scope of the compile-time claim: the timed interval is the macro's token
+  expansion (`expand_scenarios_tokens`), which is the substitution plan's
+  contribution to compile time; end-to-end `rustc` compilation of the emitted
+  tokens was not timed, and the allocation counts cover the same expansion
+  interval. The figures therefore compare the phase this change modifies rather
+  than total crate build time.
 - Generator detail: the 40x6 and 400x12 feature has title
   `render <plan> for <item>`, steps `step {i} uses <plan> and <item>`, headers
   `plan | item | count`, and rows `plan{i} | item{i} | {i}`. The many-field
@@ -661,9 +685,10 @@ Compile-time and allocation evidence:
   fewer bytes). Three interleaved base/head timing rounds were dominated by
   host noise (head rounds included 288 ms and 726 ms outliers), so only the
   deterministic allocation counts are claimed; a final-tree probe run measured
-  90.9 ms at 100 rows and 384.6 ms at 400 rows. Scaling from 100 to 400 rows
-  multiplies allocation calls by 3.94 for a 4x row increase, so retained state
-  grows with rows, not the square of the distinct field count.
+  90.9 ms at 100 rows and 384.6 ms at 400 rows. Varying rows at a fixed 111
+  fields multiplies allocation calls by 3.94 for a 4x row increase; the
+  measurements do not establish a general scaling bound in the number of
+  distinct fields, where `register` still performs a linear slot scan.
 - The earlier per-row key allocation in `register` (two `String`s per row per
   field) was removed after the first probe showed it cancelled the matcher
   saving at 40x6; the figures above are from the current tree. A nested
@@ -683,6 +708,279 @@ Compile-time and allocation evidence:
 
 Evidence is linked under #1134 by the authorized owner; any open claim records
 its obstacle, compensating evidence, and follow-up.
+
+## Appendix: measurement probe source
+
+The one-off probe and interposer were not committed to the branch. The sources
+are preserved here so the figures can be reproduced. The probe was copied to
+`crates/rstest-bdd-macros/src/macros/scenarios/tests/perf_probe.rs` and wired
+with `#[path = "tests/perf_probe.rs"] mod perf_probe;` in
+`crates/rstest-bdd-macros/src/macros/scenarios/tests.rs`; the two `eprintln!`
+format strings below are wrapped with `concat!` to fit the 120-column Markdown
+code limit without changing the emitted text.
+
+`/tmp/issue1141/malloc-probe/count.c`:
+
+```c
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <stdatomic.h>
+#include <stddef.h>
+#include <stdlib.h>
+
+static void *(*real_malloc)(size_t);
+static void *(*real_calloc)(size_t, size_t);
+static void *(*real_realloc)(void *, size_t);
+static void *(*real_memalign)(size_t, size_t);
+static atomic_ulong alloc_count;
+static atomic_ulong alloc_bytes;
+
+static void resolve(void) {
+    if (real_malloc) return;
+    real_malloc = dlsym(RTLD_NEXT, "malloc");
+    real_calloc = dlsym(RTLD_NEXT, "calloc");
+    real_realloc = dlsym(RTLD_NEXT, "realloc");
+    real_memalign = dlsym(RTLD_NEXT, "memalign");
+}
+
+void malloc_probe_reset(void) {
+    atomic_store(&alloc_count, 0);
+    atomic_store(&alloc_bytes, 0);
+}
+
+void malloc_probe_read(unsigned long *calls, unsigned long *bytes) {
+    *calls = atomic_load(&alloc_count);
+    *bytes = atomic_load(&alloc_bytes);
+}
+
+void *malloc(size_t size) {
+    resolve();
+    atomic_fetch_add(&alloc_count, 1);
+    atomic_fetch_add(&alloc_bytes, size);
+    return real_malloc(size);
+}
+
+void *calloc(size_t n, size_t size) {
+    resolve();
+    atomic_fetch_add(&alloc_count, 1);
+    atomic_fetch_add(&alloc_bytes, n * size);
+    return real_calloc(n, size);
+}
+
+void *realloc(void *ptr, size_t size) {
+    resolve();
+    atomic_fetch_add(&alloc_count, 1);
+    atomic_fetch_add(&alloc_bytes, size);
+    return real_realloc(ptr, size);
+}
+
+void *memalign(size_t align, size_t size) {
+    resolve();
+    atomic_fetch_add(&alloc_count, 1);
+    atomic_fetch_add(&alloc_bytes, size);
+    return real_memalign(align, size);
+}
+```
+
+`crates/rstest-bdd-macros/src/macros/scenarios/tests/perf_probe.rs`:
+
+```rust
+//! Temporary Scenario Outline expansion measurement probe (not committed).
+#![allow(unsafe_code)]
+
+use std::{
+    ffi::{CStr, c_char, c_void},
+    time::Instant,
+};
+
+use super::{expand_scenarios_tokens, scenarios_args, write_feature};
+
+const RTLD_DEFAULT: *mut c_void = std::ptr::null_mut();
+
+unsafe extern "C" {
+    fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+}
+
+type ResetFn = unsafe extern "C" fn();
+type ReadFn = unsafe extern "C" fn(*mut u64, *mut u64);
+
+fn malloc_probe_functions() -> Option<(ResetFn, ReadFn)> {
+    let reset_name = CStr::from_bytes_with_nul(b"malloc_probe_reset\0").ok()?;
+    let read_name = CStr::from_bytes_with_nul(b"malloc_probe_read\0").ok()?;
+    // SAFETY: resolves symbols from the preloaded malloc interposer.
+    let reset = unsafe { dlsym(RTLD_DEFAULT, reset_name.as_ptr().cast()) };
+    // SAFETY: same lookup for the read function.
+    let read = unsafe { dlsym(RTLD_DEFAULT, read_name.as_ptr().cast()) };
+    if reset.is_null() || read.is_null() {
+        return None;
+    }
+    // SAFETY: signatures match the interposer exports.
+    Some(unsafe {
+        (
+            std::mem::transmute::<*mut c_void, ResetFn>(reset),
+            std::mem::transmute::<*mut c_void, ReadFn>(read),
+        )
+    })
+}
+
+fn large_outline_feature(rows: usize, steps: usize) -> String {
+    use std::fmt::Write as _;
+
+    let mut text = String::from("Feature: Large outline\n");
+    text.push_str("  Scenario Outline: render <plan> for <item>\n");
+    for index in 0..steps {
+        let _ = writeln!(text, "    Given step {index} uses <plan> and <item>");
+    }
+    text.push_str("    Examples:\n      | plan | item  | count |\n");
+    for index in 0..rows {
+        let _ = writeln!(text, "      | plan{index} | item{index} | {index} |");
+    }
+    text
+}
+
+#[test]
+fn measure_outline_expansion() {
+    let (reset, read) = malloc_probe_functions().expect("MALLOC_PROBE preload must export counters");
+    for (rows, steps) in [(40usize, 6usize), (400usize, 12usize)] {
+        let feature = large_outline_feature(rows, steps);
+        let (temp, _) = write_feature(&feature).expect("probe feature writes");
+        crate::parsing::feature::clear_feature_cache();
+        let warm = expand_scenarios_tokens(scenarios_args(temp.path())).to_string();
+        assert!(
+            warm.contains(&format!("render plan{} for item{}", rows - 1, rows - 1)),
+            "warm-up expansion should render the last row"
+        );
+        let mut time_ns = Vec::new();
+        let mut allocs = Vec::new();
+        let mut bytes = Vec::new();
+        for _ in 0..7 {
+            crate::parsing::feature::clear_feature_cache();
+            let args = scenarios_args(temp.path());
+            // SAFETY: counter reset takes no arguments and cannot alias Rust data.
+            unsafe { reset() };
+            let mut calls = 0_u64;
+            let mut size = 0_u64;
+            let started = Instant::now();
+            let tokens = expand_scenarios_tokens(args);
+            let elapsed = started.elapsed();
+            // SAFETY: reads the two counters into distinct local variables.
+            unsafe { read(&mut calls, &mut size) };
+            let rendered = tokens.to_string();
+            assert!(
+                rendered.contains(&format!(
+                    "step 0 uses plan{} and item{}",
+                    rows - 1,
+                    rows - 1
+                )),
+                "expansion should render the last row's first step"
+            );
+            time_ns.push(elapsed.as_nanos());
+            allocs.push(calls);
+            bytes.push(size);
+        }
+        drop(temp);
+        time_ns.sort_unstable();
+        allocs.sort_unstable();
+        bytes.sort_unstable();
+        let mid = time_ns.len() / 2;
+        eprintln!(
+            concat!(
+                "PERF rows={rows} steps={steps} time_ns_median={} time_ns_min={} ",
+                "time_ns_max={} alloc_calls_median={} alloc_bytes_median={}",
+            ),
+            time_ns[mid], time_ns[0], time_ns[time_ns.len() - 1], allocs[mid], bytes[mid]
+        );
+    }
+}
+
+fn many_field_outline_feature(rows: usize, steps: usize, table_cells: usize) -> String {
+    use std::fmt::Write as _;
+
+    let mut text = String::from("Feature: Many fields\n");
+    text.push_str("  Scenario Outline: many <plan> for <item>\n");
+    for step_index in 0..steps {
+        let _ = writeln!(text, "    Given step {step_index} uses <plan> and <item>");
+        if step_index % 2 == 0 {
+            let _ = writeln!(text, "      \"\"\"");
+            let _ = writeln!(text, "      doc {step_index} for <count> and <item>");
+            let _ = writeln!(text, "      \"\"\"");
+        } else {
+            for row_index in 0..2 {
+                let _ = write!(text, "      |");
+                for cell_index in 0..table_cells {
+                    let _ = write!(
+                        text,
+                        " cell {step_index}.{row_index}.{cell_index} <item> |"
+                    );
+                }
+                let _ = writeln!(text);
+            }
+        }
+    }
+    text.push_str("    Examples:\n      | plan | item  | count |\n");
+    for index in 0..rows {
+        let _ = writeln!(text, "      | plan{index} | item{index} | {index} |");
+    }
+    text
+}
+
+#[test]
+fn measure_many_field_outline_expansion() {
+    let (reset, read) = malloc_probe_functions().expect("MALLOC_PROBE preload must export counters");
+    for (rows, steps, table_cells) in [(100usize, 20usize, 4usize), (400, 20, 4)] {
+        let feature = many_field_outline_feature(rows, steps, table_cells);
+        let (temp, _) = write_feature(&feature).expect("probe feature writes");
+        crate::parsing::feature::clear_feature_cache();
+        let warm = expand_scenarios_tokens(scenarios_args(temp.path())).to_string();
+        assert!(
+            warm.contains(&format!("many plan{} for item{}", rows - 1, rows - 1)),
+            "warm-up expansion should render the last row"
+        );
+        let mut time_ns = Vec::new();
+        let mut allocs = Vec::new();
+        let mut bytes = Vec::new();
+        for _ in 0..7 {
+            crate::parsing::feature::clear_feature_cache();
+            let args = scenarios_args(temp.path());
+            // SAFETY: counter reset takes no arguments and cannot alias Rust data.
+            unsafe { reset() };
+            let mut calls = 0_u64;
+            let mut size = 0_u64;
+            let started = Instant::now();
+            let tokens = expand_scenarios_tokens(args);
+            let elapsed = started.elapsed();
+            // SAFETY: reads the two counters into distinct local variables.
+            unsafe { read(&mut calls, &mut size) };
+            let rendered = tokens.to_string();
+            assert!(
+                rendered.contains(&format!(
+                    "step 0 uses plan{} and item{}",
+                    rows - 1,
+                    rows - 1
+                )),
+                "expansion should render the last row's first step"
+            );
+            time_ns.push(elapsed.as_nanos());
+            allocs.push(calls);
+            bytes.push(size);
+        }
+        drop(temp);
+        time_ns.sort_unstable();
+        allocs.sort_unstable();
+        bytes.sort_unstable();
+        let mid = time_ns.len() / 2;
+        eprintln!(
+            concat!(
+                "PERF many_field rows={rows} steps={steps} table_cells={table_cells} ",
+                "fields={} time_ns_median={} time_ns_min={} time_ns_max={} ",
+                "alloc_calls_median={} alloc_bytes_median={}",
+            ),
+            1 + steps + steps / 2 + (steps - steps / 2) * 2 * table_cells,
+            time_ns[mid], time_ns[0], time_ns[time_ns.len() - 1], allocs[mid], bytes[mid]
+        );
+    }
+}
+```
 
 ## Revision note
 
@@ -720,3 +1018,12 @@ final-tree probe measurement, and the pinned-toolchain `step_macros_compile`
 run; the earlier `step_macros_compile` failure under a different rustc was two
 UI snapshot diagnostic-wording differences, not a branch regression. Remaining
 work: commit and push, renew the three assessments on the new head, and merge.
+
+2027-01-01: recorded the third-round assessment follow-ups (many-field scaling
+claim correction, compile-time scope statement, probe and interposer appendix,
+`Cow::Borrowed` inert-slot assertion, and the
+`verus/outline_substitution/main.rs` negative-control summary) and the second
+focused `cargo-mutants` pass over the second-round repairs (15 mutants: 13
+caught, 2 unviable, 0 missed). Remaining work: run gates on this tree, commit
+and push, renew the three assessments on the new head, verify hosted CI, and
+merge.
