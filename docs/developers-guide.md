@@ -5346,15 +5346,22 @@ with `#[path]`, so the functions verified there are the ones the crate ships.
 - `verus/step_pattern/utf8_spec.rs` proves that every position `scan_contract`
   can report is a UTF-8 character boundary in valid UTF-8 input, using
   `vstd::utf8`. The lexer's `char_indices` iteration has no vstd model;
-  proptest asserts token spans stay on character boundaries and are ordered, and
-  `assume_specification` is not used because it would add a trusted item.
+  proptest asserts token spans stay on character boundaries and are ordered,
+  the token-range model in
+  `crates/rstest-bdd-patterns/tests/support/pattern_props_ranges.rs`
+  reconstructs each token's byte range from the source (escapes, doubled
+  braces, stray braces and multibyte literals) and checks contiguity and
+  order, and `assume_specification` is not used because it would add a trusted
+  item.
 - `verus/step_pattern/witnesses.rs` instantiates the scan and projection
   contracts on concrete patterns, including repeated placeholder names.
 - `verus/step_pattern/negative/` holds four committed roots: N0 is a vacuity
   probe that asserts `false` after using `scan_contract`, N1 drops a duplicate
   occurrence in the projection (copying the `project_occurrences` twin), N2
-  misses the `\}` escape in a hint, and N3 reports the hint's closing brace one
-  byte late.
+  accepts an escaped `}` in a hint (a hint-escape scan control, not a
+  full-lexer escape control), and N3 reports the hint's closing brace one byte
+  late. The controls execute the proof twins and the kernel scan, not the
+  public `lex_pattern`.
 
 `scripts/check_verus_step_pattern_bridge.py` (run by `make lint`) is the bridge
 check for this tree. It verifies that the proof root imports the production

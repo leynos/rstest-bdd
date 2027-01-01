@@ -8,7 +8,11 @@ use rstest_bdd_patterns::{
     compile_regex_from_pattern,
     extract_captured_values,
     get_type_pattern,
+    pattern::lexer::lex_pattern,
 };
+
+#[path = "support/pattern_props_ranges.rs"]
+mod token_ranges;
 
 #[test]
 fn compile_regex_from_pattern_smoke_test() {
@@ -246,5 +250,54 @@ fn string_hint_captures_escaped_quotes() {
         captures,
         vec![r"'Hello \'World\''".to_owned()],
         "captured value should include outer quotes and escaped internal quotes"
+    );
+}
+
+/// Token ranges tile the source, and the range model rejects a dropped token.
+///
+/// The pattern mixes a multibyte literal, escaped braces, an escaped
+/// backslash, a doubled brace, a hint placeholder, a nested placeholder, a
+/// stray balanced brace region and a trailing escape, so every lexer rule
+/// contributes to the tiling.
+#[test]
+fn token_ranges_tile_the_source_and_reject_a_dropped_token() {
+    use token_ranges::{RangeError, TokenCoverage, check_token_coverage};
+
+    let source = "café \\{x\\} \\\\ {{y}} {outer {inner}} {n:u32} { lit } tail \\";
+    let tokens = lex_pattern(source).expect("the pattern has valid placeholder syntax");
+    let TokenCoverage { located, gaps } =
+        check_token_coverage(source, &tokens).expect("the lexer's tokens should locate cleanly");
+    assert!(
+        gaps.is_empty(),
+        "token ranges must tile the source with no gaps: {gaps:?}"
+    );
+    assert!(
+        located.last().is_some_and(|last| last.end == source.len()),
+        "the last token ends at the end of the source"
+    );
+    for pair in located.windows(2) {
+        let [first, second] = pair else {
+            continue;
+        };
+        assert_eq!(
+            first.end, second.start,
+            "tokens must be adjacent and in source order: {pair:?}"
+        );
+    }
+    let mut missing = tokens;
+    assert!(
+        missing.len() > 2,
+        "the sample pattern has several tokens to drop"
+    );
+    missing.remove(1);
+    let detected = match check_token_coverage(source, &missing) {
+        Ok(TokenCoverage { gaps, .. }) => !gaps.is_empty(),
+        Err(RangeError::Mismatch { at, text }) => at <= source.len() && !text.is_empty(),
+        Err(RangeError::BadRange { start, end }) => start < end,
+        Err(RangeError::BadBrace { index, found }) => index <= source.len() && found != Some(b'{'),
+    };
+    assert!(
+        detected,
+        "dropping a token must be reported as a gap, mismatch, or bad range"
     );
 }
