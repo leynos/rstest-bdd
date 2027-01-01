@@ -27,7 +27,47 @@ struct PhraseDiagnostics {
     ambiguous_message: Option<String>,
 }
 
-/// Collect the production diagnostics whose spans cover one feature step.
+/// Inclusive line ranges covering one feature step and its attached arguments.
+fn phrase_line_ranges(
+    feature_index: &crate::indexing::FeatureFileIndex,
+    step: &crate::indexing::IndexedStep,
+) -> Vec<std::ops::RangeInclusive<u32>> {
+    let line_index = feature_index.line_index();
+    let line_range = |span| {
+        let range = crate::handlers::util::span_to_lsp_range(line_index, span);
+        range.start.line..=range.end.line
+    };
+    let mut ranges = vec![line_range(step.span)];
+    if let Some(docstring) = &step.docstring {
+        ranges.push(line_range(docstring.span));
+    }
+    if let Some(table) = &step.table {
+        ranges.push(line_range(table.span));
+    }
+    ranges
+}
+
+/// Collect the production diagnostics that cover one feature step.
+fn phrase_diagnostics(
+    state: &ServerState,
+    feature_index: &crate::indexing::FeatureFileIndex,
+    allowed: &[std::ops::RangeInclusive<u32>],
+) -> Vec<Diagnostic> {
+    compute_unimplemented_step_diagnostics(state, feature_index)
+        .into_iter()
+        .chain(compute_table_docstring_mismatch_diagnostics(
+            state,
+            feature_index,
+        ))
+        .filter(|diagnostic| {
+            allowed
+                .iter()
+                .any(|range| range.contains(&diagnostic.range.start.line))
+        })
+        .collect()
+}
+
+/// Summarise one phrase's production diagnostics.
 fn production_diagnostics_for_phrase(
     state: &ServerState,
     feature_path: &Path,
@@ -39,34 +79,10 @@ fn production_diagnostics_for_phrase(
     let Some(step) = feature_index.steps.iter().find(|step| step.text == text) else {
         panic!("fixture feature must contain the step {text:?}");
     };
-    let line_index = feature_index.line_index();
-    let line_range = |span| {
-        let range = crate::handlers::util::span_to_lsp_range(line_index, span);
-        range.start.line..=range.end.line
-    };
-    let mut allowed = vec![line_range(step.span)];
-    if let Some(docstring) = &step.docstring {
-        allowed.push(line_range(docstring.span));
-    }
-    if let Some(table) = &step.table {
-        allowed.push(line_range(table.span));
-    }
-
+    let allowed = phrase_line_ranges(feature_index, step);
     let mut codes = Vec::new();
     let mut ambiguous_message = None;
-    for diagnostic in compute_unimplemented_step_diagnostics(state, feature_index)
-        .into_iter()
-        .chain(compute_table_docstring_mismatch_diagnostics(
-            state,
-            feature_index,
-        ))
-    {
-        if !allowed
-            .iter()
-            .any(|range| range.contains(&diagnostic.range.start.line))
-        {
-            continue;
-        }
+    for diagnostic in phrase_diagnostics(state, feature_index, &allowed) {
         let Some(rstest_bdd_server::lsp::NumberOrString::String(code)) = diagnostic.code.as_ref()
         else {
             continue;
@@ -95,26 +111,71 @@ struct ExpectedProduction<'a> {
     ambiguous: Option<&'a [&'a str]>,
 }
 
+/// Assert that the production diagnostics match one expected phrase outcome.
+fn assert_expected_production(state: &ServerState, case: &ExpectedProduction<'_>) {
+    let observed = production_diagnostics_for_phrase(state, case.feature, case.text);
+    let expected_codes: Vec<String> = case.codes.iter().map(|code| (*code).to_owned()).collect();
+    assert_eq!(
+        observed.codes, expected_codes,
+        "production diagnostic codes for {:?}",
+        case.text
+    );
+    match case.ambiguous {
+        Some(expected) => {
+            let Some(message) = observed.ambiguous_message.as_deref() else {
+                panic!(
+                    "tied phrase {:?} must report an ambiguous diagnostic",
+                    case.text
+                );
+            };
+            let reported = tied_definitions_from_message(message);
+            let expected: Vec<String> = expected.iter().map(|entry| (*entry).to_owned()).collect();
+            assert_eq!(
+                reported, expected,
+                "ambiguity diagnostic must name exactly the tied definitions for {:?}",
+                case.text
+            );
+        }
+        None => assert!(
+            observed.ambiguous_message.is_none(),
+            "phrase {:?} must not be ambiguous: {:?}",
+            case.text,
+            observed.ambiguous_message
+        ),
+    }
+}
+
+/// Fixture phrases that resolve to a unique winner or to no definition.
+const UNIQUE_AND_MISSING_PHRASES: &[(&str, &[&str])] = &[
+    (EXACT_STEP, &[]),
+    (TYPED_STEP, &[]),
+    (MISSING_STEP, &[CODE_UNIMPLEMENTED_STEP]),
+    (TABLE_STEP, &[]),
+    (DOCSTRING_STEP, &[]),
+    (MISMATCH_STEP, &[CODE_DOCSTRING_NOT_EXPECTED]),
+    (RAW_EXACT_STEP, &[]),
+];
+
 #[rstest]
 fn lsp_resolution_matches_shared_policy_for_fixture_scope(
     indexed_fixture: FixtureResult<IndexedFixture>,
 ) -> FixtureResult<()> {
     let fixture = indexed_fixture?;
     let state = &fixture.state;
-    let cases = [
-        ExpectedProduction {
-            feature: fixture.feature_path.as_path(),
-            text: EXACT_STEP,
-            codes: &[],
-            ambiguous: None,
-        },
-        ExpectedProduction {
-            feature: fixture.feature_path.as_path(),
-            text: TYPED_STEP,
-            codes: &[],
-            ambiguous: None,
-        },
-        ExpectedProduction {
+    for (text, codes) in UNIQUE_AND_MISSING_PHRASES {
+        assert_expected_production(
+            state,
+            &ExpectedProduction {
+                feature: fixture.feature_path.as_path(),
+                text,
+                codes,
+                ambiguous: None,
+            },
+        );
+    }
+    assert_expected_production(
+        state,
+        &ExpectedProduction {
             feature: fixture.feature_path.as_path(),
             text: TIE_STEP,
             codes: &[CODE_AMBIGUOUS_STEP],
@@ -123,83 +184,25 @@ fn lsp_resolution_matches_shared_policy_for_fixture_scope(
                 "resolution_filesystem:shared resolution literal",
             ]),
         },
-        ExpectedProduction {
-            feature: fixture.feature_path.as_path(),
-            text: MISSING_STEP,
-            codes: &[CODE_UNIMPLEMENTED_STEP],
-            ambiguous: None,
-        },
-        ExpectedProduction {
+    );
+    assert_expected_production(
+        state,
+        &ExpectedProduction {
             feature: fixture.filesystem_feature.as_path(),
             text: EXACT_STEP,
             codes: &[],
             ambiguous: None,
         },
-        ExpectedProduction {
+    );
+    assert_expected_production(
+        state,
+        &ExpectedProduction {
             feature: fixture.filesystem_feature.as_path(),
             text: TIE_STEP,
             codes: &[],
             ambiguous: None,
         },
-        ExpectedProduction {
-            feature: fixture.feature_path.as_path(),
-            text: TABLE_STEP,
-            codes: &[],
-            ambiguous: None,
-        },
-        ExpectedProduction {
-            feature: fixture.feature_path.as_path(),
-            text: DOCSTRING_STEP,
-            codes: &[],
-            ambiguous: None,
-        },
-        ExpectedProduction {
-            feature: fixture.feature_path.as_path(),
-            text: MISMATCH_STEP,
-            codes: &[CODE_DOCSTRING_NOT_EXPECTED],
-            ambiguous: None,
-        },
-        ExpectedProduction {
-            feature: fixture.feature_path.as_path(),
-            text: RAW_EXACT_STEP,
-            codes: &[],
-            ambiguous: None,
-        },
-    ];
-    for case in cases {
-        let observed = production_diagnostics_for_phrase(state, case.feature, case.text);
-        let expected_codes: Vec<String> =
-            case.codes.iter().map(|code| (*code).to_owned()).collect();
-        assert_eq!(
-            observed.codes, expected_codes,
-            "production diagnostic codes for {:?}",
-            case.text
-        );
-        match case.ambiguous {
-            Some(expected) => {
-                let Some(message) = observed.ambiguous_message.as_deref() else {
-                    panic!(
-                        "tied phrase {:?} must report an ambiguous diagnostic",
-                        case.text
-                    );
-                };
-                let reported = tied_definitions_from_message(message);
-                let expected: Vec<String> =
-                    expected.iter().map(|entry| (*entry).to_owned()).collect();
-                assert_eq!(
-                    reported, expected,
-                    "ambiguity diagnostic must name exactly the tied definitions for {:?}",
-                    case.text
-                );
-            }
-            None => assert!(
-                observed.ambiguous_message.is_none(),
-                "phrase {:?} must not be ambiguous: {:?}",
-                case.text,
-                observed.ambiguous_message
-            ),
-        }
-    }
+    );
 
     assert_production_attachment_diagnostics(state, &fixture);
     assert_unused_definitions(state, &fixture);
