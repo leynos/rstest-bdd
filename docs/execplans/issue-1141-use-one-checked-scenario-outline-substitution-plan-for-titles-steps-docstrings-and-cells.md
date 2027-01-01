@@ -276,7 +276,26 @@ The ExecPlan for the prerequisite block-local work is
       because its docstring named `BridgeError` while the two attribute checks
       it delegates to raise it; the docstring now names those helpers, and
       `make lint-python` passed at 10.00/10.
-- [ ] Documentation updates and full gates (`make test`, `make markdownlint`).
+- [x] (2027-01-01) `make markdownlint` passed (spelling gate plus
+      markdownlint-cli2 over 208 files). The spelling gate required Oxford
+      `-ize` spellings in the bridge helper name and comments, the property
+      module comment, and this plan.
+- [x] (2027-01-01) `make test` passed on `a83670623` (`TEST_EXIT=0`): both
+      nextest passes (4167 passed / 22 skipped with all features; 1313 passed /
+      11 skipped for `rstest-bdd --no-default-features`), workspace doctests,
+      fixture lockfiles, and pytest (1150 passed). The first two full runs
+      exposed two new `scenarios!` tests in `outline_results.rs`
+      (`bulk_renders_outline_values_without_rescanning_them`,
+      `large_outline_expands_within_a_bounded_time`) that assert rendered tokens
+      but never registered their step patterns under `compile-time-validation`;
+      `--all-features` enables that feature, so validation emitted a
+      missing-step `compile_error` instead of tokens. They passed under default
+      features. Commit `a83670623` registers the patterns behind the same
+      `cfg(feature = "compile-time-validation")` guard and `serial` attribute
+      the sibling scenario tests use, and clears the registry afterwards. The
+      intervening runs also failed only on host compile-admission queueing
+      (the `profile.local` global and `step_macros_compile` timeouts); the
+      passing run used the repository's opt-in `DEEP_QUEUE_PREPARE=1`.
 - [ ] Push, assessments, review, merge.
 
 ## Surprises & discoveries
@@ -442,3 +461,9 @@ local refactors that clear the two critical and seven advisory findings, the
 dated `@codescene` directives on the three verified loops (following the
 `harness_borrow` precedent), and the restored byte-length calls that keep the
 Verus proof passing.
+
+2027-01-01: recorded the passing `make test` run on `a83670623`, the
+`compile-time-validation` registration fix the first full run exposed in the
+two new `scenarios!` tests, the spelling-gate repairs, and the passing
+`make markdownlint` run. Documentation and full gates are complete; only push,
+assessments, review, and merge remain.
