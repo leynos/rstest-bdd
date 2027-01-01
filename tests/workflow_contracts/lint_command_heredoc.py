@@ -240,3 +240,115 @@ def heredoc_body_end(script: str, index: int, opener: HeredocOpener) -> int | No
         if compared == opener.delimiter:
             return index
     return None
+
+
+class _Pending:
+    """Mutable state for blanking comments without touching heredoc data."""
+
+    def __init__(self) -> None:
+        """Start with no quote, no queued heredocs, and an empty entry word."""
+        self.quote = ""
+        self.word_start = False
+        self.pending: list[HeredocOpener] = []
+        self.word: list[str] = []
+
+
+def _flush_word(state: _Pending) -> None:
+    """Register a heredoc opener if the completed shell word opened one."""
+    word = "".join(state.word)
+    state.word.clear()
+    if not word:
+        return
+    opener, end = heredoc_opener("<<" + word, 0)
+    if opener is not None and end == len(word) + 2:
+        state.pending.append(opener)
+
+
+_WORD_BREAK = " \t\r\n;&|()<>"
+
+
+def blank_shell_comments(text: str) -> str:
+    """Blank shell comments while preserving heredoc bodies and substitutions.
+
+    Parameters
+    ----------
+    text : str
+        Shell text to clean before extracting command substitutions.
+
+    Returns
+    -------
+    str
+        *text* with ``#`` shell comments removed. Quoted text, escapes, command
+        substitutions, and heredoc bodies are copied unchanged, so a ``#``
+        inside an unquoted heredoc body stays data.
+    """
+    state = _Pending()
+    out: list[str] = []
+    index = 0
+    while index < len(text):
+        if state.pending and text[index] == "\n":
+            out.append(text[index])
+            index = _copy_heredoc_bodies(text, index + 1, state, out)
+            continue
+        index = _copy_blank_step(text, index, state, out)
+    return "".join(out)
+
+
+def _copy_heredoc_bodies(text: str, index: int, state: _Pending, out: list[str]) -> int:
+    """Copy queued heredoc bodies into *out* and return the next index."""
+    for opener in state.pending:
+        while index < len(text):
+            start = index
+            content, index, _ = heredoc_body_chunk(text, index, quoted=opener.quoted)
+            out.append(text[start:index])
+            if (content.lstrip("\t") if opener.tabs else content) == opener.delimiter:
+                break
+    state.pending.clear()
+    state.word_start = True
+    return index
+
+
+def _copy_blank_step(text: str, index: int, state: _Pending, out: list[str]) -> int:
+    """Apply one blanking step and return the next index."""
+    char = text[index]
+    if state.quote:
+        return _copy_quoted_step(text, index, state, out)
+    if char == "\\" and index + 1 < len(text):
+        out.append(text[index : index + 2])
+        return index + 2
+    if char in "'\"":
+        state.quote = char
+        state.word.clear()
+        state.word_start = False
+        out.append(char)
+        return index + 1
+    if char == "#" and state.word_start:
+        newline = text.find("\n", index)
+        return len(text) if newline == -1 else newline
+    if char in _WORD_BREAK:
+        _flush_word(state)
+        state.word_start = True
+        out.append(char)
+        return index + 1
+    state.word.append(char)
+    state.word_start = False
+    out.append(char)
+    return index + 1
+
+
+def _copy_quoted_step(text: str, index: int, state: _Pending, out: list[str]) -> int:
+    """Copy one quoted character and return the next index."""
+    char = text[index]
+    out.append(char)
+    state.word.clear()
+    if _is_double_quote_escape(char, state.quote, index, len(text)):
+        out.append(text[index + 1])
+        return index + 2
+    if char == state.quote:
+        state.quote = ""
+    return index + 1
+
+
+def _is_double_quote_escape(char: str, quote: str, index: int, length: int) -> bool:
+    """Report whether *char* escapes the next character in double quotes."""
+    return char == "\\" and quote == '"' and index + 1 < length

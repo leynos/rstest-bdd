@@ -12,11 +12,15 @@ and in each collected substitution body.
 
 import re
 
-from lint_command_heredoc import HeredocOpener, heredoc_body_chunk, heredoc_opener
+from lint_command_heredoc import (
+    HeredocOpener,
+    blank_shell_comments,
+    heredoc_body_chunk,
+    heredoc_opener,
+)
 from lint_command_parens import (
     arithmetic_command_end,
     arithmetic_end,
-    blank_arithmetic_comments,
 )
 from lint_command_substitutions import (
     backtick_end,
@@ -199,7 +203,7 @@ class _Scanner:
 
     def _consume_arithmetic_text(self, end: int) -> None:
         """Replace the arithmetic text before *end* with its executable bodies."""
-        chunk = blank_arithmetic_comments(self._script[self._index : end])
+        chunk = blank_shell_comments(self._script[self._index : end])
         self._fragments.extend(substitution_bodies(chunk))
         self._out.append("_")
         self._index = end

@@ -258,3 +258,25 @@ Hypothesis properties, and 29 lint-job contract tests),
 10.00/10 with 100% interrogate coverage, `make check-fmt` and
 `make -B spelling` pass locally, `cs delta` reports no issues, and the
 disposable mutation harness passes 47 checks.
+
+## Review round 7 validation
+
+The reassessment on `40b43daf4` found that arithmetic cleanup blanked shell
+comments without tracking heredoc bodies, so `# $(make lint)` inside an
+unquoted heredoc in an arithmetic command or expansion was removed before
+substitutions were extracted. For example, `(( $(cat <<EOF >/dev/null` followed
+by `# $(make lint >&2)`, `EOF`, and `printf 1) ))` was missed.
+
+`blank_shell_comments` now copies heredoc bodies unchanged and blanks only real
+shell comments, while keeping quoted text, escapes, and substitutions intact.
+The scanner uses it for arithmetic chunks, replacing the old
+`blank_arithmetic_comments` helper. Regression rows cover both targets, an
+arithmetic expansion, quoted heredoc data, unquoted heredoc data outside
+arithmetic, and an actual shell comment after an arithmetic command.
+
+Validation: 113 focused tests pass (80 parameterized matcher cases, 4
+Hypothesis properties, and 29 lint-job contract tests),
+`make test-workflow-contracts` passes 668 tests, `make lint-python` passes at
+10.00/10 with 100% interrogate coverage, `make check-fmt` and
+`make -B spelling` pass locally, `cs delta` reports no issues, and the
+disposable mutation harness passes 49 checks.
