@@ -126,12 +126,6 @@ fn implementation_navigation_returns_every_regex_match(
         0,
         "a missing phrase has no implementation location"
     );
-    assert_eq!(
-        count(RAW_EXACT_STEP),
-        1,
-        "navigation keeps regex matches, so a raw-exact pattern whose regex \
-         rejects the text is not a navigation target"
-    );
     let expected_locations = |lines: &[u32]| {
         let mut expected: Vec<_> = lines
             .iter()
@@ -140,6 +134,13 @@ fn implementation_navigation_returns_every_regex_match(
         expected.sort_unstable();
         expected
     };
+    assert_eq!(
+        located(RAW_EXACT_STEP),
+        expected_locations(&[9]),
+        "navigation keeps regex matches, so only the generic catch-all matches \
+         the raw-exact text and the exact pattern whose regex rejects it is \
+         not a navigation target"
+    );
     assert_eq!(
         located(TABLE_STEP),
         expected_locations(&[9, 15, 17]),

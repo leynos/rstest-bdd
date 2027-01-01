@@ -53,39 +53,47 @@ fn rank_strategy() -> impl Strategy<Value = RankFacts> {
         })
 }
 
+/// A scope whose library entries are distinct and each labelled selected or
+/// unselected, so membership never depends on which duplicate comes first.
 fn scope_strategy() -> impl Strategy<Value = Vec<(usize, bool)>> {
-    prop::collection::vec((0usize..3usize, any::<bool>()), 0..4)
+    prop::collection::vec((0usize..3usize, any::<bool>()), 0..4).prop_map(|entries| {
+        let mut unique: Vec<(usize, bool)> = Vec::new();
+        for (library, is_selected) in entries {
+            if unique.iter().any(|(existing, _)| *existing == library) {
+                continue;
+            }
+            unique.push((library, is_selected));
+        }
+        unique
+    })
 }
 
 fn definition_strategy() -> impl Strategy<Value = Definition> {
     (
         0usize..3usize,
         any::<bool>(),
-        any::<bool>(),
         rank_strategy(),
         any::<bool>(),
     )
-        .prop_map(
-            |(library, keyword_matches, _in_scope, facts, matches)| Definition {
-                id: 0,
-                library,
-                keyword_matches,
-                rank: if facts.is_exact {
-                    CandidateRank::exact(SpecificityScore {
-                        literal_chars: facts.literals,
-                        placeholder_count: facts.placeholders,
-                        typed_placeholder_count: facts.typed,
-                    })
-                } else {
-                    CandidateRank::regex(SpecificityScore {
-                        literal_chars: facts.literals,
-                        placeholder_count: facts.placeholders,
-                        typed_placeholder_count: facts.typed,
-                    })
-                },
-                matches,
+        .prop_map(|(library, keyword_matches, facts, matches)| Definition {
+            id: 0,
+            library,
+            keyword_matches,
+            rank: if facts.is_exact {
+                CandidateRank::exact(SpecificityScore {
+                    literal_chars: facts.literals,
+                    placeholder_count: facts.placeholders,
+                    typed_placeholder_count: facts.typed,
+                })
+            } else {
+                CandidateRank::regex(SpecificityScore {
+                    literal_chars: facts.literals,
+                    placeholder_count: facts.placeholders,
+                    typed_placeholder_count: facts.typed,
+                })
             },
-        )
+            matches,
+        })
 }
 
 fn definitions_strategy() -> impl Strategy<Value = Vec<Definition>> {
@@ -105,12 +113,8 @@ fn definitions_strategy() -> impl Strategy<Value = Vec<Definition>> {
 /// Apply keyword and scope eligibility, deduplicating repeated library
 /// references so a repeated library contributes its definitions once.
 fn eligible(definitions: &[Definition], scope: &[(usize, bool)]) -> Vec<Definition> {
-    let mut seen: BTreeSet<usize> = BTreeSet::new();
     let mut selected: BTreeSet<usize> = BTreeSet::new();
     for (library, is_selected) in scope {
-        if !seen.insert(*library) {
-            continue;
-        }
         if *is_selected {
             selected.insert(*library);
         }
@@ -226,7 +230,11 @@ proptest! {
         let mut reversed = definitions.clone();
         reversed.reverse();
         let (other, _) = resolve(&reversed, &scope);
-        prop_assert_eq!(base, other);
+        prop_assert_eq!(&base, &other);
+        let mut reversed_scope = scope.clone();
+        reversed_scope.reverse();
+        let (scope_other, _) = resolve(&definitions, &reversed_scope);
+        prop_assert_eq!(&base, &scope_other);
     }
 
     #[test]
