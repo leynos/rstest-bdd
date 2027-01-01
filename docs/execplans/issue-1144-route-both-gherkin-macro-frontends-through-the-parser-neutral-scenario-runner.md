@@ -308,6 +308,21 @@ retained for this item; the survey below sets initial budgets.
   (`Filter the relabel property on a different name`, a test-property fix) with
   `git rebase --onto be7ec5ee4 9b56835bb`; `git range-diff` reports all 21
   patches identical and the base commit touches only a test and its ExecPlan.
+- [x] (2027-01-01) First pull-request CI run on the milestone head exposed
+  four local-gate gaps that the targeted checks had missed: `fold_kernel.rs`'s
+  inline `#[cfg(test)] mod tests` lacked the `//!` inner doc Whitaker's
+  `module_must_have_inner_docs` requires; `runner_multi_poll.rs`'s
+  single-expression fixture tripped Whitaker's fixture-expansion brace lint and
+  now carries `#[rstest_bdd_test_macros::allow_fixture_expansion_lints]`; two
+  doctests in `context/failure_context.rs` and `context/runner_bridge.rs`
+  failed (a `'static` borrow and the pre-migration panic prefix asserted raw
+  against isolated Fluent output); and the Windows lanes read the golden
+  `.expected` files with CRLF while the Fluent output joins with LF, fixed by
+  normalizing `\r\n` before comparing. Each repair was verified locally:
+  `make test-doc-compile-fail` (141 + 2 passed),
+  `cargo doc -p rstest-bdd --no-deps --all-features`, Clippy on `rstest-bdd`,
+  `rstest-bdd-macros`, `cargo-bdd` and `rstest-bdd-server` under the pinned
+  `nightly-2026-12-03`, the multi-poll and failure-context integration tests.
 - [ ] `EP-M5` remaining: open the draft PR, run `coderabbit review --agent`,
   clear findings, babysit CI to merge.
 
@@ -837,3 +852,5 @@ checkpoint commit; every commit is independently gated.
 - 2027-01-01: `make public-api` passed; replayed onto #1143's head `9b56835bb`
   (D25).
 - 2027-01-01: Replayed onto #1143's head `be7ec5ee4` (D26).
+- 2027-01-01: First pull-request CI run; repaired the inner-doc, fixture
+  brace, doctest and Windows CRLF failures.
