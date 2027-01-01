@@ -349,6 +349,19 @@ inventory below and include contingency.
       `make lint` and `make typecheck` also exited 0 on `e09e1e317`
       (`/tmp/1146-wrap.out`, `/tmp/1146-typecheck.out`), and the pull request's
       CodeScene check passes.
+- [x] (2027-01-01) Targeted mutation survey of the review-fix functions
+      (`/tmp/1146-mut-cr.out`, snapshot in `/tmp/1146-mut-cr-outcomes/`, at
+      `8b684b13c`): filter
+      `decode_message_line|validate_ignored_record|complete_stderr_or_incomplete|classify_build|classify_message_line|parse_metadata|Collector::admit`
+      over `cargo-bdd` registry tests picked 22 in-scope mutants; 20 were
+      caught and 2 were unviable (the `Ok(Default::default())` body
+      replacements for `parse_metadata` and `classify_message_line`, which
+      leave their parameters unused under `-D warnings`), with 0 missed and 0
+      timeouts. `cargo-mutants` 27.1.0 also emitted eight unrelated
+      struct-field mutants from `rstest-bdd-macros` and `rstest-bdd-server`
+      because its `visit.rs` pushes `Genre::StructField` mutants without
+      consulting `allows_mutant` (`--re`); those are outside this branch's
+      scope and are excluded from the survey figures.
 - [x] (2027-01-01) The #1145 branch was rebased onto `main` (`4ba7d0610`), so
       its head moved from `566687f3d` to `6dc01bb8d`. Our 30 exclusive commits
       were replayed with `git rebase --onto` onto `6dc01bb8d`; the replayed
@@ -433,6 +446,12 @@ before owned allocation (dump preflight measures each raw entry with
 - `process-wrap` 9.1.1 (already in the lockfile for `rstest-bdd-harness`'s
   `nested-cargo-process-tree` feature) declares `rust-version = 1.87.0`, so
   enabling the feature on `cargo-bdd`'s dependency does not raise any floor.
+- `cargo-mutants` 27.1.0 emits struct-field deletion mutants without applying
+  the `--re` filter (`visit.rs` pushes `Genre::StructField` directly instead of
+  going through `collect_mutant`), so even a narrowly filtered survey over this
+  branch's registry files also tests unrelated struct-field mutants in
+  `rstest-bdd-macros` and `rstest-bdd-server`. Those eight mutants are ignored
+  when reporting the survey; the checked snapshot separates them.
 - The CLI fixture preparation (`prepare-nested-fixtures`) runs
   `cargo bdd steps`, which now bounds each nested `cargo test --no-run` at the
   harness's 300 s deadline. On a host where the shared compile-admission queue
@@ -459,7 +478,8 @@ before owned allocation (dump preflight measures each raw entry with
   commit. (See `Risks` for the escalation trigger.) The integration was first
   stacked on `997aa20c7` (the then-published #1145 harness tip) and is now
   rebased onto `566687f3d`, the #1145 branch head that carries its own lint and
-  documentation fixes.
+  documentation fixes; after #1145 was rebased onto `main`, the stack was
+  replayed onto its new head `6dc01bb8d`.
 - **D3: Metadata is bounded by the stream limit, not the entry limit.** The
   metadata JSON spans the whole stdout, so the 8 MiB stream cap bounds the
   document; the 256 KiB entry limit is enforced on individual build-message
@@ -560,13 +580,13 @@ on stream completion.
   `the_record_limit_is_inclusive`, and
   `trailing_byte_after_a_complete_document_is_refused`
   (`registry/decode_tests.rs`).
-- **Unit/boundary tests** — 44 `registry` tests pass on the pushed tree
-  (`cargo test -p cargo-bdd --bin cargo-bdd registry`), including the
-  fake-Cargo suite (`collector/boundary_tests.rs`) covering metadata failure
-  modes, full pipes, malformed and oversized build messages, cap-refused
-  complete-looking dumps, unsupported-flag skip only on a complete invocation,
-  descendant-held build and dump pipes, aggregate budget refusal, and timeout;
-  plus `registry/limits/tests.rs` pinning the limit constants.
+- **Unit/boundary tests** — the `cargo-bdd` binary suite passes with 91 tests
+  (`cargo test -p cargo-bdd --bin cargo-bdd`), including the fake-Cargo suite
+  (`collector/boundary_tests.rs`) covering metadata failure modes, full pipes,
+  malformed and oversized build messages, cap-refused complete-looking dumps,
+  unsupported-flag skip only on a complete invocation, descendant-held build
+  and dump pipes, aggregate budget refusal, and timeout; plus
+  `registry/limits/tests.rs` pinning the limit constants.
 - **Mutation survey (`cargo-mutants`, in-place, scoped to the registry
   binary tests)** — pure modules `admission.rs`, `dump.rs`, `decode.rs`,
   `limits.rs`: 49 mutants generated; 44 caught, 2 unviable (mutants that cannot
@@ -592,7 +612,15 @@ on stream completion.
   `invalid registry dump JSON`). The experiment also confirmed that removing
   the wire-byte charge from the second admission would lose bytes and break the
   aggregate proptest oracle, so the double admission from the same pre-state
-  stays as written.
+  stays as written. A follow-up survey of the functions changed for the review
+  fixes (`classify_message_line`, `decode_message_line`,
+  `validate_ignored_record`, `classify_build`, `complete_stderr_or_incomplete`,
+  `parse_metadata`, `Collector::admit`) at `8b684b13c` produced 22 in-scope
+  mutants: 20 caught, 2 unviable (parameter replacements leaving arguments
+  unused under `-D warnings`), 0 missed, 0 timeouts (`/tmp/1146-mut-cr.out`,
+  snapshot `/tmp/1146-mut-cr-outcomes/`). The run also listed eight
+  out-of-scope struct-field mutants that `cargo-mutants` 27.1.0 emits
+  regardless of `--re`.
 - **Real fixture evidence (native, not bounded proof)** — the minimal fixture
   was built with the pinned nightly and its two test binaries exercised
   directly to record the measured sizes in the table above.
@@ -615,12 +643,23 @@ on stream completion.
   `serde_json 1.0.158`, `cargo_metadata 0.23.1` and `cargo-platform 0.3.2`.
   `process-wrap` 9.x and 10.x both declare floor 1.87, so the feature does not
   raise the CLI floor.
-- **Outstanding** — the timed-out `step_macros_compile` test and the
-  `make test` legs after nextest, mutation survey of the collector modules, the
-  `cargo +1.88.0 check --locked --workspace --exclude cargo-bdd` run, review
-  and merge.
+- **Outstanding** — the local `step_macros_compile` timeout (covered by the
+  green hosted CI run `53121704181`), the #1115 re-run once #1115 lands,
+  readiness, review and merge once #1145 merges.
 
 ## Outcomes & retrospective
 
-Pending completion of `make test`, the collector mutation survey, the 1.88
-floor check, and review.
+The registry collection is migrated onto the #1145 supervised capture harness
+and admits every dump against frozen per-stream, per-record and aggregate
+limits. All three local mutation surveys are complete with no in-scope missed
+mutants, both Kani harnesses pass, both floor checks pass, and the hosted
+pull-request CI run `53121704181` is green (the Linux lane covers the
+`step_macros_compile` test that timed out locally in compile admission).
+Remaining: the #1115 qualification re-run after #1115 lands, retargeting and
+marking the pull request ready after #1145 merges, review and merge.
+
+Revision note (2027-01-01): recorded the targeted review-fix mutation survey
+results (22 in-scope mutants, 20 caught, 2 unviable, 0 missed), the
+`cargo-mutants` 27.1.0 struct-field filter behaviour, the second rebase onto
+`6dc01bb8d`, and the current outstanding list. No behaviour or acceptance
+criterion changed.
