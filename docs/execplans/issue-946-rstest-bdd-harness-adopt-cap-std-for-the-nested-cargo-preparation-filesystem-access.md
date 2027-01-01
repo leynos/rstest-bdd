@@ -1000,6 +1000,19 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
   raised item was the plan progress record above. This commit adds it. Locally
   `cargo test -p rstest-bdd-harness --lib --all-features` passed 454 tests.
 
+- [x] 2027-01-01: round 49 (assessments of head `3c3432487`, replies
+  `8269246226` and `8269225905`). Both assessments confirmed the plan records
+  and found no further in-scope production defect. Hosted CI run 53063209660
+  then failed both Windows lanes with `-D warnings` on two test-only helpers
+  that only Unix tests call: `Creation::starting` in `authority/create.rs` and
+  `Walk::set_before_entry_open` in `input_hash/walk.rs`. Both and the creation
+  test hooks are now gated `#[cfg(all(test, unix))]`; the Windows cross-target
+  check with `RUSTFLAGS=-D warnings` passes without warnings. Locally
+  `cargo nextest run --profile local --offline -p rstest-bdd-harness
+  --lib --all-features`
+  passed 454 tests on `3c3432487`. The macOS canonical-spelling limitation
+  remains tracked in issue #1169.
+
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries

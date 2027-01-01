@@ -130,7 +130,7 @@ impl<'a, H: Hasher> Walk<'a, H> {
     ///
     /// The replacement race is scheduled from a test through this hook, so a
     /// case can substitute a link in the open or read window.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(super) fn set_before_entry_open(&mut self, hook: Box<dyn FnMut() -> io::Result<()>>) {
         self.before_entry_open = Some(hook);
     }

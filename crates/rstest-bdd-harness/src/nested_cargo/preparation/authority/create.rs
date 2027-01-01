@@ -53,9 +53,9 @@ pub(in crate::nested_cargo::preparation) fn create_dir_all(path: &Path) -> io::R
         directory: open_dir(&volume)?,
         traversals: 0,
         has_remainder: false,
-        #[cfg(test)]
+        #[cfg(all(test, unix))]
         before_open: None,
-        #[cfg(test)]
+        #[cfg(all(test, unix))]
         before_create: None,
     };
     let mut components = components.into_iter().peekable();
@@ -95,11 +95,11 @@ struct Creation {
     has_remainder: bool,
     /// A test-only hook run immediately before a missing component's first
     /// no-follow open, so a case can install a link after the absence check.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     before_open: Option<Box<dyn FnMut() -> io::Result<()>>>,
     /// A test-only hook run immediately before creating a missing component,
     /// so a case can let a link win the creation race.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     before_create: Option<Box<dyn FnMut() -> io::Result<()>>>,
 }
 
@@ -168,7 +168,7 @@ impl Creation {
     ///
     /// As [`create_dir_all`].
     fn open_or_create(&mut self, component: &OsStr, position: Position) -> io::Result<()> {
-        #[cfg(test)]
+        #[cfg(all(test, unix))]
         self.run_before_open()?;
         match open_dir_nofollow(&self.directory, component) {
             Ok(Some(child)) => {
@@ -189,7 +189,7 @@ impl Creation {
     ///
     /// As [`create_dir_all`].
     fn create_and_reopen(&mut self, component: &OsStr, position: Position) -> io::Result<()> {
-        #[cfg(test)]
+        #[cfg(all(test, unix))]
         self.run_before_create()?;
         match self.directory.create_dir(component) {
             Ok(()) => (),
@@ -208,7 +208,7 @@ impl Creation {
     }
 
     /// Run the test-only hook installed before a missing component's open.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     fn run_before_open(&mut self) -> io::Result<()> {
         if let Some(mut hook) = self.before_open.take() {
             hook()?;
@@ -217,7 +217,7 @@ impl Creation {
     }
 
     /// Run the test-only hook installed before a missing component's creation.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     fn run_before_create(&mut self) -> io::Result<()> {
         if let Some(mut hook) = self.before_create.take() {
             hook()?;
@@ -357,7 +357,7 @@ fn open_dir_nofollow(directory: &Dir, name: &OsStr) -> io::Result<Option<Dir>> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 impl Creation {
     /// Start a creation walk at `directory` with no open hooks installed.
     pub(super) fn starting(directory: Dir) -> Self {
