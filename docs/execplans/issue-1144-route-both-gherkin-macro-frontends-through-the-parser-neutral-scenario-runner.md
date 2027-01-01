@@ -271,6 +271,12 @@ retained for this item; the survey below sets initial budgets.
   `runner_sequence_props` (33 passed), `macro_differential` (21 passed, 1
   ignored), Clippy on both crates with `-D warnings`, ruff 0.16.4 and the
   bridge/Makefile contract tests (36 passed).
+- [x] (2027-01-01) Replayed the 19 commits onto #1143's next head `93f041bbb`
+  (D23, Kani 0.67.0 pin and sealed-snapshot repair) with
+  `git rebase --onto 93f041bbb beed71561`; `git range-diff` shows all 19
+  patches identical (`=`), and the tree difference from the previous head is
+  exactly the base's one new commit, so no gate input owned by this branch
+  changed.
 - [ ] `EP-M5` remaining: open the draft PR, run `coderabbit review --agent`,
   clear findings, babysit CI to merge.
 
@@ -467,6 +473,13 @@ retained for this item; the survey below sets initial budgets.
   parallel slices; and `scripts/check_verus_kernel_bridge.py` parameterizes the
   proof-root helpers instead of duplicating the fold-kernel import check. Date:
   2027-01-01, implementing agent.
+- D23. Decision: replayed the branch onto #1143's next head `93f041bbb` (which
+  pins Kani 0.67.0 and repairs the sealed trybuild snapshot) using
+  `git rebase --onto 93f041bbb beed71561`. A plain rebase would have replayed
+  the base's new commit onto our tree. `git range-diff` reports every one of
+  the 19 patches identical, and the only tree difference is the base commit
+  itself, so the branch's verified gate evidence still holds. Date: 2027-01-01,
+  implementing agent.
 
 ## Outcomes & retrospective
 
@@ -756,3 +769,5 @@ checkpoint commit; every commit is independently gated.
   #1172 targets the #1143 branch.
 - 2027-01-01: Cleared the CodeScene delta findings on PR #1172 by
   refactoring (D22); the PR body cites ADR-0044 and the second rebase.
+- 2027-01-01: Replayed onto #1143's head `93f041bbb` (D23); all patches
+  identical.
