@@ -5,7 +5,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS
+Status: COMPLETE (implementation and rebased-head gates green; draft PR for
+review and release-owner hand-off)
 
 Branch: `issue-1094-adopt-gpui-0-3-x-for-the-v0-7-0-harness-release`
 
@@ -123,18 +124,26 @@ plan and the current release tooling are the closest precedents.
   process-wrap, `#1159`, `#1167` YAML linting, and `#1060` public-API docs);
   main's ADR-0042 and ADR-0043 moved the GPUI shim decision to ADR-0044, and
   both fixture lockfiles were regenerated with Cargo on the merged base
-  (`gpui-component` repinned to 1.0.0 in the E2E lock). Remaining gate work: a
-  clean full `make test` pass, `make lint`, the published checks, and the MSRV
-  reruns on the rebased head.
+  (`gpui-component` repinned to 1.0.0 in the E2E lock). On the rebased head
+  `6ae2d0b36` all gates passed: `make test` (preparation 7/7, main pass
+  4185/4185 with 22 skipped, doctests, `--no-default-features` leg 1301/1301
+  with 11 skipped, 9 fixture lockfiles up to date, pytest 1177 passed),
+  `make check-fmt`, `make lint`, `make markdownlint`,
+  `make test-workflow-contracts`, `make check-fixture-lockfiles`,
+  `make check-published-gpui`, `make e2e-published-gpui`, `make publish-check`,
+  and the three CI MSRV checks.
 - [x] Phase 3 Task 2: measured and documented the stable Rust floor. Existing
   CI MSRV commands passed (`1.88.0` workspace and `1.89.0` cargo-bdd); the
   clean consumer at `1.88.0` failed resolution, `1.89.0` failed upstream E0658
   escapes, `1.99.0` failed E0658, and `1.100.0` passed. Adapter `rust-version`
-  and the three MSRV lanes are updated.
-- [ ] Phase 3 Task 3: update live documentation and prepare publication
-  hand-off (migration guide, changelog, users' guide, design mapping table,
-  README, developer guide, and measured floor updates are drafted; final gate
-  evidence and publication hand-off remain).
+  and the three MSRV lanes are updated; the three CI MSRV commands were rerun
+  on the rebased head (`RC_188=0`, `RC_189=0`, `RC_1100=0`).
+- [x] Phase 3 Task 3: updated the live documentation and prepared the
+  publication hand-off. The migration guide, changelog, users' guide, design
+  mapping table, adapter README, developer guide, and measured floor updates
+  are in place, and the draft PR carries the release-owner hand-off; the
+  post-release crates.io rerun remains the maintainer's step after `v0.7.0`
+  indexing.
 
 ## Surprises & discoveries
 
@@ -224,24 +233,52 @@ plan and the current release tooling are the closest precedents.
   test passes when run alone and the branch does not modify those fixtures or
   the walker.
 
-## Gates and evidence (in progress)
+## Gates and evidence
 
-- `make check-fmt`: pass after formatting the changed Python workflow contract
-  and ExecPlan (`check-fmt3-1094.out`).
-- `make test-workflow-contracts`: 566 passed (`wf-contracts2-1094.out`).
-- `make lint-python`: pass, Pylint 10.00 (`lint-python3-1094.out`).
-- `make markdownlint`: pass, including spelling (`markdownlint2-1094.out`).
-- `cargo doc --workspace --no-deps` with
-  `RUSTDOCFLAGS="--cfg docsrs -D warnings"`: pass (`lint-doc-1094-gpui.out`).
-- `make lint-whitaker` with `--ignore-rust-version`: the suite passed
-  (`rc=0`, `lint-whitaker2-1094-gpui.out`) after its pinned
-  `nightly-2026-05-28` refused `rstest-bdd-harness-gpui`'s declared Rust 1.100
-  floor.
+All results below were produced on the rebased head
+`6ae2d0b36d6ee9824da0b0eef49acee31836e255` with clean logs under `/tmp`:
+
+- `make test`: pass, 2027-01-01 04:50–11:43 (`make-test-1094-gpui6.out`),
+  `EXIT=0`. Preparation pass 7/7, including
+  `rstest-bdd-harness-gpui::macro_compile` and
+  `rstest-bdd-harness-tokio::macro_compile`; main nextest pass
+  `4185 tests run: 4185 passed, 22 skipped`; workspace doctests passed; the
+  `--no-default-features` leg `1301 tests run: 1301 passed, 11 skipped`; 9
+  fixture lockfiles up to date; pytest `1177 passed`. The GPUI counter example
+  ran 13 tests and the component graph test
+  `test_component_consumer_graph_unifies_gpui_and_excludes_stacker` is part of
+  the 9 tests in `test_published_gpui_e2e_lockfile_contract.py`. The six
+  protected suites and `dependency_graph` ran and passed.
+- `make check-fmt`: pass (`check-fmt-1094-rebase3.out`).
+- `make lint`: pass, 2027-01-01 04:49 (`lint-1094-rebase-full.out`,
+  `EXIT=0`), covering Clippy, rustdoc with docsrs flags, Whitaker with
+  `--ignore-rust-version`, Pylint, and the script checks.
+- `make markdownlint`: pass, 0 errors (`markdownlint-1094-rebase3.out`).
+- `make test-workflow-contracts`: 566 passed (`wf-contracts-1094-final.out`).
 - `make check-fixture-lockfiles`: 9 lockfiles up to date
-  (`check-fixture-lockfiles-1094.out`).
-- `make test`: pending final gate; the GPUI harness suite previously passed
-  52/52 (`nextest-1094-gpui-2-*.out`) and the GPUI counter 13/13.
-- `make check-published-gpui` equivalent previously passed (2719 s).
+  (`check-fixture-lockfiles-1094-final.out`).
+- `make check-published-gpui`: pass (`check-published-gpui-1094-final.out`,
+  `EXIT=0`, 2027-01-01 05:28) with `gpui 0.3.0` and the staged manifest
+  contract check.
+- `make e2e-published-gpui`: pass (`e2e-published-gpui-1094-final.out`,
+  `EXIT=0`, 2027-01-01 06:28). It staged the 0.7.0 crates against crates.io
+  `gpui 0.3.0`, ran the two stateful scenarios
+  (`scenario_reconstructs_visual_context_from_durable_handles` and
+  `scenario_opening_second_window_starts_from_reset_state`), and passed 2/2
+  tests. The scenarios reconstruct `gpui::VisualTestContext` from stored
+  `Entity`/`AnyWindowHandle` values, increment the entity to 1, and assert a
+  fresh window for the reset-state case.
+- `make publish-check`: pass (`publish-check-1094-final.out`, `EXIT=0`,
+  2027-01-01 12:25). Lading dry-ran the eight-crate publish order, finding all
+  11 lockfiles fresh.
+- CI MSRV commands with `RUSTFLAGS='-D warnings -Clink-arg=-fuse-ld=mold'`
+  (`msrv-1094-rebase-wrapper.out`): `1.88.0` workspace excluding `cargo-bdd` and
+  `rstest-bdd-harness-gpui` `RC_188=0`; `1.89.0` `cargo-bdd --bins` `RC_189=0`;
+  `1.100.0` `rstest-bdd-harness-gpui --lib` `RC_1100=0`.
+- Lockfile inspection: workspace `Cargo.lock`, `published-gpui-api/Cargo.lock`,
+  and `published-gpui-e2e/Cargo.lock` each contain one `gpui 0.3.0` and one
+  `gpui-macros 0.3.0` node, no `gpui` 0.2.x, and no `stacker`, `stacksafe`, or
+  `proc-macro-error2` packages.
 
 ## Decision log
 
@@ -276,9 +313,23 @@ plan and the current release tooling are the closest precedents.
 
 ## Outcomes & retrospective
 
-Implementation is in progress; workspace, fixture, tooling, graph, and
-documentation changes are in place. Gate results and the measured Rust floor
-are recorded in the PR once Phase 3 completes.
+The workspace, vendored shims, harness adapter, both published fixtures,
+Makefile/CI workflows, Dependabot/lockfile tooling, and live documentation now
+target `gpui ^0.3.0` for the v0.7.0 release. All Phase 3 gates passed on the
+rebased head `6ae2d0b36`, including `make test`, `make lint`,
+`make check-published-gpui`, `make e2e-published-gpui`, `make publish-check`,
+and the three CI MSRV checks. The measured stable floor is Rust 1.100.0 for a
+consumer of `rstest-bdd-harness-gpui`; the non-GPUI workspace keeps 1.88 and
+`cargo-bdd` keeps 1.89. Lessons: validating published behaviour requires the
+staged package boundary (path dependencies bypass the registry manifest), and
+the shared compile-admission queue makes full workspace gates take hours, so
+per-test timeouts are sized as hang detectors and the preparation pass is kept
+outside the timed suite. The pre-existing `nested_fixture_preparation`
+input-hash race against concurrent unit-test temporary directories was observed
+once on the old base and did not recur on the rebased head; it remains an
+unrelated flake. Release publication, the post-indexing consumer rerun,
+tagging, and the public API baseline remain with the maintainer per
+`docs/releasing-crates.md`.
 
 ## Context and orientation
 
@@ -434,3 +485,8 @@ final gates remain in progress.
 the shim decision to ADR-0044 and added dependencies that required regenerating
 both fixture lockfiles; recorded the pre-existing `nested_fixture_preparation`
 input-hash race and restarted the final gates on the rebased head.
+
+2027-01-01: recorded the completed rebased-head gate evidence (`make test`,
+`make lint`, `make check-published-gpui`, `make e2e-published-gpui`,
+`make publish-check`, the three MSRV checks, and pytest), marked Phase 3
+complete, and wrote the outcomes and release hand-off notes.
