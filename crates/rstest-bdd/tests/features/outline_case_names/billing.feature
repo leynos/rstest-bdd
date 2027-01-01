@@ -2,4 +2,4 @@ Feature: Billing scenario allocation
 
   Rule: Late
     Scenario: Pay
-      Given a precondition
+      Given the scenario tag billing_late_pay_1 runs

@@ -255,16 +255,19 @@ impl NameAllocator {
             }
             let name = candidate_name(stem, suffix);
             if !self.used.contains(name.as_str()) {
-                // FAULT A5: skip the least free candidate and return the next
-                // suffix while rewriting the cursor consistently, so only the
-                // original allocation contract can reject it.
-                let skip = suffix < self.max_suffix
-                    && !self
-                        .used
-                        .contains(candidate_name(stem, suffix + 1).as_str());
-                let minted = if skip { suffix + 1 } else { suffix };
-                let name = candidate_name(stem, minted);
+                // FAULT A5: skip the least free candidate; no-skip matches production.
+                let max = self.max_suffix;
+                let next = candidate_name(stem, suffix.saturating_add(1));
+                let skip = suffix < max && !self.used.contains(next.as_str());
+                let (name, cursor) = if skip {
+                    (candidate_name(stem, suffix + 1), Some(suffix))
+                } else {
+                    (candidate_name(stem, suffix), next_cursor(suffix, max))
+                };
+                #[cfg(verus_keep_ghost)]
+                proof! { crate::spec::lemma_allocate_success(old(self).used@, stem@, start, suffix, max); }
                 self.used.insert(name.clone());
+                self.cursors.insert(stem.to_owned(), cursor);
                 #[cfg(verus_keep_ghost)]
                 proof! { crate::preserve::lemma_allocate_success_preserves_invariant(self.initial_suffix, self.max_suffix, old(self).used@, old(self).cursors@, stem@, start, suffix); }
                 return Ok(name);

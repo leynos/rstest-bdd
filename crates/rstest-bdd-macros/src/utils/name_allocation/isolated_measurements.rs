@@ -20,8 +20,10 @@ use super::{
     oracle::{
         LegacyOutlineAllocator,
         LegacyScenarioAllocator,
+        mixed_requests,
         outline_with_ceiling,
         scenario_with_ceiling,
+        typical_requests,
     },
 };
 
@@ -70,6 +72,55 @@ impl AllocationReport {
     }
 }
 
+/// The four allocator implementations an isolated workload can drive.
+enum MeasuredAllocator {
+    /// Shared scenario allocator.
+    SharedScenario(super::ScenarioNameAllocator),
+    /// Shared outline allocator.
+    SharedOutline(super::OutlineRowNameAllocator),
+    /// Original scenario allocator.
+    LegacyScenario(LegacyScenarioAllocator),
+    /// Original outline allocator.
+    LegacyOutline(LegacyOutlineAllocator),
+}
+
+impl MeasuredAllocator {
+    /// Build the allocator selected by `workload`.
+    fn for_workload(workload: ChildWorkload) -> Self {
+        if workload.is_legacy() {
+            if workload.is_outline() {
+                Self::LegacyOutline(LegacyOutlineAllocator::default())
+            } else {
+                Self::LegacyScenario(LegacyScenarioAllocator::default())
+            }
+        } else if workload.is_outline() {
+            Self::SharedOutline(outline_with_ceiling(20_000))
+        } else {
+            Self::SharedScenario(scenario_with_ceiling(20_000))
+        }
+    }
+
+    /// Allocate one name, panicking only when the bounded ceiling is reached.
+    fn allocate(&mut self, raw: &str) -> String {
+        match self {
+            Self::SharedScenario(inner) => {
+                let Ok(name) = inner.allocate(raw) else {
+                    panic!("ceiling is ample for the measurement workloads");
+                };
+                name
+            }
+            Self::SharedOutline(inner) => {
+                let Ok(name) = inner.allocate(raw) else {
+                    panic!("ceiling is ample for the measurement workloads");
+                };
+                name
+            }
+            Self::LegacyScenario(inner) => inner.allocate(raw),
+            Self::LegacyOutline(inner) => inner.allocate(raw),
+        }
+    }
+}
+
 /// Which isolated workload the child helper measures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ChildWorkload {
@@ -79,12 +130,32 @@ pub(super) enum ChildWorkload {
     SharedScenario10000,
     /// Original scenario allocator on 1,000 identical requests.
     LegacyScenario1000,
+    /// Original scenario allocator on 10,000 identical requests.
+    LegacyScenario10000,
     /// Shared outline allocator on 1,000 identical requests.
     SharedOutline1000,
     /// Shared outline allocator on 10,000 identical requests.
     SharedOutline10000,
+    /// Original outline allocator on 1,000 identical requests.
+    LegacyOutline1000,
     /// Original outline allocator on 10,000 identical requests.
     LegacyOutline10000,
+    /// Shared scenario allocator on the mixed literal/typical request stream.
+    SharedScenarioMixed,
+    /// Original scenario allocator on the mixed literal/typical request stream.
+    LegacyScenarioMixed,
+    /// Shared outline allocator on the mixed literal/typical request stream.
+    SharedOutlineMixed,
+    /// Original outline allocator on the mixed literal/typical request stream.
+    LegacyOutlineMixed,
+    /// Shared scenario allocator on typical feature bases requested twice.
+    SharedScenarioTypical,
+    /// Original scenario allocator on typical feature bases requested twice.
+    LegacyScenarioTypical,
+    /// Shared outline allocator on typical feature bases requested twice.
+    SharedOutlineTypical,
+    /// Original outline allocator on typical feature bases requested twice.
+    LegacyOutlineTypical,
 }
 
 impl ChildWorkload {
@@ -94,9 +165,19 @@ impl ChildWorkload {
             Self::SharedScenario1000 => "shared_scenario_1000",
             Self::SharedScenario10000 => "shared_scenario_10000",
             Self::LegacyScenario1000 => "legacy_scenario_1000",
+            Self::LegacyScenario10000 => "legacy_scenario_10000",
             Self::SharedOutline1000 => "shared_outline_1000",
             Self::SharedOutline10000 => "shared_outline_10000",
+            Self::LegacyOutline1000 => "legacy_outline_1000",
             Self::LegacyOutline10000 => "legacy_outline_10000",
+            Self::SharedScenarioMixed => "shared_scenario_mixed",
+            Self::LegacyScenarioMixed => "legacy_scenario_mixed",
+            Self::SharedOutlineMixed => "shared_outline_mixed",
+            Self::LegacyOutlineMixed => "legacy_outline_mixed",
+            Self::SharedScenarioTypical => "shared_scenario_typical",
+            Self::LegacyScenarioTypical => "legacy_scenario_typical",
+            Self::SharedOutlineTypical => "shared_outline_typical",
+            Self::LegacyOutlineTypical => "legacy_outline_typical",
         }
     }
 
@@ -106,70 +187,78 @@ impl ChildWorkload {
             Self::SharedScenario1000,
             Self::SharedScenario10000,
             Self::LegacyScenario1000,
+            Self::LegacyScenario10000,
             Self::SharedOutline1000,
             Self::SharedOutline10000,
+            Self::LegacyOutline1000,
             Self::LegacyOutline10000,
+            Self::SharedScenarioMixed,
+            Self::LegacyScenarioMixed,
+            Self::SharedOutlineMixed,
+            Self::LegacyOutlineMixed,
+            Self::SharedScenarioTypical,
+            Self::LegacyScenarioTypical,
+            Self::SharedOutlineTypical,
+            Self::LegacyOutlineTypical,
         ]
         .into_iter()
         .find(|workload| workload.name() == name)
     }
 
-    /// Number of identical requests this workload runs.
+    /// Whether this workload uses the outline policy.
+    fn is_outline(self) -> bool { self.name().contains("_outline_") }
+
+    /// Whether this workload uses the original allocator.
+    fn is_legacy(self) -> bool { self.name().starts_with("legacy_") }
+
+    /// Number of identical requests for the identical-name workloads.
     fn requests(self) -> usize {
         match self {
-            Self::SharedScenario1000 | Self::LegacyScenario1000 | Self::SharedOutline1000 => 1_000,
-            Self::SharedScenario10000 | Self::SharedOutline10000 | Self::LegacyOutline10000 => {
-                10_000
-            }
+            Self::SharedScenario1000
+            | Self::LegacyScenario1000
+            | Self::SharedOutline1000
+            | Self::LegacyOutline1000 => 1_000,
+            Self::SharedScenario10000
+            | Self::LegacyScenario10000
+            | Self::SharedOutline10000
+            | Self::LegacyOutline10000 => 10_000,
+            _ => 0,
         }
+    }
+
+    /// Build the request list for this workload.
+    fn request_list(self) -> Vec<String> {
+        let requests = self.requests();
+        if requests > 0 {
+            return std::iter::repeat_n("same".to_owned(), requests).collect();
+        }
+        if matches!(
+            self,
+            Self::SharedScenarioTypical
+                | Self::LegacyScenarioTypical
+                | Self::SharedOutlineTypical
+                | Self::LegacyOutlineTypical
+        ) {
+            return typical_requests();
+        }
+        let initial = if self.is_outline() { 2 } else { 1 };
+        mixed_requests(initial)
     }
 
     /// Execute the workload inside the counting scope.
     fn run(self) -> AllocationReport {
-        let requests = self.requests();
+        let requests = self.request_list();
         let (checksum, totals) = measure_allocations(|| {
             let mut hasher = DefaultHasher::new();
-            match self {
-                Self::SharedScenario1000 | Self::SharedScenario10000 => {
-                    let mut allocator = scenario_with_ceiling(20_000);
-                    let mut keep = Vec::with_capacity(requests);
-                    for _ in 0..requests {
-                        let name = black_box(allocator.allocate("same").expect("ceiling is ample"));
-                        name.hash(&mut hasher);
-                        keep.push(name);
-                    }
-                    black_box(keep);
+            {
+                let mut allocator = MeasuredAllocator::for_workload(self);
+                let mut keep = Vec::with_capacity(requests.len());
+                for raw in &requests {
+                    let name = black_box(allocator.allocate(raw));
+                    name.hash(&mut hasher);
+                    keep.push(name);
                 }
-                Self::SharedOutline1000 | Self::SharedOutline10000 => {
-                    let mut allocator = outline_with_ceiling(20_000);
-                    let mut keep = Vec::with_capacity(requests);
-                    for _ in 0..requests {
-                        let name = black_box(allocator.allocate("same").expect("ceiling is ample"));
-                        name.hash(&mut hasher);
-                        keep.push(name);
-                    }
-                    black_box(keep);
-                }
-                Self::LegacyScenario1000 => {
-                    let mut allocator = LegacyScenarioAllocator::default();
-                    let mut keep = Vec::with_capacity(requests);
-                    for _ in 0..requests {
-                        let name = black_box(allocator.allocate("same"));
-                        name.hash(&mut hasher);
-                        keep.push(name);
-                    }
-                    black_box(keep);
-                }
-                Self::LegacyOutline10000 => {
-                    let mut allocator = LegacyOutlineAllocator::default();
-                    let mut keep = Vec::with_capacity(requests);
-                    for _ in 0..requests {
-                        let name = black_box(allocator.allocate("same"));
-                        name.hash(&mut hasher);
-                        keep.push(name);
-                    }
-                    black_box(keep);
-                }
+                black_box(keep);
             }
             hasher.finish()
         });
@@ -200,6 +289,10 @@ fn allocation_measurement_child() {
 }
 
 /// Spawn an isolated child to measure one workload.
+///
+/// The child is this test binary restricted to `allocation_measurement_child`
+/// through `--exact`, with the workload and report path supplied through
+/// environment variables so the parent process's counters stay idle.
 pub(super) fn measure_in_child(workload: ChildWorkload) -> AllocationReport {
     let Ok(executable) = std::env::current_exe() else {
         panic!("the test binary path should resolve");

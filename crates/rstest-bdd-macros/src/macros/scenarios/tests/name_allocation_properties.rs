@@ -240,13 +240,18 @@ proptest! {
         let _guard = register_fixture_step();
         let temp = write_fixtures(&features).expect("fixture directory should be writable");
         let tokens = expand(temp.path(), filter);
+        let expected = expected_owned_cases(&features, filter);
         let all_filtered =
             tokens.contains("compile_error") && tokens.contains("no scenarios matched");
         prop_assert!(
-            filter.is_none() || !tokens.contains("compile_error") || all_filtered,
+            !tokens.contains("compile_error") || all_filtered,
             "generated features must expand or report an all-filtered expansion for filter {filter:?}: {tokens}",
         );
         if all_filtered {
+            prop_assert!(
+                expected.is_empty(),
+                "an all-filtered expansion must agree with an empty oracle expectation; expected cases: {expected:?}",
+            );
             prop_assert!(
                 generated_associations(&tokens).is_empty(),
                 "an all-filtered expansion must emit no tests",
@@ -261,7 +266,6 @@ proptest! {
                 name,
             })
             .collect();
-        let expected = expected_owned_cases(&features, filter);
         prop_assert_eq!(
             actual,
             expected,

@@ -1,10 +1,10 @@
 Feature: Occupied scenario suffix allocation
 
   Scenario: Pay
-    Given a precondition
+    Given the scenario tag occupied_scenario_pay runs
 
   Scenario: Pay 1
-    Given a precondition
+    Given the scenario tag occupied_scenario_pay_1 runs
 
   Scenario: Pay
-    Given a precondition
+    Given the scenario tag occupied_scenario_pay_2 runs

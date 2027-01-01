@@ -114,15 +114,21 @@ Verus proof tree and negative controls (~500 lines), Python bridge-checker and
 contract-test updates (~150 lines), and developer-guide updates (~80 lines). No
 historical ExecPlan raised budgets in this area.
 
-### Tolerance escalation record (2026-12-31)
+### Tolerance escalation record (2026-12-31, revised 2027-01-01)
 
 The measured branch delta against the PR base `5327f0192` exceeds the original
-budgets: 76 non-ExecPlan files (43 tracked-modified plus 33 untracked), 6,311
-net lines total. By category: code and tests 53 files / 3,053 net lines; proof,
-configuration and scripts 22 files / 3,200 net lines; documentation 1 file / 58
-net lines. Against the original plan base `1bf8d5eab` the delta is larger (85
-non-ExecPlan files / 7,518 net code lines) because it also counts commits that
-landed on `main` during the branch.
+budgets: 56 non-ExecPlan files committed at the assessment-repair head, 6,314
+net lines total (`git diff --numstat 5327f0192 HEAD` excluding
+`docs/execplans/`). By category: code and tests 32 files / 3,158 net lines;
+proof 16 files / 2,853 net lines; configuration and scripts 7 files / 244 net
+lines; documentation 1 file / 59 net lines. Against the original plan base
+`1bf8d5eab` the delta is larger because it also counts commits that landed on
+`main` during the branch. The assessment follow-up repair (2027-01-01) adds the
+A5 cursor-update restoration, measurement workloads and reporting, the
+compatibility-fixture scenario-tag checks, the support-module split, and the
+filtered-property oracle guard; its delta against `5327f0192` is 57
+non-ExecPlan files / 6,590 net lines (code/tests 33 files / 3,416; proof 16
+files / 2,856; config/scripts 7 files / 244; docs 1 file / 74).
 
 The overrun is in scope, not unplanned growth: the assessment-driven repairs
 added terminal-exhaustion state and proof preservation lemmas (`preserve.rs`),
@@ -141,13 +147,16 @@ Revised budgets for this revision (superseding the original limits for the
 branch delta against `5327f0192`, keeping the no-new-dependency and
 no-trust-weakening constraints):
 
-- Files: 60 non-ExecPlan files (actual 76: 53 code/test + 22 proof/config +
-  1 docs) — the remaining 16 are proof/config additions and three fixture
-  files; no further file growth is planned.
-- Code and tests: 3,200 net lines (actual 3,053).
-- Proof, configuration and scripts: 3,300 net lines (actual 3,200; includes
-  the generated negative-control kernels, which are copies of the kernel).
-- Documentation: 100 net lines (actual 58).
+- Files: 60 non-ExecPlan files; at the assessment-repair head the actual is
+  56, and the follow-up repair brings it to 57 (33 code/test, 16 proof, 7
+  configuration/scripts, 1 documentation; the untracked support module is the
+  extra code/test file).
+- Code and tests: 3,600 net lines (3,416 at the follow-up working tree).
+- Proof, configuration and scripts: 3,200 net lines (3,100 at the follow-up
+  working tree: 2,856 proof + 244 configuration/scripts; the proof count
+  includes the generated negative-control kernels, which are copies of the
+  kernel).
+- Documentation: 100 net lines (74 at the follow-up working tree).
 - Proof trust: unchanged — zero admissions and zero trusted items.
 
 ## Risks
@@ -294,6 +303,29 @@ no-trust-weakening constraints):
   `make markdownlint` pass. Final local gates: `make typecheck` passed,
   `make lint` passed, full macros library suite 1,013 passed, and the
   `outline_case_names` fixture 34 passed.
+- [x] 2027-01-01: Follow-up assessment repairs in the working tree: the
+  scenario property computes the oracle before the all-filtered branch and
+  rejects an all-filtered expansion whose oracle expects cases; A5 now records
+  the normal cursor on the no-skip path (the skip path records `Some(suffix)`,
+  keep the invariant), with a temporary skip-disabled copy verifying 24
+  functions and the A5 root still rejected only at `allocate_contract` line
+  203; the developer guide states ordinary builds use `std` collections and the
+  bridge does not prove equivalence; isolated allocation workloads cover both
+  policies at 1,000/10,000 identical names plus 462-request mixed and
+  12-request typical streams, with counts/bytes reported to stderr; the
+  compatibility fixture gives colliding feature scenarios distinct step tags
+  and checks the name-to-scenario association; the ExecPlan tolerance figures
+  are reconciled. Local validation on this working tree: full macros library
+  suite 1,013 passed; filtered `name_allocation` suite 28 passed with the
+  isolated reports recorded below; branch `outline_case_names` 34 passed; Verus
+  `make verus` equivalent reported 31 verified / 0 errors, A0–A5 matched their
+  named regions, and the trust audit reported 0 trusted items;
+  `cargo fmt --check` and mdtablefix passed; local CodeScene reviews are 10.0
+  and the working-tree delta is clear. `make typecheck` and `make lint` passed
+  on this tree. Detached base `5327f0192` with the updated distinct-step
+  compatibility fixture passed 34 tests (log
+  `/tmp/issue1142/followup-outline-base.log`), matching the branch's 34, so the
+  name-to-scenario association holds on both revisions.
 - [ ] Seek equilibrium (hosted CI, assessments, CodeRabbit review) and merge.
 
 ## Surprises & discoveries
@@ -319,13 +351,15 @@ no-trust-weakening constraints):
   analyser refuses; removing the fault-specific assertion leaves exactly one
   failure at the `allocate_contract` postcondition, which is stronger evidence
   that the original contract alone rejects the fault.
-- The counting global allocator is observable for test workloads, but
-  `format!`-style candidate allocations are largely elided or served via the
-  test binary's dynamic `std` linkage in this configuration, so the isolated
-  child reports primarily container growth events. The own-allocator tests
-  assert positive observed counts and identical output checksums; probe counts
-  carry the precise quadratic-versus-linear comparison. This limitation is
-  recorded in the Outcomes section rather than overstated.
+- The counting global allocator is observable for test workloads, but the
+  test binary links `libstd` dynamically, so `format!`-style candidate
+  allocations performed inside the standard library bypass the executable's
+  `GlobalAlloc`, and the isolated child reports primarily crate-side candidate
+  and container growth events. The observed counts (for example shared 19,013
+  events at 10,000 scenario requests versus legacy 13) are recorded with their
+  matching checksums, but probe counts carry the precise
+  quadratic-versus-linear comparison. This limitation is recorded in the
+  Outcomes section rather than overstated.
 - `outline_case_names` sorts discovered feature files by full path, so
   `billing.feature` sorts before `billing_late.feature` ('.' before '_'). The
   cross-file reservation proof uses `billing.feature`'s Rule-owned `Late/Pay`
@@ -438,28 +472,70 @@ no-trust-weakening constraints):
   with a test-only counting `GlobalAlloc` wrapper (`alloc_counter.rs`) gated by
   an expectation rather than an `#[allow]`. The wrapper is inert outside a
   measurement scope; the parent asserts positive observed events and matching
-  output checksums. Candidate-probe counts remain the precise comparison
-  because dynamic `std` and optimizer behaviour can hide `format!` allocations
-  from the global allocator in this test configuration.
+  output checksums, and prints each workload's observed counts/bytes/checksum.
+  Candidate-probe counts remain the precise comparison because the test binary
+  links `libstd` dynamically, so `format!` allocations performed in the
+  standard library bypass the executable's `GlobalAlloc`.
 - Decision: tolerance escalation is recorded in `Tolerances` rather than
-  silently exceeding the original 30-file/1,600-line budgets. The measured
-  delta against the PR base `5327f0192` is 76 files / 6,311 net lines (53 code
-  and test files / 3,053 net lines; 22 proof, config and script files / 3,200
-  net lines; 1 documentation file / 58 net lines), with zero added trust.
+  silently exceeding the original 30-file/1,600-line budgets. The committed
+  assessment-repair head delta against `5327f0192` is 56 non-ExecPlan files /
+  6,314 net lines (32 code and test files / 3,158 net lines; 16 proof files /
+  2,853 net lines; 7 config and script files / 244 net lines; 1 documentation
+  file / 59 net lines), with zero added trust; the follow-up assessment repair
+  is 57 files / 6,590 net lines (code/tests 3,416, proof 2,856, config/scripts
+  244, docs 74) within the revised budgets.
 
 ## Outcomes & retrospective
 
 Implementation, proptest oracle suites, measurements, Verus proof and negative
 controls, focused mutation evidence, and documentation are complete.
 `make check-fmt`, `make lint`, `make typecheck`, `make spelling`, and
-`make markdownlint` pass, as do the targeted `outline_case_names` (35 tests),
-scenario fixtures (39 tests), and the full macros library suite (1,005 tests).
+`make markdownlint` pass, as do the targeted `outline_case_names` (34 tests),
+scenario fixtures (39 tests), and the full macros library suite (1,013 tests).
 `make test` was interrupted by the tool's two-hour background limit during the
 nextest preparation pass (`rstest-bdd::trybuild_macros` preparation SIGTERM
 after 4,927 s; the three preparations that finished passed), and the trybuild
 `step_macros_compile` alone also hit the same limit, so the full `make test`
 and the trybuild lane remain to be completed in CI or a longer-running shell.
 No failure was observed in any test that ran.
+
+Follow-up assessment validation (2027-01-01, working tree on `11bc0d0f9`): full
+macros library suite 1,013 passed; filtered `name_allocation` suite 28 passed;
+`outline_case_names` 34 passed on the branch and 34 passed on detached base
+`5327f0192` with the same updated fixture. `make check-fmt`, `make spelling`,
+`make markdownlint`, `make typecheck`, and `make lint` passed on the working
+tree. Isolated allocation measurements report observed allocation events and
+requested bytes (identical output checksums for shared and legacy in every
+pair):
+
+- scenario identical 1,000: shared 1,010 events / 110,632 bytes; legacy 10 /
+  102,460; checksum `15940101398326979466`.
+- scenario identical 10,000: shared 19,013 / 1,043,480; legacy 13 / 819,308;
+  checksum `5545603641419042323`.
+- outline identical 1,000: shared 1,011 / 110,648; legacy 11 / 102,608;
+  checksum `10053909628894242690`.
+- outline identical 10,000: shared 19,014 / 1,043,496; legacy 14 / 819,456;
+  checksum `373644493908669245`.
+- scenario mixed 462: shared 466 / 55,550; legacy 9 / 51,244; checksum
+  `8067045656016243375`.
+- outline mixed 462: shared 466 / 55,550; legacy 11 / 51,672; checksum
+  `6791475573362847197`.
+- scenario typical 12: shared 11 / 1,462; legacy 3 / 748; checksum
+  `10294292896830637295`.
+- outline typical 12: shared 11 / 1,462; legacy 5 / 1,176; checksum
+  `3223521216795836020`.
+
+The test binary links `libstd` dynamically (`ldd` shows
+`libstd-3796978b49f25b51.so`), so allocations performed inside the standard
+library, such as `format!` candidate strings, do not pass through the crate's
+`GlobalAlloc`. The counts are therefore observed events for each workload, not
+total heap allocations: the shared path's candidate strings and container
+growth are visible in crate code, while the legacy scenario path's per-probe
+`format!` strings are hidden in `libstd`. The probe-count comparisons (shared
+linear versus legacy scenario triangular; outline linear and equal) and the
+matching output checksums carry the algorithmic comparison; the observed counts
+are reported as evidence of the harness working, not as a direct allocation
+ranking.
 
 Recorded assumptions and bounds:
 
@@ -634,11 +710,18 @@ Actual evidence recorded on 2026-12-31 (local sandbox Verus
 - Macros library suite (filtered `name_allocation`): 28 passed, 0 failed,
   including terminal-exhaustion tests, the legacy-versus-shared comparison at
   1,000/10,000, mixed literal suffixes, typical names, isolated allocation
-  measurements, and the generated-filter ordered scenario/examples oracles.
+  measurements, and the generated-filter ordered scenario/examples oracles. The
+  follow-up repair rerun passed the full macros library suite (1,013 tests),
+  the filtered suite (28 tests) with all eight isolated reports, and the branch
+  `outline_case_names` fixture (34 tests).
 - `outline_case_names` integration fixture on the branch: 34 passed, including
   the extended cross-file Rule/Feature collision and occupied-literal-suffix
-  cases. The same extended fixture passed 34 tests on detached base
-  `5327f0192`, matching the branch outcome.
+  cases. The follow-up fixture gives each colliding scenario a distinct
+  `Given the scenario tag <expected-name> runs` step and asserts the emitted
+  `RSTEST_BDD_SCENARIO_TAG_RAN` marker, so a name assigned to the wrong
+  scenario fails. Detached base `5327f0192` with the same distinct-step fixture
+  passed 34 tests (`/tmp/issue1142/followup-outline-base.log`), matching the
+  branch's 34 results.
 
 Residual gaps: any seam not covered by the production-linked Verus root (for
 example a test-only policy adapter or the `format_ident!` conversion) must be
@@ -745,6 +828,26 @@ post results to #1134, and shepherd to merge.
   and reducing helper arguments; the full macros library suite passed 1,013
   tests and `outline_case_names` passed 34. Commit/push remains before the next
   review round.
+- 2027-01-01: Follow-up assessment repairs: the scenario property now computes
+  the oracle before the all-filtered branch and rejects an all-filtered
+  expansion whose oracle expects cases; A5 records the normal cursor update on
+  the no-skip path and its temporary skip-disabled isolation copy verified 24
+  functions while A5 itself still fails only at `allocate_contract` line 203;
+  the developers' guide states ordinary builds use `std` collections and the
+  bridge does not prove equivalence; isolated allocation workloads now cover
+  both policies at 1,000/10,000 identical names plus 462-request mixed and
+  12-request typical streams, report observed counts/bytes/checksums to stderr,
+  and record the dynamic-`std` limitation; the compatibility fixture gives
+  colliding feature scenarios distinct step tags and checks the
+  name-to-scenario association; and the tolerance figures are reconciled with
+  `git diff --numstat` against `5327f0192` (56 committed files / 6,314 net
+  lines; 57 files / 6,590 net lines in the follow-up working tree). Local
+  rerun: full macros library suite 1,013 passed, filtered allocation suite 28
+  passed with all eight isolated reports, branch `outline_case_names` 34
+  passed, Verus 31 verified / 0 errors, 12/12 negative regions matched, trust
+  audit 0 trusted items, bridge checker exit 0, and `cs delta origin/main`
+  clear; `make typecheck` and `make lint` passed, and the detached base
+  `5327f0192` fixture with the distinct-step scenarios passed 34 tests.
 - 2026-12-31: Verification update: `make verus` re-verified 43 + 31 functions
   with 0 errors; `make verus-negative` matched all 12 regions, with A1–A5 each
   failing only at the `allocate_contract` postcondition (line 203) and no

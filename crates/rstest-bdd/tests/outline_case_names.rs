@@ -15,82 +15,30 @@
 
 #![deny(warnings)]
 
-use std::{
-    cell::RefCell,
-    ffi::OsStr,
-    fmt::Display,
-    path::PathBuf,
-    process::{Command, Output},
-    time::Duration,
-};
+use std::{cell::RefCell, ffi::OsStr, io::Write as _};
 
-use rstest_bdd_harness::nested_cargo;
 use rstest_bdd_macros::{given, scenario, scenarios};
+
+#[path = "outline_case_names/support.rs"]
+mod support;
+
+use support::{
+    ChildRun,
+    TestName,
+    assert_child_run,
+    assert_failure_and_sibling,
+    is_listed,
+    listed_tests,
+};
 
 /// Marks only the child process that must observe a row failure.
 const FAILURE_MARKER: &str = "RSTEST_BDD_OUTLINE_FAILURE_LABEL";
+/// Marks a child process that must observe a specific generated scenario tag.
+const SCENARIO_TAG_MARKER: &str = "RSTEST_BDD_SCENARIO_TAG";
 
 thread_local! {
     /// Label substituted into the step that ran on this test thread.
     static RECORDED_LABEL: RefCell<Option<String>> = const { RefCell::new(None) };
-}
-
-/// A generated Rust test path, such as `placeholder_all::case_1_alpha_basic`.
-///
-/// Carrying the name as a domain value keeps the helpers' signatures free of
-/// bare strings and makes "select this exact case" self-documenting.
-#[derive(Clone, Copy)]
-struct TestName(&'static str);
-
-impl TestName {
-    /// The libtest path this name selects.
-    fn as_libtest_filter(self) -> &'static str { self.0 }
-}
-
-impl Display for TestName {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(self.0)
-    }
-}
-
-/// The expected outcome of running one generated case in a child process.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Verdict {
-    /// libtest reported `ok` and a one-passed summary.
-    Passed,
-    /// libtest reported `FAILED` and a one-failed summary.
-    Failed,
-}
-
-/// The arguments the child test binary runs under.
-#[derive(Clone, Copy)]
-struct ChildRun {
-    /// The case the child executes.
-    case: TestName,
-    /// The expected libtest verdict.
-    verdict: Verdict,
-    /// The row label to inject as the forced-failure marker, if any.
-    failure_label: Option<&'static str>,
-}
-
-impl ChildRun {
-    /// Run one passing case without forcing any failure.
-    const fn passing(case: TestName) -> Self {
-        Self {
-            case,
-            verdict: Verdict::Passed,
-            failure_label: None,
-        }
-    }
-
-    /// Run one case with the failure marker set to `failure_label`.
-    const fn with_marker(case: TestName, verdict: Verdict, failure_label: &'static str) -> Self {
-        Self {
-            case,
-            verdict,
-            failure_label: Some(failure_label),
-        }
-    }
 }
 
 /// Records the substituted label so the scenario body can compare it with the
@@ -111,6 +59,24 @@ fn check_label(label: String) {
 /// Shared step used by the Examples-backed scenario without placeholders.
 #[given("a precondition")]
 fn precondition() {}
+
+/// Asserts the selected generated test runs the scenario tagged `tag`.
+///
+/// The colliding feature scenarios carry distinct tags equal to their expected
+/// generated names, so a name assigned to the wrong scenario fails here and a
+/// marker line proves the step actually ran.
+#[given("the scenario tag {tag} runs")]
+fn scenario_tag(tag: String) {
+    let Some(expected) = std::env::var_os(SCENARIO_TAG_MARKER) else {
+        return;
+    };
+    let expected = expected.to_string_lossy();
+    assert!(
+        expected == tag,
+        "selected scenario must run tag `{expected}`, but ran `{tag}`",
+    );
+    let _ = writeln!(std::io::stderr(), "RSTEST_BDD_SCENARIO_TAG_RAN: {tag}");
+}
 
 /// Unfiltered placeholder outline: covers the empty row and the two colliding
 /// `Repeated` labels.
@@ -134,9 +100,6 @@ fn regular_rows(label: &'static str) { let _ = label; }
 #[scenario(path = "tests/features/outline_case_names_failure/failure.feature")]
 fn failure_rows(label: &'static str) { let _ = label; }
 
-scenarios!("tests/features/outline_case_names");
-scenarios!("tests/features/outline_case_names_failure");
-
 /// Compare the label recorded by the executed step with the case parameter.
 fn assert_recorded_label(expected: &str) {
     let recorded = RECORDED_LABEL.with(|slot| slot.borrow_mut().take());
@@ -147,86 +110,8 @@ fn assert_recorded_label(expected: &str) {
     );
 }
 
-/// Path to this integration-test binary.
-fn test_binary() -> PathBuf {
-    let Ok(path) = std::env::current_exe() else {
-        panic!("the test binary path should be available");
-    };
-    path
-}
-
-/// Wall-clock bound for one child libtest run.
-///
-/// The child is this already-built binary re-run over a single case, so it
-/// finishes in well under a second; the bound exists to turn a hung generated
-/// case into a named timeout instead of a CI job-limit kill.
-const CHILD_RUN_TIMEOUT: Duration = Duration::from_secs(60);
-
-/// Run this test binary with the supplied libtest arguments.
-fn run_libtest(arguments: &[&str], failure_label: Option<&'static str>) -> Output {
-    let mut command = Command::new(test_binary());
-    command.args(arguments);
-    if let Some(label) = failure_label {
-        command.env(FAILURE_MARKER, label);
-    }
-    let Ok(output) = nested_cargo::run_bounded_with_timeout(&mut command, CHILD_RUN_TIMEOUT) else {
-        panic!("the test binary should start and finish within {CHILD_RUN_TIMEOUT:?}");
-    };
-    output
-}
-
-/// The test names libtest reports for this binary.
-fn listed_tests() -> Vec<String> {
-    let output = run_libtest(&["--list"], None);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        output.status.success(),
-        "`--list` should succeed; stderr: {stderr}",
-    );
-    String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .filter_map(|line| line.strip_suffix(": test"))
-        .map(str::to_owned)
-        .collect()
-}
-
-/// Whether libtest lists `case`.
-fn is_listed(names: &[String], case: TestName) -> bool { names.iter().any(|name| name == case.0) }
-
-/// The combined stdout and stderr of a finished child.
-fn child_output(output: &Output) -> String {
-    let mut combined = String::from_utf8_lossy(&output.stdout).into_owned();
-    combined.push_str(&String::from_utf8_lossy(&output.stderr));
-    combined
-}
-
-/// Run one case through `ChildRun` and assert its libtest verdict.
-fn assert_child_run(run: ChildRun) {
-    let name = run.case.as_libtest_filter();
-    let output = run_libtest(&["--exact", name, "--nocapture"], run.failure_label);
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let marker = match run.verdict {
-        Verdict::Passed => "ok",
-        Verdict::Failed => "FAILED",
-    };
-    assert!(
-        stdout.contains(&format!("test {name} ... {marker}")),
-        "libtest should report `test {name} ... {marker}`; stdout: {stdout}",
-    );
-    let summary = match run.verdict {
-        Verdict::Passed => "1 passed;",
-        Verdict::Failed => "1 failed;",
-    };
-    assert!(
-        stdout.contains(summary),
-        "libtest should report `{summary}`; stdout: {stdout}",
-    );
-    assert_eq!(
-        output.status.success(),
-        run.verdict == Verdict::Passed,
-        "the child exit status should agree with the libtest verdict; stdout: {stdout}",
-    );
-}
+scenarios!("tests/features/outline_case_names");
+scenarios!("tests/features/outline_case_names_failure");
 
 #[test]
 fn libtest_lists_readable_names_for_both_macros() {
@@ -294,14 +179,29 @@ fn the_regular_path_names_keywords_and_digits() {
 
 #[test]
 fn cross_file_rule_feature_collision_keeps_feature_level_names() {
-    for case in [
-        TestName("outline_case_names_scenarios::occupied_scenario_pay"),
-        TestName("outline_case_names_scenarios::occupied_scenario_pay_1"),
-        TestName("outline_case_names_scenarios::occupied_scenario_pay_2"),
-        TestName("outline_case_names_scenarios::billing_late_pay"),
-        TestName("outline_case_names_scenarios::billing_late_pay_1"),
+    for (case, tag) in [
+        (
+            TestName("outline_case_names_scenarios::occupied_scenario_pay"),
+            "occupied_scenario_pay",
+        ),
+        (
+            TestName("outline_case_names_scenarios::occupied_scenario_pay_1"),
+            "occupied_scenario_pay_1",
+        ),
+        (
+            TestName("outline_case_names_scenarios::occupied_scenario_pay_2"),
+            "occupied_scenario_pay_2",
+        ),
+        (
+            TestName("outline_case_names_scenarios::billing_late_pay"),
+            "billing_late_pay",
+        ),
+        (
+            TestName("outline_case_names_scenarios::billing_late_pay_1"),
+            "billing_late_pay_1",
+        ),
     ] {
-        assert_child_run(ChildRun::passing(case));
+        assert_child_run(ChildRun::tagged(case, tag));
     }
 }
 
@@ -320,32 +220,6 @@ fn scenarios_macro_runs_the_case_after_an_empty_row() {
     assert_child_run(ChildRun::passing(TestName(
         "outline_case_names_scenarios::placeholder_running_rows::case_2_alpha_pro",
     )));
-}
-
-/// Assert a forced failure reports `case` and carries the row's message, while
-/// its sibling `sibling` still passes under the same marker.
-fn assert_failure_and_sibling(case: TestName, sibling: TestName) {
-    let failing = ChildRun::with_marker(case, Verdict::Failed, "broken");
-    let output = run_libtest(
-        &["--exact", failing.case.as_libtest_filter(), "--nocapture"],
-        failing.failure_label,
-    );
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        stdout.contains(&format!("test {} ... FAILED", failing.case)),
-        "libtest should report the failing case; stdout: {stdout}",
-    );
-    assert!(
-        !output.status.success(),
-        "the failing case should exit non-zero; stdout: {stdout}",
-    );
-    let combined = child_output(&output);
-    assert!(
-        combined.contains("intentional failure for row `broken`"),
-        "the failing row's message should reach the child output; output: {combined}",
-    );
-
-    assert_child_run(ChildRun::with_marker(sibling, Verdict::Passed, "broken"));
 }
 
 #[test]

@@ -26,9 +26,9 @@ pub(crate) struct CountingAllocator;
 impl CountingAllocator {
     /// Record one successful allocation event of `bytes` bytes.
     fn record(bytes: usize) {
-        if ENABLED.load(Ordering::SeqCst) {
-            ALLOCATION_COUNT.fetch_add(1, Ordering::SeqCst);
-            BYTES.fetch_add(bytes, Ordering::SeqCst);
+        if ENABLED.load(Ordering::Relaxed) {
+            ALLOCATION_COUNT.fetch_add(1, Ordering::Relaxed);
+            BYTES.fetch_add(bytes, Ordering::Relaxed);
         }
     }
 }
@@ -96,19 +96,19 @@ pub(super) fn measure_allocations<T>(work: impl FnOnce() -> T) -> (T, Allocation
     struct ResetGuard;
 
     impl Drop for ResetGuard {
-        fn drop(&mut self) { ENABLED.store(false, Ordering::SeqCst); }
+        fn drop(&mut self) { ENABLED.store(false, Ordering::Relaxed); }
     }
 
-    ALLOCATION_COUNT.store(0, Ordering::SeqCst);
-    BYTES.store(0, Ordering::SeqCst);
-    ENABLED.store(true, Ordering::SeqCst);
+    ALLOCATION_COUNT.store(0, Ordering::Relaxed);
+    BYTES.store(0, Ordering::Relaxed);
+    ENABLED.store(true, Ordering::Relaxed);
     let guard = ResetGuard;
     let result = work();
-    ENABLED.store(false, Ordering::SeqCst);
+    ENABLED.store(false, Ordering::Relaxed);
     std::mem::forget(guard);
     let totals = AllocationTotals {
-        count: ALLOCATION_COUNT.load(Ordering::SeqCst),
-        bytes: BYTES.load(Ordering::SeqCst),
+        count: ALLOCATION_COUNT.load(Ordering::Relaxed),
+        bytes: BYTES.load(Ordering::Relaxed),
     };
     (result, totals)
 }

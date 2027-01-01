@@ -12,29 +12,13 @@ use super::{
         PolicyView,
         SCENARIO_POLICY,
     },
-    oracle::{LegacyOutlineAllocator, LegacyScenarioAllocator, LegacyScenarioProbeModel},
+    oracle::{
+        LegacyOutlineAllocator,
+        LegacyScenarioAllocator,
+        LegacyScenarioProbeModel,
+        mixed_requests,
+    },
 };
-
-/// Build the mixed request sequence: literal suffixes occupying the early
-/// collision range, repeated identical names, and typical feature bases.
-fn mixed_requests(initial: usize) -> Vec<String> {
-    let mut requests: Vec<String> = (initial..initial + 50)
-        .map(|suffix| format!("same_{suffix}"))
-        .collect();
-    requests.extend(std::iter::repeat_n("same".to_owned(), 400));
-    for base in [
-        "billing_pay",
-        "billing_late_fees_pay",
-        "billing_late_pay",
-        "cart_checkout",
-        "cart_checkout_total",
-        "account_sign_in",
-    ] {
-        requests.push(base.to_owned());
-        requests.push(base.to_owned());
-    }
-    requests
-}
 
 /// Legacy model selected for one policy.
 fn legacy_probe_model(initial: usize) -> LegacyProbeModelKind {

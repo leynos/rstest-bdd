@@ -5226,22 +5226,37 @@ control root.
   vacuity probe, and A1–A5 each replace exactly one defect in a copied
   allocator body (A1 omits recording the minted name, A2 discards prior
   reservations, A3 leaves the cursor on the minted suffix, A4 reports success
-  when the suffix range is full, and A5 skips the least free candidate). Each
-  must be rejected at its named region. A1–A5 carry no fault-specific proof
+  when the suffix range is full, and A5 skips the least free candidate when the
+  next suffix is free while recording `Some(suffix)` as the cursor). Each must
+  be rejected at its named region. A1–A5 carry no fault-specific proof
   assertion; each fault is exposed at the original `allocate_contract`
-  postcondition (line 203 of the copied kernel).
+  postcondition (line 203 of the copied kernel). A5's non-skip branch is
+  identical to the shipped allocator: `minted` equals `suffix`, `cursor` is
+  `next_cursor(suffix, max_suffix)`, and both the used-set and cursor updates
+  run exactly as the production code does. In an ad hoc isolation check on
+  2027-01-01, replacing `skip` with `false` in a temporary copy of A5 verified
+  24 functions with 0 errors, while A5 itself fails only at the
+  `allocate_contract` postcondition; that isolates the skip fault from the
+  cursor-update and used-set fields. The production kernel proof (31 verified
+  functions) and the A1/A3 controls cover the untouched paths.
 
 The name-allocation proof covers the production kernel body through
 `scripts/check_verus_kernel_bridge.py`, which refuses a copied kernel, a drifted
 `verus_spec` contract, or mismatched `NameAllocationError` and `NameAllocator`
-declarations between the shipped and Verus branches. The wrapper collections
-(`StringHashSet`, `StringHashMap`) are `vstd`'s trusted interface boundary and
-are recorded as a modelled assumption rather than a repository admission;
-sanitization, keyword handling, and rustc acceptance stay covered by unit
-tests, property tests, and compile fixtures. Kani is not wired into this
-repository (no `tools/kani/VERSION` or Make target), so bounded exhaustion is
-checked by the unit tests with a synthetic `max_suffix` and by the unbounded
-Verus exhaustion theorem rather than a Kani harness.
+declarations between the shipped and Verus branches. Ordinary builds use
+`std::collections::HashSet` and `std::collections::HashMap`; only the
+`cfg(verus_keep_ghost)` proof build switches to the `vstd` wrapper collections
+(`StringHashSet`, `StringHashMap`), whose wrapper methods are `vstd`'s trusted
+interface boundary and are recorded as a modelled assumption rather than a
+repository admission. The bridge check proves neither that the ordinary `std`
+collections are semantically equivalent to those wrappers nor that they agree
+on iteration order; it checks the import path, the contract attribute, and the
+type declarations. The allocator adapters, sanitization, keyword handling,
+reservation ordering, and rustc acceptance stay outside the formal claim and
+are covered by unit tests, property tests, and compile fixtures. Kani is not
+wired into this repository (no `tools/kani/VERSION` or Make target), so bounded
+exhaustion is checked by the unit tests with a synthetic `max_suffix` and by
+the unbounded Verus exhaustion theorem rather than a Kani harness.
 
 The five properties are:
 

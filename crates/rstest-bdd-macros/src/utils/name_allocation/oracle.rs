@@ -266,6 +266,38 @@ impl FirstFreeOracle {
     }
 }
 
+/// Typical feature base names used by the probe and allocation measurements.
+pub(super) const TYPICAL_BASES: [&str; 6] = [
+    "billing_pay",
+    "billing_late_fees_pay",
+    "billing_late_pay",
+    "cart_checkout",
+    "cart_checkout_total",
+    "account_sign_in",
+];
+
+/// Typical feature requests: each base requested twice, producing one
+/// collision per base.
+pub(super) fn typical_requests() -> Vec<String> {
+    let mut requests = Vec::with_capacity(TYPICAL_BASES.len() * 2);
+    for base in TYPICAL_BASES {
+        requests.push(base.to_owned());
+        requests.push(base.to_owned());
+    }
+    requests
+}
+
+/// Mixed request sequence: literal suffixes occupying the early collision
+/// range, repeated identical names, and typical feature bases.
+pub(super) fn mixed_requests(initial: usize) -> Vec<String> {
+    let mut requests: Vec<String> = (initial..initial + 50)
+        .map(|suffix| format!("same_{suffix}"))
+        .collect();
+    requests.extend(std::iter::repeat_n("same".to_owned(), 400));
+    requests.extend(typical_requests());
+    requests
+}
+
 /// One raw base name together with how many times it is requested.
 #[derive(Debug)]
 pub(super) struct Request {

@@ -8,6 +8,8 @@
 //! report heap allocation count and bytes measured in an isolated child
 //! process.
 
+use std::io::Write as _;
+
 use super::{
     isolated_measurements::{ChildWorkload, measure_in_child},
     oracle::{
@@ -212,41 +214,96 @@ fn original_allocators_keep_their_documented_suffix_policies() {
     );
 }
 
+/// One shared-versus-original isolated allocation comparison.
+struct IsolatedPair {
+    /// Human-readable case label reported in the measurement output.
+    label: &'static str,
+    /// Workload run through the shared allocator.
+    shared: ChildWorkload,
+    /// Workload run through the original allocator.
+    legacy: ChildWorkload,
+}
+
+/// Isolated allocation comparison pairs covering both policies and all three
+/// workload shapes.
+const ISOLATED_PAIRS: [IsolatedPair; 8] = [
+    IsolatedPair {
+        label: "scenario identical 1,000",
+        shared: ChildWorkload::SharedScenario1000,
+        legacy: ChildWorkload::LegacyScenario1000,
+    },
+    IsolatedPair {
+        label: "scenario identical 10,000",
+        shared: ChildWorkload::SharedScenario10000,
+        legacy: ChildWorkload::LegacyScenario10000,
+    },
+    IsolatedPair {
+        label: "outline identical 1,000",
+        shared: ChildWorkload::SharedOutline1000,
+        legacy: ChildWorkload::LegacyOutline1000,
+    },
+    IsolatedPair {
+        label: "outline identical 10,000",
+        shared: ChildWorkload::SharedOutline10000,
+        legacy: ChildWorkload::LegacyOutline10000,
+    },
+    IsolatedPair {
+        label: "scenario mixed 462",
+        shared: ChildWorkload::SharedScenarioMixed,
+        legacy: ChildWorkload::LegacyScenarioMixed,
+    },
+    IsolatedPair {
+        label: "outline mixed 462",
+        shared: ChildWorkload::SharedOutlineMixed,
+        legacy: ChildWorkload::LegacyOutlineMixed,
+    },
+    IsolatedPair {
+        label: "scenario typical 12",
+        shared: ChildWorkload::SharedScenarioTypical,
+        legacy: ChildWorkload::LegacyScenarioTypical,
+    },
+    IsolatedPair {
+        label: "outline typical 12",
+        shared: ChildWorkload::SharedOutlineTypical,
+        legacy: ChildWorkload::LegacyOutlineTypical,
+    },
+];
+
+/// Report one pair's observed allocation totals to stderr and compare them.
+fn compare_isolated_pair(pair: &IsolatedPair) {
+    let shared = measure_in_child(pair.shared);
+    let legacy = measure_in_child(pair.legacy);
+    let _ = writeln!(
+        std::io::stderr(),
+        "name allocation {}: shared count={} bytes={} checksum={}; legacy count={} bytes={} checksum={}",
+        pair.label,
+        shared.count,
+        shared.bytes,
+        shared.checksum,
+        legacy.count,
+        legacy.bytes,
+        legacy.checksum,
+    );
+    assert!(
+        shared.count > 0 && shared.bytes > 0,
+        "{}: the isolated child must observe shared allocations: {shared:?}",
+        pair.label,
+    );
+    assert!(
+        legacy.count > 0 && legacy.bytes > 0,
+        "{}: the isolated child must observe original allocations: {legacy:?}",
+        pair.label,
+    );
+    assert_eq!(
+        shared.checksum, legacy.checksum,
+        "{}: shared and original allocators must emit identical names",
+        pair.label,
+    );
+}
+
 #[test]
 fn isolated_allocation_measurements_cover_both_policies() {
-    let shared_scenario_1000 = measure_in_child(ChildWorkload::SharedScenario1000);
-    let shared_scenario_10000 = measure_in_child(ChildWorkload::SharedScenario10000);
-    let shared_outline_1000 = measure_in_child(ChildWorkload::SharedOutline1000);
-    let shared_outline_10000 = measure_in_child(ChildWorkload::SharedOutline10000);
-    let legacy_scenario_1000 = measure_in_child(ChildWorkload::LegacyScenario1000);
-    let legacy_outline_10000 = measure_in_child(ChildWorkload::LegacyOutline10000);
-    assert!(
-        shared_scenario_10000.count > shared_scenario_1000.count
-            && shared_scenario_10000.bytes > shared_scenario_1000.bytes,
-        "scenario allocations must grow from 1,000 to 10,000: {shared_scenario_1000:?} vs {shared_scenario_10000:?}",
-    );
-    assert!(
-        shared_outline_10000.count > shared_outline_1000.count
-            && shared_outline_10000.bytes > shared_outline_1000.bytes,
-        "outline allocations must grow from 1,000 to 10,000: {shared_outline_1000:?} vs {shared_outline_10000:?}",
-    );
-    assert_eq!(
-        shared_scenario_1000.checksum, legacy_scenario_1000.checksum,
-        "shared and legacy scenario allocators must emit identical names at 1,000 requests",
-    );
-    assert_eq!(
-        shared_outline_10000.checksum, legacy_outline_10000.checksum,
-        "shared and legacy outline allocators must emit identical names at 10,000 requests",
-    );
-    assert!(
-        legacy_scenario_1000.count > 0
-            && legacy_scenario_1000.bytes > 0
-            && shared_scenario_1000.count > 0
-            && shared_scenario_1000.bytes > 0,
-        "the isolated child must observe global-allocator events: {legacy_scenario_1000:?} vs {shared_scenario_1000:?}",
-    );
-    assert!(
-        legacy_outline_10000.count > 0 && legacy_outline_10000.bytes > 0,
-        "the outline workload must observe global-allocator events: {legacy_outline_10000:?}",
-    );
+    for pair in &ISOLATED_PAIRS {
+        compare_isolated_pair(pair);
+    }
 }
