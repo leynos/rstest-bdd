@@ -257,7 +257,10 @@ exact commands, and the draft PR is pushed.
       annotated: parse, rewrite, re-parse) and printed 200 ordinary loads in
       10,444 us against 200 annotated loads in 19,778 us on this host, with
       the parse counts in `an_unchanged_source_is_parsed_once` and
-      `an_annotated_source_is_parsed_twice_and_cached` (1/2/0).
+      `an_annotated_source_is_parsed_twice_and_cached` (1/2/0). The ignored
+      `benchmark_docstring_load` adds the in-memory cold parse and
+      normalization timings and the comparison against `1bf8d5eab` recorded in
+      `Outcomes & retrospective`.
 - [x] M4 mutation evidence. The full scoped `cargo-mutants` 27.1.0 sweep
       (`-f` over `docstring/{mod,locate,scan,fence,ast,splice}.rs`, 220 mutants)
       was first aborted on a cold queue (146 s build + 2 s test for one mutant
@@ -678,18 +681,22 @@ Outstanding claims:
   four seeded Verus negative controls. Follow-up: extract a byte-index kernel
   if a proof is later required.
 - Pre-change baseline benchmark requested by the incorporated coding plan
-  (Task 2). Obstacle: the clean baseline `1bf8d5eab` predates the
-  `rstest-bdd-patterns::docstring` module, and checking it out here would need
-  a second worktree behind the same contended compile-admission queue; the
-  production-loader bench in `loader_bench.rs` instead loads matched 1-step and
-  60-step ordinary and annotated files through `parse_and_load_feature`,
-  asserting exact parse counts and loose annotated-versus-ordinary timing
-  bounds at each size rather than an exact duration; it does not assert how
-  cost scales between the two sizes. Compensating evidence: the loader
-  parse-count seam proves one parse on an unchanged miss, two on a rewrite and
-  zero on a cache hit, and the annotated/ordinary timing comparison runs in the
-  macro suite. Follow-up: measure the same fixtures at `1bf8d5eab` on an
-  uncontended host when a baseline figure is required.
+  (Task 2): measured, no longer outstanding. `benchmark_docstring_load` in
+  `loader_bench.rs` (ignored, release profile, run with
+  `cargo test --release -p rstest-bdd-macros --lib
+  benchmark_docstring_load -- --ignored --nocapture`)
+  times the production parse seam and annotation rewrite on pre-read 1-step
+  and 60-step fixtures with no file I/O: on this host, median 8,528 us for 200
+  small ordinary loads, 17,969 us for 200 small annotated loads, 52,361 us for
+  40 large ordinary loads and 88,294 us for 40 large annotated loads. A
+  temporary equivalent harness at baseline `1bf8d5eab` (detached worktree under
+  `.cache`, own `CARGO_TARGET_DIR`, uncommitted) measured 13,543-15,444 us,
+  14,229-16,766 us, 70,813-83,389 us and 72,976-87,168 us for the same
+  fixtures: the baseline always paid two parses (normalizer plus loader), so
+  ordinary loads are now cheaper and an annotated load costs about what the
+  baseline always paid. The single-step load counts are pinned separately by
+  `an_unchanged_source_is_parsed_once` and
+  `an_annotated_source_is_parsed_twice_and_cached`.
 
 ## Conformance basis
 
@@ -896,4 +903,12 @@ Run, sequentially and logged under `/tmp`:
   `None`. The comment scan then advances past the CR and finds the same LF (or
   the same range end, reporting `Matched` at the source end and `Truncated`
   otherwise), so the `nl()` result is unchanged. No production DocString
+  behaviour changed.
+
+- 2027-01-01 (baseline benchmark): Added the ignored release
+  `benchmark_docstring_load` to `loader_bench.rs` (no file I/O: the production
+  parse seam plus `rewrite_source_if_needed`) and ran it against an equivalent
+  temporary harness at baseline `1bf8d5eab` in a detached worktree. Recorded
+  the measured medians in `Outcomes & retrospective`, resolving the coding
+  plan's pre-change baseline outstanding claim. No production DocString
   behaviour changed.

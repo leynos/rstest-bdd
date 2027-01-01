@@ -7,8 +7,12 @@
 //! warm cache hit. The assertions pin the parser call counts and loose
 //! annotated-versus-ordinary comparability bounds at each size, never an exact
 //! duration; cost growth between the two sizes is not asserted.
+//!
+//! The ignored `benchmark_docstring_load` test times the production parse seam
+//! and annotation rewrite with no file I/O, so a cold parse and normalization
+//! can be reported separately from the warm cache.
 
-use std::{fmt::Write as _, time::Instant};
+use std::{fmt::Write as _, io::Write as _, time::Instant};
 
 use camino::Utf8PathBuf;
 
@@ -168,4 +172,64 @@ fn annotated_large_and_cached_features_parse_at_comparable_cost()
         "large annotated loads ({large_annotated_micros} us) must stay comparable to ordinary ({large_micros} us) for {large_repeats} iterations of 60 steps"
     );
     Ok(())
+}
+
+/// Time the loader's in-memory parse and normalization work without file I/O.
+///
+/// Run with `cargo test --release -p rstest-bdd-macros --lib --all-features
+/// benchmark_docstring_load -- --ignored --nocapture`. Each fixture is built
+/// once and read once; the timed sample calls the production parse seam and
+/// `rewrite_source_if_needed` on the pre-read string, so file I/O stays outside
+/// the measurement and the cold path is separate from the warm cache.
+#[test]
+#[ignore = "release benchmark; run explicitly with --ignored --nocapture"]
+fn benchmark_docstring_load() -> Result<(), Box<dyn std::error::Error>> {
+    let fixtures = [
+        ("small", multi_step_feature(1, false)),
+        ("small-annotated", multi_step_feature(1, true)),
+        ("large", multi_step_feature(60, false)),
+        ("large-annotated", multi_step_feature(60, true)),
+    ];
+    // Warm the parser and scanner paths before timing.
+    let _ = parse_and_normalize(&fixtures[0].1)?;
+    for (name, source) in &fixtures {
+        let repeats = if name.starts_with("small") { 200 } else { 40 };
+        let mut samples = Vec::with_capacity(5);
+        for _ in 0..5 {
+            let start = Instant::now();
+            for _ in 0..repeats {
+                std::hint::black_box(parse_and_normalize(source)?);
+            }
+            samples.push(start.elapsed().as_micros());
+        }
+        samples.sort_unstable();
+        // The crate denies the print macros, so write the report through the
+        // fallible I/O trait instead; a benchmark exists to report timings.
+        let mut report = std::io::stdout().lock();
+        writeln!(
+            report,
+            "parse+normalize {name}: median {} us for {repeats} loads",
+            samples.get(2).copied().unwrap_or(0)
+        )?;
+    }
+    Ok(())
+}
+
+/// One cold loader pass over `source` without file I/O: the production first
+/// parse, annotation scan and rewrite, and a second parse only on a rewrite.
+fn parse_and_normalize(source: &str) -> Result<usize, Box<dyn std::error::Error>> {
+    let first = crate::parsing::feature::cache::parse_feature_source(source)?;
+    let entry_len =
+        match crate::parsing::feature::docstring::rewrite_source_if_needed(source, &first)? {
+            None => {
+                std::hint::black_box(&first);
+                source.len()
+            }
+            Some(rewritten) => {
+                let second = crate::parsing::feature::cache::parse_feature_source(&rewritten)?;
+                std::hint::black_box(&second);
+                rewritten.len()
+            }
+        };
+    Ok(entry_len)
 }
