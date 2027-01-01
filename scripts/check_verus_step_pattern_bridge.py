@@ -14,12 +14,14 @@ It verifies that:
 * the proof root's `#[path]` names the production kernel under the repository
   root;
 * the kernel re-exports the verified twin's `scan_name`, `skip_whitespace`,
-  `scan_placeholder`, `placeholder_indices`, `PlaceholderScan`, and `HintScan`
+  `scan_placeholder`, `project_occurrences`, `Token`, `PlaceholderOccurrence`,
+  `PlaceholderScan`, and `HintScan`
   under `cfg(verus_keep_ghost)`;
 * the shipped declarations and executable statements of the scan functions and
-  the projection function match the twin's statement for statement; and
-* the `PlaceholderScan` and `HintScan` declarations agree between the two
-  configurations.
+  the projection function match the twin's statement for statement;
+* the `PlaceholderScan`, `HintScan`, `Token`, and `PlaceholderOccurrence`
+  declarations agree between the two configurations; and
+* the brace constants agree between the shipped kernel and the scan twin.
 
 Usage
 -----
@@ -40,18 +42,26 @@ from pathlib import Path
 
 from cyclopts import App, Parameter
 from verus_kernel_bridge_declarations import BridgeError, strip_comments
+from verus_step_pattern_declarations import (
+    PROJECTION_ENUMS,
+    PROJECTION_STRUCTS,
+    PROOF_CONSTANTS,
+    check_constant_pair,
+    check_enum_pair,
+    check_struct_pair,
+)
 from verus_step_pattern_masking import scan_code
 from verus_step_pattern_statements import (
-    PROJECTION_FUNCTION,
+    PROJECTION_FUNCTIONS,
     PROOF_FUNCTIONS,
     PROOF_TYPES,
     PairLabels,
-    check_enum_pair,
     check_statement_match,
 )
 
 PROOF_ROOT = Path("verus/step_pattern/main.rs")
 KERNEL_PATH = Path("crates/rstest-bdd-patterns/src/pattern/kernel.rs")
+PROJECTION_PATH = Path("crates/rstest-bdd-patterns/src/pattern/kernel/projection.rs")
 TWIN_PATH = Path("crates/rstest-bdd-patterns/src/pattern/kernel/verified.rs")
 PROJECTION_TWIN_PATH = Path(
     "crates/rstest-bdd-patterns/src/pattern/kernel/verified_projection.rs"
@@ -59,8 +69,10 @@ PROJECTION_TWIN_PATH = Path(
 
 _REQUIRED_EXPORTS = (
     "HintScan",
+    "PlaceholderOccurrence",
     "PlaceholderScan",
-    "placeholder_indices",
+    "Token",
+    "project_occurrences",
     "scan_name",
     "scan_placeholder",
     "skip_whitespace",
@@ -239,6 +251,27 @@ def _require_twin_exports(active: str) -> None:
     )
 
 
+def _require_file(root: Path, relative: Path, description: str) -> Path:
+    """Return `root / relative`, raising when that file does not exist."""
+    path = root / relative
+    if not path.is_file():
+        msg = f"{description} does not exist: {relative}"
+        raise BridgeError(msg)
+    return path
+
+
+def _read_pair(
+    shipped: Path, shipped_label: str, twin: Path, twin_label: str
+) -> tuple[str, str, PairLabels]:
+    """Read a shipped module and its twin, labelling both for diagnostics."""
+    labels = PairLabels(shipped=shipped_label, twin=twin_label)
+    return (
+        shipped.read_text(encoding="utf-8"),
+        twin.read_text(encoding="utf-8"),
+        labels,
+    )
+
+
 def check_bridge(root: Path) -> None:
     """
     Run every step-pattern bridge check.
@@ -247,38 +280,35 @@ def check_bridge(root: Path) -> None:
     ----------
     root : Path
         Repository root.
-
-    Raises
-    ------
-    BridgeError
-        Raised when the bridge, exports, declarations, or statements disagree.
     """
-    kernel_path = _kernel_path(root)
-    twin_path = root / TWIN_PATH
-    if not twin_path.is_file():
-        msg = f"verified twin does not exist: {TWIN_PATH}"
-        raise BridgeError(msg)
-    kernel_text = kernel_path.read_text(encoding="utf-8")
-    twin_text = twin_path.read_text(encoding="utf-8")
-    active_kernel = strip_comments(kernel_text)
-    _require_twin_exports(active_kernel)
-    labels = PairLabels(shipped=str(KERNEL_PATH), twin=str(TWIN_PATH))
+    kernel_text, twin_text, labels = _read_pair(
+        _kernel_path(root),
+        str(KERNEL_PATH),
+        _require_file(root, TWIN_PATH, "verified twin"),
+        str(TWIN_PATH),
+    )
+    _require_twin_exports(strip_comments(kernel_text))
     check_statement_match(kernel_text, twin_text, labels, names=PROOF_FUNCTIONS)
-    projection_twin_path = root / PROJECTION_TWIN_PATH
-    if not projection_twin_path.is_file():
-        msg = f"verified projection twin does not exist: {PROJECTION_TWIN_PATH}"
-        raise BridgeError(msg)
-    projection_labels = PairLabels(
-        shipped=str(KERNEL_PATH), twin=str(PROJECTION_TWIN_PATH)
+    projection_text, projection_twin_text, projection_labels = _read_pair(
+        _require_file(root, PROJECTION_PATH, "production projection module"),
+        str(PROJECTION_PATH),
+        _require_file(root, PROJECTION_TWIN_PATH, "verified projection twin"),
+        str(PROJECTION_TWIN_PATH),
     )
     check_statement_match(
-        kernel_text,
-        projection_twin_path.read_text(encoding="utf-8"),
+        projection_text,
+        projection_twin_text,
         projection_labels,
-        names=(PROJECTION_FUNCTION,),
+        names=PROJECTION_FUNCTIONS,
     )
     for name in PROOF_TYPES:
         check_enum_pair(kernel_text, twin_text, name, labels)
+    for name in PROJECTION_ENUMS:
+        check_enum_pair(kernel_text, projection_twin_text, name, projection_labels)
+    for name in PROJECTION_STRUCTS:
+        check_struct_pair(kernel_text, projection_twin_text, name, projection_labels)
+    for name in PROOF_CONSTANTS:
+        check_constant_pair(kernel_text, twin_text, name, labels)
 
 
 #: The command-line application, following the scripting standards' Cyclopts

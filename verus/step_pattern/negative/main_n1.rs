@@ -1,7 +1,8 @@
 //! Negative control N1: the projection loses a duplicate occurrence.
 //!
 //! The real scan kernel and specifications are present; the faulty projection
-//! replaces only `placeholder_indices`.
+//! replaces only `project_occurrences`, dropping duplicate placeholder
+//! occurrences.
 
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 
@@ -15,6 +16,10 @@ mod kernel_lemmas;
 mod projection_twin;
 #[path = "../projection_lemmas.rs"]
 mod projection_lemmas;
+#[path = "../projection_spec.rs"]
+mod projection_spec;
+#[path = "../run_lemmas.rs"]
+mod run_lemmas;
 #[path = "../spec.rs"]
 mod spec;
 

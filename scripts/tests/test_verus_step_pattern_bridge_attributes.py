@@ -4,11 +4,7 @@ import typing as typ
 
 import pytest
 from check_verus_step_pattern_bridge import check_bridge
-from test_check_verus_step_pattern_bridge import (
-    PROOF_ROOT,
-    write_proof_root,
-    write_tree,
-)
+from step_pattern_bridge_fixtures import PROOF_ROOT, write_proof_root, write_tree
 
 if typ.TYPE_CHECKING:
     from pathlib import Path

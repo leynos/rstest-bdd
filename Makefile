@@ -628,7 +628,7 @@ VERUS_NEGATIVE_CONTROLS ?= \
 	verus/harness_borrow/negative/main_n4.rs:verus/harness_borrow/negative/n4_kernel.rs:82-88 \
 	verus/harness_borrow/negative/main_n5.rs:verus/harness_borrow/negative/../model_lemmas.rs:88-98 \
 	verus/step_pattern/negative/main_n0.rs:verus/step_pattern/negative/n0_probe.rs:17-17 \
-	verus/step_pattern/negative/main_n1.rs:verus/step_pattern/negative/n1_projection.rs:35-35 \
+	verus/step_pattern/negative/main_n1.rs:verus/step_pattern/negative/n1_projection.rs:30-38 \
 	verus/step_pattern/negative/main_n2.rs:verus/step_pattern/negative/n2_scan.rs:188-188 \
 	verus/step_pattern/negative/main_n3.rs:verus/step_pattern/negative/n3_scan.rs:126-126
 VERUS_TRUST_ROOTS ?= $(VERUS_PROOF_FILE) $(VERUS_STEP_PATTERN_PROOF_FILE) \

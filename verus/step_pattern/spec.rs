@@ -10,9 +10,7 @@
 //! first `}` whose prefix has zero brace balance, and that every earlier `}`
 //! closed a nested group; reaching the end of input is the only other outcome.
 //! `scan_contract` is the postcondition of the production `scan_placeholder`
-//! and composes the hint and balanced-body contracts. `indices_contract` is
-//! the postcondition of `placeholder_indices`: the projection keeps every
-//! `true` flag exactly once, in source order, with length equal to the count.
+//! and composes the hint and balanced-body contracts.
 
 use vstd::prelude::{int, verus, SpecAdd, SpecEq, SpecOrd, SpecSub};
 use vstd::seq::Seq;
@@ -274,9 +272,14 @@ pub proof fn lemma_step_ok_from_checks(bytes: Seq<u8>, k: int)
 }
 
 pub use crate::balance_spec::{
-    as_ints, braces_absent_extend, hint_split_step, hint_unfold_step, balance, balance_nonnegative, balanced_closed_at, balanced_contract,
-    balanced_unterminated, indices_contract, indices_ref, no_early_close, scan_contract,
-    true_count,
+    braces_absent_extend, hint_split_step, hint_unfold_step, balance, balance_nonnegative,
+    balanced_closed_at, balanced_contract, balanced_unterminated, name_run, no_early_close,
+    scan_contract, ws_run,
+};
+
+pub use crate::projection_spec::{
+    contains_name, distinct_match, distinct_upto, hint_view, occ_view, occ_views_upto, occs_match,
+    projection_contract, token_occ_view,
 };
 
 }

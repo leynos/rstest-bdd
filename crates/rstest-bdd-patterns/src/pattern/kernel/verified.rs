@@ -1,10 +1,11 @@
 //! Verus-verified twins of the step-pattern scan and projection kernel.
 //!
 //! This module is compiled only when Verus expands `verus!`
-//! (`cfg(verus_keep_ghost)`). It repeats [`super`]'s executable logic inside a
-//! `verus!` block, where contracts and loop invariants can use Verus's `int`
-//! arithmetic. The shipped definitions in [`super`] are what the crate builds
-//! normally; this twin carries the executable lines that Verus checks.
+//! (`cfg(verus_keep_ghost)`). It repeats the scan functions from the parent
+//! `kernel.rs` inside a `verus!` block, where contracts and loop invariants
+//! can use Verus's `int` arithmetic, and re-exports the projection twin from
+//! `verified_projection.rs`. The shipped definitions are what the crate builds
+//! normally; the twins carry the executable lines that Verus checks.
 //!
 //! The proof root `verus/step_pattern/main.rs` imports the parent `kernel`
 //! module and the crate-level `scripts/check_verus_step_pattern_bridge.py`
@@ -319,17 +320,23 @@ pub fn scan_placeholder(bytes: &[u8], start: usize) -> (result: PlaceholderScan)
 {
     let name_end = scan_name(bytes, start);
     let after_whitespace = skip_whitespace(bytes, name_end);
-    if bytes.get(after_whitespace) != Some(&COLON) {
+    if bytes.get(after_whitespace).copied() != Some(COLON) {
         let result = scan_balanced_body(bytes, after_whitespace);
         proof! {
+            assert((after_whitespace as int) <= (bytes@.len() as int));
+            if after_whitespace < bytes.len() {
+                assert(bytes@[after_whitespace as int] != b':');
+            }
             crate::kernel_lemmas::lemma_prefix_brace_free(bytes@, start as int, name_end as int, after_whitespace as int);
-            crate::kernel_lemmas::lemma_body_conjunction(bytes@, start as int, after_whitespace as int, result);
+            crate::kernel_lemmas::lemma_body_conjunction(bytes@, start as int, name_end as int, after_whitespace as int, result);
         }
         return result;
     }
     let result = scan_hint(bytes, after_whitespace);
     proof! {
-        crate::kernel_lemmas::lemma_hint_case(bytes@, start as int, after_whitespace as int, result);
+        assert(after_whitespace < bytes.len());
+        assert(bytes@[after_whitespace as int] == b':');
+        crate::kernel_lemmas::lemma_hint_case(bytes@, start as int, name_end as int, after_whitespace as int, result);
     }
     match result {
         HintScan::Closed { start: hint_start, close } => PlaceholderScan::Closed {
@@ -341,6 +348,10 @@ pub fn scan_placeholder(bytes: &[u8], start: usize) -> (result: PlaceholderScan)
     }
 }
 
-pub use super::verified_projection::placeholder_indices;
+pub use super::verified_projection::{
+    PlaceholderOccurrence,
+    Token,
+    project_occurrences,
+};
 
 }

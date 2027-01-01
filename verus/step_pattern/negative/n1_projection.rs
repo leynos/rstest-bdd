@@ -2,78 +2,182 @@
 //!
 //! Copies the real projection twin and seeds one fault: once one placeholder
 //! has been recorded, every later placeholder is skipped. Removing the
-//! `&& indices.is_empty()` fault restores the verified projection.
+//! `&& occurrences.is_empty()` fault restores the verified projection. The
+//! projection contract requires every placeholder token to contribute an
+//! occurrence, so the loop invariant fails on the second placeholder token.
 
 use vstd::prelude::{SpecAdd, SpecEq, SpecOrd, SpecSub, int, proof, verus, verus_spec};
 use vstd::view::View;
 
 verus! {
 
-/// Return the offsets of every `true` flag, in ascending order.
-pub fn placeholder_indices(flags: &[bool]) -> (result: Vec<usize>)
-    ensures crate::spec::indices_contract(flags@, result@),
+broadcast use vstd::seq::group_seq_axioms;
+
+pub use crate::kernel::{PlaceholderOccurrence, Token};
+
+/// Build the ordered occurrences and distinct names from lexed tokens.
+pub fn project_occurrences(
+    tokens: &[Token],
+) -> (result: (Vec<PlaceholderOccurrence>, Vec<String>))
+    ensures crate::projection_spec::projection_contract(tokens@, result.0@, result.1@),
 {
-    let mut indices: Vec<usize> = Vec::new();
+    let mut occurrences: Vec<PlaceholderOccurrence> = Vec::with_capacity(tokens.len());
+    let mut distinct: Vec<String> = Vec::new();
     let mut index: usize = 0;
     #[verus_spec(
         invariant
-            (index as int) <= (flags@.len() as int),
-            crate::spec::as_ints(indices@)
-                == crate::spec::indices_ref(flags@, index as int),
-        decreases flags.len() - index,
+            index <= tokens@.len(),
+            crate::projection_spec::occs_match(
+                occurrences@,
+                crate::projection_spec::occ_views_upto(tokens@, index as int),
+            ),
+            crate::projection_spec::distinct_match(
+                distinct@,
+                crate::projection_spec::distinct_upto(tokens@, index as int),
+            ),
+            distinct@.len() <= occurrences@.len(),
+        decreases tokens@.len() - index,
     )]
-    while index < flags.len() {
-        if flags[index] && indices.is_empty() {
+    while index < tokens.len() {
+        proof! { assert(index < tokens@.len()); }
+        let Some(token) = tokens.get(index) else {
+            index += 1;
+            continue;
+        };
+        proof! { assert(tokens@[index as int] == *token); }
+        if let Token::Placeholder {
+            start,
+            end,
+            name,
+            hint,
+        } = token
+        {
             proof! {
-                assert(flags@[index as int]);
-                crate::kernel_lemmas::lemma_indices_ref_step(flags@, index as int);
-                crate::kernel_lemmas::lemma_as_ints_push(indices@, index);
+                let view = (name@, crate::projection_spec::hint_view(*hint), *start as int, *end as int);
+                assert(crate::projection_spec::token_occ_view(tokens@[index as int]) == Some(view));
+                assert(crate::projection_spec::occ_views_upto(tokens@, index as int + 1)
+                    == crate::projection_spec::occ_views_upto(tokens@, index as int).push(view)) by {
+                    crate::kernel_lemmas::lemma_occ_view_step(tokens@, index as int);
+                };
             }
-            indices.push(index);
+            let is_new = !name_is_recorded(&distinct, name.as_str());
+            if is_new {
+                proof! {
+                    crate::kernel_lemmas::lemma_contains_name_match(
+                        distinct@,
+                        crate::projection_spec::distinct_upto(tokens@, index as int),
+                        name@,
+                    );
+                    assert(!crate::projection_spec::contains_name(
+                        crate::projection_spec::distinct_upto(tokens@, index as int),
+                        name@,
+                    ));
+                }
+                distinct.push(name.clone());
+                proof! {
+                    assert(distinct@.last()@ == name@);
+                    assert(distinct@ == distinct@.drop_last().push(distinct@.last()));
+                    assert(crate::projection_spec::distinct_upto(tokens@, index as int + 1)
+                        == crate::projection_spec::distinct_upto(tokens@, index as int).push(*name));
+                    crate::kernel_lemmas::lemma_distinct_match_push(
+                        crate::projection_spec::distinct_upto(tokens@, index as int),
+                        crate::projection_spec::distinct_upto(tokens@, index as int),
+                        distinct@.last(),
+                    );
+                    assert(crate::projection_spec::distinct_match(
+                        distinct@,
+                        crate::projection_spec::distinct_upto(tokens@, index as int + 1),
+                    ));
+                }
+            } else {
+                proof! {
+                    crate::kernel_lemmas::lemma_contains_name_match(
+                        distinct@,
+                        crate::projection_spec::distinct_upto(tokens@, index as int),
+                        name@,
+                    );
+                    assert(crate::projection_spec::contains_name(
+                        crate::projection_spec::distinct_upto(tokens@, index as int),
+                        name@,
+                    ));
+                    assert(crate::projection_spec::distinct_upto(tokens@, index as int + 1)
+                        == crate::projection_spec::distinct_upto(tokens@, index as int));
+                }
+            }
+            // Seeded fault: duplicate placeholder occurrences are dropped.
+            if is_new {
+                let occ = PlaceholderOccurrence {
+                    name: name.clone(),
+                    hint: hint.clone(),
+                    start: *start,
+                    end: *end,
+                };
+                proof! {
+                    let view = (name@, crate::projection_spec::hint_view(*hint), *start as int, *end as int);
+                    assert(crate::projection_spec::occ_view(occ) == view);
+                    crate::kernel_lemmas::lemma_occs_push(
+                        occurrences@,
+                        crate::projection_spec::occ_views_upto(tokens@, index as int),
+                        occ,
+                        view,
+                    );
+                }
+                occurrences.push(occ);
+            }
         } else {
             proof! {
-                assert(!flags@[index as int]);
-                crate::kernel_lemmas::lemma_indices_ref_step(flags@, index as int);
+                assert(crate::projection_spec::token_occ_view(tokens@[index as int]) is None);
+                crate::kernel_lemmas::lemma_occ_view_step(tokens@, index as int);
+                assert(crate::projection_spec::occ_views_upto(tokens@, index as int + 1)
+                    == crate::projection_spec::occ_views_upto(tokens@, index as int));
+                assert(crate::projection_spec::distinct_upto(tokens@, index as int + 1)
+                    == crate::projection_spec::distinct_upto(tokens@, index as int));
             }
         }
-        proof! {
-            assert(index < usize::MAX);
+        proof! { assert(distinct@.len() <= occurrences@.len()); }
+        index += 1;
+    }
+    (occurrences, distinct)
+}
+
+/// Return whether `name` already appears in `names`.
+pub fn name_is_recorded(names: &[String], name: &str) -> (result: bool)
+    ensures result == crate::projection_spec::contains_name(names@, name@),
+{
+    let mut index: usize = 0;
+    #[verus_spec(
+        invariant
+            index <= names@.len(),
+            forall|k: int| #![trigger names@[k]] 0 <= k < index as int ==> names@[k]@ != name@,
+        decreases names@.len() - index,
+    )]
+    while index < names.len() {
+        proof! { assert(index < names@.len()); }
+        let Some(existing) = names.get(index) else {
+            proof! { assert(false); }
+            index += 1;
+            continue;
+        };
+        proof! { assert(names@[index as int] == *existing); }
+        if existing.as_str() == name {
+            proof! {
+                assert(names@[index as int]@ == name@);
+                assert(crate::projection_spec::contains_name(names@, name@));
+            }
+            return true;
         }
+        proof! { assert(names@[index as int]@ != name@); }
         index += 1;
     }
     proof! {
-        assert(crate::spec::as_ints(indices@)
-            == crate::spec::indices_ref(flags@, flags@.len() as int));
-        crate::kernel_lemmas::lemma_as_ints_len(indices@);
-        crate::kernel_lemmas::lemma_indices_ref_len(flags@, flags@.len() as int);
-        crate::kernel_lemmas::lemma_indices_ref_sorted(flags@, flags@.len() as int);
-        assert forall|j: int| #![trigger indices@[j]]
-            0 <= j < indices@.len() implies
-            ((indices@[j] as int) < (flags@.len() as int)
-                && flags@[indices@[j] as int]) by {
-            crate::kernel_lemmas::lemma_as_ints_index(indices@, j);
+        assert(index == names@.len());
+        assert forall|k: int| #![trigger names@[k]]
+            0 <= k < names@.len() implies names@[k]@ != name@ by {
+            assert(k < index as int);
         }
-        assert forall|j: int| #![trigger indices@[j]]
-            0 <= j && j + 1 < indices@.len() implies
-            ((indices@[j] as int) < (indices@[j + 1] as int)) by {
-            crate::kernel_lemmas::lemma_as_ints_index(indices@, j);
-            crate::kernel_lemmas::lemma_as_ints_index(indices@, j + 1);
-        }
-        assert forall|i: int| 0 <= i < flags@.len() as int && flags@[i] implies
-            (exists|j: int| #![trigger indices@[j]] 0 <= j < indices@.len()
-                && (indices@[j] as int) == i) by {
-            crate::kernel_lemmas::lemma_indices_ref_complete(
-                flags@,
-                flags@.len() as int,
-                i,
-            );
-            let j = choose|j: int| 0 <= j < indices@.len()
-                && crate::spec::as_ints(indices@)[j] == i;
-            crate::kernel_lemmas::lemma_as_ints_index(indices@, j);
-            assert(indices@[j] as int == i);
-        }
+        assert(!crate::projection_spec::contains_name(names@, name@));
     }
-    indices
+    false
 }
 
 }

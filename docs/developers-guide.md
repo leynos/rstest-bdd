@@ -4888,35 +4888,49 @@ with `#[path]`, so the functions verified there are the ones the crate ships.
 - `verus/step_pattern/spec.rs` defines the name, whitespace and hint scans:
   byte classes, progress, and the accepted prefix predicates.
 - `verus/step_pattern/balance_spec.rs` defines brace balance, the balanced-body
-  contract, the full `scan_contract` for `scan_placeholder`, and the
-  `indices_contract` for `placeholder_indices`.
+  contract, and the full `scan_contract` for `scan_placeholder`.
+- `verus/step_pattern/projection_spec.rs` defines the occurrence views,
+  first-seen distinct-name reference and `projection_contract` for
+  `project_occurrences`.
 - `verus/step_pattern/kernel_lemmas.rs` holds the lemmas the scan bodies use.
-- `verus/step_pattern/projection_lemmas.rs` holds the order, multiplicity and
-  completeness lemmas for `placeholder_indices`.
+- `verus/step_pattern/projection_lemmas.rs` holds the order, multiplicity,
+  distinct-name and completeness lemmas for `project_occurrences`.
+- `verus/step_pattern/utf8_spec.rs` proves that every position `scan_contract`
+  can report is a UTF-8 character boundary in valid UTF-8 input, using
+  `vstd::utf8`. The lexer's `char_indices` iteration has no vstd model;
+  proptest asserts token spans stay on character boundaries and are ordered, and
+  `assume_specification` is not used because it would add a trusted item.
 - `verus/step_pattern/witnesses.rs` instantiates the scan and projection
-  contracts on concrete patterns, including duplicate placeholders.
+  contracts on concrete patterns, including repeated placeholder names.
 - `verus/step_pattern/negative/` holds four committed roots: N0 is a vacuity
   probe that asserts `false` after using `scan_contract`, N1 drops a duplicate
-  occurrence in the projection, N2 misses the `\}` escape in a hint, and N3
-  reports the hint's closing brace one byte late.
+  occurrence in the projection (copying the `project_occurrences` twin), N2
+  misses the `\}` escape in a hint, and N3 reports the hint's closing brace one
+  byte late.
 
 `scripts/check_verus_step_pattern_bridge.py` (run by `make lint`) is the bridge
 check for this tree. It verifies that the proof root imports the production
 kernel, that the kernel's `cfg(verus_keep_ghost)` module declarations and
-re-exports name the verified twins, that the shipped and twin executable
-statements and parameter lists match statement for statement (after removing
-proof attributes and `proof!` blocks), and that `PlaceholderScan` and
-`HintScan` agree between the two configurations. It does not run Verus; use
-`make verus-step-pattern` for that.
+re-exports name the verified twins, that the shipped scan functions match the
+statements of `verified.rs`, that the shipped projection functions in
+`src/pattern/kernel/projection.rs` match those of `verified_projection.rs`
+(after removing proof attributes and `proof!` blocks), that the
+`PlaceholderScan`, `HintScan` and `Token` enums and the `PlaceholderOccurrence`
+struct agree, and that the four brace constants agree. It does not run Verus;
+use `make verus-step-pattern` for that, and `make verus-trust-audit` for the
+trust audit.
 
 The bounded cross-check is a Kani harness at
 `crates/rstest-bdd-patterns/tests/kani/step_pattern.rs`. It exercises
-`scan_name`, `skip_whitespace`, `scan_placeholder` over inputs of at most four
-bytes and `placeholder_indices` over flag slices of at most four entries, with
-explicit `#[kani::unwind]` bounds. It is run manually with
-`kani crates/rstest-bdd-patterns/tests/kani/step_pattern.rs`; it is not a
-required gate. The Verus tree is the unbounded argument; Kani supplies bounded
-exhaustive exploration for the same boundary, order and multiplicity properties.
+`scan_name`, `skip_whitespace` and `scan_placeholder` over inputs of at most
+four bytes, and `project_occurrences` over at most two literal/placeholder
+tokens with fixed concrete names (dynamic `String`/`Vec` heap keeps symbolic
+strings inside CBMC's budget), with explicit `#[kani::unwind]` bounds (9 for
+scan, 6 to 8 for projection). The suite contains six harnesses; the command is
+`kani crates/rstest-bdd-patterns/tests/kani/step_pattern.rs`, which is run
+manually and is not a required gate. The Verus tree is the unbounded argument;
+Kani supplies bounded exhaustive exploration for the same boundary, order and
+multiplicity properties.
 
 ### Shared step-pattern ownership
 
@@ -4943,9 +4957,10 @@ question:
   `SpecificityScore::calculate` per candidate.
 
 `pattern::kernel` holds the pure byte scans (`scan_placeholder`, `scan_name`,
-`skip_whitespace`, `placeholder_indices`) that decide placeholder boundaries
-and ordering; it is the unit the Verus proof tree verifies. The legacy macro
-byte scanner is retained under
+`skip_whitespace`) and the `project_occurrences` occurrence projection in
+`kernel/projection.rs` that decide placeholder boundaries and ordering; it is
+the unit the Verus proof tree verifies. The legacy macro byte scanner is
+retained under
 `crates/rstest-bdd-macros/src/utils/pattern/characterization/legacy.rs` as a
 test-only differential reference and must never be called from production.
 Gherkin outline references (`find_outline_placeholders`) model `<column>`

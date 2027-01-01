@@ -14,8 +14,12 @@ mod kernel;
 mod kernel_lemmas;
 #[path = "../projection_lemmas.rs"]
 mod projection_lemmas;
+#[path = "../projection_spec.rs"]
+mod projection_spec;
 #[path = "n0_probe.rs"]
 mod n0_probe;
+#[path = "../run_lemmas.rs"]
+mod run_lemmas;
 #[path = "../spec.rs"]
 mod spec;
 

@@ -266,17 +266,23 @@ pub fn scan_placeholder(bytes: &[u8], start: usize) -> (result: PlaceholderScan)
 {
     let name_end = scan_name(bytes, start);
     let after_whitespace = skip_whitespace(bytes, name_end);
-    if bytes.get(after_whitespace) != Some(&COLON) {
+    if bytes.get(after_whitespace).copied() != Some(COLON) {
         let result = scan_balanced_body(bytes, after_whitespace);
         proof! {
+            assert((after_whitespace as int) <= (bytes@.len() as int));
+            if after_whitespace < bytes.len() {
+                assert(bytes@[after_whitespace as int] != b':');
+            }
             crate::kernel_lemmas::lemma_prefix_brace_free(bytes@, start as int, name_end as int, after_whitespace as int);
-            crate::kernel_lemmas::lemma_body_conjunction(bytes@, start as int, after_whitespace as int, result);
+            crate::kernel_lemmas::lemma_body_conjunction(bytes@, start as int, name_end as int, after_whitespace as int, result);
         }
         return result;
     }
     let result = scan_hint(bytes, after_whitespace);
     proof! {
-        crate::kernel_lemmas::lemma_hint_case(bytes@, start as int, after_whitespace as int, result);
+        assert(after_whitespace < bytes.len());
+        assert(bytes@[after_whitespace as int] == b':');
+        crate::kernel_lemmas::lemma_hint_case(bytes@, start as int, name_end as int, after_whitespace as int, result);
     }
     match result {
         HintScan::Closed { start: hint_start, close } => PlaceholderScan::Closed {

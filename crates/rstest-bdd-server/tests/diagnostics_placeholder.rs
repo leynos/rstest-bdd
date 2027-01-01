@@ -62,6 +62,20 @@ fn compute_placeholder_diagnostics(
     1,
     Some("2 placeholder"),
 )]
+#[case::malformed_pattern_excluded(
+    concat!(
+        "Feature: test\n",
+        "  Scenario: s\n",
+        "    Given I have 5 apples\n",
+    ),
+    concat!(
+        "use rstest_bdd_macros::given;\n\n",
+        "#[given(\"I have {count:} apples\")]\n",
+        "fn have_apples(count: u32) {}\n",
+    ),
+    0,
+    None,
+)]
 #[case::correct_signature(
     concat!(
         "Feature: test\n",

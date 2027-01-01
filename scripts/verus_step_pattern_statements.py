@@ -7,8 +7,10 @@ twin in `kernel/verified.rs` inside `verus! { .. }`. Cargo never compiles both
 configurations together, so this module compares the executable statements of
 each shipped function with the executable statements of its twin, ignoring
 proof-only lines (loop invariants, proof blocks, and assertions). It also
-compares the two `PlaceholderScan` and `HintScan` declarations and compares
-`placeholder_indices` with both the twin and the production function.
+compares the `PlaceholderScan` and `HintScan` declarations and the
+`project_occurrences` and `name_is_recorded` functions with the production
+projection module. `verus_step_pattern_declarations.py` covers the remaining
+declarations and constants.
 """
 
 import dataclasses as dc
@@ -26,11 +28,10 @@ PROOF_FUNCTIONS = (
     "scan_balanced_body",
     "scan_placeholder",
 )
-PROJECTION_FUNCTION = "placeholder_indices"
+PROJECTION_FUNCTIONS = ("project_occurrences", "name_is_recorded")
 PROOF_TYPES = ("PlaceholderScan", "HintScan")
 
 _FUNCTION = re.compile(r"\bfn\s+(?P<name>\w+)\s*\((?P<params>[^)]*)\)")
-_ENUM = re.compile(r"\benum\s+(?P<name>\w+)\s*\{")
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -105,7 +106,7 @@ def _strip_proof_attributes(text: str) -> str:
     return "".join(result)
 
 
-def _matching_brace(text: str, open_index: int) -> int:
+def matching_brace(text: str, open_index: int) -> int:
     """Return the index of the brace matching the one at `open_index`."""
     depth = 0
     for index in range(open_index, len(text)):
@@ -127,7 +128,7 @@ def _drop_proof_blocks(text: str) -> str:
     while index < len(text):
         match = re.match(r"proof\s*!?\s*\{", text[index:])
         if match is not None:
-            end = _matching_brace(text, index + match.end() - 1)
+            end = matching_brace(text, index + match.end() - 1)
             index = end + 1
             continue
         result.append(text[index])
@@ -217,7 +218,7 @@ def _statements(body: str) -> tuple[str, ...]:
     return tuple(kept)
 
 
-def _tokens(statements: tuple[str, ...]) -> tuple[str, ...]:
+def tokens(statements: tuple[str, ...]) -> tuple[str, ...]:
     """Split normalized statement lines into whitespace-free tokens.
 
     `rustfmt` lays out long struct patterns and match arms differently in the
@@ -272,43 +273,12 @@ def parse_functions(text: str) -> dict[str, FunctionBody]:
         open_index = masked.find("{", match.end())
         if open_index < 0:
             continue
-        close_index = _matching_brace(masked, open_index)
+        close_index = matching_brace(masked, open_index)
         bodies[match.group("name")] = FunctionBody(
-            " ".join(match.group("params").split()),
+            " ".join(match.group("params").split()).removesuffix(","),
             _statements(active[open_index + 1 : close_index]),
         )
     return bodies
-
-
-def parse_enum(text: str, name: str) -> tuple[str, ...]:
-    """Return the token sequence of the named enum declaration's body.
-
-    Parameters
-    ----------
-    text : str
-        Kernel source containing an `enum <name> { .. }` declaration.
-    name : str
-        Enum name to locate.
-
-    Returns
-    -------
-    tuple[str, ...]
-        Lexical tokens of the enum body.
-
-    Raises
-    ------
-    BridgeError
-        If the named enum is absent.
-    """
-    active = strip_comments(text)
-    for match in _ENUM.finditer(active):
-        if match.group("name") != name:
-            continue
-        open_index = match.end() - 1
-        close_index = _matching_brace(active, open_index)
-        return _tokens((active[open_index + 1 : close_index],))
-    msg = f"missing {name} declaration"
-    raise BridgeError(msg)
 
 
 def check_statement_match(
@@ -361,40 +331,9 @@ def _assert_functions_agree(
             f"{left.params!r} vs {right.params!r}"
         )
         raise BridgeError(msg)
-    if _tokens(left.statements) != _tokens(right.statements):
+    if tokens(left.statements) != tokens(right.statements):
         msg = (
             f"{labels.shipped}::{name} executable statements differ from "
             f"{labels.twin}::{name}: {left.statements!r} vs {right.statements!r}"
         )
-        raise BridgeError(msg)
-
-
-def check_enum_pair(
-    shipped: str,
-    twin: str,
-    name: str,
-    labels: PairLabels,
-) -> None:
-    """Compare one enum's body between the shipped and twin kernel texts.
-
-    Parameters
-    ----------
-    shipped : str
-        Production kernel source.
-    twin : str
-        Verus-twin kernel source.
-    name : str
-        Enum name to compare.
-    labels : PairLabels
-        File labels used in mismatch messages.
-
-    Raises
-    ------
-    BridgeError
-        If the enum is missing from either text or its tokens differ.
-    """
-    left = parse_enum(shipped, name)
-    right = parse_enum(twin, name)
-    if left != right:
-        msg = f"{labels.shipped}::{name} differs from {labels.twin}::{name}"
         raise BridgeError(msg)

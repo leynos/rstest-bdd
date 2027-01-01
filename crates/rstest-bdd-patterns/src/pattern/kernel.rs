@@ -2,11 +2,12 @@
 //!
 //! This module is the production owner of the "where does this placeholder
 //! end" decision and of the placeholder-order projection. The lexer delegates
-//! every `{name...}` placeholder to [`scan_placeholder`], and
-//! [`placeholder_indices`] selects placeholder tokens in source order for the
-//! compiled projection. The proof root `verus/step_pattern/main.rs` imports
-//! this file with `#[path]`, so the functions proved there are the functions
-//! `rstest-bdd-patterns` ships.
+//! every `{name...}` placeholder to [`scan_placeholder`], and the projection
+//! module's `project_occurrences` selects placeholder tokens in source order.
+//! It also owns the [`Token`] and [`PlaceholderOccurrence`] declarations that
+//! the lexer and compiled pattern share. The proof root
+//! `verus/step_pattern/main.rs` imports this file with `#[path]`, so the
+//! functions proved there are the functions `rstest-bdd-patterns` ships.
 //!
 //! The scan starts at a placeholder's opening `{`, skips the ASCII name run and
 //! an optional whitespace run, and then either scans a `:hint` to its closing
@@ -24,6 +25,64 @@
 //! names that cfg so the build stays warning-free. The specification functions
 //! live in the proof tree, not in this crate, which is why they appear only
 //! inside the gated code.
+
+/// Dependency-free token and occurrence declarations and projection helpers.
+#[cfg(not(verus_keep_ghost))]
+#[path = "kernel/projection.rs"]
+mod projection;
+
+/// Token produced by the pattern lexer.
+///
+/// Patterns are tokenized into a sequence of literal text segments and
+/// placeholder markers. Stray braces that do not form valid placeholders
+/// are preserved as separate tokens.
+#[cfg(not(verus_keep_ghost))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Token {
+    /// Literal text segment (e.g., `"Given "` from `"Given {value}"`).
+    Literal(String),
+    /// A valid placeholder with an optional type hint.
+    Placeholder {
+        /// Byte offset of the opening brace in the original pattern.
+        start: usize,
+        /// Exclusive byte offset after the placeholder's closing brace.
+        end: usize,
+        /// Placeholder identifier (e.g., `"value"` from `"{value:u32}"`).
+        name: String,
+        /// Optional type hint (e.g., `Some("u32")` from `"{value:u32}"`).
+        hint: Option<String>,
+    },
+    /// An unmatched opening brace that does not start a valid placeholder.
+    OpenBrace {
+        /// Byte offset of the brace in the original pattern.
+        index: usize,
+    },
+    /// An unmatched closing brace.
+    CloseBrace {
+        /// Byte offset of the brace in the original pattern.
+        index: usize,
+    },
+}
+
+/// One placeholder occurrence in a step pattern, in source order.
+///
+/// Duplicate names are preserved: `{x} and {x}` yields two occurrences, each
+/// with its own byte span and optional hint.
+#[cfg(not(verus_keep_ghost))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaceholderOccurrence {
+    /// Placeholder identifier (e.g., `"value"` from `"{value:u32}"`).
+    pub name: String,
+    /// Optional type hint (e.g., `Some("u32")`).
+    pub hint: Option<String>,
+    /// Byte offset of the opening `{` in the original pattern.
+    pub start: usize,
+    /// Exclusive byte offset after the closing `}` in the original pattern.
+    pub end: usize,
+}
+
+#[cfg(not(verus_keep_ghost))]
+pub(crate) use self::projection::project_occurrences;
 
 /// Byte value of an opening brace.
 #[cfg(not(verus_keep_ghost))]
@@ -200,7 +259,7 @@ pub fn scan_placeholder(bytes: &[u8], start: usize) -> PlaceholderScan {
     // `start` is the opening brace's offset; the scan starts after it.
     let name_end = scan_name(bytes, start);
     let after_whitespace = skip_whitespace(bytes, name_end);
-    if bytes.get(after_whitespace) != Some(&COLON) {
+    if bytes.get(after_whitespace).copied() != Some(COLON) {
         let result = scan_balanced_body(bytes, after_whitespace);
         return result;
     }
@@ -218,24 +277,6 @@ pub fn scan_placeholder(bytes: &[u8], start: usize) -> PlaceholderScan {
     }
 }
 
-/// Return the offsets of every `true` flag, in ascending order.
-///
-/// The projection uses this to keep placeholder occurrences in source order
-/// and with their full multiplicity: duplicate names at different offsets are
-/// distinct entries, and no `true` position is dropped.
-#[cfg(not(verus_keep_ghost))]
-pub(crate) fn placeholder_indices(flags: &[bool]) -> Vec<usize> {
-    let mut indices: Vec<usize> = Vec::new();
-    let mut index: usize = 0;
-    while index < flags.len() {
-        if flags.get(index).copied().unwrap_or_default() {
-            indices.push(index);
-        }
-        index += 1;
-    }
-    indices
-}
-
 #[cfg(verus_keep_ghost)]
 #[path = "kernel/verified.rs"]
 mod verified;
@@ -245,8 +286,10 @@ mod verified_projection;
 #[cfg(verus_keep_ghost)]
 pub use verified::{
     HintScan,
+    PlaceholderOccurrence,
     PlaceholderScan,
-    placeholder_indices,
+    Token,
+    project_occurrences,
     scan_name,
     scan_placeholder,
     skip_whitespace,

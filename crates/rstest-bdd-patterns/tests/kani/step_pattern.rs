@@ -1,13 +1,13 @@
 //! Bounded Kani harness for the step-pattern kernel.
 //!
 //! The Verus proof tree (`verus/step_pattern/`) proves the scan and
-//! projection contracts for unbounded byte sequences. This harness is the
+//! projection contracts for unbounded sequences. This harness is the
 //! bounded cross-check: it explores every input of at most four bytes for
-//! `scan_name`, `skip_whitespace` and `scan_placeholder`, and every flag slice
-//! of at most four entries for `placeholder_indices`, asserting the same
-//! boundary, progress, order and multiplicity properties the proof states.
-//! The flag bound is four rather than six so the symbolic `Vec` allocation
-//! stays inside CBMC's budget.
+//! `scan_name`, `skip_whitespace` and `scan_placeholder`, the literal versus
+//! placeholder token choice and a repeated-name token pair for
+//! `project_occurrences`, asserting the same boundary, progress, order and
+//! multiplicity properties the proof states. Concrete names and a two-token
+//! bound keep the `String`/`Vec` heap inside CBMC's memory budget.
 //!
 //! Run from the repository root with:
 //!
@@ -21,7 +21,9 @@
 #[path = "../../src/pattern/kernel.rs"]
 mod kernel;
 
-use kernel::{PlaceholderScan, placeholder_indices, scan_name, scan_placeholder, skip_whitespace};
+use kernel::{
+    PlaceholderScan, Token, project_occurrences, scan_name, scan_placeholder, skip_whitespace,
+};
 
 /// A bounded byte buffer and a valid length into it.
 fn bounded_bytes<const N: usize>() -> ([u8; N], usize) {
@@ -171,40 +173,67 @@ fn closed_placeholder_is_not_unterminated() {
     );
 }
 
-/// The projection keeps every `true` flag exactly once, in source order, with
-/// length equal to the count. The flag bound is four so the symbolic `Vec`
-/// allocation stays inside CBMC's budget.
-#[kani::proof]
-#[kani::unwind(7)]
-fn placeholder_indices_order_and_multiplicity() {
-    let flags: [bool; 4] = kani::any();
-    let result = placeholder_indices(&flags);
-    assert_eq!(
-        result.len(),
-        true_flag_count(&flags),
-        "the projection has one entry per true flag"
-    );
-    assert_indices_ordered(&flags, &result);
-    for index in 0..flags.len() {
-        if flags[index] {
-            assert!(result.contains(&index), "every true flag appears once");
+/// One symbolic choice: a literal token or a placeholder token with fixed
+/// name and span. Concrete names keep CBMC's symbolic heap within budget.
+fn sample_token(is_placeholder: bool, at: usize) -> Token {
+    if is_placeholder {
+        Token::Placeholder {
+            start: at,
+            end: at + 1,
+            name: String::from("a"),
+            hint: None,
         }
+    } else {
+        Token::Literal(String::from("x"))
     }
 }
 
-/// Count the true flags in a slice.
-fn true_flag_count(flags: &[bool]) -> usize { flags.iter().filter(|&&flag| flag).count() }
-
-/// Every projected index is in bounds, names a true flag, and strictly
-/// increases in source order.
-fn assert_indices_ordered(flags: &[bool], result: &[usize]) {
-    let mut previous: Option<usize> = None;
-    for &index in result {
-        assert!(index < flags.len(), "every index is in bounds");
-        assert!(flags[index], "every index names a true flag");
-        if let Some(before) = previous {
-            assert!(before < index, "indices strictly increase in source order");
-        }
-        previous = Some(index);
+/// The projection keeps one occurrence for a placeholder token and none for a
+/// literal, preserving the name and span.
+#[kani::proof]
+#[kani::unwind(6)]
+fn project_occurrences_keeps_placeholder_and_drops_literal() {
+    let is_placeholder: bool = kani::any();
+    let tokens = vec![sample_token(is_placeholder, 3)];
+    let (occurrences, distinct) = project_occurrences(&tokens);
+    if is_placeholder {
+        assert_eq!(occurrences.len(), 1, "one placeholder yields one occurrence");
+        assert_eq!(occurrences[0].name, "a", "the name is preserved");
+        assert_eq!(occurrences[0].start, 3, "the start is preserved");
+        assert_eq!(occurrences[0].end, 4, "the end is preserved");
+        assert_eq!(distinct.len(), 1, "the name is recorded once");
+        assert_eq!(distinct[0], "a", "the recorded name is preserved");
+    } else {
+        assert!(occurrences.is_empty(), "a literal yields no occurrence");
+        assert!(distinct.is_empty(), "a literal records no name");
     }
+}
+
+/// The projection keeps every occurrence of a repeated name in source order
+/// while recording the distinct name once at its first occurrence.
+#[kani::proof]
+#[kani::unwind(8)]
+fn project_occurrences_preserves_repeated_names() {
+    let tokens = vec![
+        Token::Placeholder {
+            start: 0,
+            end: 3,
+            name: String::from("a"),
+            hint: None,
+        },
+        Token::Placeholder {
+            start: 8,
+            end: 11,
+            name: String::from("a"),
+            hint: None,
+        },
+    ];
+    let (occurrences, distinct) = project_occurrences(&tokens);
+    assert_eq!(occurrences.len(), 2, "both repeated occurrences survive");
+    assert_eq!(occurrences[0].start, 0, "first occurrence keeps its span");
+    assert_eq!(occurrences[1].start, 8, "second occurrence keeps its span");
+    assert_eq!(occurrences[0].end, 3, "first occurrence keeps its end");
+    assert_eq!(occurrences[1].end, 11, "second occurrence keeps its end");
+    assert_eq!(distinct.len(), 1, "the repeated name is recorded once");
+    assert_eq!(distinct[0], "a", "the distinct name is preserved");
 }

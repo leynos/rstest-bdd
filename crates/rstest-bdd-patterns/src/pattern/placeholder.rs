@@ -72,9 +72,7 @@ pub(crate) fn parse_placeholder(
 
 /// Return whether `byte` is a byte that may not follow whitespace after the
 /// placeholder name.
-fn is_forbidden_whitespace_byte(byte: Option<&u8>) -> bool {
-    matches!(byte, Some(b':' | b'}'))
-}
+fn is_forbidden_whitespace_byte(byte: Option<&u8>) -> bool { matches!(byte, Some(b':' | b'}')) }
 
 /// Return the name run following the opening brace, if it is valid UTF-8.
 fn pattern_name<'a>(pattern: &'a str, bytes: &[u8], start: usize) -> Option<&'a str> {
