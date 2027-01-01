@@ -105,10 +105,31 @@ plan and the current release tooling are the closest precedents.
 - [x] Phase 2 Task 2: added the optional `gpui-component` compatibility graph
   regression to the staged E2E fixture, its pure graph checker, and the Python
   contract tests.
-- [ ] Phase 3 Task 1: run workspace and published gates.
-- [ ] Phase 3 Task 2: measure and document the stable Rust floor.
-- [ ] Phase 3 Task 3: update migration/guide/design/release documentation and
-  prepare publication hand-off.
+- [ ] Phase 3 Task 1: run workspace and published gates. `make test` has
+  failed twice for environment-bound reasons rather than test assertions: the
+  first run reached 3973/4045 tests with one 7200 s timeout in
+  `rstest-bdd::trybuild_macros runner::step_macros_compile` (which passed in
+  15018 s when run directly), and the second run passed all seven preparation
+  tests but then failed at test 2319/4045 because
+  `feature_rebuild_invalidation nested_fixture_preparation` returned `NotFound`
+  0.438 s after starting (`dep-info.record.json` was absent while
+  `edit.record.json` and `addition.record.json` were present). The two affected
+  binaries were rerun in isolation: `step_macros_compile` passed, the other 129
+  tests passed, and `feature_rebuild_invalidation nested_fixture_preparation`
+  passed in 1269 s and rewrote `addition.record.json`. The preparation test
+  discards all three records and rewrites them itself, so the missing file is
+  not produced by any edit in this branch. Remaining gate work: a clean full
+  `make test` pass, the published checks, and the MSRV reruns after the adapter
+  floor change.
+- [x] Phase 3 Task 2: measured and documented the stable Rust floor. Existing
+  CI MSRV commands passed (`1.88.0` workspace and `1.89.0` cargo-bdd); the
+  clean consumer at `1.88.0` failed resolution, `1.89.0` failed upstream E0658
+  escapes, `1.99.0` failed E0658, and `1.100.0` passed. Adapter `rust-version`
+  and the three MSRV lanes are updated.
+- [ ] Phase 3 Task 3: update live documentation and prepare publication
+  hand-off (migration guide, changelog, users' guide, design mapping table,
+  README, developer guide, and measured floor updates are drafted; final gate
+  evidence and publication hand-off remain).
 
 ## Surprises & discoveries
 
@@ -116,6 +137,11 @@ plan and the current release tooling are the closest precedents.
   `rstest-bdd-harness-gpui` inherits the shim path `gpui`, so a component
   consumer would see two `gpui` nodes. Only the staged package boundary tests
   the published registry declaration, matching the accepted design choice.
+- The registry lockfiles' resolved graphs include crates that declare
+  `rust-version = "1.89"` (`uuid`, `smol_str`, `sirocco`, `adler32furious`),
+  while `gpui` itself declares no `rust-version`. This affects the clean
+  consumer floor check: record the first passing stable toolchain and recheck
+  one minor below before deciding whether the adapter's `rust-version` moves.
 - The 0.3.0 `gpui-macros` test expansion uses absolute `::gpui::` paths and
   calls `dispatcher.drain_tasks()`; the shim macro has been aligned for the
   cleanup call while keeping its limited signature support.
@@ -128,6 +154,75 @@ plan and the current release tooling are the closest precedents.
 - The component metadata check requires the fixture's committed lockfile to be
   fetched first; the existing module-scoped `staged_fixture` does this online
   before the offline assertions, so the component graph test reuses it.
+- A deep compile-admission queue can make each nested Cargo invocation inside
+  the GPUI trybuild preparation wait for an hour or more; preparation,
+  `macro_compile`, and the GPUI harness suite all pass once the queue clears
+  (52/52 tests, including `attribute_policy_behaviour`, `harness_behaviour`,
+  `harness_led_defaults`, `macro_compile`, `scenario_macros`, and
+  `stateful_window`), and the GPUI counter example passed 13/13. The two
+  workspace MSRV checks also passed when run directly: `1.88.0` with
+  `--exclude cargo-bdd` and `1.89.0` for `cargo-bdd --bins`.
+- The local Rocky host lacks the development packages CI installs
+  (`libfontconfig1-dev`, `libwayland-dev`, `libx11-dev`, `libx11-xcb-dev`,
+  `libxcb-render0-dev`, `libxcb-shape0-dev`, `libxcb-xfixes0-dev`,
+  `libxkbcommon-dev`, `libxkbcommon-x11-dev`, `libxrandr-dev`). Despite that,
+  the API fixture's `cargo check --locked` passed locally (2719 s) because
+  `scap`, the only crate using the X11 probe, is optional and neither the
+  default features nor `test-support` enable it. The clean consumer check used
+  a scratch `pkg-config` shim under `/tmp/native-dev-1094`; hosted CI installs
+  the real prerequisites for the E2E fixture.
+- The clean consumer measurement at Rust 1.88 fails during Cargo resolution:
+  `smol_str@0.3.7` and `uuid@1.30.0` each require rustc 1.89. Pinning `uuid` to
+  1.23.0 still leaves `smol_str@0.3.6` requiring 1.89, while
+  `gpui_shared_string 0.3.0` requires `smol_str ^0.3.6`, so no 1.88-compatible
+  graph exists.
+- Rust 1.89 fails compiling upstream `gpui-macros 0.3.0` with E0658 for
+  `trim_prefix_suffix` and `gpui_util 0.3.0` with E0658 for `slice_as_array`. A
+  minimal feature probe shows 1.88 has no `trim_prefix_suffix` (E0599), 1.89
+  through 1.99 report E0658, stable 1.100.0 and `nightly-2026-12-03` compile
+  it. The full clean consumer check at 1.100.0 passed in 59 m 29 s (`rc=0`), so
+  the first passing stable toolchain is Rust 1.100.0 and the adapter declares
+  `rust-version = "1.100"`. The 1.99.0 recheck failed as expected:
+  `gpui-macros` reported E0658 for `trim_prefix_suffix` at
+  `derive_inspector_reflection.rs:169` and Cargo exited 101; the feature probe
+  reports the same rejection for 1.89-1.99.
+- The host's `whitaker-installer` is 0.4.0, while CI pins
+  `WHITAKER_INSTALLER_VERSION` at 0.2.12 through the shared install action; the
+  installed suite here is under `nightly-2026-05-28` (rustc 1.98) and CI
+  installs its own action-managed copy. That runtime version difference is
+  orthogonal to the source change.
+- The Whitaker Dylint suite runs under its own pinned `nightly-2026-05-28`
+  (rustc 1.98), and `make lint-whitaker` failed with "rustc 1.98.0-nightly is
+  not supported by the following packages: rstest-bdd-harness-gpui@0.7.0
+  requires rustc 1.100". Whitaker's own guidance
+  (`addressing-whitaker-findings`) is to pass `--ignore-rust-version` so the
+  suite can lint a crate whose declared MSRV is newer while the `msrv` job
+  enforces the floor. `make lint-whitaker` and
+  `tests/workflow_contracts/build_standard_test.py` now pass that flag; Clippy,
+  rustdoc, and the Python linters had already passed before Clippy was known to
+  be green.
+- The published E2E fixture's local `nightly-2026-08-07` pin predates
+  `trim_prefix_suffix`'s stabilization and cannot compile GPUI 0.3.0, so the
+  fixture pin moved to `nightly-2026-12-03`, matching `rust-toolchain.toml`.
+
+## Gates and evidence (in progress)
+
+- `make check-fmt`: pass after formatting the changed Python workflow contract
+  and ExecPlan (`check-fmt3-1094.out`).
+- `make test-workflow-contracts`: 566 passed (`wf-contracts2-1094.out`).
+- `make lint-python`: pass, Pylint 10.00 (`lint-python3-1094.out`).
+- `make markdownlint`: pass, including spelling (`markdownlint2-1094.out`).
+- `cargo doc --workspace --no-deps` with
+  `RUSTDOCFLAGS="--cfg docsrs -D warnings"`: pass (`lint-doc-1094-gpui.out`).
+- `make lint-whitaker` with `--ignore-rust-version`: the suite passed
+  (`rc=0`, `lint-whitaker2-1094-gpui.out`) after its pinned
+  `nightly-2026-05-28` refused `rstest-bdd-harness-gpui`'s declared Rust 1.100
+  floor.
+- `make check-fixture-lockfiles`: 9 lockfiles up to date
+  (`check-fixture-lockfiles-1094.out`).
+- `make test`: pending final gate; the GPUI harness suite previously passed
+  52/52 (`nextest-1094-gpui-2-*.out`) and the GPUI counter 13/13.
+- `make check-published-gpui` equivalent previously passed (2719 s).
 
 ## Decision log
 
@@ -139,6 +234,22 @@ plan and the current release tooling are the closest precedents.
 - Reuse the existing staged E2E fixture for the component graph check with an
   optional `component-compat` feature, so default E2E execution does not compile
   `gpui-component`.
+- Tolerances: the code-category net change exceeds the 500-line code tolerance
+  because it includes the new staged-manifest validator, the pure graph
+  checker, and their focused Python tests (about 660 new lines, plus a small
+  number of existing test-path updates). The accepted plan explicitly requires
+  both validators and their regression tests, so the work continues under the
+  accepted scope; if the maintainer prefers a different split, the checker and
+  validator can be condensed without changing their contract.
+- Raise only `rstest-bdd-harness-gpui` to `rust-version = "1.100"`; keep the
+  non-GPUI library baseline at 1.88 and `cargo-bdd` at 1.89, since those own
+  checks still pass. The 1.88 MSRV leg excludes the GPUI adapter, and a 1.100.0
+  leg checks the adapter's declared floor.
+- Move the published E2E fixture's local toolchain pin from
+  `nightly-2026-08-07` to `nightly-2026-12-03` (the workspace build pin), the
+  first available pin whose compiler accepts GPUI 0.3.0's stable-library usage;
+  the clean consumer measurement remains the separate source of the stable
+  floor.
 
 ## Outcomes & retrospective
 
@@ -287,5 +398,11 @@ Lody session.
 ## Revision note
 
 2026-12-30: initial plan authored from the accepted issue #1094 Coding Plan.
-2026-12-31: recorded completed Phase 2 tasks, the staged manifest and
-component graph findings, and the Python contract-test details.
+2026-12-31: recorded completed Phase 2 tasks, the staged manifest and component
+graph findings, the Python contract-test details, and the local native
+prerequisite observation; updated Phase 3 status while the clean consumer floor
+and published checks are measured. 2026-12-31: recorded the measured Rust
+1.100.0 floor, the `1.88`/`1.89`/`1.100` MSRV lane split, the
+`nightly-2026-12-03` E2E fixture pin, and the corrected API-fixture
+native-prerequisite observation; the `1.99.0` recheck failed as expected and
+final gates remain in progress.
