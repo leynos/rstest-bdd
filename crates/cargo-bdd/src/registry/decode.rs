@@ -140,6 +140,59 @@ impl fmt::Display for MessageError {
 
 impl std::error::Error for MessageError {}
 
+/// One classified line of a complete Cargo build-message stream.
+enum MessageLine<'a> {
+    /// A blank line, or Cargo's plain progress output.
+    Ignored,
+    /// A JSON message line within the record limit.
+    Json(&'a [u8]),
+    /// A JSON message line above the record limit, at this line number.
+    TooLarge {
+        /// One-based line number within the stream.
+        line: usize,
+        /// Length of the offending line in bytes.
+        bytes: usize,
+    },
+}
+
+/// Classify one newline-delimited stream line, trimming a trailing carriage return.
+fn classify_message_line(
+    raw_line: &[u8],
+    line_number: usize,
+    record_limit: usize,
+) -> MessageLine<'_> {
+    let line = raw_line.strip_suffix(b"\r").unwrap_or(raw_line);
+    if line.iter().all(u8::is_ascii_whitespace) || line.first() != Some(&b'{') {
+        return MessageLine::Ignored;
+    }
+    if line.len() > record_limit {
+        return MessageLine::TooLarge {
+            line: line_number,
+            bytes: line.len(),
+        };
+    }
+    MessageLine::Json(line)
+}
+
+/// Decode one JSON message line into the test executable it names, if any.
+///
+/// A `reason` that `cargo_metadata` does not know is a forward-compatible
+/// message from a newer Cargo and is ignored; any other deserialization
+/// failure is malformed data.
+fn decode_message_line(
+    line: &[u8],
+    line_number: usize,
+) -> Result<Option<std::path::PathBuf>, MessageError> {
+    match serde_json::from_slice::<cargo_metadata::Message>(line) {
+        Ok(message) => Ok(super::extract_test_executable(&message)),
+        Err(source) if is_unknown_reason(&source) => Ok(None),
+        Err(source) => Err(MessageError::Malformed {
+            line: line_number,
+            source,
+        }),
+    }
+}
+
 /// Decode a complete Cargo build-message stream into test-executable paths.
 ///
 /// The stream is split on newlines and each line is classified:
@@ -166,29 +219,15 @@ pub(crate) fn decode_test_binaries(
     let mut binaries = Vec::new();
     for (index, raw_line) in bytes.split(|byte| *byte == b'\n').enumerate() {
         let line_number = index + 1;
-        let line = raw_line.strip_suffix(b"\r").unwrap_or(raw_line);
-        if line.iter().all(u8::is_ascii_whitespace) || line.first() != Some(&b'{') {
-            continue;
-        }
-        if line.len() > record_limit {
-            return Err(MessageError::RecordTooLarge {
-                line: line_number,
-                bytes: line.len(),
-            });
-        }
-        match serde_json::from_slice::<cargo_metadata::Message>(line) {
-            Ok(message) => {
-                if let Some(executable) = super::extract_test_executable(&message) {
-                    binaries.push(executable);
-                }
+        let line = match classify_message_line(raw_line, line_number, record_limit) {
+            MessageLine::Ignored => continue,
+            MessageLine::Json(line) => line,
+            MessageLine::TooLarge { line, bytes } => {
+                return Err(MessageError::RecordTooLarge { line, bytes });
             }
-            Err(source) if is_unknown_reason(&source) => {}
-            Err(source) => {
-                return Err(MessageError::Malformed {
-                    line: line_number,
-                    source,
-                });
-            }
+        };
+        if let Some(executable) = decode_message_line(line, line_number)? {
+            binaries.push(executable);
         }
     }
     Ok(binaries)

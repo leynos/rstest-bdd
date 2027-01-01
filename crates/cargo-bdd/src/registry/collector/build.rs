@@ -23,6 +23,18 @@ use super::{
     stream::{complete_or_incomplete, exited, forward_diagnostics, run_supervised},
 };
 
+/// The bounds and command seam shared by every target build in one listing.
+pub(super) struct BuildContext<'a> {
+    /// The injected command source used to start each build.
+    pub(super) cargo: &'a dyn CargoCommands,
+    /// The workspace metadata naming the packages and test targets.
+    pub(super) metadata: &'a cargo_metadata::Metadata,
+    /// The stream, record and aggregate limits for the listing.
+    pub(super) limits: RegistryLimits,
+    /// The wall-clock bound applied to each supervised build.
+    pub(super) timeout: Duration,
+}
+
 /// Return whether workspace metadata contains at least one test target.
 pub(super) fn has_test_targets(metadata: &cargo_metadata::Metadata) -> bool {
     metadata.packages.iter().any(|p| {
@@ -33,19 +45,12 @@ pub(super) fn has_test_targets(metadata: &cargo_metadata::Metadata) -> bool {
 }
 
 /// Build workspace test targets and return their executable paths.
-pub(super) fn build_test_binaries(
-    cargo: &dyn CargoCommands,
-    metadata: &cargo_metadata::Metadata,
-    limits: RegistryLimits,
-    timeout: Duration,
-) -> Result<Vec<PathBuf>> {
-    let workspace: HashSet<_> = metadata.workspace_members.iter().collect();
+pub(super) fn build_test_binaries(context: &BuildContext<'_>) -> Result<Vec<PathBuf>> {
+    let workspace: HashSet<_> = context.metadata.workspace_members.iter().collect();
     let mut bins = Vec::new();
     let mut seen = HashSet::new();
-    for package in workspace_packages(&metadata.packages, &workspace) {
-        collect_package_binaries(
-            cargo, metadata, package, &mut bins, &mut seen, limits, timeout,
-        )?;
+    for package in workspace_packages(&context.metadata.packages, &workspace) {
+        collect_package_binaries(context, package, &mut bins, &mut seen)?;
     }
     bins.sort_by(|a, b| a.as_os_str().cmp(b.as_os_str()));
     Ok(bins)
@@ -53,16 +58,13 @@ pub(super) fn build_test_binaries(
 
 /// Build all test binaries for one workspace package.
 fn collect_package_binaries(
-    cargo: &dyn CargoCommands,
-    metadata: &cargo_metadata::Metadata,
+    context: &BuildContext<'_>,
     package: &Package,
     bins: &mut Vec<PathBuf>,
     seen: &mut HashSet<PathBuf>,
-    limits: RegistryLimits,
-    timeout: Duration,
 ) -> Result<()> {
     for target in test_targets(&package.targets) {
-        let extracted = build_test_target(cargo, metadata, package, target, limits, timeout)?;
+        let extracted = build_test_target(context, package, target)?;
         for bin in extracted {
             if seen.contains(&bin) {
                 continue;
@@ -99,16 +101,35 @@ fn handle_build_failure(package_name: &str, target_name: &str) -> Result<()> {
     .wrap_err("failed to write warning to stderr")
 }
 
+/// One selected target together with the package that owns it.
+struct TargetSelection<'a> {
+    /// The workspace package that owns the target.
+    package: &'a Package,
+    /// The selected test target.
+    target: &'a Target,
+    /// Diagnostic name of the target and package.
+    subject: String,
+}
+
+impl<'a> TargetSelection<'a> {
+    /// Name the target in diagnostics as "target NAME in package PACKAGE".
+    fn new(package: &'a Package, target: &'a Target) -> Self {
+        Self {
+            package,
+            target,
+            subject: format!("target {} in package {}", target.name, package.name),
+        }
+    }
+}
+
 /// Build one test target and extract its executable path.
 fn build_test_target(
-    cargo: &dyn CargoCommands,
-    metadata: &cargo_metadata::Metadata,
+    context: &BuildContext<'_>,
     package: &Package,
     target: &Target,
-    limits: RegistryLimits,
-    timeout: Duration,
 ) -> Result<Vec<PathBuf>> {
-    let subject = format!("target {} in package {}", target.name, package.name);
+    let selection = TargetSelection::new(package, target);
+    let subject = &selection.subject;
     // Isolate the nested build from the parent's Cargo control variables:
     // under `cargo llvm-cov` the inherited `CARGO_MAKEFLAGS` jobserver and
     // `CARGO_LLVM_COV*` redirections either hang the child or corrupt the
@@ -116,13 +137,13 @@ fn build_test_target(
     // building into a stale or foreign target directory. The build's own
     // coverage is incidental to the run that spawned it, so it is redirected
     // out of the caller's profile rather than merged into it.
-    let fallback_target_dir = PathBuf::from(&metadata.target_directory);
+    let fallback_target_dir = PathBuf::from(&context.metadata.target_directory);
     let env = nested_cargo::build_child_env(
         &fallback_target_dir,
         nested_cargo::ProfileDestination::ChildScratch,
     )
     .with_context(|| format!("failed to resolve the child environment for building {subject}"))?;
-    let mut cmd = cargo.build_command(&env, Path::new("."));
+    let mut cmd = context.cargo.build_command(&env, Path::new("."));
     cmd.args([
         "test",
         "--no-run",
@@ -133,20 +154,21 @@ fn build_test_target(
         "--test",
         &target.name,
     ]);
-    let capture = run_supervised(&mut cmd, limits, timeout)
+    let capture = run_supervised(&mut cmd, context.limits, context.timeout)
         .with_context(|| format!("failed to build test {subject}"))?;
-    classify_build(&capture, package, target, &subject, limits)
+    classify_build(&capture, &selection, context.limits)
 }
 
 /// Classify a supervised build result into binaries, a warning-and-skip, or an
 /// error.
+///
+/// `limits` bounds both the retained stream and each decoded record.
 fn classify_build(
     capture: &ProcessCapture,
-    package: &Package,
-    target: &Target,
-    subject: &str,
+    selection: &TargetSelection<'_>,
     limits: RegistryLimits,
 ) -> Result<Vec<PathBuf>> {
+    let subject = &selection.subject;
     let status = exited(capture.child(), subject)?;
     // Forward the bounded diagnostics before classifying the exit, matching
     // the previous direct-spawn behaviour where stderr reached the operator.
@@ -154,7 +176,7 @@ fn classify_build(
     let stdout = complete_or_incomplete(capture, capture.stdout(), subject, limits.stream_bytes)?;
     let bins = decode_build_messages(stdout, subject, limits.record_bytes)?;
     if !status.success() {
-        handle_build_failure(&package.name, &target.name)?;
+        handle_build_failure(&selection.package.name, &selection.target.name)?;
         return Ok(Vec::new());
     }
     Ok(bins)

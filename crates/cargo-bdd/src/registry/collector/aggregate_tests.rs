@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use proptest::prelude::*;
+use proptest::{prelude::*, strategy::BoxedStrategy};
 use serde_json::{Value, json};
 
 use super::{super::limits::RegistryLimits, Collector};
@@ -58,46 +58,49 @@ fn unknown_field() -> impl Strategy<Value = Option<Value>> {
     ]
 }
 
+/// A generated entry value paired with the identifier the test checks.
+type EntryStrategy = BoxedStrategy<(Value, String)>;
+
+/// Generate one entry from its identifier, optionally tagged with an unknown
+/// field that the typed decoder must ignore.
+fn entry_strategy(fields: impl Fn(&str) -> Value + Send + Sync + 'static) -> EntryStrategy {
+    ("[a-z]{1,5}", unknown_field())
+        .prop_map(move |(identifier, unknown)| {
+            let mut entry = fields(&identifier);
+            if let Some(extra) = unknown
+                && let Value::Object(map) = &mut entry
+            {
+                map.insert("unknown".to_owned(), extra);
+            }
+            (entry, identifier)
+        })
+        .boxed()
+}
+
 /// Generate one step entry, optionally carrying an unknown field.
-fn step_strategy() -> impl Strategy<Value = (Value, String)> {
-    ("[a-z]{1,5}", unknown_field()).prop_map(|(pattern, unknown)| {
-        let entry = json!({
+fn step_strategy() -> EntryStrategy {
+    entry_strategy(|pattern| {
+        json!({
             "keyword": "Given",
             "pattern": pattern,
             "file": "f.feature",
             "line": 1,
             "used": false,
-        });
-        if let Some(extra) = unknown {
-            let mut entry = entry;
-            if let Value::Object(map) = &mut entry {
-                map.insert("unknown".to_owned(), extra);
-            }
-            return (entry, pattern);
-        }
-        (entry, pattern)
+        })
     })
 }
 
 /// Generate one scenario entry, optionally carrying an unknown field.
-fn scenario_strategy() -> impl Strategy<Value = (Value, String)> {
-    ("[a-z]{1,5}", unknown_field()).prop_map(|(name, unknown)| {
-        let entry = json!({
+fn scenario_strategy() -> EntryStrategy {
+    entry_strategy(|name| {
+        json!({
             "feature_path": "f.feature",
             "scenario_name": name,
             "status": "passed",
             "message": null,
             "allow_skipped": false,
             "forced_failure": false,
-        });
-        if let Some(extra) = unknown {
-            let mut entry = entry;
-            if let Value::Object(map) = &mut entry {
-                map.insert("unknown".to_owned(), extra);
-            }
-            return (entry, name);
-        }
-        (entry, name)
+        })
     })
 }
 

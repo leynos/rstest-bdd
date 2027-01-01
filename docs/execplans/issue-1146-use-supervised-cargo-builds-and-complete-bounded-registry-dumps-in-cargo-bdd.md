@@ -296,6 +296,22 @@ inventory below and include contingency.
       `cargo test --offline -p cargo-bdd --bin cargo-bdd` on the same tree gave
       89 passed (`/tmp/1146-rebased-test.out`), and Clippy for `cargo-bdd`
       exited 0 (`/tmp/1146-clippy-rebased.out`).
+- [x] (2027-01-01) CodeScene review of the pull-request delta
+      (`cs delta <#1145 head> HEAD --output-format json`) reported five new
+      findings across the added cargo-bdd files, and the pull-request CodeScene
+      check had failed on the same set. `cs review` on each file reproduced
+      them: `decode.rs` Bumpy Road in `decode_test_binaries`,
+      `collector/build.rs` Excess Number of Function Arguments,
+      `collector/boundary/support.rs` String Heavy Function Arguments,
+      `collector/aggregate_tests.rs` Code Duplication in the step and scenario
+      strategies. Fixes: `decode.rs` splits line classification
+      (`classify_message_line`, `MessageLine`) from message decoding
+      (`decode_message_line`); `build.rs` groups the shared build inputs in
+      `BuildContext` and the package/target/subject triple in
+      `TargetSelection`; `support.rs` takes `impl AsRef<str>` for script body
+      text only; `aggregate_tests.rs` uses one `entry_strategy` helper returning
+      a boxed strategy. `cs delta` now emits zero bytes, and the `cargo-bdd`
+      tests (89 passed), Clippy, rustfmt and rustdoc pass.
 - [ ] M4 remaining: the timed-out `step_macros_compile` test of `make test`
       (host compile-admission starvation, to be confirmed on hosted CI), and
       review to merge.

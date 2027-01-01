@@ -38,8 +38,8 @@ fn collect(
 #[test]
 fn dumps_merge_in_sorted_binary_path_order() -> io::Result<()> {
     let project = FakeProject::new()?;
-    let bin_a = project.binary("bin-a", &print_dump(&dump_with_step("first")))?;
-    let bin_b = project.binary("bin-b", &print_dump(&dump_with_step("second")))?;
+    let bin_a = project.binary("bin-a", print_dump(dump_with_step("first")))?;
+    let bin_b = project.binary("bin-b", print_dump(dump_with_step("second")))?;
     // The build lists the binaries in reverse sorted order; selection sorts.
     let arms = build_body(&[
         build_arm("one", &[compiler_message_line("one", &bin_b)]),
@@ -74,7 +74,7 @@ fn full_pipes_are_drained_without_deadlock() -> io::Result<()> {
         })
         .collect();
     let dump = json!({"steps": steps, "scenarios": [], "bypassed_steps": []}).to_string();
-    let binary = project.binary("bin-a", &print_dump(&dump))?;
+    let binary = project.binary("bin-a", print_dump(&dump))?;
     // The build writes >128 KiB to stdout and >128 KiB to stderr before the
     // Build message line: both pipes need concurrent draining, or the child
     // blocks.
@@ -138,7 +138,7 @@ fn an_oversized_dump_is_refused_even_when_its_prefix_is_valid_json() -> io::Resu
     // shared stream cap.
     let document = dump_with_step(&"p".repeat(2048));
     let project = FakeProject::new()?;
-    let binary = project.binary("bin-a", &format!("printf '%sX' '{document}'"))?;
+    let binary = project.binary("bin-a", format!("printf '%sX' '{document}'"))?;
     let arms = build_body(&[build_arm("only", &[compiler_message_line("only", &binary)])]);
     let cargo = project.cargo(&metadata_json(project.root(), &["only"]), &arms)?;
     let mut bounds = limits();
@@ -165,7 +165,7 @@ fn unsupported_dump_steps_skips_only_a_complete_invocation() -> io::Result<()> {
         "bin-a",
         "echo \"error: Unrecognized option: 'dump-steps'\" >&2; exit 1",
     )?;
-    let supported = project.binary("bin-b", &print_dump(&dump_with_step("kept")))?;
+    let supported = project.binary("bin-b", print_dump(dump_with_step("kept")))?;
     let arms = build_body(&[
         build_arm("a", &[compiler_message_line("a", &unsupported)]),
         build_arm("b", &[compiler_message_line("b", &supported)]),
@@ -216,7 +216,7 @@ fn a_descendant_held_pipe_refuses_a_complete_looking_dump() -> io::Result<()> {
     let project = FakeProject::new()?;
     let binary = project.binary(
         "bin-a",
-        &format!(
+        format!(
             "printf '%s' '{}'\nsleep 3 &\nexit 0",
             dump_with_step("looks-complete")
         ),
@@ -237,7 +237,7 @@ fn a_descendant_held_pipe_refuses_a_complete_looking_dump() -> io::Result<()> {
 #[test]
 fn a_descendant_held_build_pipe_refuses_complete_looking_build_messages() -> io::Result<()> {
     let project = FakeProject::new()?;
-    let binary = project.binary("bin-a", &print_dump(&dump_with_step("p")))?;
+    let binary = project.binary("bin-a", print_dump(dump_with_step("p")))?;
     let arm = format!(
         "only)\n    printf '%s\\n' '{}'\n    sleep 3 &\n    ;;\n",
         compiler_message_line("only", &binary)
@@ -258,7 +258,7 @@ fn a_descendant_held_build_pipe_refuses_complete_looking_build_messages() -> io:
 #[test]
 fn a_failed_target_build_warns_and_is_skipped() -> io::Result<()> {
     let project = FakeProject::new()?;
-    let good = project.binary("bin-b", &print_dump(&dump_with_step("survived")))?;
+    let good = project.binary("bin-b", print_dump(dump_with_step("survived")))?;
     let bad = build_arm("bad", &[]).replace(
         "    ;;\n",
         "    echo \"compile error\" >&2\n    exit 101\n    ;;\n",
@@ -283,8 +283,8 @@ fn a_failed_target_build_warns_and_is_skipped() -> io::Result<()> {
 fn aggregate_budget_refusal_aborts_the_whole_listing() -> io::Result<()> {
     let project = FakeProject::new()?;
     let dump = dump_with_step("p");
-    let bin_a = project.binary("bin-a", &print_dump(&dump))?;
-    let bin_b = project.binary("bin-b", &print_dump(&dump))?;
+    let bin_a = project.binary("bin-a", print_dump(&dump))?;
+    let bin_b = project.binary("bin-b", print_dump(&dump))?;
     let arms = build_body(&[
         build_arm("a", &[compiler_message_line("a", &bin_a)]),
         build_arm("b", &[compiler_message_line("b", &bin_b)]),
@@ -347,7 +347,7 @@ fn metadata_failure_modes_are_distinguishable() -> io::Result<()> {
     write_script(
         project.dir(),
         Path::new("fake-cargo"),
-        &format!("printf '%s\\n' '{oversized}'"),
+        format!("printf '%s\\n' '{oversized}'"),
     )?;
     let mut bounds = limits();
     bounds.stream_bytes = oversized.len() - 1;

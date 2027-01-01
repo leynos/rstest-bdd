@@ -39,7 +39,12 @@ pub(crate) const SHORT_TIMEOUT: Duration = Duration::from_millis(400);
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Write an executable shell script inside `directory`, creating parents.
-pub(crate) fn write_script(directory: &Dir, relative: &Path, body: &str) -> io::Result<()> {
+pub(crate) fn write_script(
+    directory: &Dir,
+    relative: &Path,
+    body: impl AsRef<str>,
+) -> io::Result<()> {
+    let body = body.as_ref();
     if let Some(parent) = relative.parent() {
         directory.create_dir_all(parent)?;
     }
@@ -72,14 +77,20 @@ impl FakeProject {
     pub(crate) fn cargo_script(&self) -> PathBuf { self.root().join("fake-cargo") }
 
     /// Write a test-binary script under `bin` and return its absolute path.
-    pub(crate) fn binary(&self, name: &str, body: &str) -> io::Result<PathBuf> {
+    pub(crate) fn binary(&self, name: &str, body: impl AsRef<str>) -> io::Result<PathBuf> {
+        let body = body.as_ref();
         let relative = Path::new("bin").join(name);
         write_script(&self.root, &relative, body)?;
         Ok(self.root().join(relative))
     }
 
     /// Write the fake `cargo` script and return the command source that runs it.
-    pub(crate) fn cargo(&self, metadata: &str, build_body: &str) -> io::Result<FakeCargo> {
+    pub(crate) fn cargo(
+        &self,
+        metadata: &str,
+        build_body: impl AsRef<str>,
+    ) -> io::Result<FakeCargo> {
+        let build_body = build_body.as_ref();
         let script = self.cargo_script();
         let body = format!(
             concat!(
@@ -219,4 +230,7 @@ pub(crate) fn dump_with_step(pattern: &str) -> String {
 }
 
 /// A dump body printing `dump` on stdout.
-pub(crate) fn print_dump(dump: &str) -> String { format!("printf '%s\\n' '{dump}'") }
+pub(crate) fn print_dump(dump: impl AsRef<str>) -> String {
+    let dump = dump.as_ref();
+    format!("printf '%s\\n' '{dump}'")
+}

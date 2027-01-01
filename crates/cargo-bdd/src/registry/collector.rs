@@ -54,7 +54,7 @@ mod boundary_tests;
 mod build;
 mod stream;
 
-use build::{build_test_binaries, has_test_targets};
+use build::{BuildContext, build_test_binaries, has_test_targets};
 use stream::{complete_or_incomplete, run_supervised};
 
 /// The Cargo invocations registry collection needs, injectable for tests.
@@ -120,7 +120,13 @@ pub(super) fn collect_registry_using(
     if !has_test_targets(&metadata) {
         return Ok(RegistryDump::default());
     }
-    let bins = build_test_binaries(cargo, &metadata, limits, timeout)?;
+    let context = BuildContext {
+        cargo,
+        metadata: &metadata,
+        limits,
+        timeout,
+    };
+    let bins = build_test_binaries(&context)?;
     let mut collected = Collector::new(limits);
     for bin in bins {
         collected.collect_binary(&bin, timeout)?;
