@@ -165,7 +165,9 @@ impl HarnessAdapter for FrenchFailureContextHarness {
 /// The harness locale is not the process default, so a mutation to an English
 /// Fluent template would not be caught by the full-message comparison alone.
 /// The golden file is stored under `tests/features/failure_context/` and
-/// compared after normalizing the Unicode direction markers.
+/// compared after normalizing the Unicode direction markers and the line
+/// endings: a Windows checkout may present the golden file with CRLF while the
+/// Fluent output always joins its lines with LF.
 fn verify_golden_english_block(scenario: &str, message: &str) {
     let root_dir =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/features/failure_context");
@@ -182,7 +184,9 @@ fn verify_golden_english_block(scenario: &str, message: &str) {
     };
     assert_eq!(
         strip_directional_isolates(message),
-        strip_directional_isolates(expected.trim_end()),
+        strip_directional_isolates(&expected.replace("\r\n", "\n"))
+            .trim_end()
+            .to_owned(),
         "the English failure block must match the golden fixture for `{scenario}`",
     );
 }
