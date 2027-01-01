@@ -220,6 +220,11 @@ const LEGACY_EMPTY_HINT: LegacyExpectation = LegacyExpectation::Accepts {
     entries: &[("n", None)],
     unique: 1,
 };
+/// Legacy outcome for a hint containing a second word (`{n:u32 extra}`).
+const LEGACY_MULTIWORD_HINT: LegacyExpectation = LegacyExpectation::Accepts {
+    entries: &[("n", Some("u32 extra"))],
+    unique: 1,
+};
 
 /// Assert the legacy scanner accepted or rejected the case's pattern as expected.
 fn assert_legacy_outcome(case: &DivergenceCase, outcome: &MacroOutcome) {
@@ -342,6 +347,21 @@ fn assert_shared_outcome(case: &DivergenceCase, outcome: &SharedOutcome) {
     pattern: "a} b {n} c}",
     legacy: LEGACY_UNMATCHED_CLOSE,
     shared_marker: "unmatched closing brace '}' in step pattern at byte 1",
+})]
+#[case::digit_led_brace_literal(DivergenceCase {
+    pattern: "{1x}",
+    legacy: LEGACY_INVALID_START,
+    shared_marker: "Ok [] regex=^\\{1x\\}$",
+})]
+#[case::hint_with_second_word(DivergenceCase {
+    pattern: "{n:u32 extra}",
+    legacy: LEGACY_MULTIWORD_HINT,
+    shared_marker: "invalid placeholder in step pattern",
+})]
+#[case::name_with_trailing_word(DivergenceCase {
+    pattern: "{name extra}",
+    legacy: LEGACY_UNBALANCED,
+    shared_marker: "Ok [(\"name\", None)] regex=^(.+?)$",
 })]
 #[case::multiple_unbalanced_openers(DivergenceCase {
     pattern: "a { b { c {n}",

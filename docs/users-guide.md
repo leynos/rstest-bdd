@@ -4087,14 +4087,17 @@ Best practices for writing effective scenarios include:
   letter or underscore and may contain letters, digits, or underscores
   (`[A-Za-z_][A-Za-z0-9_]*`). The type hint must be non-empty and contain no
   ASCII whitespace; prefer the compact form `{count:u32}`. Whitespace is not
-  allowed before the colon, and an empty hint such as `{count:}` is rejected. A
-  hint-free placeholder may contain nested braces, such as `{outer {inner}}`,
-  and closes at the matching brace. Stray balanced braces such as `{ literal }`
+  allowed before the colon or before the closing brace, and an empty hint such
+  as `{count:}` is rejected. A hint-free placeholder may contain nested braces,
+  such as `{outer {inner}}`, and closes at the matching brace. Stray balanced
+  braces that do not start a placeholder, such as `{ literal }` or `{1x}`,
   remain literal text. When a pattern contains no placeholders, the step text
   must match exactly. Unknown type hints are treated as generic placeholders
   and capture any non-newline text using a non-greedy match. The macro, runtime
   and language server all use this same grammar, so a pattern accepted at
-  compile time matches the same way at run time.
+  compile time matches the same way at run time; see the
+  [step-pattern migration notes][step-pattern-grammar-migration] for patterns
+  whose compile-time behaviour changed in `v0.8.0`.
 
 ## Data tables and doc strings
 
@@ -5129,6 +5132,7 @@ three amigos in the specification process.
 [v0-7-0-migration-guide]: https://github.com/leynos/rstest-bdd/blob/main/docs/v0-7-0-migration-guide.md
 [docstring-media-types-migration]: https://github.com/leynos/rstest-bdd/blob/main/docs/v0-8-0-migration-guide.md#5-stop-stripping-doc-string-media-types-by-hand
 [callable-scenario-migration]: https://github.com/leynos/rstest-bdd/blob/main/docs/v0-8-0-migration-guide.md#7-optionally-adopt-callable-scenario-emission
+[step-pattern-grammar-migration]: https://github.com/leynos/rstest-bdd/blob/main/docs/v0-8-0-migration-guide.md#8-align-step-patterns-with-the-shared-grammar
 [rstest-bdd-design]: https://github.com/leynos/rstest-bdd/blob/main/docs/rstest-bdd-design.md
 [design-runner-parallelism]: https://github.com/leynos/rstest-bdd/blob/main/docs/rstest-bdd-design.md#2767-test-runner-parallelism-and-scenario-state
 [developers-guide-policy-diagnostics]: https://github.com/leynos/rstest-bdd/blob/main/docs/developers-guide.md#policy-diagnostics
