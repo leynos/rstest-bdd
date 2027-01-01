@@ -180,8 +180,11 @@ controls.
   `first_harness_conflict` definition carries the `verus_spec` contract
   attribute (a duplicate or conditionally compiled definition is refused), and
   that the `cfg(verus_keep_ghost)`/`cfg(not(verus_keep_ghost))` declaration
-  pairs for `HarnessAccess` and `BorrowConflict` agree. It does not run Verus;
-  use `make verus` to validate the proofs.
+  pairs for `HarnessAccess` and `BorrowConflict` agree. Both bridge checkers
+  search a comment- and literal-blanked view from
+  [scripts/kernel_bridge_source.py](../scripts/kernel_bridge_source.py), so a
+  declaration-shaped string or comment cannot satisfy a check. They do not run
+  Verus; use `make verus` to validate the proofs.
 - [scripts/check_docstring_kernel_bridge.py](../scripts/check_docstring_kernel_bridge.py)
   is the DocString bridge check run by `make lint`. It verifies that
   `verus/docstring_location/main.rs` imports the production DocString kernel

@@ -30,18 +30,18 @@ Exit codes
     A check failed; each failure is reported on standard error.
 """
 
+import dataclasses
 import re
 import sys
 import typing as typ
 from pathlib import Path
 
 from cyclopts import App, Parameter
-from rust_source_blanking import code_only
+from kernel_bridge_source import comment_free_code, strip_comments
 from verus_kernel_bridge_declarations import (
     BridgeError,
     attached_attributes,
     brace_depths,
-    strip_comments,
 )
 
 PROOF_ROOT = Path("verus/docstring_location/main.rs")
@@ -81,6 +81,17 @@ EXPECTED_CONTRACTS: tuple[tuple[str, str, str], ...] = (
     ),
 )
 
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class KernelViews:
+    """Comment-free kernel text in two offset-preserving views."""
+
+    #: Comment-free text with literals kept, for attribute extraction.
+    active: str
+    #: Comment-free text with literal contents blanked, for declaration searches.
+    structural: str
+
+
 _CONTRACT_ATTRIBUTE = re.compile(
     r"#\[\s*cfg_attr\s*\(\s*verus_keep_ghost\s*,\s*"
     r"verus_spec\s*\((?P<body>.*)\)\s*\)\s*\]",
@@ -111,21 +122,22 @@ def _require(message: str, *, condition: bool) -> None:
         raise BridgeError(message)
 
 
-def _kernel_import_match(active: str) -> re.Match[str]:
+def _kernel_import_match(structural: str) -> re.Match[str]:
     """
-    Return the one top-level `mod kernel;` declaration in `active`.
+    Return the one top-level `mod kernel;` declaration in `structural`.
 
     Parameters
     ----------
-    active : str
-        Comment-stripped proof root text.
+    structural : str
+        Comment-free, literal-blanked proof root text, so a declaration-shaped
+        string literal cannot match.
 
     Returns
     -------
     re.Match[str]
         The single kernel module declaration.
     """
-    matches = list(_KERNEL_IMPORT.finditer(active))
+    matches = list(_KERNEL_IMPORT.finditer(structural))
     _require(
         f"{PROOF_ROOT} does not import a module named kernel by #[path]",
         condition=bool(matches),
@@ -136,7 +148,7 @@ def _kernel_import_match(active: str) -> re.Match[str]:
     )
     _require(
         f"{PROOF_ROOT} imports kernel inside a nested scope",
-        condition=brace_depths(code_only(active))[matches[0].start()] == 0,
+        condition=brace_depths(structural)[matches[0].start()] == 0,
     )
     return matches[0]
 
@@ -188,21 +200,27 @@ def _declared_kernel_path(root: Path) -> Path:
     """
     proof_root = root / PROOF_ROOT
     _require(f"proof root does not exist: {PROOF_ROOT}", condition=proof_root.is_file())
-    active = strip_comments(proof_root.read_text(encoding="utf-8"))
-    declared = _kernel_import_match(active)
+    text = proof_root.read_text(encoding="utf-8")
+    active = strip_comments(text)
+    structural = comment_free_code(text)
+    declared = _kernel_import_match(structural)
     attributes = attached_attributes(active[: declared.start()])
     relative = _unconditional_path_attribute(attributes)
     return (proof_root.parent / relative).resolve()
 
 
-def _function_attributes(active: str, name: str) -> list[str]:
+def _function_attributes(structural: str, active: str, name: str) -> list[str]:
     """
     Return the attributes attached to the one `pub fn <name>` definition.
 
     Parameters
     ----------
+    structural : str
+        Comment-free, literal-blanked kernel text, so a signature inside a
+        string literal cannot match the declaration search.
     active : str
-        Comment-free kernel text.
+        Comment-free kernel text with literals kept, used to extract the
+        attached attribute blocks.
     name : str
         Function name to locate.
 
@@ -216,17 +234,14 @@ def _function_attributes(active: str, name: str) -> list[str]:
     BridgeError
         Raised when the function is absent or defined more than once.
     """
-    matches = list(re.finditer(rf"\bpub\s+fn\s+{re.escape(name)}\b", active))
+    matches = list(re.finditer(rf"\bpub\s+fn\s+{re.escape(name)}\b", structural))
     if not matches:
         msg = f"{KERNEL_PATH} does not declare {name}"
         raise BridgeError(msg)
     if len(matches) > 1:
         msg = f"{KERNEL_PATH} defines {name} more than once"
         raise BridgeError(msg)
-    # Blank literals before counting braces so a `{` inside a string or
-    # character literal does not read as an open scope; `code_only` keeps
-    # offsets, so the match start still indexes the depth list.
-    depth = brace_depths(code_only(active))[matches[0].start()]
+    depth = brace_depths(structural)[matches[0].start()]
     if depth != 0:
         msg = f"{KERNEL_PATH} defines {name} inside a nested scope"
         raise BridgeError(msg)
@@ -239,14 +254,17 @@ def _is_contract_attribute(attribute: str, expected: str) -> bool:
     return match is not None and re.sub(r"\s+", "", match.group("body")) == expected
 
 
-def _check_contract(active: str, name: str, spec_name: str, expected: str) -> None:
+def _check_contract(
+    views: KernelViews, name: str, spec_name: str, expected: str
+) -> None:
     """
     Check that `name` carries its unconditional verified contract.
 
     Parameters
     ----------
-    active : str
-        Comment-free kernel text.
+    views : KernelViews
+        Comment-free kernel text in its structural and literal-preserving
+        views.
     name : str
         Function name.
     spec_name : str
@@ -260,7 +278,7 @@ def _check_contract(active: str, name: str, spec_name: str, expected: str) -> No
         Raised when the contract is absent, diverges from the proved body, or
         the definition is conditionally compiled.
     """
-    attributes = _function_attributes(active, name)
+    attributes = _function_attributes(views.structural, views.active, name)
     has_contract = any(
         _is_contract_attribute(attribute, expected) for attribute in attributes
     )
@@ -301,9 +319,11 @@ def _check_spec(root: Path) -> None:
     if not spec_file.is_file():
         msg = f"spec module does not exist: {SPEC_PATH}"
         raise BridgeError(msg)
-    active = strip_comments(spec_file.read_text(encoding="utf-8"))
+    structural = comment_free_code(spec_file.read_text(encoding="utf-8"))
     for _, spec_name, _ in EXPECTED_CONTRACTS:
-        if not re.search(rf"\b(?:spec|proof)\s+fn\s+{re.escape(spec_name)}\b", active):
+        if not re.search(
+            rf"\b(?:spec|proof)\s+fn\s+{re.escape(spec_name)}\b", structural
+        ):
             msg = f"{SPEC_PATH} does not define {spec_name}"
             raise BridgeError(msg)
 
@@ -330,9 +350,12 @@ def check_bridge(root: Path) -> None:
     if not imported.is_file():
         msg = f"imported kernel file does not exist: {imported}"
         raise BridgeError(msg)
-    active = strip_comments(imported.read_text(encoding="utf-8"))
+    text = imported.read_text(encoding="utf-8")
+    active = strip_comments(text)
+    structural = comment_free_code(text)
+    views = KernelViews(active=active, structural=structural)
     for name, spec_name, expected_body in EXPECTED_CONTRACTS:
-        _check_contract(active, name, spec_name, expected_body)
+        _check_contract(views, name, spec_name, expected_body)
     _check_spec(root)
 
 
