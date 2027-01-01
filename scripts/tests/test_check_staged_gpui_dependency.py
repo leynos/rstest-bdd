@@ -88,34 +88,39 @@ def test_unreadable_manifest_raises(tmp_path: Path) -> None:
         load_manifest(tmp_path / "absent.toml")
 
 
+def _write_manifest(tmp_path: Path, version: str) -> Path:
+    """Write a staged manifest naming *version* and return its path."""
+    path = tmp_path / "Cargo.toml"
+    path.write_text(
+        "[dependencies.gpui]\n"
+        f'version = "{version}"\n'
+        "default-features = false\n"
+        'features = ["test-support"]\n',
+        encoding="utf-8",
+    )
+    return path
+
+
 def test_validate_staged_manifest_reads_file(tmp_path: Path) -> None:
     """A valid TOML file passes through the file-based entry point."""
-    path = tmp_path / "Cargo.toml"
-    path.write_text(
-        "[dependencies.gpui]\n"
-        'version = "0.3.0"\n'
-        "default-features = false\n"
-        'features = ["test-support"]\n',
-        encoding="utf-8",
-    )
-    validate_staged_manifest(path)
+    validate_staged_manifest(_write_manifest(tmp_path, "0.3.0"))
 
 
-def test_validate_staged_manifest_rejects_invalid_file(tmp_path: Path) -> None:
-    """An invalid TOML file is rejected by the file-based entry point."""
-    path = tmp_path / "Cargo.toml"
-    path.write_text(
-        "[dependencies.gpui]\n"
-        'version = "0.2.2"\n'
-        "default-features = false\n"
-        'features = ["test-support"]\n',
-        encoding="utf-8",
+@pytest.mark.parametrize(
+    ("version", "message"),
+    [
+        ("0.2.2", "invalid staged gpui requirement"),
+        (None, "cannot read staged manifest"),
+    ],
+)
+def test_validate_staged_manifest_rejects_invalid_file(
+    tmp_path: Path, version: str | None, message: str
+) -> None:
+    """An invalid or missing file is rejected by the file-based entry point."""
+    path = (
+        tmp_path / "absent.toml"
+        if version is None
+        else _write_manifest(tmp_path, version)
     )
-    with pytest.raises(StagedManifestError, match="invalid staged gpui requirement"):
+    with pytest.raises(StagedManifestError, match=message):
         validate_staged_manifest(path)
-
-
-def test_validate_staged_manifest_rejects_missing_file(tmp_path: Path) -> None:
-    """A missing manifest is rejected by the file-based entry point."""
-    with pytest.raises(StagedManifestError, match="cannot read staged manifest"):
-        validate_staged_manifest(tmp_path / "absent.toml")
