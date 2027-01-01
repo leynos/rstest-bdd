@@ -174,7 +174,29 @@ are now rejected with a clear diagnostic.
       pylint on the bridge script (10.00/10), interrogate (100.0%), ty on the
       changed Python files, clippy `-D warnings` on patterns/macros/server,
       rustdoc `-D warnings`, `make lint-whitaker`, the repository script
-      checks, and the Rust 400-line check all pass.
+      checks, and the Rust 400-line check all pass. CodeScene Code Health Review
+      (main) on `2e2013568` reported three files and four new issues, all
+      cleared locally. `kernel_tests.rs` had four assertion blocks of four or
+      more assertions; rewriting it as `rstest` tables with `AdmitCase` and
+      `TransitionCase` structs brought `cs review` to 10.0/10.
+      `scripts/check_source_admission_bridge.py` had a mean cyclomatic
+      complexity of 4.18 across 11 functions; extracting `_require_file`,
+      `_require_single` and `_first_declaration_path_attribute` brought
+      `cs review` to 10.0/10. `feature_indexing_on_save.rs` had duplication
+      between its two outside-workspace save tests and a 78-line replacement
+      test; merging the two cases into one `rstest` case table with
+      `OutsideWorkspaceSave`, extracting `index_revision`, `first_step_range`
+      and `apply_replacement`, and replacing `.expect` in non-test helpers with
+      `let`-`else` panics brought `cs review` to 10.0/10. Verification on this
+      repair: `cargo test -p rstest-bdd-patterns --all-features` (130 lib, 3
+      integration, 18 parse, 33 doctests), the `feature_indexing_on_save`
+      server test target (7 passed), clippy `-D warnings` on both targets,
+      ruff format/check, pylint and df12 pylint
+      on the bridge script (10.00/10), interrogate (100.0%), ty on the bridge
+      script and its tests, the eight bridge checker tests, the bridge checker
+      itself, `make lint-whitaker`, `cargo fmt --all -- --check`, and the
+      repository Rust-length, unsafe-allow, Verus-bridge, nextest-matrix and
+      doc-example script checks.
 
 ## Surprises & discoveries
 
@@ -501,3 +523,6 @@ No new dependencies.
 - 2027-01-01: Recorded draft PR #1173, the CodeRabbit repair clearing all 19
   branch findings, the compacted doctest wording and moved negative-control
   regions, the `source/scripted_reader.rs` split, and the repair gate evidence.
+- 2027-01-01: Recorded the hosted CodeScene findings on `2e2013568` and their
+  local refactors in `kernel_tests.rs`, the bridge checker, and the
+  `feature_indexing_on_save` test, plus the verification of that repair.

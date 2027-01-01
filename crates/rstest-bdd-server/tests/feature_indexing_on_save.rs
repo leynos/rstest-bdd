@@ -9,7 +9,8 @@ use rstest_bdd_server::{
     config::ServerConfig,
     discovery::WorkspaceInfo,
     handlers::handle_did_save_text_document,
-    lsp::{DidSaveTextDocumentParams, Position, TextDocumentIdentifier, Url},
+    indexing::{FeatureFileIndex, index_feature_source},
+    lsp::{DidSaveTextDocumentParams, Position, Range, TextDocumentIdentifier, Url},
     server::ServerState,
 };
 use tempfile::TempDir;
@@ -24,6 +25,37 @@ fn write_capability_file(dir: &TempDir, name: &str, content: &[u8]) -> std::io::
     })?;
     let capability = Dir::open_ambient_dir(root, ambient_authority())?;
     capability.write(name, content)
+}
+
+/// Save `path` after optionally writing `disk` bytes and supplying `text`.
+fn save_feature(state: &mut ServerState, path: &Path, disk: Option<&[u8]>, text: Option<String>) {
+    if let Some(content) = disk
+        && let Err(error) = std::fs::write(path, content)
+    {
+        panic!("write feature file: {error}");
+    }
+    let Ok(uri) = Url::from_file_path(path) else {
+        panic!("file URI");
+    };
+    handle_did_save_text_document(
+        state,
+        DidSaveTextDocumentParams {
+            text_document: TextDocumentIdentifier { uri },
+            text,
+        },
+    );
+}
+
+/// One save whose target lies outside the workspace root.
+struct OutsideWorkspaceSave<'a> {
+    /// File name within the outside directory.
+    name: &'a str,
+    /// Optional bytes written to disk before the save notification.
+    disk: Option<&'a [u8]>,
+    /// Optional text supplied by the editor in the save notification.
+    text: Option<String>,
+    /// Whether the feature must be indexed after the save.
+    expected_indexed: bool,
 }
 
 #[rstest_bdd_test_macros::allow_fixture_expansion_lints]
@@ -54,26 +86,22 @@ fn did_save_indexes_feature_files_and_caches_result(
     #[with(workspace_root.path())] mut state_for_workspace: ServerState,
 ) {
     let path = workspace_root.path().join("demo.feature");
-    std::fs::write(
+    save_feature(
+        &mut state_for_workspace,
         &path,
-        concat!(
-            "Feature: demo\n",
-            "  Scenario: s\n",
-            "    Given a message\n",
-            "      \"\"\"\n",
-            "      hello\n",
-            "      \"\"\"\n",
+        Some(
+            concat!(
+                "Feature: demo\n",
+                "  Scenario: s\n",
+                "    Given a message\n",
+                "      \"\"\"\n",
+                "      hello\n",
+                "      \"\"\"\n",
+            )
+            .as_bytes(),
         ),
-    )
-    .expect("write feature file");
-
-    let uri = Url::from_file_path(&path).expect("file URI");
-    let params = DidSaveTextDocumentParams {
-        text_document: TextDocumentIdentifier { uri },
-        text: None,
-    };
-
-    handle_did_save_text_document(&mut state_for_workspace, params);
+        None,
+    );
 
     let index = state_for_workspace
         .feature_index(&path)
@@ -89,15 +117,12 @@ fn did_save_normalizes_disk_feature_source(
     #[with(workspace_root.path())] mut state_for_workspace: ServerState,
 ) {
     let path = workspace_root.path().join("missing-newline.feature");
-    std::fs::write(&path, "Feature: demo\n  Scenario: s\n    Given a message")
-        .expect("write feature file");
-    let uri = Url::from_file_path(&path).expect("file URI");
-    let params = DidSaveTextDocumentParams {
-        text_document: TextDocumentIdentifier { uri },
-        text: None,
-    };
-
-    handle_did_save_text_document(&mut state_for_workspace, params);
+    save_feature(
+        &mut state_for_workspace,
+        &path,
+        Some(b"Feature: demo\n  Scenario: s\n    Given a message"),
+        None,
+    );
 
     let index = state_for_workspace
         .feature_index(&path)
@@ -109,64 +134,48 @@ fn did_save_normalizes_disk_feature_source(
 }
 
 #[rstest]
-fn did_save_rejects_feature_files_outside_workspace_root(
-    workspace_root: TempDir,
-    #[with(workspace_root.path())] mut state_for_workspace: ServerState,
-) {
-    assert!(
-        workspace_root.path().is_dir(),
-        "workspace root fixture should create a directory"
-    );
-    let outside_workspace = TempDir::new().expect("outside workspace dir");
-    let path = outside_workspace.path().join("outside.feature");
-    std::fs::write(
-        &path,
-        concat!(
-            "Feature: outside\n",
-            "  Scenario: s\n",
-            "    Given a message\n",
-        ),
-    )
-    .expect("write feature file");
-
-    let uri = Url::from_file_path(&path).expect("file URI");
-    let params = DidSaveTextDocumentParams {
-        text_document: TextDocumentIdentifier { uri },
-        text: None,
-    };
-
-    handle_did_save_text_document(&mut state_for_workspace, params);
-
-    assert!(state_for_workspace.feature_index(&path).is_none());
-}
-
-#[rstest]
-fn did_save_with_text_indexes_paths_outside_workspace_root(
-    workspace_root: TempDir,
-    #[with(workspace_root.path())] mut state_for_workspace: ServerState,
-) {
-    assert!(
-        workspace_root.path().is_dir(),
-        "workspace root fixture should create a directory"
-    );
-    let outside_workspace = TempDir::new().expect("outside workspace dir");
-    let path = outside_workspace.path().join("provided.feature");
-    let source = concat!(
-        "Feature: provided\n",
+#[case::disk_backed_outside_workspace(OutsideWorkspaceSave {
+    name: "outside.feature",
+    disk: Some(concat!(
+        "Feature: outside\n",
         "  Scenario: s\n",
         "    Given a message\n",
     )
-    .to_owned();
+    .as_bytes()),
+    text: None,
+    expected_indexed: false,
+})]
+#[case::supplied_text_outside_workspace(OutsideWorkspaceSave {
+    name: "provided.feature",
+    disk: None,
+    text: Some(
+        concat!(
+            "Feature: provided\n",
+            "  Scenario: s\n",
+            "    Given a message\n",
+        )
+        .to_owned(),
+    ),
+    expected_indexed: true,
+})]
+fn did_save_outside_workspace_root_uses_only_supplied_text(
+    workspace_root: TempDir,
+    #[with(workspace_root.path())] mut state_for_workspace: ServerState,
+    #[case] save: OutsideWorkspaceSave<'_>,
+) {
+    assert!(
+        workspace_root.path().is_dir(),
+        "workspace root fixture should create a directory"
+    );
+    let outside_workspace = TempDir::new().expect("outside workspace dir");
+    let path = outside_workspace.path().join(save.name);
+    save_feature(&mut state_for_workspace, &path, save.disk, save.text);
+    let is_indexed = state_for_workspace.feature_index(&path).is_some();
 
-    let uri = Url::from_file_path(&path).expect("file URI");
-    let params = DidSaveTextDocumentParams {
-        text_document: TextDocumentIdentifier { uri },
-        text: Some(source),
-    };
-
-    handle_did_save_text_document(&mut state_for_workspace, params);
-
-    assert!(state_for_workspace.feature_index(&path).is_some());
+    assert_eq!(
+        is_indexed, save.expected_indexed,
+        "only supplied editor text may index a feature outside the workspace root"
+    );
 }
 
 #[rstest]
@@ -181,22 +190,8 @@ fn did_save_replacement_invalidates_spans_and_utf16_offsets_use_retained_revisio
         "    Given café \u{1f9ea} step\r\n",
         "      | a |\r\n",
     );
-    write_capability_file(&workspace_root, "revision.feature", original.as_bytes())
-        .expect("write initial feature");
-    let uri = Url::from_file_path(&path).expect("file URI");
-    handle_did_save_text_document(
-        &mut state_for_workspace,
-        DidSaveTextDocumentParams {
-            text_document: TextDocumentIdentifier { uri: uri.clone() },
-            text: None,
-        },
-    );
-    let first = state_for_workspace
-        .feature_index(&path)
-        .expect("first revision indexed");
-    let first_step = first.steps.first().expect("first revision step");
-    let original_range =
-        rstest_bdd_server::handlers::util::span_to_lsp_range(first.line_index(), first_step.span);
+    let first = index_revision(&mut state_for_workspace, &workspace_root, &path, original);
+    let original_range = first_step_range(&first);
     assert_eq!(
         original_range.start,
         Position::new(2, 4),
@@ -213,27 +208,7 @@ fn did_save_replacement_invalidates_spans_and_utf16_offsets_use_retained_revisio
         "  Scenario: longer name\r\n",
         "    Given a\r\n",
     );
-    let revised_index = rstest_bdd_server::indexing::index_feature_source(path.clone(), revised)
-        .expect("revised feature indexes");
-    assert_eq!(
-        state_for_workspace
-            .feature_index(&path)
-            .map(rstest_bdd_server::indexing::FeatureFileIndex::source),
-        Some(first.source()),
-        "the cache must retain the first revision until replaced"
-    );
-    state_for_workspace.upsert_feature_index(revised_index);
-    let second = state_for_workspace
-        .feature_index(&path)
-        .expect("replacement indexed");
-    assert_eq!(
-        second.source(),
-        revised,
-        "the cache key must hold the replacement source"
-    );
-    let second_step = second.steps.first().expect("replacement step");
-    let replacement_range =
-        rstest_bdd_server::handlers::util::span_to_lsp_range(second.line_index(), second_step.span);
+    let replacement_range = apply_replacement(&mut state_for_workspace, &path, &first, revised);
     assert_eq!(
         replacement_range.start,
         Position::new(2, 4),
@@ -250,33 +225,79 @@ fn did_save_replacement_invalidates_spans_and_utf16_offsets_use_retained_revisio
     );
 }
 
+/// Write a disk feature, save it, and return the indexed revision.
+fn index_revision(
+    state: &mut ServerState,
+    workspace_root: &TempDir,
+    path: &Path,
+    source: &str,
+) -> FeatureFileIndex {
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        panic!("feature file name");
+    };
+    if let Err(error) = write_capability_file(workspace_root, name, source.as_bytes()) {
+        panic!("write feature: {error}");
+    }
+    save_feature(state, path, None, None);
+    let Some(index) = state.feature_index(path).cloned() else {
+        panic!("first revision indexed");
+    };
+    index
+}
+
+/// Return the UTF-16 range of the first indexed step.
+fn first_step_range(index: &FeatureFileIndex) -> Range {
+    let Some(step) = index.steps.first() else {
+        panic!("indexed step");
+    };
+    rstest_bdd_server::handlers::util::span_to_lsp_range(index.line_index(), step.span)
+}
+
+/// Replace the cached revision and return the replacement step's range.
+fn apply_replacement(
+    state: &mut ServerState,
+    path: &Path,
+    first: &FeatureFileIndex,
+    revised: &str,
+) -> Range {
+    let Ok(revised_index) = index_feature_source(path.to_path_buf(), revised) else {
+        panic!("revised feature indexes");
+    };
+    assert_eq!(
+        state.feature_index(path).map(FeatureFileIndex::source),
+        Some(first.source()),
+        "the cache must retain the first revision until replaced"
+    );
+    state.upsert_feature_index(revised_index);
+    let Some(second) = state.feature_index(path) else {
+        panic!("replacement indexed");
+    };
+    assert_eq!(
+        second.source(),
+        revised,
+        "the cache key must hold the replacement source"
+    );
+    first_step_range(second)
+}
+
 #[rstest]
 fn did_save_oversized_owned_text_drops_stale_index(
     workspace_root: TempDir,
     #[with(workspace_root.path())] mut state_for_workspace: ServerState,
 ) {
     let path = workspace_root.path().join("stale.feature");
-    let uri = Url::from_file_path(&path).expect("file URI");
-    let small = "Feature: small\n  Scenario: s\n    Given a message\n".to_owned();
-    handle_did_save_text_document(
+    save_feature(
         &mut state_for_workspace,
-        DidSaveTextDocumentParams {
-            text_document: TextDocumentIdentifier { uri: uri.clone() },
-            text: Some(small),
-        },
+        &path,
+        None,
+        Some("Feature: small\n  Scenario: s\n    Given a message\n".to_owned()),
     );
     assert!(
         state_for_workspace.feature_index(&path).is_some(),
         "the small revision must be cached"
     );
     let oversized = format!("Feature: large\n{}", "x".repeat(1024 * 1024 + 1));
-    handle_did_save_text_document(
-        &mut state_for_workspace,
-        DidSaveTextDocumentParams {
-            text_document: TextDocumentIdentifier { uri },
-            text: Some(oversized),
-        },
-    );
+    save_feature(&mut state_for_workspace, &path, None, Some(oversized));
     assert!(
         state_for_workspace.feature_index(&path).is_none(),
         "an oversized save must remove the stale feature index"
@@ -291,14 +312,7 @@ fn did_save_malformed_utf8_disk_feature_is_not_cached(
     let path = workspace_root.path().join("malformed.feature");
     write_capability_file(&workspace_root, "malformed.feature", b"Feature: bad\n\xff")
         .expect("write malformed feature");
-    let uri = Url::from_file_path(&path).expect("file URI");
-    handle_did_save_text_document(
-        &mut state_for_workspace,
-        DidSaveTextDocumentParams {
-            text_document: TextDocumentIdentifier { uri },
-            text: None,
-        },
-    );
+    save_feature(&mut state_for_workspace, &path, None, None);
     assert!(
         state_for_workspace.feature_index(&path).is_none(),
         "malformed UTF-8 must not produce a retained feature index"

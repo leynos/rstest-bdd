@@ -112,9 +112,35 @@ _CONTRACT_ATTRIBUTE = re.compile(
 
 def _require_proof_root(proof_root: Path) -> None:
     """Raise when the proof root file is absent."""
-    if not proof_root.is_file():
-        msg = f"proof root does not exist: {PROOF_ROOT}"
-        raise BridgeError(msg)
+    _require_file(proof_root, f"proof root does not exist: {PROOF_ROOT}")
+
+
+def _require_file(path: Path, message: str) -> None:
+    """Raise `BridgeError(message)` unless `path` is a regular file."""
+    if not path.is_file():
+        raise BridgeError(message)
+
+
+def _require_single(
+    matches: list[re.Match[str]],
+    missing: str,
+    duplicate: str,
+) -> re.Match[str]:
+    """Return the single match, raising the named error for none or several."""
+    if not matches:
+        raise BridgeError(missing)
+    if len(matches) > 1:
+        raise BridgeError(duplicate)
+    return matches[0]
+
+
+def _first_declaration_path_attribute(attributes: list[str]) -> str | None:
+    """Return the path from the first attached `#[path = ".."]`, if any."""
+    for attribute in attributes:
+        candidate = re.fullmatch(r'#\[\s*path\s*=\s*"([^"]+)"\s*\]', attribute)
+        if candidate is not None:
+            return candidate.group(1)
+    return None
 
 
 def _kernel_declaration_path(
@@ -133,11 +159,7 @@ def _kernel_declaration_path(
     if depths[declaration.start()] != 0:
         msg = f"{PROOF_ROOT} imports kernel inside a nested scope"
         raise BridgeError(msg)
-    for attribute in attributes:
-        candidate = re.fullmatch(r'#\[\s*path\s*=\s*"([^"]+)"\s*\]', attribute)
-        if candidate is not None:
-            return candidate.group(1)
-    return None
+    return _first_declaration_path_attribute(attributes)
 
 
 def proof_module_path(root: Path) -> Path:
@@ -164,15 +186,14 @@ def proof_module_path(root: Path) -> Path:
     proof_root = root / PROOF_ROOT
     _require_proof_root(proof_root)
     active = strip_comments(proof_root.read_text(encoding="utf-8"))
-    matches = list(re.finditer(r"\bmod\s+kernel\s*;", active))
-    if not matches:
-        msg = f"{PROOF_ROOT} does not import a module named kernel by #[path]"
-        raise BridgeError(msg)
-    if len(matches) > 1:
-        msg = f"{PROOF_ROOT} has multiple kernel module declarations"
-        raise BridgeError(msg)
+    matcher = re.finditer(r"\bmod\s+kernel\s*;", active)
+    declaration = _require_single(
+        list(matcher),
+        f"{PROOF_ROOT} does not import a module named kernel by #[path]",
+        f"{PROOF_ROOT} has multiple kernel module declarations",
+    )
     depths = brace_depths(active)
-    declared_path = _kernel_declaration_path(active, matches[0], depths)
+    declared_path = _kernel_declaration_path(active, declaration, depths)
     if declared_path is None:
         msg = f"{PROOF_ROOT} does not import a module named kernel by #[path]"
         raise BridgeError(msg)
@@ -186,22 +207,19 @@ def _require_imported_kernel(root: Path) -> Path:
     if imported != expected:
         msg = f"proof root imports {imported}, expected {expected}"
         raise BridgeError(msg)
-    if not imported.is_file():
-        msg = f"imported kernel file does not exist: {imported}"
-        raise BridgeError(msg)
+    _require_file(imported, f"imported kernel file does not exist: {imported}")
     return imported
 
 
 def _contract_attributes(active: str, function: str) -> list[str]:
     """Return attributes attached directly to the one `function` definition."""
-    matches = list(re.finditer(rf"\bpub\s+fn\s+{re.escape(function)}\b", active))
-    if not matches:
-        msg = f"{KERNEL_PATH} does not declare {function}"
-        raise BridgeError(msg)
-    if len(matches) > 1:
-        msg = f"{KERNEL_PATH} defines {function} more than once"
-        raise BridgeError(msg)
-    return attached_attributes(active[: matches[0].start()])
+    matcher = re.finditer(rf"\bpub\s+fn\s+{re.escape(function)}\b", active)
+    definition = _require_single(
+        list(matcher),
+        f"{KERNEL_PATH} does not declare {function}",
+        f"{KERNEL_PATH} defines {function} more than once",
+    )
+    return attached_attributes(active[: definition.start()])
 
 
 def _is_conditional_attribute(attribute: str) -> bool:

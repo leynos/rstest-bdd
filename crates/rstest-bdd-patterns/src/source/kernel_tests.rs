@@ -1,5 +1,7 @@
 //! Unit tests for the pure admission kernel.
 
+use rstest::rstest;
+
 use super::{
     AdmissionExcess,
     ByteDomain,
@@ -41,158 +43,194 @@ fn first_rejected_len_saturates_at_the_maximum() {
     );
 }
 
-#[test]
-fn normalized_len_adds_one_only_without_a_line_feed() {
+#[rstest]
+#[case::trailing_lf_empty(0, true, Some(0), "a trailing LF adds nothing")]
+#[case::empty_without_lf(0, false, Some(1), "an empty non-LF input normalizes to one byte")]
+#[case::trailing_lf(5, true, Some(5), "a trailing LF adds nothing")]
+#[case::missing_lf(5, false, Some(6), "a missing LF adds one")]
+#[case::overflow(
+    usize::MAX,
+    false,
+    None,
+    "overflowing normalization is rejected rather than wrapped"
+)]
+fn normalized_len_adds_one_only_without_a_line_feed(
+    #[case] raw_len: usize,
+    #[case] ends_with_lf: bool,
+    #[case] expected: Option<usize>,
+    #[case] message: &str,
+) {
+    assert_eq!(normalized_len(raw_len, ends_with_lf), expected, "{message}");
+}
+
+/// One `admit_feature_len` table row.
+#[derive(Clone, Copy, Debug)]
+struct AdmitCase {
+    /// Raw length argument.
+    raw_len: usize,
+    /// Whether the raw source ends in a line feed.
+    ends_with_lf: bool,
+    /// Inclusive raw limit.
+    raw_limit: usize,
+    /// Optional exclusive normalized ceiling.
+    ceiling: Option<usize>,
+    /// Expected admission result.
+    expected: Option<AdmissionExcess>,
+    /// Diagnostic message naming the behaviour under test.
+    message: &'static str,
+}
+
+#[rstest]
+#[case::raw_excess(
+    AdmitCase { raw_len: 11, ends_with_lf: true, raw_limit: 10, ceiling: Some(usize::MAX),
+        expected: Some(AdmissionExcess { len: 11, limit: 10, domain: ByteDomain::Raw }),
+        message: "raw excess is reported in the raw domain" }
+)]
+#[case::normalized_ceiling(
+    AdmitCase { raw_len: 10, ends_with_lf: false, raw_limit: 10, ceiling: Some(11),
+        expected: Some(AdmissionExcess { len: 11, limit: 11, domain: ByteDomain::Normalized }),
+        message: "normalized length at the exclusive ceiling is rejected" }
+)]
+#[case::normalized_admitted(
+    AdmitCase { raw_len: 10, ends_with_lf: false, raw_limit: 10, ceiling: Some(12),
+        expected: None, message: "length below the ceiling is admitted" }
+)]
+#[case::trailing_lf_admitted(
+    AdmitCase { raw_len: 10, ends_with_lf: true, raw_limit: 10, ceiling: Some(11),
+        expected: None, message: "a trailing LF keeps normalized length equal to raw length" }
+)]
+#[case::maximal_ceiling(
+    AdmitCase { raw_len: usize::MAX, ends_with_lf: true, raw_limit: usize::MAX,
+        ceiling: Some(usize::MAX),
+        expected: Some(AdmissionExcess { len: usize::MAX, limit: usize::MAX,
+            domain: ByteDomain::Normalized }),
+        message: "simulated maximal counters reject the exclusive ceiling" }
+)]
+fn admit_feature_rejects_raw_before_normalized(#[case] case: AdmitCase) {
     assert_eq!(
-        normalized_len(0, true),
-        Some(0),
-        "a trailing LF adds nothing"
-    );
-    assert_eq!(
-        normalized_len(0, false),
-        Some(1),
-        "an empty non-LF input normalizes to one byte"
-    );
-    assert_eq!(
-        normalized_len(5, true),
-        Some(5),
-        "a trailing LF adds nothing"
-    );
-    assert_eq!(normalized_len(5, false), Some(6), "a missing LF adds one");
-    assert_eq!(
-        normalized_len(usize::MAX, false),
-        None,
-        "overflowing normalization is rejected rather than wrapped"
+        admit_feature_len(
+            case.raw_len,
+            case.ends_with_lf,
+            case.raw_limit,
+            case.ceiling
+        ),
+        case.expected,
+        "{}",
+        case.message
     );
 }
 
-#[test]
-fn admit_feature_rejects_raw_before_normalized() {
+/// One `read_transition` table row.
+#[derive(Clone, Copy, Debug)]
+struct TransitionCase {
+    /// Accepted raw byte count before the event.
+    raw_len: usize,
+    /// Observed read outcome.
+    event: ReadEvent,
+    /// Inclusive raw limit.
+    raw_limit: usize,
+    /// Expected reader state.
+    expected: ReaderState,
+    /// Diagnostic message naming the behaviour under test.
+    message: &'static str,
+}
+
+#[rstest]
+#[case::eof_empty(
+    TransitionCase { raw_len: 0, event: ReadEvent::Zero, raw_limit: 4,
+        expected: ReaderState::Complete { raw_len: 0 },
+        message: "EOF on empty input completes" }
+)]
+#[case::interrupted(
+    TransitionCase { raw_len: 3, event: ReadEvent::Interrupted, raw_limit: 4,
+        expected: ReaderState::Reading { raw_len: 3 },
+        message: "Interrupted leaves state unchanged" }
+)]
+#[case::positive_excess(
+    TransitionCase { raw_len: 4, event: ReadEvent::Positive { count: 1 }, raw_limit: 4,
+        expected: ReaderState::Rejected { len: 5, limit: 4, domain: ByteDomain::Raw },
+        message: "positive excess rejects with the first rejected raw length" }
+)]
+#[case::exact_fit_positive(
+    TransitionCase { raw_len: 3, event: ReadEvent::Positive { count: 1 }, raw_limit: 4,
+        expected: ReaderState::Reading { raw_len: 4 },
+        message: "exact-fit positive read is accepted before EOF" }
+)]
+#[case::io_failed(
+    TransitionCase { raw_len: 0, event: ReadEvent::Failed, raw_limit: 4,
+        expected: ReaderState::IoFailed,
+        message: "a non-interrupted reader error is preserved as IoFailed" }
+)]
+#[case::overflow(
+    TransitionCase { raw_len: usize::MAX, event: ReadEvent::Positive { count: 1 },
+        raw_limit: usize::MAX,
+        expected: ReaderState::Rejected { len: usize::MAX, limit: usize::MAX,
+            domain: ByteDomain::Raw },
+        message: "simulated maximal counters reject overflow instead of wrapping" }
+)]
+#[case::eof_at_limit(
+    TransitionCase { raw_len: 4, event: ReadEvent::Zero, raw_limit: 4,
+        expected: ReaderState::Complete { raw_len: 4 },
+        message: "EOF completion enforces the raw limit; normalized checks follow decode" }
+)]
+fn read_transitions_follow_read_contract(#[case] case: TransitionCase) {
     assert_eq!(
-        admit_feature_len(11, true, 10, Some(usize::MAX)),
-        Some(AdmissionExcess {
-            len: 11,
-            limit: 10,
-            domain: ByteDomain::Raw,
-        }),
-        "raw excess is reported in the raw domain"
-    );
-    assert_eq!(
-        admit_feature_len(10, false, 10, Some(11)),
-        Some(AdmissionExcess {
-            len: 11,
-            limit: 11,
-            domain: ByteDomain::Normalized,
-        }),
-        "normalized length at the exclusive ceiling is rejected"
-    );
-    assert_eq!(
-        admit_feature_len(10, false, 10, Some(12)),
-        None,
-        "normalized length below the exclusive ceiling is admitted"
-    );
-    assert_eq!(
-        admit_feature_len(10, true, 10, Some(11)),
-        None,
-        "a trailing LF keeps normalized length equal to raw length"
-    );
-    assert_eq!(
-        admit_feature_len(usize::MAX, true, usize::MAX, Some(usize::MAX)),
-        Some(AdmissionExcess {
-            len: usize::MAX,
-            limit: usize::MAX,
-            domain: ByteDomain::Normalized,
-        }),
-        "simulated maximal counters reject the exclusive ceiling"
+        read_transition(case.raw_len, case.event, case.raw_limit),
+        case.expected,
+        "{}",
+        case.message
     );
 }
 
-#[test]
-fn read_transitions_follow_read_contract() {
-    assert_eq!(
-        read_transition(0, ReadEvent::Zero, 4),
-        ReaderState::Complete { raw_len: 0 },
-        "EOF on empty input completes"
-    );
-    assert_eq!(
-        read_transition(3, ReadEvent::Interrupted, 4),
-        ReaderState::Reading { raw_len: 3 },
-        "Interrupted leaves state unchanged"
-    );
-    assert_eq!(
-        read_transition(4, ReadEvent::Positive { count: 1 }, 4),
-        ReaderState::Rejected {
-            len: 5,
-            limit: 4,
-            domain: ByteDomain::Raw,
-        },
-        "positive excess rejects with the first rejected raw length"
-    );
-    assert_eq!(
-        read_transition(3, ReadEvent::Positive { count: 1 }, 4),
-        ReaderState::Reading { raw_len: 4 },
-        "exact-fit positive read is accepted before EOF"
-    );
-    assert_eq!(
-        read_transition(0, ReadEvent::Failed, 4),
-        ReaderState::IoFailed,
-        "a non-interrupted reader error is preserved as IoFailed"
-    );
-    assert_eq!(
-        read_transition(usize::MAX, ReadEvent::Positive { count: 1 }, usize::MAX),
-        ReaderState::Rejected {
-            len: usize::MAX,
-            limit: usize::MAX,
-            domain: ByteDomain::Raw,
-        },
-        "simulated maximal counters reject overflow instead of wrapping"
-    );
-    assert_eq!(
-        read_transition(4, ReadEvent::Zero, 4),
-        ReaderState::Complete { raw_len: 4 },
-        "EOF completion enforces the raw limit; normalized checks follow decode"
-    );
-}
-
-#[test]
-fn reader_state_helpers_classify_each_variant() {
-    let complete = ReaderState::Complete { raw_len: 2 };
-    let reading = ReaderState::Reading { raw_len: 2 };
-    let rejected = ReaderState::Rejected {
+#[rstest]
+#[case::complete(ReaderState::Complete { raw_len: 2 }, true)]
+#[case::reading(ReaderState::Reading { raw_len: 2 }, false)]
+#[case::rejected(
+    ReaderState::Rejected {
         len: 5,
         limit: 4,
         domain: ByteDomain::Raw,
-    };
-    let failed = ReaderState::IoFailed;
-    assert!(complete.is_complete(), "Complete reports completion");
-    assert!(
-        !reading.is_complete() && !rejected.is_complete() && !failed.is_complete(),
+    },
+    false
+)]
+#[case::io_failed(ReaderState::IoFailed, false)]
+fn reader_state_completion_reports_only_complete(
+    #[case] state: ReaderState,
+    #[case] expected: bool,
+) {
+    assert_eq!(
+        state.is_complete(),
+        expected,
         "only Complete reports completion"
-    );
-    assert_eq!(
-        rejected.rejected_len(),
-        Some(5),
-        "Rejected exposes its first rejected length"
-    );
-    assert_eq!(
-        reading.rejected_len(),
-        None,
-        "Reading has no rejected length"
-    );
-    assert_eq!(complete.rejected_len(), None, "Complete is not rejected");
-    assert_eq!(
-        failed.rejected_len(),
-        None,
-        "IoFailed has no rejected length"
     );
 }
 
-#[test]
-fn byte_domain_renders_its_spelling() {
-    assert_eq!(ByteDomain::Raw.to_string(), "raw", "raw domain spelling");
+#[rstest]
+#[case::complete(ReaderState::Complete { raw_len: 2 }, None)]
+#[case::reading(ReaderState::Reading { raw_len: 2 }, None)]
+#[case::rejected(
+    ReaderState::Rejected {
+        len: 5,
+        limit: 4,
+        domain: ByteDomain::Raw,
+    },
+    Some(5)
+)]
+#[case::io_failed(ReaderState::IoFailed, None)]
+fn reader_state_rejected_len_exposes_only_rejections(
+    #[case] state: ReaderState,
+    #[case] expected: Option<usize>,
+) {
     assert_eq!(
-        ByteDomain::Normalized.to_string(),
-        "normalized",
-        "normalized domain spelling"
+        state.rejected_len(),
+        expected,
+        "only Rejected exposes its first rejected length"
     );
+}
+
+#[rstest]
+#[case::raw(ByteDomain::Raw, "raw")]
+#[case::normalized(ByteDomain::Normalized, "normalized")]
+fn byte_domain_renders_its_spelling(#[case] domain: ByteDomain, #[case] expected: &str) {
+    assert_eq!(domain.to_string(), expected, "domain spelling");
 }
