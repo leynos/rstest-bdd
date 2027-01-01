@@ -338,9 +338,21 @@ inventory below and include contingency.
       `#[cfg(all(test, unix))]`, and `build_arm` uses `let _ = writeln!(...)`
       instead of `.expect()` so the test helper no longer trips
       `clippy::expect_used`.
-- [ ] M4 remaining: the timed-out `step_macros_compile` test of `make test`
-      (host compile-admission starvation, to be confirmed on hosted CI), and
-      review to merge.
+- [x] (2027-01-01) Hosted pull-request CI on the stacked base ran for the
+      empty dispatch commit `f4fbde1e4` (run `53121704181`) and is green:
+      `changes`, `lint`, both `MSRV` legs (`1.88.0`, `1.89.0`), both Windows
+      and the Linux `build-test (… default features)` lanes, and
+      `published-gpui` all succeeded; the `published-gpui` and `lint` skip
+      rows are the config-only duplicates. The Linux lane ran the full
+      `make test` including the previously timed-out `step_macros_compile`,
+      which confirms the local timeout was host compile-admission starvation.
+      `make lint` and `make typecheck` also exited 0 on `e09e1e317`
+      (`/tmp/1146-wrap.out`, `/tmp/1146-typecheck.out`), and the pull request's
+      CodeScene check passes.
+- [ ] M4 remaining: the pull request is still a draft stacked on the unopened
+      #1145 prerequisite; it must be rebased onto `main`, retargeted and marked
+      ready once #1145 merges, then merged under `$pr-babysitting`. The #1115
+      qualification re-run also waits on #1115 landing.
 
 ## Deliverable inventory
 
