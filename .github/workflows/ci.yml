@@ -89,7 +89,7 @@ jobs:
       RUFF_VERSION: '0.16.4'
       SCCACHE_VERSION: '0.12.0'
       TY_VERSION: '0.0.74'
-      WHITAKER_INSTALLER_VERSION: '0.2.12'
+      WHITAKER_INSTALLER_VERSION: '0.4.1'
       # Named vCPU constants for the two deployed runner shapes. Build and
       # test parallelism is derived from these, never from `-j auto`.
       # The recipe's starting shape. The ceiling shape was tried once and
@@ -658,6 +658,22 @@ jobs:
           all-targets: 'true'
           doctests: 'true'
           use-cargo-nextest: 'true'
+          # Warm the variant-admission fixture builds before the timed coverage
+          # step. The assertion cases read a record that only the binary's
+          # `nested_fixture_preparation` test publishes; without a preparation
+          # that test would run inside the timed pass and charge its fixture
+          # builds to the coverage watchdog. The preparation runs through
+          # `cargo llvm-cov` with the ambient instrumented environment
+          # (`RUSTC_WRAPPER=cargo-llvm-cov` and `RUSTFLAGS` from the matrix),
+          # so the record key matches the timed run, and it writes the same
+          # target tree the timed coverage step reads. The `cargo` feature
+          # selection and environment come from the job; the offline-proof
+          # profile is inherited from this step's `NEXTEST_PROFILE`.
+          prepare-command: >-
+            RSTEST_BDD_VARIANT_ADMISSION_PREPARE=1 cargo llvm-cov nextest
+            --no-report --offline --locked
+            -p rstest-bdd-harness --test variant_admission --all-features
+            -E 'test(/nested_fixture_preparation$/)'
           # Run the Python coverage suite serially: its lockfile and Makefile
           # contracts invoke Cargo, so parallel xdist workers race on the
           # cargo package-cache lock. This is an explicit worker count, never
@@ -1195,8 +1211,8 @@ jobs:
             ~/.cargo/git
             tests/fixtures/published-gpui-0-2-2/target
             tests/fixtures/published-gpui-e2e/target
-          key: published-gpui-v2-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'tests/fixtures/published-gpui-e2e/rust-toolchain.toml', 'tests/fixtures/published-gpui-0-2-2/Cargo.lock', 'tests/fixtures/published-gpui-e2e/Cargo.lock', 'Cargo.lock', 'crates/*/src/**', 'crates/*/Cargo.toml') }}
-          restore-keys: published-gpui-v2-${{ runner.os }}-
+          key: published-gpui-v3-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'tests/fixtures/published-gpui-e2e/rust-toolchain.toml', 'tests/fixtures/published-gpui-0-2-2/Cargo.lock', 'tests/fixtures/published-gpui-e2e/Cargo.lock', 'Cargo.lock', 'crates/*/src/**', 'crates/*/Cargo.toml') }}
+          restore-keys: published-gpui-v3-${{ runner.os }}-
 
       - name: Check published GPUI documentation fixture
         run: make check-published-gpui
@@ -1215,7 +1231,7 @@ jobs:
             ~/.cargo/git
             tests/fixtures/published-gpui-0-2-2/target
             tests/fixtures/published-gpui-e2e/target
-          key: published-gpui-v2-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'tests/fixtures/published-gpui-e2e/rust-toolchain.toml', 'tests/fixtures/published-gpui-0-2-2/Cargo.lock', 'tests/fixtures/published-gpui-e2e/Cargo.lock', 'Cargo.lock', 'crates/*/src/**', 'crates/*/Cargo.toml') }}
+          key: published-gpui-v3-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'tests/fixtures/published-gpui-e2e/rust-toolchain.toml', 'tests/fixtures/published-gpui-0-2-2/Cargo.lock', 'tests/fixtures/published-gpui-e2e/Cargo.lock', 'Cargo.lock', 'crates/*/src/**', 'crates/*/Cargo.toml') }}
 
   # `published-gpui` has a static name, so a skip reports that name as passing,
   # but a required context should never rest on how a skipped job is reported.
@@ -1260,7 +1276,7 @@ jobs:
       CARGO_PUBLIC_API_VERSION: '0.53.0'
       RUFF_VERSION: '0.16.4'
       TY_VERSION: '0.0.74'
-      WHITAKER_INSTALLER_VERSION: '0.2.12'
+      WHITAKER_INSTALLER_VERSION: '0.4.1'
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v5
@@ -1329,7 +1345,7 @@ jobs:
       - name: Install Whitaker
         # Merged shared-actions PR #432: installs the official release
         # archive against a pinned digest manifest.
-        uses: leynos/shared-actions/.github/actions/install-whitaker@0eabb6bc07148981de5da395e30cd78d83f5c7c2
+        uses: leynos/shared-actions/.github/actions/install-whitaker@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
         with:
           installer-version: ${{ env.WHITAKER_INSTALLER_VERSION }}
           cache-provider: external

@@ -72,7 +72,7 @@ jobs:
       RUFF_VERSION: '0.16.4'
       SCCACHE_VERSION: '0.12.0'
       TY_VERSION: '0.0.74'
-      WHITAKER_INSTALLER_VERSION: '0.2.12'
+      WHITAKER_INSTALLER_VERSION: '0.4.1'
       # Named vCPU constants for the two deployed runner shapes. Build and
       # test parallelism is derived from these, never from `-j auto`.
       # The recipe's starting shape. The ceiling shape was tried once and
@@ -330,6 +330,16 @@ jobs:
           all-targets: 'true'
           doctests: 'true'
           use-cargo-nextest: 'true'
+          # Warm the variant-admission fixture builds before the timed coverage
+          # step, as the pull-request Linux lane does. It runs through
+          # `cargo llvm-cov` with the ambient instrumented environment so the
+          # record key and target tree match the timed run; the offline-proof
+          # profile is inherited from this step's `NEXTEST_PROFILE`.
+          prepare-command: >-
+            RSTEST_BDD_VARIANT_ADMISSION_PREPARE=1 cargo llvm-cov nextest
+            --no-report --offline --locked
+            -p rstest-bdd-harness --test variant_admission --all-features
+            -E 'test(/nested_fixture_preparation$/)'
           # Run the Python coverage suite serially: its lockfile and Makefile
           # contracts invoke Cargo, so parallel xdist workers race on the
           # cargo package-cache lock. This is an explicit worker count, never
@@ -477,7 +487,7 @@ jobs:
       RUFF_VERSION: '0.16.4'
       SCCACHE_VERSION: '0.12.0'
       TY_VERSION: '0.0.74'
-      WHITAKER_INSTALLER_VERSION: '0.2.12'
+      WHITAKER_INSTALLER_VERSION: '0.4.1'
       UBICLOUD_LINUX_VCPUS: '2'
       # GitHub-hosted Linux images have 4 vCPUs; the Ubicloud shape has 2.
       GITHUB_LINUX_VCPUS: '4'
@@ -738,8 +748,8 @@ jobs:
           set -euo pipefail
           sccache --show-stats | grep -E 'Compile requests|Cache hits|Cache misses' || true
           make prefetch-fixture-deps
-          cargo llvm-cov nextest --no-report --manifest-path Cargo.toml \
-            --workspace --all-features --all-targets \
+          RSTEST_BDD_VARIANT_ADMISSION_PREPARE=1 cargo llvm-cov nextest --no-report \
+            --manifest-path Cargo.toml --workspace --all-features --all-targets \
             -E 'test(/nested_fixture_preparation$/)'
 
       - name: Report compiler cache statistics
@@ -787,7 +797,7 @@ jobs:
       RUFF_VERSION: '0.16.4'
       SCCACHE_VERSION: '0.12.0'
       TY_VERSION: '0.0.74'
-      WHITAKER_INSTALLER_VERSION: '0.2.12'
+      WHITAKER_INSTALLER_VERSION: '0.4.1'
       # Named vCPU constants for the two deployed runner shapes. Build and
       # test parallelism is derived from these, never from `-j auto`.
       # The recipe's starting shape. The ceiling shape was tried once and

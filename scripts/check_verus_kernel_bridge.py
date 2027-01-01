@@ -37,14 +37,13 @@ import typing as typ
 from pathlib import Path
 
 from cyclopts import App, Parameter
+from kernel_bridge_source import attached_attributes, comment_free_code, strip_comments
 from verus_kernel_bridge_declarations import (
     BridgeError,
     DeclarationSet,
-    attached_attributes,
     brace_depths,
     check_declaration_pair,
     parse_declarations,
-    strip_comments,
 )
 
 PROOF_ROOT = Path("verus/harness_borrow/main.rs")
@@ -54,7 +53,7 @@ KERNEL_PATH = Path(
 
 
 def _kernel_declaration_path(
-    active: str, declaration: re.Match[str], depths: list[int]
+    structural: str, active: str, declaration: re.Match[str], depths: list[int]
 ) -> str | None:
     """
     Return the `#[path]` of one kernel module declaration.
@@ -69,7 +68,9 @@ def _kernel_declaration_path(
     BridgeError
         Raised when the declaration is conditional or not top-level.
     """
-    attributes = attached_attributes(active[: declaration.start()])
+    attributes = attached_attributes(
+        structural[: declaration.start()], active[: declaration.start()]
+    )
     if any(
         re.match(r"#\[\s*cfg(?:_attr)?\s*\(", attribute) for attribute in attributes
     ):
@@ -107,14 +108,14 @@ def _require_proof_root(proof_root: Path) -> None:
         raise BridgeError(msg)
 
 
-def _single_kernel_declaration(active: str) -> str:
+def _single_kernel_declaration(text: str) -> str:
     """
     Return the declared path of the proof root's one kernel import.
 
     Parameters
     ----------
-    active : str
-        Comment-free proof root text.
+    text : str
+        Raw proof root source text.
 
     Returns
     -------
@@ -127,13 +128,15 @@ def _single_kernel_declaration(active: str) -> str:
         Raised when the proof root lacks exactly one valid top-level kernel
         declaration or its `#[path]` attribute is absent.
     """
-    matches = list(re.finditer(r"\bmod\s+kernel\s*;", active))
+    structural = comment_free_code(text)
+    active = strip_comments(text)
+    matches = list(re.finditer(r"\bmod\s+kernel\s*;", structural))
     if not matches:
         msg = f"{PROOF_ROOT} does not import a module named kernel by #[path]"
         raise BridgeError(msg)
-    depths = brace_depths(active)
+    depths = brace_depths(structural)
     declared_paths = [
-        _kernel_declaration_path(active, match, depths) for match in matches
+        _kernel_declaration_path(structural, active, match, depths) for match in matches
     ]
     if len(matches) > 1:
         msg = f"{PROOF_ROOT} has multiple kernel module declarations"
@@ -166,8 +169,7 @@ def proof_module_path(root: Path) -> Path:
     """
     proof_root = root / PROOF_ROOT
     _require_proof_root(proof_root)
-    active = strip_comments(proof_root.read_text(encoding="utf-8"))
-    declared_path = _single_kernel_declaration(active)
+    declared_path = _single_kernel_declaration(proof_root.read_text(encoding="utf-8"))
     return (proof_root.parent / declared_path).resolve()
 
 
@@ -233,14 +235,18 @@ def _is_conditional_attribute(attribute: str) -> bool:
     ) is not None and not _is_contract_attribute(attribute)
 
 
-def _first_harness_conflict_attributes(active: str) -> list[str]:
+def _first_harness_conflict_attributes(structural: str, active: str) -> list[str]:
     """
     Return the attributes attached to the one `first_harness_conflict` definition.
 
     Parameters
     ----------
+    structural : str
+        Comment-free, literal-blanked kernel text, so a function signature in a
+        string literal cannot match the declaration search.
     active : str
-        Comment-free kernel text.
+        Comment-free kernel text with literals kept, used to extract the
+        attached attribute blocks.
 
     Returns
     -------
@@ -252,14 +258,16 @@ def _first_harness_conflict_attributes(active: str) -> list[str]:
     BridgeError
         Raised when the function is absent or defined more than once.
     """
-    matches = list(re.finditer(r"\bpub\s+fn\s+first_harness_conflict\b", active))
+    matches = list(re.finditer(r"\bpub\s+fn\s+first_harness_conflict\b", structural))
     if not matches:
         msg = f"{KERNEL_PATH} does not declare first_harness_conflict"
         raise BridgeError(msg)
     if len(matches) > 1:
         msg = f"{KERNEL_PATH} defines first_harness_conflict more than once"
         raise BridgeError(msg)
-    return attached_attributes(active[: matches[0].start()])
+    return attached_attributes(
+        structural[: matches[0].start()], active[: matches[0].start()]
+    )
 
 
 def _require_contract_attributes(attributes: list[str]) -> None:
@@ -311,8 +319,9 @@ def _require_kernel_contract(text: str) -> None:
     text : str
         The imported kernel file's text.
     """
+    structural = comment_free_code(text)
     active = strip_comments(text)
-    attributes = _first_harness_conflict_attributes(active)
+    attributes = _first_harness_conflict_attributes(structural, active)
     _require_contract_attributes(attributes)
 
 

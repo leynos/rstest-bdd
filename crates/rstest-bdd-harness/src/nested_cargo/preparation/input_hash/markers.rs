@@ -6,6 +6,10 @@
 //! sequence of names in it. They live apart from the walk so they can be read
 //! — and changed — without the traversal around them.
 
+use std::{io, path::Path};
+
+use cap_std::fs::Dir;
+
 use super::super::stamp::PREPARED_FILE_SUFFIX;
 
 /// Directory names that hold build output rather than fixture inputs.
@@ -98,3 +102,66 @@ pub(super) const KIND_OTHER: &str = "other";
 /// This is the provenance half of the reading; the walk's `hash_entry` is
 /// where it is applied.
 pub(super) const PROVENANCE_KIND: &str = "named-root";
+
+/// The tag file Cargo writes at the root of every target directory it creates.
+///
+/// Its first line is the standard cache-directory signature from
+/// <https://bford.info/cachedir/>, so the walk recognizes a target tree by its
+/// tag rather than by a basename.
+const CACHE_DIR_TAG_FILE: &str = "CACHEDIR.TAG";
+
+/// The signature line a Cargo cache directory tag carries.
+const CACHE_DIR_SIGNATURE_PREFIX: &str = "Signature: 8a477f597d28d172789f06886806bc55";
+
+/// Whether `directory` is a cache tree Cargo tagged as build output.
+///
+/// Cargo writes this tag into whichever target directory the build resolved —
+/// `target/` by default, but also an inherited `CARGO_TARGET_DIR` or a
+/// `build.target-dir` from configuration — so only the tagged tree is skipped,
+/// whatever its name. A custom target directory beneath a hashed source tree
+/// would otherwise put the published record and every compiler artefact inside
+/// the input hash, and the record would invalidate the key it was written
+/// under. The first line must carry the Cargo signature.
+///
+/// # Errors
+///
+/// Returns the read error when the tag file exists but cannot be read.
+pub(super) fn is_cache_directory(directory: &Dir) -> io::Result<bool> {
+    match directory.read_to_string(CACHE_DIR_TAG_FILE) {
+        Ok(contents) => Ok(has_cache_signature(&contents)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// Whether the entry `name` below `parent` is a directory carrying Cargo's
+/// cache tag.
+///
+/// A symbolic link at the name is not treated as a tagged directory here: the
+/// walk resolves links through its own counted resolver, and a tagged target
+/// is skipped when the link is followed. Checking only classified directories
+/// keeps the capability's tag read inside the directory it belongs to.
+///
+/// # Errors
+///
+/// Returns the read error when the entry cannot be classified or the tag file
+/// exists but cannot be read.
+pub(super) fn is_cache_entry(parent: &Dir, name: &std::ffi::OsStr) -> io::Result<bool> {
+    if !parent.symlink_metadata(name)?.is_dir() {
+        return Ok(false);
+    }
+    let tag = Path::new(name).join(CACHE_DIR_TAG_FILE);
+    match parent.read_to_string(tag) {
+        Ok(contents) => Ok(has_cache_signature(&contents)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// Whether `contents` starts with Cargo's cache-directory signature line.
+fn has_cache_signature(contents: &str) -> bool {
+    contents
+        .lines()
+        .next()
+        .is_some_and(|line| line.starts_with(CACHE_DIR_SIGNATURE_PREFIX))
+}

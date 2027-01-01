@@ -913,8 +913,25 @@ expose spans for DocString blocks or per-cell Examples table header cell
 offsets, so the server derives those byte offsets by scanning the raw feature
 text:
 
-- DocString: locate the opening fence line (triple quotes or triple
-  backticks), then capture the block through the closing fence line.
+- DocString: the block is located by the shared
+  `rstest_bdd_patterns::docstring::locate` utility within the owning step's
+  AST-derived search range (`step_search_in_sequence`), in original-source byte
+  coordinates. The reported `IndexedDocstring.span` covers the opening fence
+  line through the closing fence line's fence (and any trailing comment on that
+  line's body), excluding the closing line ending. The indexed value remains the
+  `gherkin`-parsed value (for `"""json` it starts with the annotation line).
+  The locator follows the pinned parser's closing rule: the first matching
+  fence after the opener closes the block, even after body text or on the
+  opener line, provided the rest of that line is spaces, tabs, an optional `#`
+  comment and a line ending (or the source end). A same-line follower such as
+  `body""" And another step`, `body""" | a |` or a tag list followed by
+  `Examples:` is accepted by the parser's `nl_eof()`; the block ends at the
+  follower's first byte, never overlapping it, and the last step's search ends
+  at the first `Examples` keyword. A source/AST mismatch, a missing closing
+  fence in the step's range, or a first closing fence with non-comment trailing
+  text yields `FeatureIndexError::DocstringSpanNotFound`. Spans are converted
+  to UTF-16 protocol ranges through the cached `LineIndex` built from the same
+  source snapshot; a reported range never covers a synthetic trailing newline.
 - Examples table header cells: the server parses the first table-row line
   inside the Examples block and computes spans for each header cell from the
   text between pipe separators.

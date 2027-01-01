@@ -56,7 +56,7 @@ fn docstring_span_accepts_a_closing_fence_with_a_trailing_comment() {
         .get(doc.span.start..doc.span.end)
         .expect("doc span should be valid for source");
     assert_eq!(
-        doc_text, "      ```\n      body\n      ```",
-        "the span must end at the closing fence before its trailing comment"
+        doc_text, "      ```\n      body\n      ``` # end",
+        "the span covers the closing line's body, including its trailing comment"
     );
 }

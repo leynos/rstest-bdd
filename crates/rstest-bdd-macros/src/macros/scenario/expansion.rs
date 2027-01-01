@@ -129,9 +129,10 @@ pub(super) fn select_scenario_data(args: &ScenarioArgs) -> Result<SelectedScenar
     // Retrieve cached feature to avoid repeated parsing.
     let feature = parse_and_load_feature(path.as_std_path())?;
     let tag_filter = parse_tag_filter(args.tag_filter.clone())?;
-    ensure_feature_not_empty(path_lit, &feature.feature).map_err(syn::Error::into_compile_error)?;
+    ensure_feature_not_empty(path_lit, feature.feature())
+        .map_err(syn::Error::into_compile_error)?;
     let candidate_indices =
-        resolve_candidate_indices(args.selector.as_ref(), &feature.feature, path_lit)
+        resolve_candidate_indices(args.selector.as_ref(), feature.feature(), path_lit)
             .map_err(syn::Error::into_compile_error)?;
     let data = select_scenario(
         ScenarioLookup {

@@ -11,7 +11,7 @@ mod support;
 #[path = "wildcard_tests.rs"]
 mod wildcard_tests;
 
-use gherkin::StepType;
+use gherkin::{GherkinEnv, StepType};
 use rstest::rstest;
 use support::{FeatureBuilder, StepBuilder};
 
@@ -98,12 +98,13 @@ fn loads_a_symlinked_feature_outside_its_directory() -> std::io::Result<()> {
     // capability, so a target outside the link's directory is still readable.
     // Removing that resolution makes this call fail instead of returning the
     // target's feature.
-    let feature = super::parse_and_load_feature(&link).map_err(|error| {
-        std::io::Error::other(format!("the symlinked feature should load: {error}"))
-    })?;
+    let feature = super::parse_and_load_feature(&link)
+        .map(|entry| entry.feature.clone())
+        .map_err(|error| {
+            std::io::Error::other(format!("the symlinked feature should load: {error}"))
+        })?;
     assert_eq!(
-        feature.feature().name,
-        "shared",
+        feature.name, "shared",
         "the symlink target's feature must be loaded"
     );
     Ok(())
@@ -163,8 +164,8 @@ fn caches_features_by_path() {
     use std::io::Write;
 
     use tempfile::NamedTempFile;
-    super::clear_feature_cache();
-    let mut tf = NamedTempFile::new().expect("create temp feature");
+    let dir = tempfile::tempdir().expect("create temp feature dir");
+    let mut tf = NamedTempFile::new_in(dir.path()).expect("create temp feature");
     write!(
         tf,
         "Feature: cache
@@ -178,25 +179,28 @@ Scenario: demo
     // Close deletes the file; cached read must still succeed
     tf.close().expect("close temp feature");
     let second = parse_and_load_feature(&path).expect("cached parse");
+    assert!(
+        std::sync::Arc::ptr_eq(&first.feature, &second.feature),
+        "a cache hit must reuse the same parsed AST and source snapshot"
+    );
     assert_eq!(
-        first.feature().name,
-        second.feature().name,
+        first.feature.name, second.feature.name,
         "cached feature name differs"
     );
     assert_eq!(
-        first.feature().scenarios.len(),
-        second.feature().scenarios.len(),
+        first.feature.scenarios.len(),
+        second.feature.scenarios.len(),
         "cached feature scenarios differ",
     );
     assert_eq!(
         first
-            .feature()
+            .feature
             .scenarios
             .iter()
             .map(|s| &s.name)
             .collect::<Vec<_>>(),
         second
-            .feature()
+            .feature
             .scenarios
             .iter()
             .map(|s| &s.name)

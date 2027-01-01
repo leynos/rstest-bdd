@@ -1,17 +1,19 @@
 //! Feature file loading and scenario extraction.
 
-use gherkin::Step;
 #[cfg(test)]
-use gherkin::{Feature, GherkinEnv};
+use gherkin::Feature;
+use gherkin::Step;
 
+mod cache;
 mod docstring;
 mod io;
 mod snapshot;
 
 pub(crate) mod scenario_view;
-use scenario_view::{ScenarioEntry, scenario_at, scenario_count};
+
 #[cfg(test)]
-pub(crate) use snapshot::clear_feature_cache;
+pub(crate) use cache::count_parser_calls;
+use scenario_view::{ScenarioEntry, scenario_at, scenario_count};
 pub(crate) use snapshot::{FeatureSnapshot, parse_and_load_feature};
 
 use crate::{

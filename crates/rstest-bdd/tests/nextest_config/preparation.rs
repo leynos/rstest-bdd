@@ -207,3 +207,49 @@ fn preparation_command_bound_fires_before_the_runner_kills_the_test() -> Result<
     );
     Ok(())
 }
+
+/// The preparation override must win over the binary override for the
+/// variant-admission preparation test.
+///
+/// Nextest applies the first override in file order that configures a setting.
+/// The variant-admission binary has its own 600 s override, and the
+/// preparation test lives in that binary, so the preparation entry must come
+/// first or the shared 75-minute experiment deadline would be killed at 600 s.
+#[test]
+fn preparation_override_wins_over_the_variant_admission_binary_override()
+-> Result<(), Box<dyn Error>> {
+    let configuration = nextest_configuration()?;
+    let overrides = default_overrides(&configuration)?;
+    let preparation = single_preparation_override(overrides)?;
+    let preparation_position = overrides
+        .iter()
+        .position(|entry| std::ptr::eq(entry, preparation))
+        .ok_or_else(|| io::Error::other("the preparation override must be in the list"))?;
+    let binary_position = overrides
+        .iter()
+        .position(|entry| {
+            entry.get("filter").and_then(Value::as_str)
+                == Some("binary_id(rstest-bdd-harness::variant_admission)")
+        })
+        .ok_or_else(|| io::Error::other("the variant-admission override must exist"))?;
+    assert!(
+        preparation_position < binary_position,
+        "the preparation override at {preparation_position} must precede the variant-admission \
+         binary override at {binary_position}, or nextest applies the 600 s binary period first",
+    );
+    let period = preparation
+        .get("slow-timeout")
+        .and_then(Value::as_table)
+        .and_then(|slow_timeout| slow_timeout.get("period"))
+        .and_then(Value::as_str)
+        .ok_or_else(|| io::Error::other("the preparation override must set a period"))?;
+    let shared_seconds =
+        nested_cargo::PREPARATION_COMMAND_TIMEOUT.as_secs() * nested_cargo::MAX_SEQUENTIAL_COMMANDS;
+    let period_seconds = duration_seconds(period)?;
+    assert!(
+        period_seconds >= shared_seconds + 300,
+        "the default preparation period ({period_seconds}s) must leave at least five minutes above \
+         the shared {shared_seconds}s budget, found {period_seconds}s",
+    );
+    Ok(())
+}

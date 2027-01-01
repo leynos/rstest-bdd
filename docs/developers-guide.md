@@ -204,14 +204,23 @@ one recorded exception is `.sccache`, which the two compiler-cache families
 share for the reason given in the "Compiler cache" section;
 `runner_cache_test.py` names that pair and that path and nothing else.
 
-| Cache                          | Paths                                                                                                                         | Key inputs                                                                                                                            |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Cargo registry                 | `~/.cargo/registry`, `~/.cargo/git`                                                                                           | toolchain, `Cargo.lock`, scope                                                                                                        |
-| CI tool binaries               | `~/.cargo/bin`, `~/.local/bin`, `~/.cache/uv`, `~/.local/share/uv`, `~/.cache/merman`, `.ci-tools`                            | every tool version pin, scope                                                                                                         |
-| Lint registry and Whitaker     | `~/.cargo/registry`, `~/.cargo/git`; `~/.local/share/whitaker`                                                                | `lint-cargo-v1` and `lint-whitaker-v1`, scope, toolchain, `Cargo.lock`, installer version, `dylint.toml`                              |
-| Compiler cache                 | `.sccache`                                                                                                                    | toolchain, `Cargo.lock`, scope                                                                                                        |
-| Publish dry-run compiler cache | `.sccache`, Windows only                                                                                                      | toolchain, `Cargo.lock`, scope                                                                                                        |
-| Published-GPUI fixtures        | `~/.cargo/registry`, `~/.cargo/git`, `tests/fixtures/published-gpui-0-2-2/target`, `tests/fixtures/published-gpui-e2e/target` | `published-gpui-v2`, `runner.os`, both toolchain pins, both fixture lockfiles, `Cargo.lock`, `crates/*/src/**`, `crates/*/Cargo.toml` |
+| Cache                          | Paths                                                                                                                         | Key inputs                                                                                                 |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Cargo registry                 | `~/.cargo/registry`, `~/.cargo/git`                                                                                           | toolchain, `Cargo.lock`, scope                                                                             |
+| CI tool binaries               | `~/.cargo/bin`, `~/.local/bin`, `~/.cache/uv`, `~/.local/share/uv`, `~/.cache/merman`, `.ci-tools`                            | every tool version pin, scope                                                                              |
+| Lint registry and Whitaker     | `~/.cargo/registry`, `~/.cargo/git`; `~/.local/share/whitaker`                                                                | `lint-cargo-v1` and `lint-whitaker-v1`, scope, toolchain, `Cargo.lock`, installer version, `dylint.toml`   |
+| Compiler cache                 | `.sccache`                                                                                                                    | toolchain, `Cargo.lock`, scope                                                                             |
+| Publish dry-run compiler cache | `.sccache`, Windows only                                                                                                      | toolchain, `Cargo.lock`, scope                                                                             |
+| Published-GPUI fixtures        | `~/.cargo/registry`, `~/.cargo/git`, `tests/fixtures/published-gpui-0-2-2/target`, `tests/fixtures/published-gpui-e2e/target` | `published-gpui-v3`, `runner.os`, both toolchain pins, both fixture lockfiles, `Cargo.lock`, crate sources |
+
+The published-GPUI fixture cache moved to its `v3` generation when the
+`rstest-bdd-patterns` `docstring` module was added: a pull request restored a
+`v2` archive through the prefix `restore-keys`, whose stale
+`rstest_bdd_patterns` rlib lacked the module and failed the packaged
+`rstest-bdd-macros` build with `E0432`. The archive is written only by a push to
+`main`, so the stale `v2` prefix is never replaced; bumping the generation
+keeps a pre-`docstring` archive from being restored again, and trunk seeds the
+new generation.
 
 sccache is installed by the shared `install-tool` action, pinned to a full
 shared-actions commit SHA, with `tool: sccache`,
@@ -1482,7 +1491,7 @@ the generated manifest depends on.
 
 ### Trybuild fixture staging rules
 
-The core `rstest-bdd` staging has four rules for a new compile-fail case.
+The core `rstest-bdd` staging has five rules for a new compile-fail case.
 
 - A committed `.stderr` snapshot that contains `$WORKSPACE/target` must be
   listed in `TARGET_ROOT_SNAPSHOTS` in
@@ -1496,6 +1505,16 @@ The core `rstest-bdd` staging has four rules for a new compile-fail case.
   `INVALID_UTF8_SOURCE` and `INVALID_UTF8_STAGED` in `staging/fixtures.rs`.
   Staging reads every staged `*.feature` as text, and the spelling gate decodes
   the files it checks, so neither can see the raw fixture.
+- Feature fixtures are committed with LF line endings and staged as LF on every
+  platform: `collect_feature_files` in `staging/filesystem.rs` reads through
+  `read_normalized_fixture` in `trybuild_macros/text_io.rs`, which folds CRLF
+  to LF. A Windows checkout with `core.autocrlf` converts tracked `.feature`
+  files to CRLF, and the pinned Gherkin parser counts the `\r` into parse-error
+  columns (`7:8` instead of `7:9` for `docstring_invalid_closing_fence`), so
+  without folding the diagnostic snapshot differs by platform even though
+  trybuild itself normalizes output line endings. Do not commit a `.feature`
+  fixture that depends on CRLF bytes; parser-level CRLF coverage lives in the
+  macro unit tests.
 - A compile-fail expectation whose Gherkin parse error renders an unordered
   expected-token set must use `compile_fail_with_normalized_output` with
   `normalize_gherkin_expected_tokens`: registration lives in
@@ -1513,10 +1532,11 @@ The core `rstest-bdd` staging has four rules for a new compile-fail case.
   slashes on every host. Path-only diagnostics use
   `compile_fail_with_normalized_output` with `target_path_normalizer`;
   `scenario_missing_file`, `scenarios_autodiscovery_invalid_path`,
-  `scenarios_missing_dir`, `scenario_parse_error`, and `scenario_invalid_utf8`
-  are registered in `trybuild_macros/normalized.rs`. Relative paths, unrelated
-  absolute paths, already-normalized output, and an ordinary external
-  `--target-dir` keep their existing behaviour.
+  `scenarios_missing_dir`, `scenario_parse_error`, `scenario_invalid_utf8`, and
+  `docstring_invalid_closing_fence` are registered in
+  `trybuild_macros/normalized.rs`. Relative paths, unrelated absolute paths,
+  already-normalized output, and an ordinary external `--target-dir` keep their
+  existing behaviour.
 
 ### Stamps live inside the artefact directory
 
@@ -1701,7 +1721,12 @@ refusal at the artefact layer over the classic layout, and
 `two_feature_variants_in_one_profile_admit_only_the_recorded_request` fixes the
 same refusal over real Cargo builds while
 `an_unchanged_request_reproduces_its_recorded_paths` fixes the rebuild the rule
-must still admit.
+must still admit. Those last two read a versioned record that the binary's
+`nested_fixture_preparation` test publishes after running both real Cargo
+experiments; they never compile a fixture themselves, and a missing or stale
+record fails with the focused `make prepare-nested-fixtures` command.
+`make check-variant-admission-workflow` proves that split end to end by
+counting fixture commands at the command boundary in an isolated target root.
 
 `.fingerprint` is covered by **both**, which is worth being precise about
 because it is easy to understate. It is checked for being populated, as part of
@@ -1902,6 +1927,156 @@ candidate ref, run
 pull request check and not a required check. Run
 `make check-prepared-fixture-workflow` locally when changing the preparation,
 the stamp or either target.
+
+`make check-variant-admission-workflow` runs
+`scripts/check_variant_admission_workflow.py` for the variant-admission
+binary's own workflow. It starts from an isolated target root and counts the
+fixture build and clean invocations the binary makes at the command boundary,
+so the outer compilation of the test binary is never mistaken for fixture
+compilation. It requires the assertion-only selection and the whole binary to
+refuse an empty preparation with the focused
+`make prepare-nested-fixtures PREPARE_FLAGS='-p rstest-bdd-harness --test
+variant_admission'`
+command under both nextest and plain Cargo, with no record published and zero
+fixture commands; the focused preparation to perform the real builds, the
+`cargo clean -p` and both forced recompiles; the assertion-only selection to
+pass with zero fixture commands under `make nextest-run`, the default nextest
+profile and plain Cargo with the Makefile's pinned `RUSTFLAGS`; the whole
+binary to pass warm under both default nextest and plain Cargo with every case
+reported, zero fixture commands and the record bytes unchanged; and a second
+preparation to reuse the record with zero commands. It also makes the published
+record stale through a real scratch `[build] jobs = 1` Cargo configuration with
+the JSON bytes left untouched, requires every reader route to refuse, then
+removes the configuration and requires the unchanged record to be accepted
+again; corrupts and deletes the record in turn, requiring the Make consumer and
+both direct runner routes to refuse with zero fixture commands; makes the key
+probe fail with an unparsable Cargo configuration, requiring the failed
+preparation to leave no current record; and runs two interruption controls. The
+first interrupts a fresh preparation through a `build.rustc` stand-in that
+acknowledges `-vV` and blocks, requiring the record to be invalidated, the
+process tree to be terminated and reaped, no record to be published, zero
+fixture commands, and both direct readers to refuse once the configuration is
+restored. The second interrupts a fixture command through a compile-gating
+stand-in that delegates compiler queries to the real `rustc` and blocks on
+compiling the fixture crate, requiring the command-boundary report to hold the
+command's `phase=started` attempt and no `phase=finished` completion, the
+previous record to be discarded and not republished, the stand-in to be gone,
+and the readers to refuse with zero new commands once the configuration is
+restored. A failed probe and an interruption are different failures, so neither
+control stands in for the other.
+
+Both stand-ins record their arguments, process id, process group and session in
+a scratch acknowledgement file. The bounded Rust runner starts every probe and
+command in a new process group, and an ambient compiler wrapper may launch the
+compiler in a group of its own, so signalling the preparation's Make group does
+not reach a stand-in; the controls terminate the recorded stand-in by its own
+group when it leads that group (`pgid == pid`) and by process id otherwise, and
+require it to be gone. Each control's cleanup runs on every failure path: once
+the preparation has started, any raised error, including a failed assertion,
+attempts both terminations — the started process tree and the recorded stand-in
+— even when the first raises, and the seeded files are restored on every path.
+When either process cannot be confirmed gone the control raises
+`UnknownTerminationError`, which the driver does not treat as an ordinary step
+failure: it keeps the isolated target root, because a process that may still be
+running may still be writing into it. A preparation whose Make leader has
+already exited is still checked: a descendant may remain in the leader's
+process group, so the group is probed (never signalled, because the reaped
+leader's id may have been reused) and a group that still has a member raises
+`TreeSurvivedError`, which likewise keeps the isolated target root. The driver's
+`Runner.interrupt` is bounded too: when the preparation's tree cannot be
+confirmed empty it abandons the pipes and raises rather than waiting for a
+survivor with no bound.
+
+Each fixture command records its working directory and manifest path the same
+way the record key resolves them: the command runs from the stable scratch root
+with an explicit `--manifest-path`, so a relative `CARGO_HOME` and the Cargo
+configuration ancestry resolve identically for the build and the key probe. The
+driver's step timeout is the preparation's own 75-minute deadline plus the
+assertion steps' two-hour bound, which also covers the outer test binary build
+each first step pays for in the empty isolated root on a contended host, so a
+preparation that legitimately spends its deadline is not killed earlier by the
+checker than by the policy it validates; the interruption controls' wait for a
+stand-in acknowledgement uses that same whole-step allowance, because the
+started preparation builds the outer test binary against the isolated root
+before reaching the stand-in, and its combined output is written to
+`variant-admission-interrupted-preparation.log` under the isolated root so a
+failed control quotes the log tail rather than an undrained pipe.
+
+Its helper modules are `scripts/variant_admission_workflow_step.py` (commands,
+environment and step timeout),
+`scripts/variant_admission_workflow_execution.py` (starting steps and clearing
+inherited activation), `scripts/variant_admission_workflow_routes.py` (reader
+route tables and their judgements),
+`scripts/variant_admission_workflow_report.py` (the command-boundary report
+grammar, reader and renderer),
+`scripts/variant_admission_workflow_judgements.py` (outcome rules),
+`scripts/variant_admission_workflow_records.py` (record guards),
+`scripts/variant_admission_workflow_standin.py` (the stand-in compiler scripts
+and acknowledgement record), `scripts/variant_admission_workflow_processes.py`
+(terminating and verifying a recorded stand-in),
+`scripts/variant_admission_workflow_controls.py` (the shared interruption
+control lifecycle, including its failure-path cleanup) and
+`scripts/variant_admission_workflow_interrupt.py` (the two interruption
+controls). `RSTEST_BDD_VARIANT_ADMISSION_CMD_REPORT` is the environment
+variable the binary appends its `variant-admission-command:` lines to; the
+driver (`scripts/variant_admission_workflow_execution.py`) sets its path and
+`scripts/prepared_fixture_step.py` owns the line grammar, so a different report
+path or grammar must change both sides and their unit tests. A report line is
+`variant-admission-command: step=<step> verb=<verb> phase=started` before the
+bounded wait or
+`variant-admission-command: step=<step> verb=<verb> phase=finished compiling=<n>`
+once the command returns; the judgement requires every attempt in a completed
+preparation to pair with its completion, so an unpaired attempt is evidence of
+an interruption and a completion without an attempt is a corrupted report. It
+is not a leg of `make test` and is not a required check; run it when changing
+the variant-admission preparation, record or shared preparation policy.
+
+### The variant-admission preparation record
+
+`crates/rstest-bdd-harness/tests/variant_admission/record.rs` publishes one
+versioned record, `.variant-admission-record.json`, under `CARGO_TARGET_TMPDIR`
+(Cargo's integration-test scratch root for the resolved target directory), so
+it is removed with the target tree and is shared by the preparation test and
+the two assertion cases of the same binary. `FORMAT_VERSION` is `2`; any other
+`format` value is a miss, and so is a record whose key differs. Its key is
+`compose_key` over four length-prefixed parts: the `input_hash` of the harness
+and repository inputs (workspace `Cargo.toml`, `Cargo.lock`,
+`crates/rstest-bdd-harness/Cargo.toml`, the harness `src` and the
+variant-admission test sources), the Cargo configuration for both the workspace
+ancestry and the fixture scratch ancestry (through `cargo_config_inputs_from`),
+the effective nested build settings (the sorted build-relevant variables from
+`build_settings`) and the resolved toolchain identity probed from the scratch
+root. Scratch paths (`CARGO_TARGET_DIR`, `CARGO_TARGET_TMPDIR`) and runner-only
+variables such as `NEXTEST_RUN_ID` and `LLVM_PROFILE_FILE` are excluded, and
+the walk hashes only named files and directories and skips any directory
+carrying Cargo's `CACHEDIR.TAG` signature, so publishing the record and writing
+build output beneath a hashed source tree cannot invalidate the key even when a
+custom target directory is not named `target`. Publication is atomic: the
+previous record is removed before the key probe runs, the observation is
+written to a temporary sibling and renamed into place only after both
+experiments finish, and a failed or interrupted preparation leaves no current
+record. A current record is written back without re-running the experiments, so
+a repeat warm-up is a local file read.
+
+When a key input changes, the record is stale and the assertion cases refuse
+with the focused preparation command; run it again. A contributor who changes
+the harness source, the fixture manifest, the Cargo configuration, a
+build-relevant environment variable (including `RUSTFLAGS`), the Cargo or
+`rustc` toolchain, or `compose_key`'s shape, must rebuild the record through
+`make prepare-nested-fixtures` rather than editing it: `FORMAT_VERSION` is the
+one field to bump when the stored `Observed` shape changes, and the record is
+never checked in. `nested_fixture_preparation` is gated on the exact
+command-local value `RSTEST_BDD_VARIANT_ADMISSION_PREPARE=1`. Without it the
+hook returns success immediately, so an unfiltered Nextest or plain Cargo run
+cannot start the fixture builds inside the suite and cannot race a reader
+against the record's discard-before-probe window.
+`make prepare-nested-fixtures` sets the marker as a command-local assignment in
+both its nextest and plain Cargo branches; both Linux coverage
+`prepare-command`s and the trunk fixture warm-up do the same. The marker is
+excluded from the record key and from the timed consumer environment. The
+record guards in the workflow check
+(`scripts/variant_admission_workflow_records.py`) mirror these rules against an
+isolated target root.
 
 The same workflow runs the `stable-cases` job. Users on stable Rust receive
 policy warnings through deprecated items, a route compiled only under
@@ -2290,12 +2465,16 @@ The file sets the timeout policy for the test suite:
   `make prepare-nested-fixtures`. Plain `cargo test` has no per-test limit, so
   a scenario there always runs its experiment itself and reads no record.
 - Another override raises the `slow-timeout` to 600 s for
-  `rstest-bdd-harness::variant_admission`, whose cases prepare two feature
-  variants into one shared profile, evict one selectively, and rebuild the
-  first request in a disposable target. Each nested `cargo` command carries the
-  harness's 30-minute queue-aware bound; the 600 s period is a hang detector
-  for the whole test on CI, whose compile queue is short, not a budget for a
-  cold build.
+  `rstest-bdd-harness::variant_admission`, whose assertion cases read the
+  observations the binary's `nested_fixture_preparation` test recorded. The
+  preparation test builds two feature variants into one shared profile, evicts
+  one selectively, rebuilds the first request directly, and runs the separate
+  `cargo clean -p` control; every spawn is capped by the shared 25-minute
+  `PREPARATION_COMMAND_TIMEOUT` and one 75-minute deadline across both
+  experiments. The preparation override is first in the file, so nextest gives
+  the preparation test its 80 m period and priority instead of this binary's
+  600 s assertion period. The 600 s period is a hang detector for the reads on
+  CI, not a budget for a cold build.
 - All eight overrides also place matching tests, including
   `variant_admission`, in a `cargo-spawning` test group (`max-threads = 1`), so
   nested Cargo builds do not contend with each other. The 145 m
@@ -2315,10 +2494,11 @@ The file sets the timeout policy for the test suite:
   raise can therefore pass the test while leaving the prose stale.
 
   The `variant_admission` override is outside that projection: it is a harness
-  self-test that builds its own disposable target rather than one of the
-  prepared downstream families, so R-6 does not include it. Its 600 s default
-  period is a hang detector, and the `local` profile's 150 m period exists only
-  for the shared development queue.
+  self-test whose fixture builds run in its `nested_fixture_preparation` hook
+  under the first preparation override, so R-6 does not count a separate cold
+  build for it. Its 600 s default period is a hang detector for the assertion
+  cases that read the record, and the `local` profile's 150 m period exists
+  only for the shared development queue.
 
   The `nested_cargo_env` contract joins the same serialized group, but it
   spawns shell stubs rather than a fixture build, so its period is a hang
@@ -2361,14 +2541,15 @@ Windows; use a TOML serializer for any broader configuration-writing need.
   deep queue opt-in below is set. Neither coverage workflow runs those recipes.
   The profile raises the run's `global-timeout` to 360 m and, through its own
   `[[profile.local.overrides]]` entries, the preparation tests' `slow-timeout`
-  to 240 m, the `rstest-bdd-harness::variant_admission` test's to 150 m, and
-  the four compile-test binaries' to 120 m. The variant-admission period covers
-  up to four nested commands, each with the harness's 30-minute queue-aware
-  bound, on a development host whose compile queue is deep. nextest checks a
-  profile's own overrides before `profile.default.overrides`, so those entries
-  win over the default ones for the tests they match; everything else,
-  including the 60 s hang detector, the other per-binary periods and the
-  `cargo-spawning` group, is inherited from the default profile.
+  to 240 m, the `rstest-bdd-harness::variant_admission` assertion cases' to 150
+  m, and the four compile-test binaries' to 120 m. The variant-admission
+  preparation test matches the local preparation override first and runs its
+  fixture builds under the shared 25-minute command cap and 75-minute deadline;
+  the 150 m entry covers only the assertion reads. nextest checks a profile's
+  own overrides before `profile.default.overrides`, so those entries win over
+  the default ones for the tests they match; everything else, including the 60
+  s hang detector, the other per-binary periods and the `cargo-spawning` group,
+  is inherited from the default profile.
 
   The profile exists for development hosts whose shared compile-admission queue
   is hundreds of requests deep. Every nested `rustc` waits there for a slot,
@@ -4496,43 +4677,134 @@ the `scenario_name_and_index` and `scenario_index_and_name` trybuild fixtures
 under `crates/rstest-bdd/tests/fixtures_macros/`, whose snapshots pin both
 conflict messages and spans in both argument orders.
 
-## Docstring media-type normalization: `strip_media_type_from_source`
+## Shared bounded DocString source utility: `rstest_bdd_patterns::docstring`
 
-`gherkin` 0.16 keeps a media type written after the opening docstring delimiter
-(`"""json`, ```` ```application/json ````) as the first content line, at column
-zero, so its dedent usually removes little or nothing.
-`parsing::feature::docstring::strip_media_type_from_source` parses the original
-source once to locate the docstring openers, then rewrites the source before
-the loader's own `Feature::parse`, removing the annotation from the delimiter
-line. The final parse sees the same input as a bare docstring and applies its
-own dedent to the original body whitespace, so an annotated docstring is
-byte-identical to the same docstring with a bare delimiter. The rewrite cannot
-repair invalid Gherkin: a rejection during the leading parse is returned
-unchanged, before any line is rewritten.
+`gherkin` 0.16 exposes the dedented DocString text but no byte span, so both
+the procedural macros and the language server derive the block's source
+position from the parsed AST. The shared utility owns that decision once:
 
-- **Ownership:** `strip_media_type_from_source` and its private helpers live in
-  `crates/rstest-bdd-macros/src/parsing/feature/docstring.rs`. The module is
-  private to `parsing::feature`.
+- `step_search`, `step_search_in_sequence` and `step_searches` derive each
+  step's half-open search range from the pinned `gherkin` spans: the range
+  starts at `step.span.end` (at the end of the step line, before its line
+  ending) and ends at the first of the next step's `span.start` in the same
+  sequence, the attached table's `span.start`, the owning scenario's first
+  `Examples` `span.start` (via `scenario_step_limit`), the owning container's
+  `span.end`, or the source length.
+- `locate(source, search)` resumes at the first line start after an interior
+  `search.start`, skips only blank and `#` comment lines, requires the first
+  other line to open a DocString (`"""` or ```` ``` ````), and looks for the
+  matching closing fence only inside `search`. It returns the fence family,
+  opener and closer token ranges, raw content range, complete block, opening
+  indentation, opening suffix and an optional opaque annotation range (the
+  trimmed non-blank multiline suffix, verbatim), all in parsed-source byte
+  coordinates. The closing rule mirrors the pinned `gherkin` 0.16 grammar: the
+  first occurrence of the same fence after the opener closes the block, even
+  after body text (`body"""`) or on the opener line (`"""json"""`), provided
+  the rest of that line is spaces or tabs, an optional `#` comment and a line
+  ending or the source end; a fence inside a blank or comment line is body
+  text. Because `nl_eof()` consumes spaces or tabs without a line ending, a
+  closing tail of only spaces or tabs at a mid-source range end is also
+  complete: the next step, table or `Examples:` keyword may start on the
+  closing line, and a tag list after the separating space (before `Examples:`,
+  a following scenario or a rule) does too; the block ends at that follower. A
+  later fence is never recovered after an invalid candidate
+  (`DocStringScanError::InvalidClosingFence`), and a range that ends before any
+  matching fence, or inside its comment or directly after the fence, is
+  `DocStringScanError::MissingClosingFence`, never a search into a later step.
+  `content` is the raw body between the opening and closing fence runs — the
+  exact slice `gherkin` passes to `textwrap::dedent`, including the opening
+  suffix, the newline after the opener and the closing line's indentation — and
+  `block` runs from the opening line's start to the end of the closing line's
+  body, excluding its line ending (or to the range end when a same-line
+  follower starts there). A same-line form such as `"""json"""` is content with
+  no annotation. The scanner looks ahead for a comment only strictly before the
+  supplied range end, and skips a leading space/tab run in one step so the scan
+  stays linear.
+- `splice_removals(source, ranges)` removes annotation ranges and returns
+  `None` for an empty list, an out-of-bounds, inverted or
+  non-character-boundary range, an overlap, or a removal total exceeding the
+  source. Every byte outside the removed ranges is copied unchanged, including
+  line endings (LF or CRLF).
+- The arithmetic kernel `docstring::kernel` (`clamp_to`, `range_bounds`,
+  `ranges_disjoint`, `spliced_len`) is imported by the Verus proof root
+  `verus/docstring_location/main.rs` and verified there. `make lint` runs
+  `scripts/check_docstring_kernel_bridge.py`, which pins the import and the
+  exact `verus_spec` contracts; `make verus` verifies the root; and
+  `make verus-negative` checks its negative controls N0–N3, each a seeded fault
+  rejected at a named region (`verus/docstring_location/negative/`). See
+  [Proof inventory](#proof-inventory) for the kernel's invariants and the
+  controls. The bridge check does not run Verus, so a kernel-body change can
+  invalidate the proof while the check still passes.
+
+**Ownership:** the utility lives in `crates/rstest-bdd-patterns/src/docstring/`
+and is exported from `rstest_bdd_patterns::docstring`. It has no `gherkin`,
+runtime, Serde or filesystem dependency beyond the read-only AST types it
+accepts.
+
+**Permitted call-sites:** the macro feature loader
+(`crates/rstest-bdd-macros/src/parsing/feature/docstring.rs`) and the language
+server feature indexer
+(`crates/rstest-bdd-server/src/indexing/feature/mod.rs`). Both call it with the
+step-bounded range; do not add a second fence scanner.
+
+**Composition rules:** locate against the source snapshot that was parsed and
+report ranges in that snapshot's coordinates. The macro loader parses the
+original source once and lowers each AST-confirmed DocString from the same
+buffer, so every feature parses once. The server keeps `IndexedDocstring.value`
+as the `gherkin`-parsed value and reports the block span excluding the closing
+line's line ending.
+
+## Docstring annotation lowering: `lower_feature_docstrings`
+
+`gherkin` 0.16 keeps an opening annotation written after the docstring delimiter
+(`"""json`, ```` ```application/json ````) as the first content line of its
+value and then dedents the whole captured body; because the annotation usually
+sits at the fence column rather than the body indentation, dedent removes
+little or nothing. The loader parses the original source once and calls
+`parsing::feature::docstring::lower_feature_docstrings` with the parsed feature
+and that same source text: the shared `rstest_bdd_patterns::docstring` locator
+finds each AST-confirmed DocString within its step-bounded search range, the
+lowerer splits the opaque annotation off the opening line, reconstructs the
+equivalent bare-fence payload, and applies `textwrap::dedent` once. The lowered
+body is byte-identical to the parse of the same docstring with a bare
+delimiter. An AST/source disagreement (no opener in the bounded range, or a
+bounded-scan error) is reported, never silently lowered.
+
+- **Ownership:** the loader-side adapter lives in
+  `crates/rstest-bdd-macros/src/parsing/feature/docstring.rs`; fence
+  recognition, opaque annotation ranges and bounded location are owned by
+  `crates/rstest-bdd-patterns/src/docstring/`. The adapter module is private to
+  `parsing::feature`.
 - **Permitted call-sites:** only `parse_and_load_feature` in
-  `crates/rstest-bdd-macros/src/parsing/feature/mod.rs` calls the rewrite, once
-  per feature source before parsing. Every consumer of `ParsedStep::docstring`
-  therefore sees the parser's bare-delimiter result; do not re-normalize parsed
-  docstrings in codegen or validation modules.
-- **Composition rules:** normalize the source, not the parsed value. The
-  parser has already emptied whitespace-only lines whose content influenced its
-  dedent prefix, so a second dedent cannot recover them. Only a multiline
-  opener is rewritten; a same-line docstring such as `"""json"""` is content
-  and is left unchanged.
-- **Fallibility:** the rewrite returns
-  `Result<String, gherkin::ParseError>`; the leading parse is not hidden behind
-  a string-returning transform. `parse_and_load_feature` is the only consumer.
-  It maps the error to the feature-path diagnostic after giving the Examples
-  validator the original source when the `compile-time-validation` feature is
+  `crates/rstest-bdd-macros/src/parsing/feature/snapshot.rs` calls the lowerer,
+  once per feature source immediately after the single parse. `FeatureSnapshot`
+  stores the parsed `Arc<Feature>` with its lowered DocString metadata and the
+  source came from the same read; the cache shares one `Arc<FeatureSnapshot>`
+  per path alias, so a cache hit reuses both without parsing or rereading.
+  Every consumer of `ParsedStep::docstring` therefore sees the lowered metadata
+  (bare-equivalent body, opaque annotation, opening-fence location); do not
+  re-normalize parsed docstrings in codegen or validation modules.
+- **Composition rules:** lower from the source snapshot, not from the parsed
+  value. The parser has already emptied whitespace-only lines whose content
+  influenced its dedent prefix, so a second dedent cannot recover them. Only
+  the multiline opening line's suffix is split off as the annotation; a
+  suffix-shaped first body line stays in the body, and a same-line docstring
+  such as `"""json"""` keeps its text as the body with no annotation.
+- **Fallibility:** `lower_feature_docstrings` returns
+  `Result<HashMap<usize, LoweredDocString>, LowerError>`. `LowerError`
+  distinguishes a bounded-scan error inside a step's range (`Locate`) from an
+  AST/source mismatch (`Mismatch`: a step the AST reports as carrying a
+  DocString whose range holds no opener); `parse_and_load_feature` reports
+  every variant through `docstring_diagnostic` as a compile error naming the
+  feature path. The single parse's `gherkin::ParseError` is mapped by
+  `parse_and_load_feature` to the feature-path diagnostic after giving the
+  Examples validator the original source when `compile-time-validation` is
   enabled, so the more specific diagnostic still wins; without that feature the
   parser error is reported directly.
-- **Removal condition:** delete the module and its call site once the pinned
-  `gherkin` release parses media-type annotations itself. Do not extend the
-  token grammar without first checking whether upstream has adopted it.
+- **Removal condition:** delete the lowerer and its call site once the pinned
+  `gherkin` release exposes the opening annotation itself. Keep the annotation
+  opaque; do not add format-specific grammar without first checking whether
+  upstream has adopted one.
 
 Behaviour is pinned by the parameterized cases and `proptest` properties in
 `crates/rstest-bdd-macros/src/parsing/feature/docstring/tests.rs`, by the
@@ -4558,9 +4830,9 @@ and parse failures through `parse_diagnostic`; both name the requested feature
 path, and `parse_diagnostic` runs the Examples validation over the original
 source when `compile-time-validation` is enabled.
 
-The loader no longer calls `Feature::parse_path`: it parses the rewritten
-source with `Feature::parse`, so the media-type rewrite and the parser see the
-same text and a parse error can be reported with the feature path.
+The loader no longer calls `Feature::parse_path`: it parses the original source
+with `Feature::parse` through its parser seam, so the parser and the lowerer
+see the same text and a parse error can be reported with the feature path.
 
 ## Staged `#[scenario]` expansion
 
@@ -4808,13 +5080,21 @@ Verus owns the pure decision over every sequence length, and the classifier,
 code generation, and run-time contract stay covered by tables, snapshots,
 compile tests, and behavioural tests.
 
-`make verus` must report zero errors for the main root, and the
+`make verus` must report zero errors for both proof roots, and each root's
 verified-function count is a revision measurement recorded in the ExecPlan's
-transcripts: a silent drop means part of the proof stopped being checked.
+transcripts: a silent drop means part of the proof stopped being checked. The
+two roots are named by `VERUS_PROOF_FILE` (`verus/harness_borrow/main.rs`) and
+`VERUS_DOCSTRING_PROOF_FILE` (`verus/docstring_location/main.rs`), which
+`VERUS_PROOF_FILES` combines for `make verus` and `make verus-trust-audit`.
+`VERUS_NEGATIVE_CONTROLS` lists every seeded control root and its named
+diagnostic region, and `VERUS_TRUST_ROOTS` is `VERUS_PROOF_FILES` plus each
+control root.
 
-- `verus/harness_borrow/main.rs` is the proof root. It imports the production
-  kernel with `#[path]` and assembles the modules; the verified-function count
-  is measured here.
+### Harness-borrow proof root
+
+- `verus/harness_borrow/main.rs` is the harness-borrow proof root. It imports
+  the production kernel with `#[path]` and assembles the modules; the
+  verified-function count is measured here.
 - `verus/harness_borrow/spec.rs` defines the counting rule, the modelled
   `RefCell` transition system, and the kernel contract. It carries the
   specification behind T1, T4, and T5, and N5 replaces part of it.
@@ -4844,7 +5124,7 @@ The five properties are:
 - T5: the reported conflict is the earliest incompatible parameter, names the
   first harness request as its witness, and the pair is itself incompatible.
 
-The six negative controls must each be rejected:
+The six harness-borrow negative controls must each be rejected:
 
 - N0 is a vacuity probe that asserts `false` after using T1–T3, so a passing
   probe would mean the proof context is contradictory.
@@ -4854,25 +5134,87 @@ The six negative controls must each be rejected:
 - N4 reports the most recent witness rather than the first.
 - N5 makes an exclusive transition succeed while readers are held.
 
-`make verus-negative` runs every control and uses
+### DocString range and splice proof root
+
+The shared DocString utility's arithmetic kernel
+(`crates/rstest-bdd-patterns/src/docstring/kernel.rs`) is the second verified
+unit. `verus/docstring_location/main.rs` imports it with `#[path]`, and
+`scripts/check_docstring_kernel_bridge.py` (run by `make lint`) pins the
+import, the four unconditional `verus_spec` contract attributes on the kernel
+functions, and the existence of the specification functions in
+`verus/docstring_location/spec.rs`; it does not pin the specification bodies or
+run Verus. The bridge check does not run Verus; use `make verus` to validate
+the proofs. The kernel decides, without touching bytes, the bounds of a step's
+DocString search range (`range_bounds`), whether deletion ranges are valid and
+sorted (`ranges_disjoint`), and the output length of a splice that removes them
+(`spliced_len`). Its contracts are:
+
+- `range_bounds` returns `start <= end <= source_len`, with `start` the
+  clamped step `span.end` and `end` the smallest of the container limit, the
+  next step's start, the attached table's start, and `source_len`, raised to
+  `start` when those lie behind it. The kernel's `clamp_to` is proved to match
+  the independent `spec::clamp_nat`.
+- `ranges_disjoint` returns `true` exactly when every pair satisfies
+  `start <= end` and each pair starts at or after the previous pair's end
+  (`spec::disjoint_spec`).
+- `spliced_len` returns `Some(out)` with `out` equal to
+  `source_len - removed_total_spec(pairs)`, or `None` when the removal total
+  exceeds `source_len`.
+
+`verus/docstring_location/witnesses.rs` instantiates the specification on
+concrete inputs, including negative witnesses that an inverted range fails
+`pair_starts_after_previous` and an overlapping pair fails
+`pair_does_not_overlap`.
+
+None of the kernel functions takes a source text: `ranges_disjoint` checks only
+that pairs are ordered and not inverted, and `spliced_len` returns the source
+length minus the removal total (or `None` when the total exceeds it). The
+postconditions therefore do not establish that a caller's offsets lie inside a
+particular source or on UTF-8 character boundaries; `splice_removals` keeps
+those checks (range bounds against the source length, character boundaries,
+checked slices for the copies) beside the kernel contracts. Byte copying, fence
+recognition, scanner progress, and annotation grammar stay outside the proof
+and are covered by the property and unit tests in
+`crates/rstest-bdd-patterns/src/docstring/` and
+`crates/rstest-bdd-server/src/indexing/feature/tests/`.
+
+The DocString proof root has four negative controls in
+`verus/docstring_location/negative/`, which must each be rejected:
+
+- N0 is a vacuity probe (`n0_probe.rs`) that asserts `false` after applying a
+  specification lemma from `spec.rs`. It probes the proof context for
+  inconsistency over the specification, not a kernel function's contract, so it
+  is not a mutation of any kernel item.
+- N1 replaces the `ranges_disjoint` body with `true` (`n1_kernel.rs`), so
+  the overlap check no longer rejects an invalid list; its diagnostic region is
+  the `ranges_disjoint` postcondition.
+- N2 makes `spliced_len` subtract zero width for every pair (`n2_kernel.rs`),
+  so the length contract is wrong; its diagnostic region is the `spliced_len`
+  loop invariant, not the postcondition directly.
+- N3 makes `range_bounds` ignore the next-step and table starts
+  (`n3_kernel.rs`), so the end bound can run past the owning step.
+
+`make verus-negative` runs every control in `VERUS_NEGATIVE_CONTROLS` and uses
 `prover-tools verus analyse-log --expect-failure` to require exactly one
 failure in the named file and line region. The mapping lives in
 `VERUS_NEGATIVE_CONTROLS` in the Makefile, so a control that starts passing
 fails the target.
 
 The trust audit is `make verus-trust-audit`. It runs `prover-tools audit trust`
-over the main root and every control root and requires zero trusted items. It
-refuses wildcard imports, so the proof imports each `vstd` name explicitly, and
-the kernel declares `HarnessAccess` and `BorrowConflict` once per configuration
-branch rather than using `external_type_specification`, which the audit treats
-as trust. The bridge script checks the two branches mechanically.
+over `VERUS_TRUST_ROOTS` (both proof roots and every control root) and requires
+zero trusted items. It refuses wildcard imports, so the proof imports each
+`vstd` name explicitly, and the kernel declares `HarnessAccess` and
+`BorrowConflict` once per configuration branch rather than using
+`external_type_specification`, which the audit treats as trust. The bridge
+scripts check the two branches and the docstring contracts mechanically.
 
 The other targets are `make install-verus`, which installs the pinned Verus
-release and Z3, and `make verus`, which runs the proof root. The pins live in
-`tools/verus/VERSION`, `tools/verus/SHA256SUMS`, and
-`tools/rust-prover-tools/REF`. CI runs the same three proof targets in
-`.github/workflows/proofs.yml`; that workflow is not a required check, because
-a path-filtered workflow that does not run reports no status.
+release and Z3, and `make verus`, which runs every proof file in
+`VERUS_PROOF_FILES`. The pins live in `tools/verus/VERSION`,
+`tools/verus/SHA256SUMS`, and `tools/rust-prover-tools/REF`. CI runs the same
+three proof targets in `.github/workflows/proofs.yml`; that workflow is not a
+required check, because a path-filtered workflow that does not run reports no
+status.
 
 ## Shared policy crate (`rstest-bdd-policy`)
 

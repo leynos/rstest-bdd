@@ -14,17 +14,16 @@ use super::{
     IndexedTable,
 };
 
-mod docstring;
 mod outline;
 mod table;
 
-use docstring::{background_end, feature_end, find_docstring_span, rule_end, scenario_end};
 use outline::{
     ScenarioStepIndices,
     build_scenario_outline,
     extract_example_columns,
     is_scenario_outline,
 };
+use rstest_bdd_patterns::docstring;
 
 /// Accumulates indexed steps and scenario outlines during feature indexing.
 ///
@@ -50,15 +49,9 @@ impl<'a> FeatureSource<'a> {
 
     /// Borrow a source range when its bounds are valid.
     fn get(&self, range: Range<usize>) -> Option<&'a str> { self.0.get(range) }
-}
 
-/// Bounded source window for one feature container.
-#[derive(Clone, Copy)]
-struct ContainerView<'a> {
-    /// Feature source text.
-    source: FeatureSource<'a>,
-    /// Exclusive end offset of the container in the source.
-    end: usize,
+    /// Return the source length in bytes.
+    fn len(&self) -> usize { self.0.len() }
 }
 
 /// Parse and index a `.feature` file from source text.
@@ -153,14 +146,11 @@ fn index_feature_text_with_limit(
     // bullet continues the keyword that actually preceded it.
     let mut feature_last_primary = None;
     let feature_background_start = steps.len();
-    let source_len = source.as_str().len();
-    let feature_limit = feature_end(&feature, source_len);
     if let Some(background) = feature.background.as_ref() {
-        let end = background_end(background, feature_limit, source_len);
         steps.extend(index_steps_for_container(
             source,
             &background.steps,
-            end,
+            background.span.end,
             &mut feature_last_primary,
         )?);
     }
@@ -172,24 +162,15 @@ fn index_feature_text_with_limit(
         steps: &mut steps,
         scenario_outlines: &mut scenario_outlines,
     };
-    let feature_view = ContainerView {
-        source,
-        end: feature_limit,
-    };
 
     let background = BackgroundContext {
         step_indices: &feature_background_indices,
         last_primary: feature_last_primary,
     };
-    process_scenarios(
-        feature_view,
-        &feature.scenarios,
-        &mut accumulators,
-        background,
-    )?;
+    process_scenarios(source, &feature.scenarios, &mut accumulators, background)?;
 
     for rule in &feature.rules {
-        process_rule(feature_view, rule, &mut accumulators, background)?;
+        process_rule(source, rule, &mut accumulators, background)?;
     }
 
     let example_columns = extract_example_columns(source, &feature);
@@ -224,21 +205,18 @@ struct BackgroundContext<'a> {
 /// Each scenario resolves independently from the inherited background context,
 /// so a leading `*` bullet continues the right keyword.
 fn process_scenarios(
-    view: ContainerView<'_>,
+    source: FeatureSource<'_>,
     scenarios: &[gherkin::Scenario],
     accumulators: &mut IndexingAccumulators<'_>,
     background: BackgroundContext<'_>,
 ) -> Result<(), FeatureIndexError> {
-    let source = view.source;
-    let source_len = source.as_str().len();
     for scenario in scenarios {
         let mut last_primary = background.last_primary;
         let step_start_index = accumulators.steps.len();
-        let end = scenario_end(scenario, view.end, source_len);
         accumulators.steps.extend(index_steps_for_container(
             source,
             &scenario.steps,
-            end,
+            docstring::scenario_step_limit(scenario),
             &mut last_primary,
         )?);
         let step_end_index = accumulators.steps.len();
@@ -258,24 +236,20 @@ fn process_scenarios(
 
 /// Process a rule, indexing its background (if present) and scenarios.
 fn process_rule(
-    view: ContainerView<'_>,
+    source: FeatureSource<'_>,
     rule: &gherkin::Rule,
     accumulators: &mut IndexingAccumulators<'_>,
     feature_background: BackgroundContext<'_>,
 ) -> Result<(), FeatureIndexError> {
-    let source = view.source;
-    let source_len = source.as_str().len();
-    let this_rule_end = rule_end(rule, view.end, source_len);
     // A rule background runs after the feature background, so it inherits the
     // feature background's last primary keyword.
     let mut last_primary = feature_background.last_primary;
     let rule_background_start = accumulators.steps.len();
     if let Some(background) = rule.background.as_ref() {
-        let end = background_end(background, this_rule_end, source_len);
         accumulators.steps.extend(index_steps_for_container(
             source,
             &background.steps,
-            end,
+            background.span.end,
             &mut last_primary,
         )?);
     }
@@ -286,10 +260,7 @@ fn process_rule(
     combined_background_indices.extend(rule_background_start..rule_background_end);
 
     process_scenarios(
-        ContainerView {
-            source,
-            end: this_rule_end,
-        },
+        source,
         &rule.scenarios,
         accumulators,
         BackgroundContext {
@@ -342,11 +313,11 @@ fn normalize_source_text(source: &str) -> Cow<'_, str> {
 fn index_steps_for_container(
     source: FeatureSource<'_>,
     steps: &[gherkin::Step],
-    container_end: usize,
+    container_limit: usize,
     last_primary: &mut Option<StepType>,
 ) -> Result<Vec<IndexedStep>, FeatureIndexError> {
     let mut indexed = Vec::with_capacity(steps.len());
-    for (step_index, step) in steps.iter().enumerate() {
+    for (index, step) in steps.iter().enumerate() {
         let table = step.table.as_ref().map(|t| IndexedTable {
             rows: t.rows.clone(),
             span: t.span,
@@ -354,14 +325,19 @@ fn index_steps_for_container(
 
         let docstring = match step.docstring.as_ref() {
             Some(value) => {
-                let end = steps
-                    .get(step_index + 1)
-                    .map_or(container_end, |next| next.span.start.min(container_end));
-                let span = find_docstring_span(source, step, end)
-                    .ok_or(FeatureIndexError::DocstringSpanNotFound(step.span))?;
+                let search =
+                    docstring::step_search_in_sequence(source.len(), steps, index, container_limit)
+                        .ok_or(FeatureIndexError::DocstringSpanNotFound(step.span))?;
+                let span = docstring::locate(source.as_str(), search)
+                    .map_err(|_| FeatureIndexError::DocstringSpanNotFound(step.span))?
+                    .ok_or(FeatureIndexError::DocstringSpanNotFound(step.span))?
+                    .block;
                 Some(IndexedDocstring {
                     value: value.clone(),
-                    span,
+                    span: gherkin::Span {
+                        start: span.start,
+                        end: span.end,
+                    },
                 })
             }
             None => None,

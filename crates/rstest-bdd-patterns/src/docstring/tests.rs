@@ -1,0 +1,254 @@
+//! Unit tests for the bounded DocString source utility.
+//!
+//! These pin the byte ranges the macros and the language server both rely on:
+//! opener, closer, content, block, indentation, suffix and opaque annotation,
+//! same-line forms with the content on the opener line, and the refusal to
+//! scan outside the supplied range.
+
+use std::ops::Range;
+
+use rstest::rstest;
+
+use super::{DocStringScanError, Fence, LocatedDocString, locate};
+
+/// Byte offset of the line after the fixture's step directive line.
+pub(super) fn step_line_end(source: &str) -> Option<usize> {
+    let step = source.find("Given ")?;
+    source.get(step..)?.find('\n').map(|index| step + index + 1)
+}
+
+/// Borrow `range` out of `source`.
+pub(super) fn slice<'a>(source: &'a str, range: &Range<usize>) -> Option<&'a str> {
+    source.get(range.clone())
+}
+
+/// Locate the DocString in a one-step feature whose search range is the whole
+/// source from the step line onward.
+pub(super) fn locate_one_step(source: &str) -> LocatedDocString {
+    let Some(start) = step_line_end(source) else {
+        panic!("the fixture needs a step line: {source:?}");
+    };
+    match locate(source, start..source.len()) {
+        Ok(Some(location)) => location,
+        Ok(None) => panic!("the fixture has no DocString: {source:?}"),
+        Err(error) => panic!("the fixture should locate: {error}; {source:?}"),
+    }
+}
+
+pub(super) const FEATURE: &str = concat!(
+    "Feature: f\n",
+    "  Scenario: s\n",
+    "    Given a step\n",
+    "      \"\"\"json\n",
+    "      body\n",
+    "      \"\"\"\n",
+);
+
+#[test]
+fn locates_multiline_quoted_block_and_annotation() {
+    let location = locate_one_step(FEATURE);
+    assert_eq!(location.fence, Fence::Quotes, "the fence family is quotes");
+    assert!(!location.is_same_line, "the body starts on its own line");
+    assert_eq!(
+        location.annotation_text(FEATURE),
+        Some("json"),
+        "the opening suffix is the annotation"
+    );
+    assert_eq!(
+        slice(FEATURE, &location.block),
+        Some("      \"\"\"json\n      body\n      \"\"\""),
+        "the block spans the opening line through the closing fence"
+    );
+    assert_eq!(
+        slice(FEATURE, &location.content),
+        Some("json\n      body\n      "),
+        "the content is the raw body between the fence runs, including the suffix and closing indent"
+    );
+    assert_eq!(
+        slice(FEATURE, &location.indent),
+        Some("      "),
+        "the indentation precedes the opener"
+    );
+}
+
+#[rstest]
+#[case::json("json")]
+#[case::mime("application/vnd.api+json")]
+#[case::parameterized("application/json; charset=utf-8")]
+#[case::padded(" json ")]
+#[case::parameter_padded(" application/json ; charset=utf-8 ")]
+fn recognizes_the_documented_annotation_forms(#[case] suffix: &str) {
+    let source = format!(
+        concat!(
+            "Feature: f\n",
+            "  Scenario: s\n",
+            "    Given a step\n",
+            "      \"\"\"",
+            "{suffix}\n",
+            "      body\n",
+            "      \"\"\"\n",
+        ),
+        suffix = suffix
+    );
+    let location = locate_one_step(&source);
+    let Some(annotation) = location.annotation.clone() else {
+        panic!("the suffix {suffix:?} must be recognized as an annotation");
+    };
+    assert_eq!(
+        location.annotation_text(&source),
+        Some(suffix.trim()),
+        "the annotation and its parameters are recognized without padding"
+    );
+    assert_eq!(
+        annotation.end - annotation.start,
+        suffix.trim().len(),
+        "the deletion range starts after the leading padding"
+    );
+    let rewritten = location.rewrite(&source).expect("an annotation is removed");
+    let expected = source.replacen(suffix.trim(), "", 1);
+    assert_eq!(
+        rewritten, expected,
+        "only the annotation token and its parameters are removed"
+    );
+}
+
+#[test]
+fn backtick_fence_closes_only_on_backticks() {
+    let source = concat!(
+        "Feature: f\n",
+        "  Scenario: s\n",
+        "    Given a step\n",
+        "      ```text\n",
+        "      \"\"\"\n",
+        "      body\n",
+        "      ```\n",
+    );
+    let location = locate_one_step(source);
+    assert_eq!(location.fence, Fence::Backticks, "backticks delimit");
+    assert_eq!(
+        location.annotation_text(source),
+        Some("text"),
+        "the suffix after the backtick fence is the annotation"
+    );
+    assert!(
+        slice(source, &location.content).is_some_and(|text| text.contains("\"\"\"")),
+        "a triple-quote line inside backticks is body text"
+    );
+}
+
+#[rstest]
+#[case::blank("\n")]
+#[case::comment("      # note\n")]
+#[case::crlf_comment("      # note\r\n")]
+fn skips_permitted_trivia_before_the_opener(#[case] trivia: &str) {
+    let source = format!(
+        concat!(
+            "Feature: f\n",
+            "  Scenario: s\n",
+            "    Given a step\n",
+            "{trivia}",
+            "      \"\"\"json\n",
+            "      body\n",
+            "      \"\"\"\n",
+        ),
+        trivia = trivia
+    );
+    let location = locate_one_step(&source);
+    assert_eq!(
+        location.annotation_text(&source),
+        Some("json"),
+        "the opener is found after {trivia:?}"
+    );
+}
+
+#[test]
+fn never_recovers_a_later_steps_closing_fence() {
+    let source = concat!(
+        "Feature: f\n",
+        "  Scenario: s\n",
+        "    Given a step\n",
+        "      \"\"\"json\n",
+        "      unclosed body\n",
+        "    And another step\n",
+        "      \"\"\"\n",
+        "      other body\n",
+        "      \"\"\"\n",
+    );
+    let step_start = source.find("Given a step").expect("first step");
+    let step_line_end = slice(source, &(step_start..source.len()))
+        .expect("the step start is in bounds")
+        .find('\n')
+        .map(|index| step_start + index + 1)
+        .expect("step line ending");
+    let next_step = source.find("And another step").expect("second step");
+    let error = locate(source, step_line_end..next_step)
+        .expect_err("the first step's range ends before any closing fence");
+    assert_eq!(
+        error,
+        DocStringScanError::MissingClosingFence {
+            opener: source.find("\"\"\"json").expect("opener"),
+            fence: Fence::Quotes,
+        },
+        "a missing closer is reported against the opening fence"
+    );
+}
+
+#[test]
+fn rejects_a_statement_before_the_docstring() {
+    let source = concat!(
+        "Feature: f\n",
+        "  Scenario: s\n",
+        "    Given a step\n",
+        "    And a stray step\n",
+        "      \"\"\"json\n",
+        "      body\n",
+        "      \"\"\"\n",
+    );
+    let step_line_end = source.find("Given a step").expect("step");
+    let step_line_end = slice(source, &(step_line_end..source.len()))
+        .expect("the step line end is in bounds")
+        .find('\n')
+        .map(|index| step_line_end + index + 1)
+        .expect("step line ending");
+    let error = locate(source, step_line_end..source.len())
+        .expect_err("a stray statement precedes the opener");
+    assert!(
+        matches!(error, DocStringScanError::UnexpectedStatement { .. }),
+        "the stray line is reported as an unexpected statement: {error:?}"
+    );
+}
+
+#[test]
+fn crlf_rewrite_preserves_line_endings() {
+    let source = concat!(
+        "Feature: f\r\n",
+        "  Scenario: s\r\n",
+        "    Given a step\r\n",
+        "      \"\"\"json\r\n",
+        "      body\r\n",
+        "      \"\"\"\r\n",
+    );
+    let location = locate_one_step(source);
+    assert_eq!(
+        location.annotation_text(source),
+        Some("json"),
+        "the annotation is recognized before a CRLF ending"
+    );
+    let rewritten = location.rewrite(source).expect("an annotation exists");
+    assert!(
+        rewritten.contains("      \"\"\"\r\n"),
+        "the CRLF returns immediately after the fence: {rewritten:?}"
+    );
+    assert_eq!(
+        rewritten,
+        source.replace("\"\"\"json", "\"\"\""),
+        "only the annotation bytes are removed"
+    );
+}
+
+mod annotations;
+mod closing;
+mod edges;
+mod followers;
+mod scan;
+mod sequence;

@@ -1641,6 +1641,11 @@ settles the representation and compatibility boundary for typed conversion. See
     content, annotations, and source. Bare/attributed fixtures have equal
     bodies; bounded properties reject cross-step recovery, and snapshot
     ownership checks reject stale-buffer offsets.
+  - Progress (issues #1139 and #1017): `rstest_bdd_patterns::docstring` owns
+    the step-bounded scan, opaque annotation range and splice for the macros
+    and the language server; the macro loader parses each feature once and
+    lowers annotated doc strings from the same snapshot; and the owned
+    `DocString` binding and attributed arguments are delivered.
   - See `docs/rstest-bdd-design.md` §§2.8.2-2.8.3 and 2.8.7.
 
 ### 15.2. Decode application types through an explicit callable
@@ -1678,6 +1683,12 @@ the advertised support and keeps later runner migration honest. See
   - Success: owned and decoded parameters are not mistaken for fixtures;
     feature/Rule backgrounds retain unique source identities; non-ASCII and
     CRLF fixtures yield correct protocol ranges.
+  - Handoff (issues #1139 and #1017): the language server indexes DocString
+    blocks through the shared bounded utility
+    (`rstest_bdd_patterns::docstring::locate` with `step_search_in_sequence`),
+    reporting original-source block spans and preserving the raw `gherkin`
+    value. Classification of explicit DocString bindings is delivered under
+    this step.
   - See `docs/rstest-bdd-design.md` §§2.8.3-2.8.4 and 2.8.7.
 - [x] 15.3.2. Deliver the cross-surface conformance suite and documented
   migration for attributed DocStrings.

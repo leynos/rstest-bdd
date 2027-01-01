@@ -174,7 +174,7 @@ fn process_feature_file(
     let rel_path = manifest_relative_path(abs_path, ctx.manifest_dir);
 
     let feature = match parse_and_load_feature(rel_path.as_path()) {
-        Ok(feature) => feature,
+        Ok(snapshot) => snapshot,
         Err(err) => return (Vec::new(), vec![err]),
     };
 

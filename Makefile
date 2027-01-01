@@ -8,7 +8,7 @@ VALE ?= vale
 .PHONY: forbid-async-trait vale update-ui-lints-lock update-published-gpui-0-2-2-lock update-published-gpui-e2e-lock
 .PHONY: update-feature-rebuild-fixtures-lock
 .PHONY: check-fixture-lockfiles update-fixture-lockfiles prefetch-fixture-deps prepare-nested-fixtures nextest-run
-.PHONY: check-prepared-fixture-workflow
+.PHONY: check-prepared-fixture-workflow check-variant-admission-workflow
 .PHONY: test-workflow-contracts public-api update-public-api
 .PHONY: test-skip-abort test-skip-cranelift test-doc-compile-fail
 
@@ -260,6 +260,7 @@ lint: yamllint actionlint ## Run Clippy and the Whitaker Dylint suite with warni
 	$(PROJECT_PYTHON) scripts/check_example_imports.py
 	$(PROJECT_PYTHON) scripts/check_prelude_exports.py
 	$(PROJECT_PYTHON) scripts/check_verus_kernel_bridge.py --repo-root .
+	$(PROJECT_PYTHON) scripts/check_docstring_kernel_bridge.py --repo-root .
 	$(PROJECT_PYTHON) scripts/check_serial_nextest_matrix.py
 	$(PROJECT_PYTHON) scripts/check_doc_examples.py
 
@@ -486,11 +487,16 @@ prefetch-fixture-deps: ## Warm the Cargo cache for every offline test route
 # package selection and features in `PREPARE_FLAGS`, so a loaded host pays the
 # cold nested builds here rather than inside a timed test's deadline. The
 # preparation tests also remain members of the suite, where `.config/nextest.toml`
-# schedules them first; on a prepared tree they stamp in seconds. Run this
-# directly when a run selects a subset — a filtered `cargo nextest run`, or a
-# single test — because nextest then fails the timed test with the command that
-# prepares it rather than letting that test's deadline pay for a cold build. It
-# is idempotent: a warm target directory costs one stamp read per family.
+# schedules them first; on a prepared tree they stamp in seconds. The
+# variant-admission preparation is additionally gated on the command-local
+# `RSTEST_BDD_VARIANT_ADMISSION_PREPARE=1` assignment below: an ordinary
+# unfiltered Nextest or plain Cargo run executes that hook as a no-op, so it
+# never starts a fixture build inside a test body and never withdraws a warm
+# record its readers need. Run this directly when a run selects a subset — a
+# filtered `cargo nextest run`, or a single test — because nextest then fails
+# the timed test with the command that prepares it rather than letting that
+# test's deadline pay for a cold build. It is idempotent: a warm target
+# directory costs one stamp read per family.
 #
 # The environment deliberately matches the pass it prepares. The preparation
 # stamps record the build-relevant environment and the toolchain, so preparing
@@ -522,10 +528,10 @@ PREPARE_PROFILE := local
 endif
 prepare-nested-fixtures: ## Prepare the nested-Cargo fixture build trees before a test pass
 	if command -v cargo-nextest >/dev/null 2>&1; then \
-		RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) nextest run --profile $(PREPARE_PROFILE) --offline $(PREPARE_FLAGS) $(BUILD_JOBS) \
+		RSTEST_BDD_VARIANT_ADMISSION_PREPARE=1 RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) nextest run --profile $(PREPARE_PROFILE) --offline $(PREPARE_FLAGS) $(BUILD_JOBS) \
 			-E 'test(/nested_fixture_preparation$$/)'; \
 	else \
-		RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --offline $(PREPARE_FLAGS) $(BUILD_JOBS) \
+		RSTEST_BDD_VARIANT_ADMISSION_PREPARE=1 RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --offline $(PREPARE_FLAGS) $(BUILD_JOBS) \
 			nested_fixture_preparation; \
 	fi
 
@@ -567,6 +573,18 @@ nextest-run: ## Run a filtered nextest selection in the preparation's build envi
 # either target.
 check-prepared-fixture-workflow: ## Prove the filtered preparation workflow end to end
 	$(PROJECT_PYTHON) scripts/check_prepared_fixture_workflow.py
+
+# Prove the variant-admission cold and warm preparation paths end to end.
+#
+# Like its sibling checker, this is deliberately not a leg of `test`: it starts
+# from an empty target root and pays for the outer build and the fixture
+# builds. It counts the fixture commands the variant-admission binary makes at
+# the command boundary — never the outer compilation — so a selected assertion
+# case can be shown to perform zero builds and cleans under nextest and plain
+# Cargo. Run it when changing the variant-admission preparation, the record or
+# the shared preparation policy.
+check-variant-admission-workflow: ## Prove the variant-admission preparation workflow end to end
+	$(PROJECT_PYTHON) scripts/check_variant_admission_workflow.py
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?##' $(MAKEFILE_LIST) | \
@@ -612,6 +630,9 @@ override PROVER_TOOLS := $(UV_ENV) $(UV) tool run --python 3.14 --from "$(PROVER
 endif
 
 VERUS_PROOF_FILE ?= verus/harness_borrow/main.rs
+# The DocString range and splice kernel is a second independent proof root.
+VERUS_DOCSTRING_PROOF_FILE ?= verus/docstring_location/main.rs
+VERUS_PROOF_FILES ?= $(VERUS_PROOF_FILE) $(VERUS_DOCSTRING_PROOF_FILE)
 VERUS_FLAGS ?=
 VERUS_INSTALL_FLAGS ?=
 # Each entry is `<proof root>:<diagnostic region>`; the region names the file
@@ -622,8 +643,12 @@ VERUS_NEGATIVE_CONTROLS ?= \
 	verus/harness_borrow/negative/main_n2.rs:verus/harness_borrow/negative/n2_kernel.rs:111-117 \
 	verus/harness_borrow/negative/main_n3.rs:verus/harness_borrow/negative/n3_kernel.rs:109-115 \
 	verus/harness_borrow/negative/main_n4.rs:verus/harness_borrow/negative/n4_kernel.rs:82-88 \
-	verus/harness_borrow/negative/main_n5.rs:verus/harness_borrow/negative/../model_lemmas.rs:88-98
-VERUS_TRUST_ROOTS ?= $(VERUS_PROOF_FILE) $(foreach control,$(VERUS_NEGATIVE_CONTROLS),$(firstword $(subst :, ,$(control))))
+	verus/harness_borrow/negative/main_n5.rs:verus/harness_borrow/negative/../model_lemmas.rs:88-98 \
+	verus/docstring_location/negative/main_n0.rs:verus/docstring_location/negative/n0_probe.rs:14-15 \
+	verus/docstring_location/negative/main_n1.rs:verus/docstring_location/negative/n1_kernel.rs:84-84 \
+	verus/docstring_location/negative/main_n2.rs:verus/docstring_location/negative/n2_kernel.rs:183-183 \
+	verus/docstring_location/negative/main_n3.rs:verus/docstring_location/negative/n3_kernel.rs:50-50
+VERUS_TRUST_ROOTS ?= $(VERUS_PROOF_FILES) $(foreach control,$(VERUS_NEGATIVE_CONTROLS),$(firstword $(subst :, ,$(control))))
 
 # The prover-tools runner accepts `VERUS_BIN`/`INPUT_VERUS_BIN` as an override
 # of the verifier it runs. An ambient value would let a proof target verify
@@ -637,8 +662,8 @@ install-verus: ## Install the pinned Verus release and Z3
 	$(PROVER_TOOLS) verus install --repo-root . $(VERUS_INSTALL_FLAGS)
 	$(PROVER_TOOLS) z3 install --repo-root .
 
-verus: ## Run the pinned Verus proof root
-	$(PROVER_TOOLS) verus run --repo-root . --z3 pinned --proof-file "$(VERUS_PROOF_FILE)" $(VERUS_FLAGS)
+verus: ## Run the pinned Verus proof roots
+	$(PROVER_TOOLS) verus run --repo-root . --z3 pinned $(foreach proof,$(VERUS_PROOF_FILES),--proof-file "$(proof)") $(VERUS_FLAGS)
 
 verus-negative: ## Reject every seeded negative control and locate its failure
 	@set -e; for entry in $(VERUS_NEGATIVE_CONTROLS); do \

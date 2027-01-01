@@ -10,18 +10,14 @@ use gherkin::{Feature, GherkinEnv};
 use proptest::prelude::*;
 use rstest::rstest;
 
-use super::{SourceSnapshot, lower_feature_docstrings};
+use super::lower_feature_docstrings;
 
 /// Collect every lowered `DocString` content, in AST traversal order.
 fn lowered_contents(source: &str) -> Result<Vec<String>, String> {
-    let parsed = if source.ends_with('\n') {
-        source.to_owned()
-    } else {
-        format!("{source}\n")
-    };
-    let feature = Feature::parse(&parsed, GherkinEnv::default())
+    let feature = Feature::parse(source, GherkinEnv::default())
         .map_err(|error| format!("feature should parse: {error}"))?;
-    let lowered = lower_feature_docstrings(&feature, SourceSnapshot::new(source, &parsed))?;
+    let lowered = lower_feature_docstrings(&feature, source)
+        .map_err(|error| format!("feature should lower: {error}"))?;
     Ok(lowered.into_values().map(|doc| doc.content).collect())
 }
 
@@ -61,14 +57,8 @@ fn annotation_is_recovered_as_trimmed_text() {
         GherkinEnv::default(),
     )
     .expect("feature parses");
-    let lowered = lower_feature_docstrings(
-        &parsed,
-        SourceSnapshot::new(
-            "Feature: f\n  Scenario: s\n    Given a step\n      \"\"\"  application/json ; charset=utf-8  \n      body\n      \"\"\"\n",
-            "Feature: f\n  Scenario: s\n    Given a step\n      \"\"\"  application/json ; charset=utf-8  \n      body\n      \"\"\"\n",
-        ),
-    )
-    .expect("annotation lowers");
+    let source = "Feature: f\n  Scenario: s\n    Given a step\n      \"\"\"  application/json ; charset=utf-8  \n      body\n      \"\"\"\n";
+    let lowered = lower_feature_docstrings(&parsed, source).expect("annotation lowers");
     let recovered: Vec<_> = lowered.values().collect();
     let [item] = recovered.as_slice() else {
         panic!("one step should yield one DocString: {recovered:?}");
@@ -162,8 +152,7 @@ fn adjacent_steps_do_not_donate_their_docstrings() {
         "    Then the second step runs\n",
     );
     let feature = Feature::parse(source, GherkinEnv::default()).expect("feature parses");
-    let lowered =
-        lower_feature_docstrings(&feature, SourceSnapshot::new(source, source)).expect("lowers");
+    let lowered = lower_feature_docstrings(&feature, source).expect("lowers");
     let Some(scenario) = feature.scenarios.first() else {
         panic!("the fixture must parse to one scenario");
     };
@@ -216,15 +205,6 @@ fn trivia_before_the_fence_is_skipped() {
     );
 }
 
-#[test]
-fn unparsable_source_reports_the_parser_error() {
-    let feature = Feature::parse("not a feature", GherkinEnv::default());
-    assert!(
-        feature.is_err(),
-        "a non-feature source must fail to parse before lowering"
-    );
-}
-
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(32))]
 
@@ -268,14 +248,8 @@ fn feature_and_rule_backgrounds_lower_their_own_docstrings() {
         "        scenario body\n",
         "        \"\"\"\n",
     );
-    let parsed = if source.ends_with('\n') {
-        source.to_owned()
-    } else {
-        format!("{source}\n")
-    };
-    let feature = Feature::parse(&parsed, GherkinEnv::default()).expect("feature parses");
-    let lowered =
-        lower_feature_docstrings(&feature, SourceSnapshot::new(source, &parsed)).expect("lowers");
+    let feature = Feature::parse(source, GherkinEnv::default()).expect("feature parses");
+    let lowered = lower_feature_docstrings(&feature, source).expect("lowers");
     let mut annotations: Vec<(Option<String>, String)> = lowered
         .into_values()
         .map(|doc| (doc.annotation, doc.content))
@@ -297,3 +271,6 @@ fn feature_and_rule_backgrounds_lower_their_own_docstrings() {
         "each background and scenario DocString keeps its own annotation and body",
     );
 }
+
+#[path = "tests/loader.rs"]
+mod loader;
