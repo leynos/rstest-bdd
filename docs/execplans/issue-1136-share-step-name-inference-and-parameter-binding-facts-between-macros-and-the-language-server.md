@@ -280,9 +280,18 @@ and normalization" section.
       strategy and the single-line placeholder predicate, and rewrapping the
       merged guide paragraphs), `make lint` and `make typecheck` all pass on
       `87c2d7a23`.
-- [ ] Milestone M4 remaining: re-run `make test` on the rebased tree,
-      `make public-api` and the Verus proof gates; CodeRabbit; #1134 evidence
-      note; draft PR and merge.
+- [x] 2027-01-01: `make test` passes on the rebased tree (`25ad7632f`):
+      7/7 nested-fixture preparation tests, workspace nextest 4584 passed and
+      22 skipped, doctests, the `--no-default-features` leg (1309 passed),
+      fixture lockfiles and pytest. `make verus` (43 verified),
+      `make verus-step-pattern` (69 verified), `make verus-negative`
+      (controls rejected with matched regions) and `make verus-trust-audit`
+      (9 files, 0 trusted items) pass. `make public-api` passes when given
+      `--timeout 7200` (the default 900s child bound timed out behind the
+      compile queue on the contended host); the recorded harness (1168 items)
+      and patterns (1152 items) surfaces match, and `rstest-bdd` matches.
+- [ ] Milestone M4 remaining: Markdown/spelling/nixie gates, CodeRabbit
+      review, #1134 evidence note, draft PR and merge.
 
 ### Milestone M1 detail
 
