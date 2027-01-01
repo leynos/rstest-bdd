@@ -290,8 +290,44 @@ and normalization" section.
       `--timeout 7200` (the default 900s child bound timed out behind the
       compile queue on the contended host); the recorded harness (1168 items)
       and patterns (1152 items) surfaces match, and `rstest-bdd` matches.
-- [ ] Milestone M4 remaining: Markdown/spelling/nixie gates, CodeRabbit
-      review, #1134 evidence note, draft PR and merge.
+- [x] 2027-01-01: CodeRabbit and CodeScene review fixes committed as
+      `9330d85d0` and pushed. The local `coderabbit review --agent --committed
+      --base-commit 8efd15aab` pass reported 0 findings across 22 files, and
+      the CodeScene duplicate-base check passed on the head. Fixes included:
+      expected-failure and diagnostic messages on the new assertions; the
+      binding test helpers returning `Result` instead of panicking outside a
+      test body; the macro oracle requiring acceptance exactly when the shared
+      rule expects a binding; the macro span tests parsing one source string
+      so literal and identifier spans differ; the runtime pairing test using
+      distinct source-line identity and running all three scenario indices;
+      the Kani harness calling the production `allocate` rule with the
+      excluded parameter and a named-capture control; the crate-wide
+      `#![allow(dead_code)]` replaced with item-scoped expectations; and
+      flattening of `oracle.rs`, `evidence.rs`, `type_shape.rs` and the Rust
+      index-result argument grouping. The binding derivation moved to
+      `binding/derive.rs` and its property tests to `binding/props.rs` so the
+      Kani harness loads the production rule without the regex engine and all
+      files stay under 400 lines.
+- [x] 2027-01-01: post-fix focused tests passed: patterns (157 lib + 46
+      doctests), macros lib (980), `args_oracle` (235), server lib (315),
+      server pairing (1) and runtime pairing (4: one registration and three
+      scenarios). `make check-fmt`, `make lint`, `make typecheck`,
+      `make markdownlint` and `make -B spelling` passed on `9330d85d0`.
+- [x] 2027-01-01: Kani binding harness re-run on the harness calling production
+      `allocate`: `explicit_empty_stays_explicit` 1099 checks (0 failed),
+      `compare_key_removes_at_most_one_underscore` 200 checks (0 failed),
+      `excluded_role_cannot_consume_a_placeholder` 1065 checks (0 failed),
+      `named_capture_uses_the_shared_comparison_key` 171 checks (0 failed).
+      The compare-key harness was rewritten bytewise because its original
+      `String` construction exceeded CBMC memory on a contended host.
+- [x] 2027-01-01: the branch was rebased onto the updated #1135 tip
+      `c2c28243a`; the single conflict in `rstest-bdd-patterns/src/lib.rs`
+      was resolved by keeping the upstream crate-root docs alongside this
+      branch's `binding`, `step_pattern` modules and re-exports. Focused tests
+      passed again after the rebase (patterns, macros lib, `args_oracle`,
+      server lib, server pairing, runtime pairing).
+- [ ] Milestone M4 remaining: nixie gate, #1134 evidence note, draft PR
+      readiness and merge after the #1135 base lands.
 
 ### Milestone M1 detail
 
@@ -459,4 +495,27 @@ M3.
 
 ## Outcomes & retrospective
 
-- (to be completed)
+- Implemented the shared spelling policy (`Spelling`, `spell_step_pattern`,
+  `infer_step_pattern`, `compare_key`, `keys_match`) and the shared
+  binding-facts derivation (`ParameterRole`, `ParameterFacts`, `PatternBinding`,
+  `derive_bindings`, `arity_check`, `requested_placeholder`) in
+  `rstest-bdd-patterns`; both the proc macros and the language server now
+  consume them, with the macro preserving its source-span contract and the
+  server's raw-identifier inference and signature diagnostic corrected.
+- Verified with oracle-backed proptests, both-adapter proptests, real
+  expansion fixtures, focused `cargo-mutants` runs, Verus proofs (unchanged
+  kernel, 43 + 69 verified), four manually run Kani harnesses, and the
+  repository's full gates. Remaining outstanding items are the evidence note on
+  #1134 and the merge, which wait on the prerequisite #1135 branch.
+- Lessons: Kani's CBMC reaches a heap cliff on `String`/`Vec` bookkeeping, so
+  pure-rule harnesses must call per-parameter production functions with
+  concrete inputs rather than the full `derive_bindings` entry point; the full
+  path stays covered by the oracle proptest. CodeScene's duplicate-base check
+  uses per-file health on files changed relative to the base, so a refactor
+  that moves code into a new module must also keep the old file's function
+  arguments free of string-heavy signatures.
+
+## Revision note
+
+- 2027-01-01: recorded the review-fix commit, the Kani re-run, the rebase
+  onto #1135 `c2c28243a`, and the remaining M4 evidence/merge items.
