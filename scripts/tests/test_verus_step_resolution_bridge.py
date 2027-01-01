@@ -232,17 +232,43 @@ def test_conditional_definition_is_refused(tmp_path: Path) -> None:
         check_step_resolution_bridge(tmp_path)
 
 
-def test_enclosing_item_guard_is_refused(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "header",
+    [
+        "impl SpecificityScore {",
+        "impl SpecificityScore\n{",
+    ],
+    ids=["same_line", "multiline"],
+)
+def test_enclosing_item_guard_is_refused(tmp_path: Path, header: str) -> None:
     """A conditionally compiled enclosing impl is refused."""
     functions = SCORE_FUNCTIONS.replace(
         "impl SpecificityScore {",
-        "#[cfg(any())]\nimpl SpecificityScore {",
+        f"#[cfg(any())]\n{header}",
     )
     assert functions != SCORE_FUNCTIONS, "fixture guard must change the impl"
     write_tree(tmp_path, TreeOverrides(score_functions=functions))
 
     with pytest.raises(BridgeError, match="conditionally compiles enclosing item"):
         check_step_resolution_bridge(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "impl SpecificityScore {",
+        "impl SpecificityScore\n{",
+    ],
+    ids=["same_line", "multiline"],
+)
+def test_multiline_enclosing_item_without_guard_is_accepted(
+    tmp_path: Path, header: str
+) -> None:
+    """The same multi-line header without a guard is accepted."""
+    functions = SCORE_FUNCTIONS.replace("impl SpecificityScore {", header)
+    write_tree(tmp_path, TreeOverrides(score_functions=functions))
+
+    check_step_resolution_bridge(tmp_path)
 
 
 def test_renamed_score_import_is_refused(tmp_path: Path) -> None:

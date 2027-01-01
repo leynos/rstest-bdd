@@ -79,10 +79,13 @@ const FEATURE: &str = concat!(
 /// Rust source indexed by the language-server half.
 ///
 /// Definitions are written in the reverse registration order of the runtime
-/// half, and the scenario scope lists the filesystem library first.
+/// half, and the scenario scope lists the filesystem library first. Both
+/// generic definitions declare a docstring parameter so the attachment
+/// diagnostic distinguishes a generic pattern winning from the exact literal
+/// or typed pattern that must outrank it.
 const RUST_SOURCE: &str = concat!(
     "#[given(\"resolution {item}\")]\n",
-    "fn global_generic(_item: String) {}\n",
+    "fn global_generic(_item: String, docstring: String) {}\n",
     "#[given(\"shared resolution literal\")]\n",
     "fn global_literal() {}\n",
     "#[step_library]\n",
@@ -90,7 +93,7 @@ const RUST_SOURCE: &str = concat!(
     "    #[given(\"resolution {n:u32} value\")]\n",
     "    fn filesystem_typed(_n: u32) {}\n",
     "    #[given(\"resolution {item}\")]\n",
-    "    fn filesystem_generic(_item: String) {}\n",
+    "    fn filesystem_generic(_item: String, docstring: String) {}\n",
     "    #[given(\"shared resolution literal\")]\n",
     "    fn filesystem_literal() {}\n",
     "    #[given(\"resolution exact\")]\n",

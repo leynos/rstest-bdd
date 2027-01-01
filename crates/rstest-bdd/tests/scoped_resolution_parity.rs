@@ -309,6 +309,13 @@ fn executing_a_scoped_step_marks_only_the_winning_definition_used() {
     let typed_loser = look(scope, StepKeyword::Given, TYPED_STEP)
         .expect("typed lookup is unambiguous")
         .expect("typed definition exists");
+    let generic_loser = look(
+        StepScope::new(&[ACCOUNTS]),
+        StepKeyword::Given,
+        "scoped parity 7",
+    )
+    .expect("account generic lookup is unambiguous")
+    .expect("account generic definition exists");
     let tie_err = look(scope, StepKeyword::Given, TIE_STEP).expect_err("tie");
     assert_eq!(
         tie_err.candidates.len(),
@@ -328,6 +335,7 @@ fn executing_a_scoped_step_marks_only_the_winning_definition_used() {
     );
     for loser in [
         (typed_loser.module_path, typed_loser.pattern.as_str()),
+        (generic_loser.module_path, generic_loser.pattern.as_str()),
         (first_tie.module_path, first_tie.pattern.as_str()),
     ] {
         assert!(
