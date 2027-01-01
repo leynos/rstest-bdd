@@ -287,8 +287,18 @@ inventory below and include contingency.
       and ExecPlan files are byte-identical to `2e76d48e0`. The pull request
       base conflict is cleared; its diff from the #1145 head is the cargo-bdd
       registry change, the developers' guide sentence and this ExecPlan.
-- [ ] M4 remaining: the no-default-features leg and the timed-out trybuild
-      test of `make test`, and review to merge.
+- [x] (2027-01-01) The no-default-features `make test` leg ran on the rebased
+      tree (`219b08721`): `make prepare-nested-fixtures PREPARE_FLAGS="-p
+      rstest-bdd --all-targets --no-default-features"` exited 0 (3 preparation
+      tests, 1,904 s), then `cargo nextest run --profile local --offline -p
+      rstest-bdd --all-targets --no-default-features` exited 0 with 1,260
+      tests run, 1,260 passed and 11 skipped (`/tmp/1146-leg-nodefault.out`).
+      `cargo test --offline -p cargo-bdd --bin cargo-bdd` on the same tree gave
+      89 passed (`/tmp/1146-rebased-test.out`), and Clippy for `cargo-bdd`
+      exited 0 (`/tmp/1146-clippy-rebased.out`).
+- [ ] M4 remaining: the timed-out `step_macros_compile` test of `make test`
+      (host compile-admission starvation, to be confirmed on hosted CI), and
+      review to merge.
 
 ## Deliverable inventory
 
