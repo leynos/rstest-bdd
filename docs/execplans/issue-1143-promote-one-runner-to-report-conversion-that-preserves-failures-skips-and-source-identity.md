@@ -374,9 +374,17 @@ canonical fold used by the skip and failure handlers.
   verified via CI, where the warm preparation is not contended; the refreshed
   `harness_extractor_foreign_type` snapshot pins the
   `context/__macro_support.rs` rename.
-- 2026-01-01: the ExecPlan notes that every pushed head commit so far carried
-  the `[skip ci]` checkpoint marker, which suppresses the `pull_request`
-  workflow; the milestone-completing commit omits the marker so CI runs.
+- 2026-01-01: rebased again onto `b70efb1a5` (main added ADR 0043 for the
+  capability-scoped preparation filesystem access, so this branch's ADR is
+  renumbered to ADR-0044 across the design, changelog, contents and ExecPlan).
+  The `docs/contents.md` conflict kept both ADR entries under distinct keys
+  (`adr-0043` for main's, `adr-0044` for this branch).
+- 2026-01-01: no `pull_request` CI run had been dispatched for the earlier
+  heads because the pull request was in a merge conflict with `main`
+  (`mergeable: CONFLICTING`), which stops GitHub creating the test merge ref.
+  After the rebase the pull request reports `MERGEABLE` and a push without the
+  `[skip ci]` marker (`a34c5d2a0`) dispatched both the CI and Proofs workflows
+  on the head.
 
 ## Decision log
 
