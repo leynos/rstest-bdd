@@ -5,7 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS
+Status: COMPLETE
 
 Branch:
 
@@ -491,6 +491,20 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
   same round asked for the fifteen-step workflow check on the exact assessed
   revision and for `make test`; both are addressed before the next assessment.
 
+- [x] (2027-01-01 18:26Z) Complete the exact-revision acceptance checks the
+  eighth-round assessments asked for. The fifteen-step
+  `make check-variant-admission-workflow` rerun passed end to end on `1015207fb`
+  (`REV_START=REV_END=1015207fb`, `RC=0`, log
+  `/tmp/variant-workflow-15step-issue1129-r3.log`), and the full `make test`
+  completed with `RC=0` on the same head (`REV_START=REV_END=1015207fb`, log
+  `/tmp/test-issue1129-r9.log`): all 8 preparation tests, all 4,220 workspace
+  nextest tests, the doctests, all 1,302 `--no-default-features` tests, the
+  lockfile check and the 1,197-test `scripts/tests` suite passed. Hosted CI run
+  53128145282 on the same head is green (all `build-test` lanes, `lint`,
+  `published-gpui`, MSRV, Verus proofs, CodeScene; merge state CLEAN). Status
+  moves to `COMPLETE` pending the fresh assessments on this revision; the
+  formal CodeRabbit review remains paused with resume request `ee0bf81e` queued.
+
 ## Surprises & discoveries
 
 - Observation: the preparation's original record key hashed the probe
@@ -922,16 +936,15 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
 
 ## Outcomes & retrospective
 
-Implemented; validation of the expanded check is proceeding under `IN PROGRESS`
-as recorded in `Progress`. Every variant-admission fixture compile, including
-the deliberate eviction rebuild and the `cargo clean -p` rebuild, now runs in
-the binary's `nested_fixture_preparation` test, which
+Implemented; every acceptance check in `Verification plan` passed on
+`1015207fb` as recorded in `Progress`. Every variant-admission fixture compile,
+including the deliberate eviction rebuild and the `cargo clean -p` rebuild, now
+runs in the binary's `nested_fixture_preparation` test, which
 `make prepare-nested-fixtures` selects under both nextest and plain Cargo. The
 two named regression cases read one versioned record published atomically below
 `CARGO_TARGET_TMPDIR`; they create no fixture, clean no package and build
 nothing, and a missing, stale or malformed record fails with the focused
-`make prepare-nested-fixtures PREPARE_FLAGS='-p rstest-bdd-harness --test
-variant_admission'`
+`make prepare-nested-fixtures PREPARE_FLAGS='-p rstest-bdd-harness --test variant_admission'`
 command under either runner. `NESTED_BUILD_TIMEOUT` is gone: each spawn is
 capped by the shared 25-minute `PREPARATION_COMMAND_TIMEOUT` and one 75-minute
 `Deadline`; a spent budget refuses to spawn with `TimedOut`.
@@ -1004,18 +1017,32 @@ Review-round evidence (on the review-repair revision):
 - Clippy on the `variant_admission` target with `--all-features -- -D warnings`
   and `cargo +nightly-2026-08-07 fmt --all -- --check`: pass.
 - `make check-variant-admission-workflow` end-to-end rerun: the latest
-  recorded end-to-end pass is the fourteen-step run on `6dc652cdb`
-  (`/tmp/variant-workflow-14step3.log`, `RC=0`); the fifteen-step form passed
-  end to end on `c549ad158` (`/tmp/variant-workflow-15step-issue1129.log`,
-  `REV_START`/`REV_END` both `c549ad158`, `RC=0`). The hosted CI run on the
-  repair head is recorded in the pull request. The check is a local check, not
-  a hosted required check, so each recorded pass is evidence for the revision
-  it ran on only and is not carried forward to later heads.
+  recorded end-to-end pass is the fifteen-step run on `1015207fb`
+  (`/tmp/variant-workflow-15step-issue1129-r3.log`, `REV_START`/`REV_END` both
+  `1015207fb`, `RC=0`), including both interruption controls. Earlier passes
+  are evidence for their own revisions only: the fourteen-step run on
+  `6dc652cdb` (`/tmp/variant-workflow-14step3.log`, `RC=0`), the fifteen-step
+  run on `c549ad158` (`/tmp/variant-workflow-15step-issue1129.log`, `RC=0`),
+  and the fifteen-step run from `b53497bbc` to `bacea571d`
+  (`/tmp/variant-workflow-15step-issue1129-r2.log`, `RC=0`). The check is a
+  local check, not a hosted required check, so each recorded pass is evidence
+  for the revision it ran on only and is not carried forward to later heads.
 
-The full local `make test` did not complete in the implementing session because
-the shared compile-admission queue exceeded the background command limit; the
-hosted `build-test` lanes run it. No formal proof (Verus, Kani, LemmaScript or
-comparable) is introduced or changed by this PR.
+- `make test` end-to-end on `1015207fb` (`/tmp/test-issue1129-r9.log`,
+  `REV_START`/`REV_END` both `1015207fb4fba31af6b36493bd7e74ee59cf0ab1`,
+  `RC=0`): the preparation pass ran 8 preparation tests and passed all 8; the
+  workspace nextest pass ran 4,220 tests (22 skipped) and passed all 4,220; the
+  workspace doctests pass; the `-p rstest-bdd --no-default-features` leg ran
+  1,302 tests (11 skipped) and passed all 1,302; the lockfile check and the
+  1,197-test `scripts/tests` pytest run passed. The shared compile-admission
+  queue made the run slow (the preparation pass took 9,564 s and the workspace
+  nextest pass 8,547 s); the hosted `build-test` lanes on the same head
+  completed successfully in run 53128145282 (linux default, windows default,
+  windows strict-compile-time-validation all green), which is the
+  environment-independent record.
+
+No formal proof (Verus, Kani, LemmaScript or comparable) is introduced or
+changed by this PR.
 
 ## Context and orientation
 
@@ -1342,8 +1369,8 @@ Outcomes.
   `REQ-cold`, `REQ-docs`. Acceptance: validation script tests plus full gates.
   Recovery: revert commit. Remaining gaps: none. Compatibility: none. Status
   note: met for the eight-step workflow form at the first review round; the
-  expanded fourteen-step form added in D9/D10 is `IN PROGRESS` until its
-  end-to-end rerun and the full gates pass.
+  expanded fifteen-step form passed end to end on `1015207fb`, the full
+  `make test` passed on the same head, and all three milestones are complete.
 
 ## Concrete steps
 
@@ -1522,7 +1549,11 @@ not recorded in `tools/public-api/rstest-bdd-harness.api`, or a stand-in
   final control byte as well as the parameter and checks nextest and libtest
   separately, plain and coloured, including `FAIL`/`FAILED` lines. The same
   round asked for the fifteen-step workflow check on the assessed revision and
-  for a completed `make test`; these remain open acceptance checks for this
-  head.
+  for a completed `make test`. Both passed on `1015207fb`: the fifteen-step
+  check end to end (`RC=0`, log
+  `/tmp/variant-workflow-15step-issue1129-r3.log`) and the full `make test`
+  (`RC=0`, log `/tmp/test-issue1129-r9.log`), and hosted CI run 53128145282
+  completed green. Status is `COMPLETE` pending the fresh assessments on this
+  revision.
 
 [^issue]: <https://github.com/leynos/rstest-bdd/issues/1129>
