@@ -107,7 +107,7 @@ pub(crate) fn pair_for(
             PairError::Step,
             fail_on_skipped,
         ),
-        InconsistentKind::PolicySkip => policy_pair(base),
+        InconsistentKind::PolicySkip => policy_pair(&base),
     };
     (run_plan, other, PolicySpec { fail_on_skipped }, error)
 }
@@ -189,9 +189,9 @@ fn with_shifted_source(base: &PlanSpec) -> PlanSpec {
 /// `fail_on_skipped = true` makes a disallowed plan's skip forced, which a
 /// paired plan that permits skipping cannot produce. Both plans keep the same
 /// skip step so policy is the only disagreement.
-fn policy_pair(base: PlanSpec) -> (PlanSpec, PlanSpec, PairError, bool) {
-    let run_plan = with_steps(&base, vec![StepKind::Skip]);
-    let mut other = with_steps(&base, vec![StepKind::Skip]);
+fn policy_pair(base: &PlanSpec) -> (PlanSpec, PlanSpec, PairError, bool) {
+    let run_plan = with_steps(base, vec![StepKind::Skip]);
+    let mut other = with_steps(base, vec![StepKind::Skip]);
     other.allow_skipped = true;
     (run_plan, other, PairError::Policy, true)
 }
