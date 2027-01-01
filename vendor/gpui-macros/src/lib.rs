@@ -91,6 +91,10 @@ pub fn test(args: TokenStream, input: TokenStream) -> TokenStream {
                 #(#setup)*
                 #call
                 #(#teardown)*
+                // On the workspace shim `run_until_parked`, `forbid_parking`,
+                // and `drain_tasks` are no-ops; the order still matches the
+                // GPUI 0.3.0 expansion so published GPUI exercises the real
+                // calls.
                 dispatcher.drain_tasks();
             }, None);
         }
@@ -203,6 +207,8 @@ fn validate_context_reference(reference: &TypeReference) -> syn::Result<()> {
 /// between retry attempts. Because the wrapper invokes the test body before
 /// these statements, a panic skips this post-call teardown; this helper does
 /// not install an unwind guard, and retry handling remains in `run_test`.
+/// On the workspace shim the teardown hooks are no-ops kept for source
+/// compatibility with the GPUI 0.3.0 expansion.
 fn build_context_setup(
     signature: &Signature,
     declared_name: &syn::Ident,

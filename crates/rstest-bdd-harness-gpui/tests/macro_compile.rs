@@ -36,6 +36,7 @@ fn gpui_macro_fixtures_compile() -> Result<(), Box<dyn std::error::Error>> {
     stage_trybuild_support_files()?;
     let tests = trybuild::TestCases::new();
     for case in [
+        "tests/fixtures_macros/gpui_test_context_hooks.rs",
         "tests/fixtures_macros/scenario_attributes_gpui.rs",
         "tests/fixtures_macros/scenario_attributes_gpui_absolute.rs",
         "tests/fixtures_macros/scenario_fallible_non_debug.rs",
@@ -48,6 +49,7 @@ fn gpui_macro_fixtures_compile() -> Result<(), Box<dyn std::error::Error>> {
     ] {
         tests.pass(case);
     }
+    tests.compile_fail("tests/fixtures_macros/gpui_test_generic_rejected.rs");
     tests.compile_fail("tests/fixtures_macros/scenario_harness_gpui_sync_rejected.rs");
     compile_fail_stable_fallback_warning(&tests);
     Ok(())

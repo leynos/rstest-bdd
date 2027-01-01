@@ -204,14 +204,14 @@ archive can reach it. The one recorded exception is `.sccache`, which the two
 compiler-cache families share for the reason given in the "Compiler cache"
 section; `runner_cache_test.py` names that pair and that path and nothing else.
 
-| Cache                          | Paths                                                                                                                         | Key inputs                                                                                                 |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Cargo registry                 | `~/.cargo/registry`, `~/.cargo/git`                                                                                           | toolchain, `Cargo.lock`, scope                                                                             |
-| CI tool binaries               | `~/.cargo/bin`, `~/.local/bin`, `~/.cache/uv`, `~/.local/share/uv`, `~/.cache/merman`, `.ci-tools`                            | every tool version pin, scope                                                                              |
-| Lint registry and Whitaker     | `~/.cargo/registry`, `~/.cargo/git`; `~/.local/share/whitaker`                                                                | `lint-cargo-v1` and `lint-whitaker-v1`, scope, toolchain, `Cargo.lock`, installer version, `dylint.toml`   |
-| Compiler cache                 | `.sccache`                                                                                                                    | toolchain, `Cargo.lock`, scope                                                                             |
-| Publish dry-run compiler cache | `.sccache`, Windows only                                                                                                      | toolchain, `Cargo.lock`, scope                                                                             |
-| Published-GPUI fixtures        | `~/.cargo/registry`, `~/.cargo/git`, `tests/fixtures/published-gpui-api/target`, `tests/fixtures/published-gpui-e2e/target`   | `published-gpui-v3`, `runner.os`, both toolchain pins, both fixture lockfiles, `Cargo.lock`, crate sources |
+| Cache                          | Paths                                                                                                                       | Key inputs                                                                                                 |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Cargo registry                 | `~/.cargo/registry`, `~/.cargo/git`                                                                                         | toolchain, `Cargo.lock`, scope                                                                             |
+| CI tool binaries               | `~/.cargo/bin`, `~/.local/bin`, `~/.cache/uv`, `~/.local/share/uv`, `~/.cache/merman`, `.ci-tools`                          | every tool version pin, scope                                                                              |
+| Lint registry and Whitaker     | `~/.cargo/registry`, `~/.cargo/git`; `~/.local/share/whitaker`                                                              | `lint-cargo-v1` and `lint-whitaker-v1`, scope, toolchain, `Cargo.lock`, installer version, `dylint.toml`   |
+| Compiler cache                 | `.sccache`                                                                                                                  | toolchain, `Cargo.lock`, scope                                                                             |
+| Publish dry-run compiler cache | `.sccache`, Windows only                                                                                                    | toolchain, `Cargo.lock`, scope                                                                             |
+| Published-GPUI fixtures        | `~/.cargo/registry`, `~/.cargo/git`, `tests/fixtures/published-gpui-api/target`, `tests/fixtures/published-gpui-e2e/target` | `published-gpui-v3`, `runner.os`, both toolchain pins, both fixture lockfiles, `Cargo.lock`, crate sources |
 
 The published-GPUI fixture cache moved to its `v3` generation when the
 `rstest-bdd-patterns` `docstring` and `source` modules were added: a pull
@@ -3280,17 +3280,31 @@ graph.
 
 ## Vendored GPUI test shim (`vendor/gpui`)
 
-`vendor/gpui` is a small, publish-excluded stand-in for the parts of GPUI the
-harness needs at runtime, so the workspace builds without the real crate (and
-without the toolchain that crate's own fixture pins) while the published
-end-to-end scenario exercises it. It is organized by concern:
+`vendor/gpui` and `vendor/gpui-macros` are small, publish-excluded stand-ins
+for the parts of GPUI the harness needs at runtime, so the workspace builds
+without the real crate (and without the toolchain that crate's own fixture
+pins) while the published end-to-end scenario exercises it. Both shims are
+aligned to the GPUI 0.3.0 test surface, and
+[ADR-0044](adrs/adr-0044-retain-vendored-gpui-test-shims.md) records why they
+are retained and which API shapes deliberately differ from the published crate.
+They are organized by concern:
 
 - `lib.rs` holds the public boundary. `run_test` is what the generated GPUI
   test wrapper and `rstest_bdd_harness_gpui` call; it delegates to
   `run_test_with`, which takes the environment lookup as a parameter.
   `run_test` passes the process environment, and the tests pass a lookup that
   answers nothing, so a seed expectation never depends on an ambient `SEED` or
-  `ITERATIONS` value and no test mutates process state.
+  `ITERATIONS` value and no test mutates process state. `TestDispatcher`
+  matches the 0.3.0 constructor and exposes `drain_tasks` and `forbid_parking`,
+  and `TestAppContext` exposes `run_until_parked`; each is a no-op on the shim
+  that exists for source compatibility with the GPUI 0.3.0 `#[gpui::test]`
+  expansion.
+- `gpui-macros/src/lib.rs` owns the `#[gpui::test]` expansion. After the test
+  body returns, each injected context is cleaned up in the 0.3.0 order: drain,
+  forbid parking, quit, drain again, then `dispatcher.drain_tasks()`.
+- `test_window.rs` owns the window and entity helpers. `VisualTestContext`'s
+  `from_window` keeps the shim's `Option` shape, whereas published GPUI 0.3.0
+  takes `&TestAppContext` and returns a `VisualTestContext` directly.
 - `seeds.rs` owns seed resolution. An `ITERATIONS` override replaces the
   caller's default with a floor of one, a `SEED` override takes precedence over
   explicit seeds, and explicit seeds are appended to the generated range. A

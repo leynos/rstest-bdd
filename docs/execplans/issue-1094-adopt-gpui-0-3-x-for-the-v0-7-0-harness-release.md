@@ -190,6 +190,39 @@ plan and the current release tooling are the closest precedents.
   states the GPUI 0.3 declaration, `stacker` guidance, and Rust 1.100 floor in
   the users' guide's "Using the GPUI harness" section, and refreshes this plan
   for `0396f4597`.
+- [x] Review repair round after head `d5f722355`: hosted CI on `d5f722355`
+  passed every job, and the CodeRabbit pre-merge checks raised two warnings.
+  The repair extends the developers' guide's "Vendored GPUI test shim
+  (`vendor/gpui`)" section with the GPUI 0.3.0 alignment, the `vendor/gpui` and
+  `vendor/gpui-macros` roles, the ADR-0044 link, the no-op
+  `TestDispatcher::drain_tasks`, `TestDispatcher::forbid_parking`, and
+  `TestAppContext::run_until_parked` hooks, the macro cleanup order, and the
+  shim-specific `VisualTestContext::from_window` `Option` shape. It also adds
+  trybuild coverage for the changed `#[gpui::test]` expansion:
+  `tests/fixtures_macros/gpui_test_context_hooks.rs` is a compile-pass fixture
+  applying `#[gpui::test]` to a `&mut gpui::TestAppContext` parameter and
+  calling the new hooks, and
+  `tests/fixtures_macros/gpui_test_generic_rejected.rs` is a compile-fail
+  fixture pinning the shim's generic-function diagnostic, both registered in
+  `crates/rstest-bdd-harness-gpui/tests/macro_compile.rs`.
+- [x] Rebase onto `origin/main` after all-green hosted CI on `c929909d2`: the
+  pull request reported conflicts because `main` had advanced to `c3295a4c2`.
+  The twelve branch commits were replayed onto `c3295a4c2` with Git's built-in
+  text merge and `zdiff3`, replacing the ambient Weave selection for the
+  unattended replay. Three conflicts arose in the first commit and were
+  resolved by keeping `main`'s `published-gpui-v3` cache generation, `0.4.1`
+  Whitaker installer pin, variant-admission preparation, DocString changelog
+  entry, and cache-table prose while renaming the fixture path to
+  `published-gpui-api`; the remaining eleven commits replayed unchanged. The
+  merge text `mdtablefix` rewrapped the developers' guide cache table. Local
+  checks on the rebased candidate passed: `make test-workflow-contracts` (567
+  passed, with `FORCE_COLOR` unset), `make check-fmt`,
+  `make yamllint actionlint`, `make lint-python`, `make markdownlint` (0
+  errors), `make check-fixture-lockfiles` (9 lockfiles up to date, staged GPUI
+  requirement contract satisfied), and
+  `cargo check --locked --workspace
+  --exclude cargo-bdd --exclude rstest-bdd-harness-gpui --lib --bins`
+  with `-D warnings`.
 - [x] Phase 3 Task 2: measured and documented the stable Rust floor. Existing
   CI MSRV commands passed (`1.88.0` workspace and `1.89.0` cargo-bdd); the
   clean consumer at `1.88.0` failed resolution, `1.89.0` failed upstream E0658
@@ -625,3 +658,18 @@ contract's suffix normalization to string slicing and refreshed the plan.
 Hypothesis property tests for the graph query and the `shell_safe_path` helper,
 stated the GPUI 0.3 declaration and Rust 1.100 floor in the users' guide's
 "Using the GPUI harness" section, and refreshed the plan.
+
+2027-01-01: recorded all-green hosted CI on `d5f722355` and the next CodeRabbit
+review round: extended the developers' guide's vendored GPUI shim section with
+the 0.3.0 alignment, shim hooks, macro cleanup order, and `from_window` shape
+differences, added compile-pass and compile-fail trybuild fixtures for the
+changed `#[gpui::test]` expansion, and refreshed this plan.
+
+2027-01-02: recorded all-green hosted CI on `c929909d2` and the rebase onto
+`origin/main` at `c3295a4c2` after the pull request became conflicted. Three
+conflicts in the first replayed commit (`ci.yml`, `CHANGELOG.md`,
+`developers-guide.md`) were resolved by combining `main`'s cache generation,
+installer pin, variant-admission preparation, changelog entry, and cache-table
+prose with the `published-gpui-api` rename, and the remaining commits replayed
+unchanged; the rebased candidate passed the local Markdown, YAML, Python,
+lockfile, and workspace check gates.
