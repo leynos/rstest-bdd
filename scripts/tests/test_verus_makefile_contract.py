@@ -120,6 +120,7 @@ def expanded_make_variable(name: str) -> str:
     cache: dict[str, str] = {}
 
     def lookup(variable: str) -> str:
+        """Return the Makefile variable's value, memoized for reuse."""
         if variable not in cache:
             cache[variable] = make_variable_with_continuations(variable)
         return cache[variable]
