@@ -774,17 +774,17 @@ Run, sequentially and logged under `/tmp`:
   `460e26478` failed `build-test` only on the two Windows lanes, each at
   `runner::step_macros_compile`: `docstring_invalid_closing_fence.stderr`
   expects `Error at 7:9` but Windows reported `Error at 7:8`. A probe against
-  the pinned `gherkin =0.16.0` showed its `peg` `position_repr` counts the
-  `\r` of the failing line into the column, because a Windows checkout with
+  the pinned `gherkin =0.16.0` showed its `peg` `position_repr` counts the `\r`
+  of the failing line into the column, because a Windows checkout with
   `core.autocrlf` converts the committed LF `.feature` file to CRLF before
   trybuild staging copies the bytes verbatim (the repository has no
   `.gitattributes` forcing LF). The fix folds CRLF to LF when staging reads
   feature fixtures, in `staging/filesystem.rs::collect_feature_files` through
-  `trybuild_macros/text_io.rs::read_normalized_fixture`, so the loader sees
-  the committed LF bytes on every platform; trybuild's output and the
-  normalizers already compare LF-normalized text. Added unit tests for the
-  fold, a parser-differential test pinning `7:9` on LF and showing CRLF shifts
-  it before normalization, a file-read test, and a staging-collection test
-  proving nested `.feature` files fold CRLF while other files are skipped;
-  documented the fifth staging rule in `docs/developers-guide.md`. No
-  production DocString behaviour changed.
+  `trybuild_macros/text_io.rs::read_normalized_fixture`, so the loader sees the
+  committed LF bytes on every platform; trybuild's output and the normalizers
+  already compare LF-normalized text. Added unit tests for the fold, a
+  parser-differential test pinning `7:9` on LF and showing CRLF shifts it
+  before normalization, a file-read test, and a staging-collection test proving
+  nested `.feature` files fold CRLF while other files are skipped; documented
+  the fifth staging rule in `docs/developers-guide.md`. No production DocString
+  behaviour changed.
