@@ -237,7 +237,23 @@ retained for this item; the survey below sets initial budgets.
   literal, `policy_tests/rows.rs` reads `into_record().allow_skipped`/
   `.forced_failure`, and
   `cargo check -p rstest-bdd --all-features --all-targets` passes.
-- [ ] `EP-M5` Documentation, roadmap tick, PR, CodeRabbit, merge.
+- [x] (2027-01-01) `EP-M5` documentation and roadmap tick. Design document,
+  developers' guide, ADR-0018 and ADR-0043 amendments, repository layout,
+  users' guide, testing-strategy mutation record, CHANGELOG entry and the
+  roadmap 13.2.1 tick are in place. Evidence on the rebased tree: `make verus`
+  43 + 14 + 37 verified, 0 errors; `make verus-negative` 14/14 controls matched;
+  `make verus-trust-audit` 0 trusted items; `make check-fmt`;
+  `mdtablefix --check`; `markdownlint-cli2` on the changed Markdown;
+  `make -B spelling`; `make nixie`; `make yamllint`; `make actionlint`;
+  `cargo clippy -p rstest-bdd -p rstest-bdd-macros --all-features --all-targets
+  -- -D warnings`;
+  `cargo test -p rstest-bdd-macros --lib` (946 passed);
+  `cargo test -p rstest-bdd --lib --all-features` (268 passed); 18
+  runner-relevant integration targets; ruff 0.16.4
+  `check scripts tests/workflow_contracts`; the bridge/Makefile Python contract
+  tests (36 passed); `scripts/check_*.py`.
+- [ ] `EP-M5` remaining: open the draft PR, run `coderabbit review --agent`,
+  clear findings, babysit CI to merge.
 
 ## Surprises & discoveries
 

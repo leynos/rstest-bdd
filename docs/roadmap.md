@@ -1474,7 +1474,7 @@ the new runtime while preserving existing test-harness behaviour. Its outcome
 removes the duplicate execution loop and establishes the macro compatibility
 baseline that a non-Gherkin frontend must match.
 
-- [ ] 13.2.1. Change generated `#[scenario]` and `scenarios!` tests to
+- [x] 13.2.1. Change generated `#[scenario]` and `scenarios!` tests to
   construct plans and call the synchronous or asynchronous runtime runner.
   - Requires 13.1.1 and 13.1.2.
   - Retain generated fixture setup, harness integration, outline values, and
