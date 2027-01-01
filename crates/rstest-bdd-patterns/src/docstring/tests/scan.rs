@@ -54,19 +54,34 @@ fn range_within_rejects_an_end_inside_a_multibyte_character() {
     );
 }
 
+/// One `next_body_position` input and the result it must return.
+struct NextStepCase {
+    /// The scanned text.
+    source: &'static str,
+    /// The cursor passed to the helper.
+    cursor: usize,
+    /// The whitespace-run end reported by `match_nl`.
+    resume: usize,
+    /// The end of the search range.
+    search_end: usize,
+    /// The next body position, or `None` when the range ended.
+    expected: Option<usize>,
+}
+
 #[rstest]
-#[case::resume("abcdef", 1, 3, 5, Some(3))]
-#[case::ascii("abc", 0, 0, 3, Some(1))]
-#[case::utf8("aé", 1, 1, 3, Some(3))]
-#[case::range_end_before_next_char("a", 0, 0, 0, None)]
-#[case::cursor_inside_character("é", 1, 1, 2, None)]
-fn next_body_position_stays_inside_source_and_range(
-    #[case] source: &str,
-    #[case] cursor: usize,
-    #[case] resume: usize,
-    #[case] search_end: usize,
-    #[case] expected: Option<usize>,
-) {
+#[case::resume(NextStepCase { source: "abcdef", cursor: 1, resume: 3, search_end: 5, expected: Some(3) })]
+#[case::ascii(NextStepCase { source: "abc", cursor: 0, resume: 0, search_end: 3, expected: Some(1) })]
+#[case::utf8(NextStepCase { source: "aé", cursor: 1, resume: 1, search_end: 3, expected: Some(3) })]
+#[case::range_end_before_next_char(NextStepCase { source: "a", cursor: 0, resume: 0, search_end: 0, expected: None })]
+#[case::cursor_inside_character(NextStepCase { source: "é", cursor: 1, resume: 1, search_end: 2, expected: None })]
+fn next_body_position_stays_inside_source_and_range(#[case] case: NextStepCase) {
+    let NextStepCase {
+        source,
+        cursor,
+        resume,
+        search_end,
+        expected,
+    } = case;
     assert_eq!(
         next_body_position(source, cursor, resume, search_end),
         expected,
