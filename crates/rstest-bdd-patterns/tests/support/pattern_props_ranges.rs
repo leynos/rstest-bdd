@@ -33,13 +33,6 @@ pub struct TokenCoverage {
 /// A failure to place a token on the source.
 #[derive(Debug, PartialEq, Eq)]
 pub enum RangeError {
-    /// A literal token's text does not match the source at the cursor.
-    Mismatch {
-        /// Byte offset the literal was expected at.
-        at: usize,
-        /// Literal text the token carried.
-        text: String,
-    },
     /// A range was empty, reversed, overlapping the previous token, or past
     /// the end of the source.
     BadRange {
@@ -47,6 +40,14 @@ pub enum RangeError {
         start: usize,
         /// Byte offset the range claimed to end at.
         end: usize,
+    },
+    /// A literal token's text does not match the source at the cursor or
+    /// consumes a brace or backslash the lexer must emit as its own token.
+    LiteralUnescaped {
+        /// Source byte offset the literal rune was read from.
+        at: usize,
+        /// The rune that must not appear unescaped in literal text.
+        ch: char,
     },
     /// A brace token's index is not a single `{` or `}` byte in the source.
     BadBrace {
@@ -58,25 +59,66 @@ pub enum RangeError {
 }
 
 /// Advance past one literal rune according to the lexer's escaping rules.
-fn consume_one(source: &str, cursor: usize, ch: char) -> Option<usize> {
-    let rest = source.get(cursor..)?;
+///
+/// A literal token may only carry a brace as escaped text (`\{`) or as a
+/// doubled brace (`{{`); a single unescaped brace must be its own brace token,
+/// so this model rejects a misclassified `Token::Literal("{ 1 }")`.
+fn consume_one(source: &str, cursor: usize, ch: char) -> Result<usize, RangeError> {
+    let rest = source
+        .get(cursor..)
+        .ok_or(RangeError::LiteralUnescaped { at: cursor, ch })?;
     if ch == '\\' {
-        // A literal backslash is either the escape pair `\\` or one trailing
-        // backslash at the end of the pattern.
-        let bytes = rest.as_bytes();
-        if bytes.starts_with(b"\\\\") {
-            return Some(cursor + 2);
-        }
-        return (bytes.first() == Some(&b'\\')).then_some(cursor + 1);
+        return consume_backslash(rest, cursor, ch);
     }
     if rest.starts_with('\\') {
-        let mut escaped = rest.get(1..)?.chars();
-        return (escaped.next()? == ch).then_some(cursor + 1 + ch.len_utf8());
+        return consume_escaped(rest, cursor, ch);
     }
-    let doubled = (ch == '{' || ch == '}') && rest.as_bytes().starts_with(&[ch as u8, ch as u8]);
-    let width = if doubled { 2 } else { 1 };
-    rest.starts_with(ch)
-        .then_some(cursor + width * ch.len_utf8())
+    if ch == '{' || ch == '}' {
+        return consume_brace(rest, cursor, ch);
+    }
+    consume_plain(rest, cursor, ch)
+}
+
+/// Advance past a literal backslash: the escape pair `\\` or one trailing
+/// backslash at the end of the pattern.
+fn consume_backslash(rest: &str, cursor: usize, ch: char) -> Result<usize, RangeError> {
+    let bytes = rest.as_bytes();
+    if bytes.starts_with(b"\\\\") {
+        return Ok(cursor + 2);
+    }
+    if bytes.first() == Some(&b'\\') {
+        Ok(cursor + 1)
+    } else {
+        Err(RangeError::LiteralUnescaped { at: cursor, ch })
+    }
+}
+
+/// Advance past an escaped character `\ch`.
+fn consume_escaped(rest: &str, cursor: usize, ch: char) -> Result<usize, RangeError> {
+    let escaped = rest.get(1..).and_then(|tail| tail.chars().next());
+    match escaped {
+        Some(next) if next == ch => Ok(cursor + 1 + ch.len_utf8()),
+        _ => Err(RangeError::LiteralUnescaped { at: cursor, ch }),
+    }
+}
+
+/// Advance past a doubled brace; a single unescaped brace is not literal text.
+fn consume_brace(rest: &str, cursor: usize, ch: char) -> Result<usize, RangeError> {
+    let doubled = rest.as_bytes().starts_with(&[ch as u8, ch as u8]);
+    if doubled {
+        Ok(cursor + 2)
+    } else {
+        Err(RangeError::LiteralUnescaped { at: cursor, ch })
+    }
+}
+
+/// Advance past one plain literal character.
+fn consume_plain(rest: &str, cursor: usize, ch: char) -> Result<usize, RangeError> {
+    if rest.starts_with(ch) {
+        Ok(cursor + ch.len_utf8())
+    } else {
+        Err(RangeError::LiteralUnescaped { at: cursor, ch })
+    }
 }
 
 /// A token stream being located on the source, left to right.
@@ -125,10 +167,7 @@ impl<'source> CoverageScanner<'source> {
     fn literal_range(&self, text: &str) -> Result<(usize, usize), RangeError> {
         let mut end = self.cursor;
         for ch in text.chars() {
-            end = consume_one(self.source, end, ch).ok_or_else(|| RangeError::Mismatch {
-                at: end,
-                text: text.to_owned(),
-            })?;
+            end = consume_one(self.source, end, ch)?;
         }
         Ok((self.cursor, end))
     }

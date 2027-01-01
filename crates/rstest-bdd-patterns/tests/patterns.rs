@@ -292,12 +292,40 @@ fn token_ranges_tile_the_source_and_reject_a_dropped_token() {
     missing.remove(1);
     let detected = match check_token_coverage(source, &missing) {
         Ok(TokenCoverage { gaps, .. }) => !gaps.is_empty(),
-        Err(RangeError::Mismatch { at, text }) => at <= source.len() && !text.is_empty(),
+        Err(RangeError::LiteralUnescaped { at, ch }) => at <= source.len() && ch != '\\',
         Err(RangeError::BadRange { start, end }) => start < end,
         Err(RangeError::BadBrace { index, found }) => index <= source.len() && found != Some(b'{'),
     };
     assert!(
         detected,
         "dropping a token must be reported as a gap, mismatch, or bad range"
+    );
+}
+
+/// The range model rejects an unescaped brace carried inside literal text.
+#[test]
+fn token_ranges_reject_an_unescaped_brace_in_a_literal() {
+    use rstest_bdd_patterns::pattern::lexer::Token;
+    use token_ranges::{RangeError, check_token_coverage};
+
+    let source = "{ 1 }";
+    let misclassified = vec![Token::Literal(source.to_owned())];
+    assert!(
+        matches!(
+            check_token_coverage(source, &misclassified),
+            Err(RangeError::LiteralUnescaped { at: 0, ch: '{' })
+        ),
+        "a single unescaped opening brace must not locate inside a literal"
+    );
+    let misplaced_close = vec![
+        Token::Literal(" 1 ".to_owned()),
+        Token::CloseBrace { index: 4 },
+    ];
+    assert!(
+        matches!(
+            check_token_coverage(source, &misplaced_close),
+            Err(RangeError::LiteralUnescaped { at: 0, ch: ' ' })
+        ),
+        "a leading literal that does not match the source must be rejected"
     );
 }

@@ -29,7 +29,7 @@ pub fn plain_char() -> impl Strategy<Value = char> {
 
 /// A character that may follow a backslash without changing the oracle facts.
 pub fn escape_char() -> impl Strategy<Value = char> {
-    select_chars(&['a', 'b', ' ', '_', '1', 'é', '日', '.', '+'])
+    select_chars(&['a', 'b', ' ', '_', '1', 'é', '日', '.', '+', '\\'])
 }
 
 /// Build a strategy choosing uniformly from a fixed character list.

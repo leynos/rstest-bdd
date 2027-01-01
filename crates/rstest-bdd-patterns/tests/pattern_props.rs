@@ -31,6 +31,35 @@ use support::{
     placeholder_name,
 };
 
+/// Assert that the lexer's tokens locate on the source and tile it in order.
+fn assert_token_coverage(source: &str, tokens: &[Token]) -> Result<(), TestCaseError> {
+    let TokenCoverage { located, gaps } = check_token_coverage(source, tokens)
+        .map_err(|err| TestCaseError::fail(format!("{err:?} for {source:?}")))?;
+    prop_assert!(
+        gaps.is_empty(),
+        "token ranges must tile {:?} with no gaps; found {:?}",
+        source,
+        gaps
+    );
+    prop_assert!(
+        located.last().is_some_and(|last| last.end == source.len()),
+        "the last token ends at the end of {:?}",
+        source
+    );
+    for pair in located.windows(2) {
+        let [first, second] = pair else {
+            continue;
+        };
+        prop_assert_eq!(
+            first.end,
+            second.start,
+            "tokens are adjacent and in source order for {:?}",
+            source
+        );
+    }
+    Ok(())
+}
+
 proptest! {
     /// The production projection matches the grammar oracle for every tree.
     #[test]
@@ -42,6 +71,11 @@ proptest! {
                 "oracle reported {kind} for {:?}",
                 oracle.source
             );
+            // Lexable error patterns (unmatched braces reach the compiler) still
+            // expose a token stream, so their ranges are checked too.
+            if let Ok(tokens) = lex_pattern(&oracle.source) {
+                assert_token_coverage(&oracle.source, &tokens)?;
+            }
             return Ok(());
         }
         let compiled = CompiledPattern::compile(&oracle.source)
@@ -126,29 +160,7 @@ proptest! {
                 Token::Literal(_) => {}
             }
         }
-        let TokenCoverage { located, gaps } = check_token_coverage(&oracle.source, &tokens)
-            .map_err(|err| TestCaseError::fail(format!("{err:?} for {:?}", oracle.source)))?;
-        prop_assert!(
-            gaps.is_empty(),
-            "token ranges must tile {:?} with no gaps; found {:?}",
-            oracle.source,
-            gaps
-        );
-        prop_assert!(
-            located.last().is_some_and(|last| last.end == oracle.source.len()),
-            "the last token ends at the end of {:?}",
-            oracle.source
-        );
-        for pair in located.windows(2) {
-            let [first, second] = pair else {
-                continue;
-            };
-            prop_assert_eq!(
-                first.end, second.start,
-                "tokens are adjacent and in source order for {:?}",
-                oracle.source
-            );
-        }
+        assert_token_coverage(&oracle.source, &tokens)?;
     }
 
     /// Equal distinct-name sets with different multiplicities stay distinct.
