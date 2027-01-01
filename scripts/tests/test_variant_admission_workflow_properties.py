@@ -111,3 +111,55 @@ def test_the_passing_line_recognizer_accepts_every_reported_case(
     assert set(judge._unreported_cases(suffixed, tuple(names))) == set(names), (
         "a suffixed name must not satisfy the shorter case"
     )
+
+
+@given(
+    st.lists(
+        st.text(
+            alphabet="abcdefghijklmnopqrstuvwxyz_0123456789",
+            min_size=1,
+            max_size=12,
+        ),
+        min_size=1,
+        max_size=3,
+        unique=True,
+    ),
+    st.text(alphabet="0123456789;?", min_size=0, max_size=6),
+)
+def test_arbitrary_ansi_sequences_never_hide_a_passing_line(
+    names: list[str], parameter: str
+) -> None:
+    """ANSI select/erase sequences around a passing line do not hide the pass.
+
+    A runner may colour its output; generating the escape parameter rather
+    than hard-coding a handful of codes covers the range the matcher accepts.
+    """
+    wrapper = f"\x1b[{parameter}m"
+    reset = "\x1b[0m"
+    plain_nextest = passing_lines(tuple(names))
+    plain_libtest = cargo_passing_lines(tuple(names))
+    coloured_nextest = plain_nextest.replace("\n", f"{reset}\n").replace(
+        "PASS [", f"{wrapper}PASS ["
+    )
+    coloured_libtest = plain_libtest.replace("\n", f"{reset}\n").replace(
+        "test ", f"{wrapper}test {reset}"
+    )
+    combined = coloured_nextest + coloured_libtest
+    assert judge._unreported_cases(combined, tuple(names)) == [], (
+        f"coloured passing lines must still be recognized: {combined!r}"
+    )
+    # The same escape parameter around a suffixed name never satisfies the
+    # shorter case, whether plain or coloured.
+    suffixed = passing_lines(tuple(f"{name}_extra" for name in names)).replace(
+        "\n", f"{reset}\n"
+    )
+    assert set(judge._unreported_cases(f"{wrapper}{suffixed}", tuple(names))) == set(
+        names
+    ), f"a suffixed coloured name must not satisfy the shorter case: {suffixed!r}"
+    # A FAILED line, plain or coloured, never counts as passing.
+    failed = plain_nextest.replace("PASS [", "FAIL [") + plain_libtest.replace(
+        " ok\n", " FAILED\n"
+    )
+    assert judge._unreported_cases(f"{wrapper}{failed}", tuple(names)) == names, (
+        f"a FAILED line must never count as passing: {failed!r}"
+    )

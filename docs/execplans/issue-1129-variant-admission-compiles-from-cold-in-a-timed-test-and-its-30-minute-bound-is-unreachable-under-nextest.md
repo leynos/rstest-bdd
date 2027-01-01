@@ -465,7 +465,22 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
   other in-scope defect. Verified in a subprocess with `signal.SIGKILL` and
   `os.killpg` removed: all six workflow test modules pass (48 tests); the full
   `scripts/tests` suite passes (1,196) and `make lint-python` passes. Hosted CI
-  on the repair head remains pending.
+  run 53113354631 on `f0fcccd85` then completed green, including both Windows
+  `build-test` lanes, so the platform-neutral tests are confirmed by hosted CI;
+  assessment 07 (comments 8277700426 and 8277722240) found no new in-scope
+  defect on that head and recorded the workflow check pass on the earlier
+  `bacea571d` tree as evidence for it.
+
+- [x] (2027-01-01 10:50Z) Add the Hypothesis property tests requested by the
+  remaining CodeRabbit pre-merge warning row (decision D17):
+  `test_arbitrary_ansi_sequences_never_hide_a_passing_line` in
+  `scripts/tests/test_variant_admission_workflow_properties.py` covers
+  arbitrary ANSI escape parameters, suffixed names and `FAIL`/`FAILED` lines
+  against the passing-line matcher. `pytest scripts/tests` passes with 1,197
+  tests, `tests/workflow_contracts` passes 566, `make lint-python` passes, and
+  `cs review` scores the changed file 10.0. The new commit needs its own hosted
+  CI run; CodeRabbit's formal review of the PR is still paused at the
+  reviewed-commit limit with `comenq` resume request `ee0bf81e` queued.
 
 ## Surprises & discoveries
 
@@ -864,6 +879,23 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
   `scripts/tests/conftest.py`, which would drop their coverage from the Windows
   coverage lanes and hide the platform-neutral lifecycle rules. Date/Author:
   2027-01-01, agent implementing issue 1129.
+- D17. Decision: answer the one remaining CodeRabbit pre-merge warning row
+  (`Testing (Property / Proof)`, summary comment 8245687298) by adding the
+  Hypothesis property tests it asks for, rather than rebutting it. The row says
+  the Python passing-line matcher has no property test for three invariants:
+  ANSI select/erase sequences around a passing line never hide a pass, an
+  appended suffix never satisfies the shorter case, and a `FAIL`/`FAILED` line
+  never counts as passing. The new
+  `test_arbitrary_ansi_sequences_never_hide_a_passing_line` in
+  `scripts/tests/test_variant_admission_workflow_properties.py` generates
+  unique case-name lists and arbitrary ANSI escape parameters and asserts all
+  three against `_unreported_cases`; the existing example-based cases and the
+  coloured-output case stay. The other warning from the earlier round
+  (Developer Documentation) is already cleared in the current summary. The
+  row's suggested placement in `test_variant_admission_workflow_judgements.py`
+  is not followed because the property suite already owns the generated-input
+  tests for the same module. Date/Author: 2027-01-01, agent implementing issue
+  1129.
 
 ## Outcomes & retrospective
 
@@ -1455,6 +1487,10 @@ not recorded in `tools/public-api/rstest-bdd-harness.api`, or a stand-in
   the new Python workflow tests, and the fifteen-step check passed on the
   rebased head. Decision D16 makes the workflow tests platform-neutral by
   stubbing the OS signal seams; assessment 06 cleared the reaped-leader finding
-  with no other in-scope defect. Hosted CI on the repair head is pending.
+  with no other in-scope defect. Hosted CI run 53113354631 on `f0fcccd85`
+  completed green (including both Windows lanes), and assessment 07 found no
+  new in-scope defect. Decision D17 adds the Hypothesis property tests
+  requested by the remaining pre-merge warning row; CodeRabbit's formal review
+  is paused at the reviewed-commit limit with resume request `ee0bf81e` queued.
 
 [^issue]: <https://github.com/leynos/rstest-bdd/issues/1129>
