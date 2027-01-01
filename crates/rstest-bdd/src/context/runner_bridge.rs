@@ -147,6 +147,7 @@ fn passed_outcome(plan: &ScenarioPlan) -> ScenarioOutcome {
 ///     StepContext,
 ///     StepKeyword,
 ///     StepScope,
+///     localization::strip_directional_isolates,
 /// };
 ///
 /// let tags: rstest_bdd::reporting::ScenarioTags = Vec::new().into();
@@ -179,7 +180,11 @@ fn passed_outcome(plan: &ScenarioPlan) -> ScenarioOutcome {
 ///     },
 ///     Clone::clone,
 /// );
-/// assert!(message.starts_with("Step failed at index 0: Given an undefined step"));
+/// let message = strip_directional_isolates(&message);
+/// assert!(message.starts_with(
+///     "Step not found at index 0: Given an undefined step \
+///      (feature: tests/demo.feature, scenario: demo)"
+/// ));
 /// assert!(message.contains("\n  at tests/demo.feature:2"));
 /// ```
 pub fn run_plan_sync(

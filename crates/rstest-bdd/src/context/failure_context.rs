@@ -46,8 +46,8 @@ impl FailureReporting<'_> {
     /// ```
     /// use rstest_bdd::__macro_support::FailureReporting;
     ///
-    /// let sources = [("Given", "a step")];
-    /// let reporting = FailureReporting::new(None, None, &sources);
+    /// static SOURCES: &[(&str, &str)] = &[("Given", "a step")];
+    /// let reporting = FailureReporting::new(None, None, SOURCES);
     /// assert!(reporting.rule_name.is_none());
     /// assert_eq!(reporting.step_sources.len(), 1);
     /// ```

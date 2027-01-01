@@ -54,6 +54,7 @@ impl Drop for CleanupProbe {
 }
 
 /// A fixture factory the holding step declares.
+#[rstest_bdd_test_macros::allow_fixture_expansion_lints]
 #[rstest::fixture]
 fn cleanup_probe() -> CleanupProbe { CleanupProbe }
 
