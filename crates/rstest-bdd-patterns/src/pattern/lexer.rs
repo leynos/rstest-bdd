@@ -1,4 +1,9 @@
 //! Pattern lexer converting pattern strings into semantic tokens.
+//!
+//! Escaped braces and doubled braces become literal text here; placeholder
+//! boundaries are located by `super::kernel::scan_placeholder` so the lexer,
+//! the occurrence projection and the Verus model share one scan. Hints are
+//! handed to `placeholder::parse_placeholder`.
 
 use std::{iter::Peekable, str::CharIndices};
 
