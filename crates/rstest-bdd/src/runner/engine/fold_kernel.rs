@@ -198,6 +198,11 @@ pub(crate) fn fold_harness_result(
 
 #[cfg(test)]
 mod tests {
+    //! Unit tests for the fold kernels' pure decisions.
+    //!
+    //! These pin the terminal classification, the fold ordering and the
+    //! first-terminal search that the policy and outcome code delegate to.
+
     use super::{
         FoldVerdict,
         TerminalKind,
