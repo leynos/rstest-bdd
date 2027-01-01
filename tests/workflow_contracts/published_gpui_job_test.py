@@ -125,10 +125,18 @@ def test_the_job_installs_the_pinned_uv_the_staging_step_needs() -> None:
     assert inputs.get("enable-cache") is False, (
         "the published-gpui cache set is the fixture trees only; uv must not cache"
     )
-    names = [str(step.get("name")) for step in steps]
-    assert names.index("Install uv") < names.index(
-        "Check published GPUI documentation fixture"
-    ), "uv must be installed before the staging check runs"
+    install_index = next(
+        index for index, step in enumerate(steps) if step is installs[0]
+    )
+    check_index = next(
+        index
+        for index, step in enumerate(steps)
+        if str(step.get("run", "")).strip() == _CHECK
+    )
+    assert install_index < check_index, (
+        "the pinned setup-uv action must precede the staging check, "
+        "regardless of step display names"
+    )
 
 
 #: The two pin files the toolchain step reads, relative to the repository root.

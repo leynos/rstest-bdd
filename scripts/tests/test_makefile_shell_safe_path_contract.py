@@ -11,16 +11,21 @@ only drive-qualified paths, through ``cygpath`` when present and the MSYS
 Run via the ``scripts/tests`` suite that ``make test`` executes.
 """
 
+import os
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - runs the trusted repository Makefile with a fixed probe.
 from pathlib import Path
 
-from makefile_contract_support import MAKEFILE, make_executable, msys_unix_path
+from makefile_contract_support import (
+    is_native_windows_path,
+    make_executable,
+    msys_unix_path,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 #: A probe makefile that includes the repository Makefile and prints the
-#: shell-safe rendering of a caller-supplied path or the resolved UV command.
+#: shell-safe rendering of a caller-supplied path or the resolved tool command.
 #: The include is relative because the probe runs with the repository root as
 #: its working directory, keeping the probe free of drive-qualified paths.
 _PROBE = """\
@@ -29,6 +34,8 @@ print-path:
 \t@printf '%s\\n' '$(call shell_safe_path,$(PROBE_PATH))'
 print-uv:
 \t@printf '%s\\n' '$(UV)'
+print-uvx:
+\t@printf '%s\\n' '$(UVX)'
 """
 
 #: The POSIX path a drive-qualified path converts to when `cygpath` is absent.
@@ -36,7 +43,11 @@ WINDOWS_DRIVE_PATH = r"C:\Tools\uv.exe"
 WINDOWS_FORWARD_PATH = "C:/Tools/uv.exe"
 
 
-def _run_probe(target: str, *assignments: str) -> subprocess.CompletedProcess[str]:
+def _run_probe(
+    target: str,
+    *assignments: str,
+    environment: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
     """Run one probe target against the repository Makefile.
 
     Parameters
@@ -45,6 +56,8 @@ def _run_probe(target: str, *assignments: str) -> subprocess.CompletedProcess[st
         The probe target to run.
     *assignments : str
         Command-line variable assignments for Make.
+    environment : dict[str, str] | None
+        The child environment, or ``None`` to inherit the ambient one.
 
     Returns
     -------
@@ -61,6 +74,7 @@ def _run_probe(target: str, *assignments: str) -> subprocess.CompletedProcess[st
             *assignments,
         ],
         cwd=REPO_ROOT,
+        env=environment,
         input=_PROBE,
         capture_output=True,
         text=True,
@@ -85,6 +99,23 @@ def _expected_posix(path: str) -> str:
     return result.stdout.strip()
 
 
+def _tool_environment() -> dict[str, str]:
+    """Return the ambient environment without inherited UV or UVX overrides."""
+    environment = os.environ.copy()
+    for key in ("UV", "UVX"):
+        environment.pop(key, None)
+    return environment
+
+
+def _expected_tool_path(name: str) -> str:
+    """Return the path Make's ``?=`` default resolves *name* to on this host."""
+    resolved = shutil.which(name)
+    candidate = resolved or str(Path.home() / ".local" / "bin" / name)
+    if is_native_windows_path(candidate):
+        return _expected_posix(candidate)
+    return candidate
+
+
 def test_posix_paths_pass_through_unchanged() -> None:
     """A POSIX path is handed to the recipe shell exactly as given."""
     result = _run_probe("print-path", "PROBE_PATH=/usr/bin/uv")
@@ -102,18 +133,16 @@ def test_drive_qualified_paths_are_converted_for_the_recipe_shell() -> None:
         assert result.stdout.strip() == _expected_posix(path), result.stdout
 
 
-def test_uv_and_uvx_resolve_through_the_shell_safe_helper() -> None:
-    """Both tool variables pass their resolved command through the helper."""
-    makefile = MAKEFILE.read_text(encoding="utf-8")
+def test_uv_and_uvx_defaults_resolve_through_the_shell_safe_helper() -> None:
+    """Automatic resolution of both tool variables yields a POSIX-shell path."""
+    environment = _tool_environment()
+    for target, name in (("print-uv", "uv"), ("print-uvx", "uvx")):
+        result = _run_probe(target, environment=environment)
 
-    assert (
-        "UV ?= $(call shell_safe_path,$(or $(shell command -v uv 2>/dev/null),"
-        "$(HOME)/.local/bin/uv))"
-    ) in makefile, "UV must pass its resolved path through shell_safe_path"
-    assert (
-        "UVX ?= $(call shell_safe_path,$(or $(shell command -v uvx 2>/dev/null),"
-        "$(HOME)/.local/bin/uvx))"
-    ) in makefile, "UVX must pass its resolved path through shell_safe_path"
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == _expected_tool_path(name), (
+            f"{name} should resolve to the shell-safe tool path, got {result.stdout!r}"
+        )
 
 
 def test_a_command_line_uv_override_still_wins() -> None:
