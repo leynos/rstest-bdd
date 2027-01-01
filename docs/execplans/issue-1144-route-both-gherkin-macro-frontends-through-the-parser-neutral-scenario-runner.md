@@ -828,22 +828,22 @@ retained for this item; the survey below sets initial budgets.
   `skip_precondition_fixture_order` 3 passed/1 ignored. Date: 2027-01-01,
   implementing agent.
 - D42. Decision: restack onto #1143's head `d23466a90` ("Bind conversion to
-  the executed plan's skip permission"), which advanced from `607bdc695` to
-  fix the broken `RunnerStatus::Failed` rustdoc link in
-  `reporting/conversion.rs` that failed the hosted `lint` job on both #1166 and
-  this branch, and to bind the conversion to the executed plan's own skip
-  permission (`ScenarioIdentity` now carries a private `BoundPlan` with the
-  shared `Arc<PlanLabels>` and the plan's `allow_skipped`). The replay (`git
-  rebase --onto d23466a90 607bdc695`) applied all 41 commits without conflicts;
-  `git range-diff` reports 40 patches identical and the remaining one differs
-  only in the surrounding design-document context adopted from the base. The
-  branch-only diff keeps the same 119 files; tolerance against `d23466a90` is
-  118 non-ExecPlan files (limit 80), 107 code files with 8,416 additions and
-  2,799 deletions, net +5,617 lines (limit 4,000), and 118 non-ExecPlan files
-  with +8,916/-2,928, net +5,988 including documentation; the escalation
-  stands. The stale WIP stash entry
-  `cb8a47e03dc9bbe41c3ef1058e6dccc72b9c3a48` was dropped after confirming its
-  contents had already been applied. Date: 2027-01-01, implementing agent.
+  the executed plan's skip permission"), which advanced from `607bdc695` to fix
+  the broken `RunnerStatus::Failed` rustdoc link in `reporting/conversion.rs`
+  that failed the hosted `lint` job on both #1166 and this branch, and to bind
+  the conversion to the executed plan's own skip permission (`ScenarioIdentity`
+  now carries a private `BoundPlan` with the shared `Arc<PlanLabels>` and the
+  plan's `allow_skipped`). The replay (`git rebase --onto d23466a90 607bdc695`)
+  applied all 41 commits without conflicts; `git range-diff` reports 40 patches
+  identical and the remaining one differs only in the surrounding
+  design-document context adopted from the base. The branch-only diff keeps the
+  same 119 files; tolerance against `d23466a90` is 118 non-ExecPlan files
+  (limit 80), 107 code files with 8,416 additions and 2,799 deletions, net
+  +5,617 lines (limit 4,000), and 118 non-ExecPlan files with +8,916/-2,928,
+  net +5,988 including documentation; the escalation stands. The stale WIP
+  stash entry `cb8a47e03dc9bbe41c3ef1058e6dccc72b9c3a48` was dropped after
+  confirming its contents had already been applied. Date: 2027-01-01,
+  implementing agent.
 
 ## Outcomes & retrospective
 
