@@ -8,8 +8,8 @@ error[E0277]: expected `FnOnce(DocStringRef<'b>)` signature, found `usize`
   |                        ^^^^^^^ expected `FnOnce(DocStringRef<'b>)` signature, found `usize`
   |
   = help: the trait `for<'b> FnOnce(DocStringRef<'b>)` is not implemented for `usize`
-note: required by a bound in `rstest_bdd::docstring::decode_doc_string`
- --> src/docstring.rs
+note: required by a bound in `rstest_bdd::decode_doc_string`
+ --> src/docstring/decode.rs
   |
   | pub fn decode_doc_string<'a, F, T, E>(
 ...
