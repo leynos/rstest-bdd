@@ -14,8 +14,13 @@ use rstest_bdd_patterns::{get_type_pattern, pattern::lexer::Token};
 
 #[path = "pattern_props_coverage.rs"]
 mod coverage;
+#[path = "pattern_props_ranges.rs"]
+mod ranges;
 
-pub use self::coverage::Coverage;
+pub use self::{
+    coverage::Coverage,
+    ranges::{TokenCoverage, check_token_coverage},
+};
 
 /// A literal character that has no pattern syntax meaning.
 pub fn plain_char() -> impl Strategy<Value = char> {

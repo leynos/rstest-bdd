@@ -21,7 +21,15 @@ use rstest_bdd_patterns::{
     PatternError,
     pattern::lexer::{Token, lex_pattern},
 };
-use support::{Coverage, evaluate, pattern_tree, placeholder_details, placeholder_name};
+use support::{
+    Coverage,
+    TokenCoverage,
+    check_token_coverage,
+    evaluate,
+    pattern_tree,
+    placeholder_details,
+    placeholder_name,
+};
 
 proptest! {
     /// The production projection matches the grammar oracle for every tree.
@@ -117,6 +125,29 @@ proptest! {
                 }
                 Token::Literal(_) => {}
             }
+        }
+        let TokenCoverage { located, gaps } = check_token_coverage(&oracle.source, &tokens)
+            .map_err(|err| TestCaseError::fail(format!("{err:?} for {:?}", oracle.source)))?;
+        prop_assert!(
+            gaps.is_empty(),
+            "token ranges must tile {:?} with no gaps; found {:?}",
+            oracle.source,
+            gaps
+        );
+        prop_assert!(
+            located.last().is_some_and(|last| last.end == oracle.source.len()),
+            "the last token ends at the end of {:?}",
+            oracle.source
+        );
+        for pair in located.windows(2) {
+            let [first, second] = pair else {
+                continue;
+            };
+            prop_assert_eq!(
+                first.end, second.start,
+                "tokens are adjacent and in source order for {:?}",
+                oracle.source
+            );
         }
     }
 
