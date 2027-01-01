@@ -106,11 +106,11 @@ plan and the current release tooling are the closest precedents.
   regression to the staged E2E fixture, its pure graph checker, and the Python
   contract tests.
 - [ ] Phase 3 Task 1: run workspace and published gates. `make test` has
-  failed twice for environment-bound reasons rather than test assertions: the
-  first run reached 3973/4045 tests with one 7200 s timeout in
-  `rstest-bdd::trybuild_macros runner::step_macros_compile` (which passed in
-  15018 s when run directly), and the second run passed all seven preparation
-  tests but then failed at test 2319/4045 because
+  failed twice on the pre-rebase head for environment-bound reasons rather than
+  test assertions: the first run reached 3973/4045 tests with one 7200 s
+  timeout in `rstest-bdd::trybuild_macros runner::step_macros_compile` (which
+  passed in 15018 s when run directly), and the second run passed all seven
+  preparation tests but then failed at test 2319/4045 because
   `feature_rebuild_invalidation nested_fixture_preparation` returned `NotFound`
   0.438 s after starting (`dep-info.record.json` was absent while
   `edit.record.json` and `addition.record.json` were present). The two affected
@@ -118,9 +118,14 @@ plan and the current release tooling are the closest precedents.
   tests passed, and `feature_rebuild_invalidation nested_fixture_preparation`
   passed in 1269 s and rewrote `addition.record.json`. The preparation test
   discards all three records and rewrites them itself, so the missing file is
-  not produced by any edit in this branch. Remaining gate work: a clean full
-  `make test` pass, the published checks, and the MSRV reruns after the adapter
-  floor change.
+  not produced by any edit in this branch. The branch was then rebased onto
+  `origin/main` at `b70efb1a5` (`#1036` cap_std preparation, `#1047`
+  process-wrap, `#1159`, `#1167` YAML linting, and `#1060` public-API docs);
+  main's ADR-0042 and ADR-0043 moved the GPUI shim decision to ADR-0044, and
+  both fixture lockfiles were regenerated with Cargo on the merged base
+  (`gpui-component` repinned to 1.0.0 in the E2E lock). Remaining gate work: a
+  clean full `make test` pass, `make lint`, the published checks, and the MSRV
+  reruns on the rebased head.
 - [x] Phase 3 Task 2: measured and documented the stable Rust floor. Existing
   CI MSRV commands passed (`1.88.0` workspace and `1.89.0` cargo-bdd); the
   clean consumer at `1.88.0` failed resolution, `1.89.0` failed upstream E0658
@@ -204,6 +209,20 @@ plan and the current release tooling are the closest precedents.
 - The published E2E fixture's local `nightly-2026-08-07` pin predates
   `trim_prefix_suffix`'s stabilization and cannot compile GPUI 0.3.0, so the
   fixture pin moved to `nightly-2026-12-03`, matching `rust-toolchain.toml`.
+- `origin/main` advanced while the branch was under validation and now carries
+  ADR-0042 (public-API documentation examples) and ADR-0043 (capability-scoped
+  preparation filesystem access), so the GPUI shim decision was renumbered to
+  ADR-0044 and its references updated. The rebase also brought main's
+  `cap_std`/`cap-fs-ext`/`rustix`/`windows-sys` dependencies into
+  `rstest-bdd-harness`, which stale-dated both published-GPUI fixture
+  lockfiles; both were regenerated with Cargo on the merged base and the E2E
+  fixture's `gpui-component` was repinned to 1.0.0.
+- The earlier `feature_rebuild_invalidation nested_fixture_preparation`
+  `NotFound` failure is a pre-existing race: `input_hash` walks the `crates`
+  directory while concurrent `rstest-bdd-macros` unit tests create and remove
+  `tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR"))` directories inside it. The
+  test passes when run alone and the branch does not modify those fixtures or
+  the walker.
 
 ## Gates and evidence (in progress)
 
@@ -250,6 +269,10 @@ plan and the current release tooling are the closest precedents.
   first available pin whose compiler accepts GPUI 0.3.0's stable-library usage;
   the clean consumer measurement remains the separate source of the stable
   floor.
+- Rebase onto `origin/main` at `b70efb1a5` before the final gate run and
+  renumber the shim ADR to 0044, keeping main's ADR-0042 and ADR-0043. The
+  fixture lockfiles were refreshed by Cargo after the merge rather than
+  hand-resolved.
 
 ## Outcomes & retrospective
 
@@ -406,3 +429,8 @@ and published checks are measured. 2026-12-31: recorded the measured Rust
 `nightly-2026-12-03` E2E fixture pin, and the corrected API-fixture
 native-prerequisite observation; the `1.99.0` recheck failed as expected and
 final gates remain in progress.
+
+2027-01-01: rebased the branch onto `origin/main` at `b70efb1a5`, which moved
+the shim decision to ADR-0044 and added dependencies that required regenerating
+both fixture lockfiles; recorded the pre-existing `nested_fixture_preparation`
+input-hash race and restarted the final gates on the rebased head.
