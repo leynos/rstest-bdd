@@ -7,107 +7,81 @@ extract their bodies so the scanner can search them for forbidden commands.
 
 import typing as typ
 
+from lint_command_heredoc import HeredocOpener, heredoc_body_end, heredoc_opener
+from lint_command_parens import (
+    arithmetic_end,
+    backtick_end,
+    comment_start,
+    line_end,
+    paren_step,
+)
+
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
 
-def _skip_quoted(text: str, index: int, quote: str) -> int:
-    """Return the index after the quote that opens at *index*."""
-    index += 1
-    while index < len(text):
-        if text[index] == "\\" and quote == '"':
-            index += 2
-            continue
-        if text[index] == quote:
-            return index + 1
-        index += 1
+def _heredoc_at(text: str, index: int) -> tuple[HeredocOpener | None, int]:
+    """Return a heredoc opener at *index* when it starts a ``<<`` token."""
+    if text[index] != "<":
+        return None, index
+    return heredoc_opener(text, index)
+
+
+def _skip_heredoc_bodies(text: str, index: int, pending: list[HeredocOpener]) -> int:
+    """Skip queued heredoc bodies and return the next index."""
+    for opener in pending:
+        end = heredoc_body_end(text, index, opener)
+        if end is None:
+            pending.clear()
+            return len(text)
+        index = end
+    pending.clear()
     return index
 
 
-def backtick_end(text: str, start: int) -> int:
-    """Return the closing backtick index, or -1 when unclosed."""
-    index = start
-    while index < len(text):
-        if text[index] == "\\":
-            index += 2
-            continue
-        if text[index] == "`":
-            return index
-        index += 1
-    return -1
-
-
-def _paren_skip(text: str, index: int) -> int | None:
-    """Return the next index when *index* starts a quoted or escaped span."""
-    char = text[index]
-    if char == "\\":
-        return index + 2
-    if char in "'\"":
-        return _skip_quoted(text, index, char)
-    if char == "`":
-        end = backtick_end(text, index + 1)
-        return len(text) if end == -1 else end + 1
-    return None
-
-
-def _paren_step(text: str, index: int, depth: int) -> tuple[str, int, int] | None:
-    """Advance across one token while matching parentheses."""
-    skipped = _paren_skip(text, index)
-    if skipped is not None:
-        return "skip", skipped, depth
-    depth += text[index] == "("
-    depth -= text[index] == ")"
-    if depth == 0:
-        return "close", index, 0
-    return "skip", index + 1, depth
-
-
-def _escaped_at(text: str, index: int) -> bool:
-    """Report whether the character at *index* is preceded by an odd backslash."""
-    backslashes = 0
-    index -= 1
-    while index >= 0 and text[index] == "\\":
-        backslashes += 1
-        index -= 1
-    return backslashes % 2 == 1
-
-
-def _effective_previous(text: str, index: int) -> int:
-    """Return the index of the previous character after line continuation."""
-    position = index - 1
-    while position >= 0 and text[position] == "\n":
-        backslashes = 0
-        cursor = position - 1
-        while cursor >= 0 and text[cursor] == "\\":
-            backslashes += 1
-            cursor -= 1
-        if backslashes % 2 == 0:
-            break
-        position = cursor
-    return position
-
-
-def _comment_start(text: str, index: int) -> bool:
-    """Report whether *index* begins a shell comment."""
-    if text[index] != "#":
-        return False
-    position = _effective_previous(text, index)
-    if position < 0:
-        return True
-    return text[position] in " \t\r\n;&|()<>" and not _escaped_at(text, position)
-
-
 def matching_paren(text: str, start: int) -> tuple[str, int] | None:
-    """Return a parenthesized command-substitution body and next index."""
+    """Match a command-substitution parenthesis starting at *start*.
+
+    Parameters
+    ----------
+    text : str
+        Shell text containing the substitution.
+    start : int
+        Index of the first body character, immediately after the opening
+        ``$(``; it is not the index of the ``$`` or ``(``.
+
+    Returns
+    -------
+    tuple[str, int] | None
+        The body between ``$(`` and its matching ``)``, and the index of the
+        character after the closing ``)``. Returns ``None`` when the closing
+        parenthesis is missing.
+
+    Notes
+    -----
+    Parentheses inside quotes, escapes, backtick substitutions, arithmetic
+    expansions, comments, and heredoc bodies do not change the nesting depth.
+    A heredoc opener queues its body, which is skipped line by line at the
+    next newline so a ``)`` in heredoc data cannot close the substitution.
+    """
     depth, index = 1, start
+    pending: list[HeredocOpener] = []
     while index < len(text):
-        if _comment_start(text, index):
-            newline = text.find("\n", index)
-            index = len(text) if newline == -1 else newline
+        if comment_start(text, index):
+            index = line_end(text, index)
             continue
-        step = _paren_step(text, index, depth)
-        if step is None:
-            return None
+        if text[index] == "\n" and pending:
+            index = _skip_heredoc_bodies(text, index + 1, pending)
+            continue
+        if text.startswith("$((", index):
+            index = arithmetic_end(text, index)
+            continue
+        opener, end = _heredoc_at(text, index)
+        if opener is not None:
+            pending.append(opener)
+            index = end
+            continue
+        step = paren_step(text, index, depth)
         if step[0] == "close":
             return text[start:index], index + 1
         _, index, depth = step
@@ -115,7 +89,22 @@ def matching_paren(text: str, start: int) -> tuple[str, int] | None:
 
 
 def substitution_bodies(text: str) -> list[str]:
-    """Return command-substitution bodies executed in *text*."""
+    """Return command-substitution bodies executed in *text*.
+
+    Parameters
+    ----------
+    text : str
+        Shell text to scan. Quotes are not treated as data here because an
+        unquoted heredoc body and an arithmetic expansion can both contain
+        executable substitutions; only backslash escapes are skipped.
+
+    Returns
+    -------
+    list[str]
+        Each substitution body in source order, with the ``$(`` and matching
+        ``)`` or the backticks removed. Nested substitutions remain inside
+        their parent body and are returned when that body is scanned again.
+    """
     bodies: list[str] = []
     index = 0
     while index < len(text):
@@ -144,9 +133,73 @@ def _capture_substitution(text: str, index: int) -> tuple[str | None, int] | Non
     return None
 
 
+def dollar_substitution_end(text: str, index: int) -> int | None:
+    """Return the index after a ``$(...)`` substitution opening at *index*.
+
+    Parameters
+    ----------
+    text : str
+        Shell text containing the substitution.
+    index : int
+        Index of the ``$`` that opens the candidate substitution.
+
+    Returns
+    -------
+    int | None
+        The index of the character immediately after the matching ``)``, or
+        ``None`` when *index* does not open a ``$(`` or the ``)`` is missing.
+        A ``$((`` arithmetic expansion is left for the scanner to copy, so it
+        also returns ``None`` here.
+    """
+    if not text.startswith("$(", index) or text.startswith("$((", index):
+        return None
+    captured = matching_paren(text, index + 2)
+    return captured[1] if captured is not None else None
+
+
+def substitution_form(body: str, neutralize: cabc.Callable[[str], str]) -> str:
+    """Return the executable view of one command-substitution *body*.
+
+    Parameters
+    ----------
+    body : str
+        Raw text between the substitution delimiters.
+    neutralize : collections.abc.Callable[[str], str]
+        Callable that blanks quotes and comments in the extracted body.
+
+    Returns
+    -------
+    str
+        A leading command separator, the neutralized body, and a trailing inert
+        word. No closing parenthesis is emitted: the substitution terminator
+        must not be treated as a command boundary for the containing command's
+        later arguments.
+    """
+    return f"; {neutralize(body)} _"
+
+
 def substitution_forms(text: str, neutralize: cabc.Callable[[str], str]) -> str:
-    """Return executable views of every command substitution in *text*."""
-    return "".join(f"({neutralize(body)})" for body in substitution_bodies(text))
+    """Return executable views of every command substitution in *text*.
+
+    Parameters
+    ----------
+    text : str
+        Shell text to scan for substitutions.
+    neutralize : collections.abc.Callable[[str], str]
+        Callable that blanks quotes and comments in one extracted body.
+
+    Returns
+    -------
+    str
+        For each substitution, a leading separator, the neutralized body, and a
+        trailing inert word. The separator puts the body at a command boundary;
+        the trailing word stops the containing command's later arguments from
+        becoming another command, and no closing parenthesis is emitted so the
+        substitution terminator is not mistaken for a command boundary.
+    """
+    return "".join(
+        substitution_form(body, neutralize) for body in substitution_bodies(text)
+    )
 
 
 def _dquote_step(text: str, index: int) -> int:
@@ -177,7 +230,29 @@ def neutralize_text(
     neutralize: cabc.Callable[[str], str],
     targets: frozenset[str],
 ) -> str:
-    """Neutralize quoted spans in an already-scanned fragment."""
+    """Neutralize quoted spans in an already-scanned fragment.
+
+    Parameters
+    ----------
+    text : str
+        Scanned shell fragment whose comments and heredoc bodies are blank.
+    neutralize : collections.abc.Callable[[str], str]
+        Callable that blanks quotes and comments in an extracted substitution
+        body.
+    targets : frozenset[str]
+        Exact quoted words that remain executable command words, such as
+        ``make``, ``lint``, and ``typecheck``.
+
+    Returns
+    -------
+    str
+        *text* with each quoted span replaced by ``_``, or kept when its value
+        is in *targets*. A quoted span adjacent to another word keeps its
+        characters while its shell separators become ``_``, so ``make li'nt'``
+        still reads as ``make lint`` while ``printf note"; make lint;"`` stays
+        inside the argument word. Command substitutions inside double quotes
+        are replaced by their executable forms.
+    """
     out: list[str] = []
     index = 0
     while index < len(text):
@@ -234,10 +309,9 @@ def _neutralize_span(span: _QuoteSpan) -> str:
     """Keep executable command words while blanking quoted data."""
     if span.value in span.targets:
         return span.value
-    if span.quote == '"':
-        forms = substitution_forms(span.value, span.neutralize)
-        if forms:
-            return "_" + f" {forms}"
+    forms = substitution_forms(span.value, span.neutralize)
+    if span.quote == '"' and forms:
+        return "_" + f" {forms}"
     if span.adjacent:
         return "".join("_" if char in " \t\n;&|()<>" else char for char in span.value)
     return "_"

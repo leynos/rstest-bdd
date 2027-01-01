@@ -2821,6 +2821,14 @@ only `changes`, and the job and its twin split on the classifier under one
 name. A change to the lint recipe itself stays covered by
 `build_standard_test.py` and the other Makefile contracts.
 
+Each cache restore and save step reads the `LINT_*` key variable of its own
+family through `env`, so the Cargo registry pair uses `LINT_CARGO_CACHE_KEY`
+and the Whitaker suite pair uses `LINT_WHITAKER_CACHE_KEY`; the contract
+refuses a pair whose restore and save disagree or borrow another family's key.
+The paid `build-test` steps must not invoke `make lint` or `make typecheck` at
+all, including inside longer shell scripts, comments, quotes, and command
+substitutions; only the hosted `lint` job owns both targets.
+
 ## Published GPUI fixture check (`make check-published-gpui`)
 
 `docs/users-guide.md` carries a "Published gpui 0.2.2 stateful step variants"
@@ -3121,10 +3129,25 @@ The helper modules — `workflow_support`, `cache_step_support`,
 `pull_request_reach`, `guard_conditions`, `feature_off_lane`,
 `feature_off_commands`, `feature_off_probes`, `feature_off_shell`,
 `feature_off_fixtures`, `coverage_support`, `coverage_lane_pairs`,
-`runner_label_support`, `job_name_support`, and `source_build_support` — are
-private to the directory. They are importable only because pytest puts the test
-directory on `sys.path`, and nothing outside `tests/workflow_contracts` imports
-them.
+`runner_label_support`, `job_name_support`, `source_build_support`,
+`lint_command_support`, `lint_command_substitutions`, `lint_command_heredoc`,
+and `lint_command_parens` — are private to the directory. They are importable
+only because pytest puts the test directory on `sys.path`, and nothing outside
+`tests/workflow_contracts` imports them.
+
+`lint_command_support` exposes `direct_make_commands`, the static matcher that
+reports forbidden `make lint` or `make typecheck` commands at simple-command
+positions in a shell script without executing it. `lint_command_heredoc` owns
+the shared heredoc opener and body parsing, `lint_command_substitutions` parses
+command substitutions and neutralises quoted text, and `lint_command_parens`
+holds the quote, comment, and parenthesis scanning helpers. Its contract tests
+are `lint_command_support_test`, which pins the shell-construct regressions, and
+`lint_command_support_properties_test`, which varies quoted text, heredoc
+bodies, comments, and inert filler words; `lint_job_test.py`'s
+`test_both_checks_leave_the_paid_job` applies the matcher to every `build-test`
+step, and its parameterised
+`test_paid_job_command_matcher_handles_shell_heredocs` table covers heredoc and
+arithmetic shapes.
 
 `source_build_support` detects `cargo install` in workflow `run` scripts. It
 scans the YAML-decoded `run` values, falling back to the raw text for a bare

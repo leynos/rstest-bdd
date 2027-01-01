@@ -10,161 +10,36 @@ then matches complete ``make`` target words at command boundaries.
 
 import re
 
+from lint_command_heredoc import HeredocOpener, heredoc_body_chunk, heredoc_opener
+from lint_command_parens import blank_arithmetic_comments
 from lint_command_substitutions import (
     backtick_end,
+    dollar_substitution_end,
     matching_paren,
     neutralize_text,
+    substitution_form,
     substitution_forms,
 )
 
-_FORBIDDEN = re.compile(
-    r"(?m)(?:^|[;&|()`\n]|\{[\s])[ \t]*"
-    r"(?:(?:if|then|elif|else|do|while|until|!|[A-Za-z_]\w*=[^\s;&|()<>]*)[ \t]+)*"
-    r"make[ \t]+(lint|typecheck)(?=$|[\s;&|()<>])"
-)
-_WORD = r"(?:'[^']*'|\"(?:\\.|[^\"\\])*\"|\\(?:\r?\n|.)|[^\s;&|()<>])+"
-_OPENER = re.compile(
-    rf"(?<!<)<<(?P<tabs>-?)(?:[ \t]|\\\r?\n)*(?P<word>{_WORD})",
-    re.DOTALL,
+_REDIRECTION = re.compile(
+    r"(?<![<>])[0-9]*(?:&>>|&>|<<<|<<-|>>|>\||<&|>&|<>|<<|<|>)[ \t]*"
+    r"(?:[^\s;&|()<>]+)?"
 )
 _TARGETS = frozenset({"make", "lint", "typecheck"})
+_KEYWORDS = frozenset({
+    "if",
+    "then",
+    "elif",
+    "else",
+    "do",
+    "while",
+    "until",
+    "!",
+    "time",
+})
+_ASSIGNMENT = re.compile(r"^[A-Za-z_]\w*=")
 _WORD_STOP = " \t\r\n;&|()<>"
-
-
-def _unquote_step(state: tuple[str, list[str]], char: str) -> tuple[str, list[str]]:
-    """Apply one quote-removal step to *state* and return the new state."""
-    quote, out = state
-    if quote:
-        if char == quote:
-            return "", out
-        if char == "\\" and quote == '"':
-            return quote, out
-        out.append(char)
-        return quote, out
-    if char in "'\"":
-        return char, out
-    out.append(char)
-    return "", out
-
-
-def _unquote(word: str) -> tuple[str, bool]:
-    """Apply shell quote removal to *word* and report whether it was quoted."""
-    out: list[str] = []
-    quoted = False
-    index = 0
-    quote = ""
-    while index < len(word):
-        char = word[index]
-        quoted = quoted or char in "'\"\\"
-        if char == "\\" and index + 1 < len(word):
-            out.append(word[index + 1])
-            index += 2
-        else:
-            quote, _ = _unquote_step((quote, out), char)
-            index += 1
-    return "".join(out), quoted
-
-
-def _opener(script: str, index: int) -> tuple[tuple[str, bool, bool] | None, int]:
-    """Parse a heredoc opener at *index* into (delimiter, tabs, quoted)."""
-    match = _OPENER.match(script, index)
-    if match is None:
-        return None, index + 2
-    delimiter, quoted = _unquote(match.group("word"))
-    return (delimiter, bool(match.group("tabs")), quoted), match.end()
-
-
-def _split_continued_line(script: str, index: int) -> tuple[str, int]:
-    """Return one physical line without its newline and the next index."""
-    end = script.find("\n", index)
-    end = len(script) if end == -1 else end + 1
-    return script[index:end].rstrip("\r\n"), end
-
-
-def _continued_body_line(script: str, index: int) -> tuple[str, int, bool]:
-    """Return a heredoc body line, whether it continued, and the next index."""
-    line, next_index = _split_continued_line(script, index)
-    continued = line.endswith("\\") and next_index < len(script)
-    continued = continued and (len(line) - len(line.rstrip("\\"))) % 2 == 1
-    return line[:-1] if continued else line, next_index, continued
-
-
-def _body_chunk(script: str, index: int, *, quoted: bool) -> tuple[str, int, int]:
-    """Return (content, next index, physical line count) of one body chunk."""
-    if quoted:
-        line, end = _split_continued_line(script, index)
-        return line, end, 1
-    parts: list[str] = []
-    count = 0
-    while True:
-        line, index, continued = _continued_body_line(script, index)
-        count += 1
-        parts.append(line)
-        if not continued:
-            return "".join(parts), index, count
-
-
-def _blank_arithmetic_comments(chunk: str) -> str:
-    """Blank shell comments inside an arithmetic expansion."""
-    cleaned: list[str] = []
-    word_start, quote, index = False, "", 0
-    while index < len(chunk):
-        quote, word_start, index = _arithmetic_step(
-            (quote, word_start, index), chunk, cleaned
-        )
-    return "".join(cleaned)
-
-
-def _arithmetic_step(
-    state: tuple[str, bool, int], chunk: str, cleaned: list[str]
-) -> tuple[str, bool, int]:
-    """Apply one arithmetic scan step and return the new state."""
-    quote, word_start, index = state
-    char = chunk[index]
-    if quote:
-        index = _copy_arithmetic_quoted(chunk, index, cleaned, quote)
-        return ("" if char == quote else quote), False, index
-    if char == "\\" and index + 1 < len(chunk):
-        word_start = _copy_arithmetic_escape(
-            chunk, index, cleaned, word_start=word_start
-        )
-        return quote, word_start, index + 2
-    if char in "'\"":
-        cleaned.append(char)
-        return char, False, index + 1
-    if char == "#" and word_start:
-        newline = chunk.find("\n", index)
-        return quote, True, (len(chunk) if newline == -1 else newline)
-    cleaned.append(char)
-    return quote, char in _WORD_STOP, index + 1
-
-
-def _copy_arithmetic_quoted(
-    chunk: str, index: int, cleaned: list[str], quote: str
-) -> int:
-    """Copy one quoted arithmetic character and return the next index."""
-    char = chunk[index]
-    cleaned.append(char)
-    index += 1
-    if char == "\\" and quote == '"':
-        return _copy_escaped(chunk, index, cleaned)
-    return index
-
-
-def _copy_arithmetic_escape(
-    chunk: str, index: int, cleaned: list[str], *, word_start: bool
-) -> bool:
-    """Copy an escaped arithmetic character and return the new word-start state."""
-    cleaned.append(chunk[index : index + 2])
-    return chunk[index + 1] == "\n" and word_start
-
-
-def _copy_escaped(chunk: str, index: int, cleaned: list[str]) -> int:
-    """Copy one escaped character when present and return the next index."""
-    if index < len(chunk):
-        cleaned.append(chunk[index])
-        return index + 1
-    return index
+_COMMAND_BOUNDARY_CHARS = ";&|()\n{"
 
 
 class _Scanner:
@@ -175,7 +50,7 @@ class _Scanner:
         self._script = script
         self._index = 0
         self._out: list[str] = []
-        self._pending: list[tuple[str, bool, bool]] = []
+        self._pending: list[HeredocOpener] = []
         self._body: list[str] = []
         self._quote = ""
         self._at_start = True
@@ -199,18 +74,20 @@ class _Scanner:
 
     def _consume_body(self) -> None:
         """Blank one heredoc body line and close its delimiter when seen."""
-        delimiter, tabs, quoted = self._pending[0]
-        content, index, count = _body_chunk(self._script, self._index, quoted=quoted)
+        opener = self._pending[0]
+        content, index, count = heredoc_body_chunk(
+            self._script, self._index, quoted=opener.quoted
+        )
         self._index = index
-        closed = (content.lstrip("\t") if tabs else content) == delimiter
+        closed = (content.lstrip("\t") if opener.tabs else content) == opener.delimiter
         if closed:
             self._pending.pop(0)
-            if not quoted:
+            if not opener.quoted:
                 self._out.append(
                     substitution_forms("\n".join(self._body), _neutralize_inner)
                 )
             self._body.clear()
-        elif not quoted:
+        elif not opener.quoted:
             self._body.append(content)
         self._out.append("\n" * count)
         self._at_start = self._word_start = True
@@ -291,7 +168,7 @@ class _Scanner:
         else:
             close = "))"
         chunk = self._script[self._index : end]
-        self._out.append(_blank_arithmetic_comments(chunk) + close)
+        self._out.append(blank_arithmetic_comments(chunk) + close)
         self._index = end + len(close)
         self._at_start = self._word_start = False
 
@@ -300,6 +177,8 @@ class _Scanner:
         char = self._script[self._index]
         if self._consume_special(char):
             return
+        if char == "`" and self._consume_backticks():
+            return
         self._consume_quoted_or_escaped(char)
 
     def _consume_special(self, char: str) -> bool:
@@ -307,16 +186,23 @@ class _Scanner:
         if char == "$" and self._script.startswith("$((", self._index):
             self._consume_arithmetic()
             return True
+        if char == "$" and self._consume_dollar_substitution():
+            return True
         if char == "#" and self._word_start:
             self._consume_comment()
             return True
-        return self._consume_substitution_or_heredoc(char)
-
-    def _consume_substitution_or_heredoc(self, char: str) -> bool:
-        """Consume a backtick substitution or a heredoc opener."""
-        if char == "`" and self._consume_backticks():
-            return True
         return char == "<" and self._consume_heredoc()
+
+    def _consume_dollar_substitution(self) -> bool:
+        """Consume an unquoted ``$(...)`` substitution as executable views."""
+        end = dollar_substitution_end(self._script, self._index)
+        if end is None:
+            return False
+        body = self._script[self._index + 2 : end - 1]
+        self._out.append(substitution_form(body, _neutralize_inner))
+        self._index = end
+        self._at_start = self._word_start = False
+        return True
 
     def _consume_backticks(self) -> bool:
         """Consume an unquoted backtick command substitution."""
@@ -324,14 +210,14 @@ class _Scanner:
         if end == -1:
             return False
         body = self._script[self._index + 1 : end]
-        self._out.append(f"({_neutralize_inner(body)})")
+        self._out.append(substitution_form(body, _neutralize_inner))
         self._index = end + 1
         self._at_start = self._word_start = False
         return True
 
     def _consume_heredoc(self) -> bool:
         """Consume a heredoc opener when *self._index* starts one."""
-        opener, end = _opener(self._script, self._index)
+        opener, end = heredoc_opener(self._script, self._index)
         if opener is None:
             return False
         self._pending.append(opener)
@@ -361,6 +247,84 @@ def _neutralize_inner(text: str) -> str:
     return neutralize_text(_Scanner(text).strip(), _neutralize_inner, _TARGETS)
 
 
+def _strip_redirections(text: str) -> str:
+    """Remove redirection operators and their operand words from *text*."""
+    return _REDIRECTION.sub(" ", text)
+
+
+def _is_assignment(word: str) -> bool:
+    """Report whether *word* is a bare shell variable assignment."""
+    return bool(_ASSIGNMENT.match(word))
+
+
+def _command_words(segment: str) -> list[str]:
+    """Return the shell words left once redirections are removed."""
+    return _strip_redirections(segment).split()
+
+
+def _make_command(words: list[str]) -> str | None:
+    """Return the forbidden command a simple command's words run, if any."""
+    index = 0
+    while index < len(words):
+        word = words[index]
+        if word in _KEYWORDS or _is_assignment(word):
+            index += 1
+            continue
+        if word == "make":
+            return _make_target(words[index + 1 :])
+        return None
+    return None
+
+
+def _make_target(arguments: list[str]) -> str | None:
+    """Return ``make <target>`` when the first make argument is forbidden."""
+    if not arguments:
+        return None
+    target = arguments[0]
+    if target in _TARGETS and target != "make":
+        return f"make {target}"
+    return None
+
+
+def _is_separator(segment: str, start: int) -> bool:
+    """Report whether *start* begins a shell command separator."""
+    char = segment[start]
+    previous = segment[start - 1] if start > 0 else ""
+    if char == "&":
+        return not segment.startswith("&>", start) and previous not in "<>"
+    if char == "|":
+        return previous != ">"
+    if char == "{":
+        return start + 1 == len(segment) or segment[start + 1] in " \t\n"
+    if char == "}":
+        return start == 0 or segment[start - 1] in " \t\n"
+    return True
+
+
+def _split_commands(text: str) -> list[str]:
+    """Split *text* into simple-command segments on shell separators."""
+    segments: list[str] = []
+    current: list[str] = []
+    for index, char in enumerate(text):
+        if char in _COMMAND_BOUNDARY_CHARS and _is_separator(text, index):
+            segments.append("".join(current))
+            current = []
+            continue
+        current.append(char)
+    segments.append("".join(current))
+    return segments
+
+
+def _segment_commands(text: str) -> list[str]:
+    """Return forbidden commands found at simple-command positions in *text*."""
+    found: list[str] = []
+    for segment in _split_commands(text):
+        command = _make_command(_command_words(segment))
+        if command is not None:
+            found.append(command)
+    return found
+
+
 def direct_make_commands(script: str) -> list[str]:
     """Return forbidden ``make`` commands starting a command in *script*.
 
@@ -375,4 +339,4 @@ def direct_make_commands(script: str) -> list[str]:
         Each forbidden command found, such as ``make lint``.
     """
     text = neutralize_text(_Scanner(script).strip(), _neutralize_inner, _TARGETS)
-    return [f"make {target}" for target in _FORBIDDEN.findall(text)]
+    return _segment_commands(text)

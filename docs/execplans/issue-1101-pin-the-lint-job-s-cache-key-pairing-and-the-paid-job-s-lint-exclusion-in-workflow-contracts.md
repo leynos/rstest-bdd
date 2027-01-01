@@ -112,3 +112,31 @@ make check-fmt
   evaluating shell comment boundaries, so a comment line continued from a
   previous line stays inert and a following `make typecheck` remains visible
   inside a substitution.
+
+## Review round 1 validation
+
+CodeRabbit formal review `6569926198` on `ac16752d6` requested changes with
+five inline findings and two failed pre-merge checks, all addressed in the
+repair round:
+
+- Distinguished substitution terminators from command boundaries: the scanner
+  and neutralizer now emit executable views without a closing parenthesis, so
+  `printf '%s\n' "$(true)" make lint` and `echo $(true) make lint` yield no
+  command while `"$(make lint)"` still does.
+- Added structured NumPy-style docstrings to the public parsing helpers in
+  `lint_command_substitutions.py`.
+- Taught substitution parenthesis matching to queue and skip heredoc bodies,
+  so a `)` inside `cat <<'EOF'` cannot close a substitution and a later
+  `make lint` remains visible.
+- Matched commands with redirections removed, detecting `>/dev/null make lint`
+  and `make >/dev/null lint` while keeping `printf '%s\n' make lint >/dev/null`
+  a diagnostic.
+- Applied quote-specific backslash removal to heredoc delimiter words, so
+  `<<'E\OF'` preserves its backslash and the closing delimiter is recognised.
+- Added `tests/workflow_contracts/lint_command_support_properties_test.py`
+  with four Hypothesis properties covering quoted/heredoc data, command
+  boundaries, comments, and inert filler words.
+- Documented the helper modules and the two lint-job rules in
+  `docs/developers-guide.md`; focused tests pass (74 parametrised cases plus 4
+  properties), and `make test-workflow-contracts`, `make lint-python`, and
+  `make check-fmt` passed locally.

@@ -1,0 +1,278 @@
+"""Parenthesis, quote, arithmetic, and comment helpers for shell substrings.
+
+These helpers decide how a single character advances a parenthesis-depth scan:
+quoted or escaped characters are skipped, backtick substitutions are jumped to
+their close, arithmetic expansions are consumed whole, and a ``#`` is a comment
+only at a shell word boundary. They are private to the command-substitution
+matcher and carry no policy about forbidden commands.
+"""
+
+
+def backtick_end(text: str, start: int) -> int:
+    """Return the closing backtick index for a substitution body.
+
+    Parameters
+    ----------
+    text : str
+        Shell text containing a backtick substitution.
+    start : int
+        Index of the first character after the opening backtick; it is not the
+        index of the opening backtick itself.
+
+    Returns
+    -------
+    int
+        The index of the closing backtick, or ``-1`` when no unescaped closing
+        backtick follows *start*. Backslash escapes are skipped while searching.
+    """
+    index = start
+    while index < len(text):
+        if text[index] == "\\":
+            index += 2
+            continue
+        if text[index] == "`":
+            return index
+        index += 1
+    return -1
+
+
+def _skip_quoted(text: str, index: int, quote: str) -> int:
+    """Return the index after the quote that opens at *index*."""
+    index += 1
+    while index < len(text):
+        if text[index] == "\\" and quote == '"':
+            index += 2
+            continue
+        if text[index] == quote:
+            return index + 1
+        index += 1
+    return index
+
+
+def paren_skip(text: str, index: int) -> int | None:
+    """Return the next index when *index* starts a quoted or escaped span.
+
+    Parameters
+    ----------
+    text : str
+        Shell text being scanned for parenthesis depth.
+    index : int
+        Index of the candidate quote, backslash, or backtick.
+
+    Returns
+    -------
+    int | None
+        The index after the skipped span, or ``None`` when *index* is ordinary
+        text. An unclosed backtick span consumes the rest of *text*.
+    """
+    char = text[index]
+    if char == "\\":
+        return index + 2
+    if char in "'\"":
+        return _skip_quoted(text, index, char)
+    if char == "`":
+        end = backtick_end(text, index + 1)
+        return len(text) if end == -1 else end + 1
+    return None
+
+
+def _escaped_at(text: str, index: int) -> bool:
+    """Report whether the character at *index* is preceded by an odd backslash."""
+    backslashes = 0
+    index -= 1
+    while index >= 0 and text[index] == "\\":
+        backslashes += 1
+        index -= 1
+    return backslashes % 2 == 1
+
+
+def _effective_previous(text: str, index: int) -> int:
+    """Return the index of the previous character after line continuation."""
+    position = index - 1
+    while position >= 0 and text[position] == "\n":
+        backslashes = 0
+        cursor = position - 1
+        while cursor >= 0 and text[cursor] == "\\":
+            backslashes += 1
+            cursor -= 1
+        if backslashes % 2 == 0:
+            break
+        position = cursor
+    return position
+
+
+def comment_start(text: str, index: int) -> bool:
+    """Report whether *index* begins a shell comment.
+
+    Parameters
+    ----------
+    text : str
+        Shell text being scanned.
+    index : int
+        Index of the candidate ``#``.
+
+    Returns
+    -------
+    bool
+        ``True`` when *text[index]* is ``#`` at a shell word boundary, ignoring
+        line continuations and escaped separators; otherwise ``False``.
+    """
+    if text[index] != "#":
+        return False
+    position = _effective_previous(text, index)
+    if position < 0:
+        return True
+    return text[position] in " \t\r\n;&|()<>" and not _escaped_at(text, position)
+
+
+def line_end(text: str, index: int) -> int:
+    """Return the index of the newline ending the line at *index*.
+
+    Parameters
+    ----------
+    text : str
+        Shell text being scanned.
+    index : int
+        Index where the line scan starts.
+
+    Returns
+    -------
+    int
+        The newline index, or ``len(text)`` when no newline follows *index*.
+    """
+    newline = text.find("\n", index)
+    return len(text) if newline == -1 else newline
+
+
+def paren_step(text: str, index: int, depth: int) -> tuple[str, int, int]:
+    """Advance across one token while matching parentheses.
+
+    Parameters
+    ----------
+    text : str
+        Shell text being scanned.
+    index : int
+        Index of the token to consume.
+    depth : int
+        Current parenthesis depth, which is at least one.
+
+    Returns
+    -------
+    tuple[str, int, int]
+        ``("close", index, 0)`` when the token at *index* is the closing
+        parenthesis that brings *depth* to zero; otherwise ``("skip", next,
+        depth)`` with the next index and updated depth.
+    """
+    skipped = paren_skip(text, index)
+    if skipped is not None:
+        return "skip", skipped, depth
+    depth += text[index] == "("
+    depth -= text[index] == ")"
+    if depth == 0:
+        return "close", index, 0
+    return "skip", index + 1, depth
+
+
+def arithmetic_end(text: str, index: int) -> int:
+    """Return the index after an arithmetic expansion at *index*.
+
+    Parameters
+    ----------
+    text : str
+        Shell text containing a ``$((...))`` expansion.
+    index : int
+        Index of the ``$`` that opens the expansion.
+
+    Returns
+    -------
+    int
+        The index immediately after the closing ``))``, or ``len(text)`` when
+        the expansion is unterminated. Parentheses inside quotes, comments, and
+        substitutions do not change the expansion's nesting depth.
+    """
+    depth, cursor = 2, index + 3
+    while cursor < len(text):
+        if comment_start(text, cursor):
+            cursor = line_end(text, cursor)
+            continue
+        skipped = paren_skip(text, cursor)
+        if skipped is not None:
+            cursor = skipped
+            continue
+        match text[cursor]:
+            case "(":
+                depth += 1
+            case ")":
+                depth -= 1
+                if depth == 0:
+                    return cursor + 1
+            case _:
+                pass
+        cursor += 1
+    return len(text)
+
+
+_ARITHMETIC_WORD_STOP = " \t\r\n;&|()<>"
+
+
+def blank_arithmetic_comments(chunk: str) -> str:
+    """Blank shell comments inside an arithmetic expansion."""
+    cleaned: list[str] = []
+    word_start, quote, index = False, "", 0
+    while index < len(chunk):
+        quote, word_start, index = _arithmetic_step(
+            (quote, word_start, index), chunk, cleaned
+        )
+    return "".join(cleaned)
+
+
+def _arithmetic_step(
+    state: tuple[str, bool, int], chunk: str, cleaned: list[str]
+) -> tuple[str, bool, int]:
+    """Apply one arithmetic scan step and return the new state."""
+    quote, word_start, index = state
+    char = chunk[index]
+    if quote:
+        index = _copy_arithmetic_quoted(chunk, index, cleaned, quote)
+        return ("" if char == quote else quote), False, index
+    if char == "\\" and index + 1 < len(chunk):
+        word_start = _copy_arithmetic_escape(
+            chunk, index, cleaned, word_start=word_start
+        )
+        return quote, word_start, index + 2
+    if char in "'\"":
+        cleaned.append(char)
+        return char, False, index + 1
+    if char == "#" and word_start:
+        newline = chunk.find("\n", index)
+        return quote, True, (len(chunk) if newline == -1 else newline)
+    cleaned.append(char)
+    return quote, char in _ARITHMETIC_WORD_STOP, index + 1
+
+
+def _copy_arithmetic_quoted(
+    chunk: str, index: int, cleaned: list[str], quote: str
+) -> int:
+    """Copy one quoted arithmetic character and return the next index."""
+    char = chunk[index]
+    cleaned.append(char)
+    index += 1
+    if char == "\\" and quote == '"':
+        return _copy_escaped(chunk, index, cleaned)
+    return index
+
+
+def _copy_arithmetic_escape(
+    chunk: str, index: int, cleaned: list[str], *, word_start: bool
+) -> bool:
+    """Copy an escaped arithmetic character and return the new word-start state."""
+    cleaned.append(chunk[index : index + 2])
+    return chunk[index + 1] == "\n" and word_start
+
+
+def _copy_escaped(chunk: str, index: int, cleaned: list[str]) -> int:
+    """Copy one escaped character when present and return the next index."""
+    if index < len(chunk):
+        cleaned.append(chunk[index])
+        return index + 1
+    return index
