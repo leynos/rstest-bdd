@@ -1,8 +1,9 @@
 //! Compile-pass fixture for the shared step-pattern compiler.
 //!
 //! Exercises duplicate placeholders, hints, escaped braces, doubled braces,
-//! stray balanced braces, nested braces, and non-name-start brace literals
-//! through real proc-macro expansion.
+//! stray balanced braces, nested braces, non-name-start brace literals and
+//! trailing body text after a hint-free name through real proc-macro
+//! expansion.
 
 use rstest_bdd_macros::given;
 
@@ -28,5 +29,10 @@ fn nested_body(outer: String) {
 
 #[given("digits {1x} and spaces { 1x}")]
 fn non_name_start_braces() {}
+
+#[given("trailing {name extra} and {name-extra}")]
+fn trailing_body_text(name: String) {
+    let _ = name;
+}
 
 fn main() {}

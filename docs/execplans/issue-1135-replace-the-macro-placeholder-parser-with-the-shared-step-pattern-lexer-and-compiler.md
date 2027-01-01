@@ -267,8 +267,13 @@ External assumptions: `regex` crate matching and compilation semantics;
   `step_macros_compile` runs, reviewed, and re-verified on 2027-01-01: a
   `trybuild=step_invalid_pattern_` run with `TRYBUILD=overwrite` left
   `git diff` empty, so all six snapshots equal the actual macro output byte for
-  byte, and `trybuild=step_pattern_shared_compiler` passed the compile-pass
-  fixture.
+  byte. The compile-pass fixture `step_pattern_shared_compiler.rs` additionally
+  covers the trailing-body forms `{name extra}` and `{name-extra}` (requested
+  by the pre-merge compile-time check); a filtered
+  `trybuild=step_pattern_shared_compiler` run on 2027-01-01 printed
+  `tests/fixtures_macros/step_pattern_shared_compiler.rs ... ok` and then ended
+  at the expected `tracking.rs:56` dependency-info assertion, because the
+  tracking fixture is excluded by the filter.
 - [x] (2026-12-31) EP-M4: RUNTIME AND SERVER. Migrate `StepPattern` caching and
   server indexing/diagnostics to the shared projection. On 2027-01-01 server
   registry tests were added for the shared compiled projection (occurrence

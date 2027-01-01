@@ -149,12 +149,14 @@ proptest! {
     /// Captures follow the ordered occurrence model for valid generated trees.
     #[test]
     fn captures_follow_ordered_occurrences(
-        literals in proptest::collection::vec("[a-d]{1,4}", 0..4),
+        literals in proptest::collection::vec("[a-d]{1,4}", 0..5),
         names in proptest::collection::vec(placeholder_name(), 1..4),
     ) {
         let mut source = String::new();
         let mut expected = Vec::new();
         for (index, name) in names.iter().enumerate() {
+            // The prefix literal is emitted only when the generator produced
+            // one for this occurrence; the rendered text mirrors that choice.
             if let Some(literal) = literals.get(index) {
                 source.push_str(literal);
                 source.push(' ');
@@ -162,25 +164,29 @@ proptest! {
             source.push('{');
             source.push_str(name);
             source.push('}');
+            // A separator keeps adjacent placeholders distinguishable under the
+            // lazy capture pattern this grammar emits.
+            if index + 1 < names.len() {
+                source.push(' ');
+            }
             let value = format!("v{index}");
             expected.push(value.clone());
         }
         let compiled = CompiledPattern::compile(&source)
-            .map_err(|err| TestCaseError::fail(format!("{source}: {err}")))?;
+            .map_err(|err| TestCaseError::fail(format!("capture-order source {source:?}: {err}")))?;
         let mut text = String::new();
-        let mut value_index = 0;
-        for (index, literal) in literals.iter().enumerate() {
-            if index < names.len() {
+        for index in 0..names.len() {
+            if let Some(literal) = literals.get(index) {
                 text.push_str(literal);
                 text.push(' ');
-                let _ = write!(text, "v{value_index}");
-                value_index += 1;
+            }
+            let _ = write!(text, "v{index}");
+            if index + 1 < names.len() {
+                text.push(' ');
             }
         }
-        if literals.len() >= names.len() {
-            let captures = rstest_bdd_patterns::extract_captured_values(compiled.regex(), &text);
-            prop_assert_eq!(captures, Some(expected));
-        }
+        let captures = rstest_bdd_patterns::extract_captured_values(compiled.regex(), &text);
+        prop_assert_eq!(captures, Some(expected));
     }
 }
 

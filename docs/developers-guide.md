@@ -822,16 +822,20 @@ fails the contract here rather than on the runner.
 `make publish-check` depends on `check-published-workspace-dependencies`, which
 depends on `stage-published-gpui-e2e`. Staging packages into a directory of its
 own (`target/published-gpui-e2e-package`, passed as `--target-dir`) and so
-works under any `CARGO_TARGET_DIR` or `build.target-dir`. The intermediate
-target then runs `scripts/check_published_workspace_dependencies.py`, which
-reads the generated manifest of every package in the `lading.toml` release
-train and rejects an internal dependency lower bound older than the workspace
-release. Five other paths in the Makefile, including the `target/%/$(APP)`
-build rules, still name the target directory literally, so none of them work
-under a `CARGO_TARGET_DIR` that points outside the tree. Run those targets
-without such an override. Making them read the directory from `cargo metadata`
-would be a Makefile-wide change rather than a fix to one recipe, and is worth
-doing only if the shared-cache layout is wanted here.
+works under any `CARGO_TARGET_DIR` or `build.target-dir`. It extracts each
+`.crate` tarball with `tar -xzmf`: `-m` stamps the extracted files with the
+current time instead of the tarballs' fixed 2006 mtime, so a restored fixture
+target cache cannot treat the previous revision's crate as fresh and link a
+stale rlib against newly staged macros. The intermediate target then runs
+`scripts/check_published_workspace_dependencies.py`, which reads the generated
+manifest of every package in the `lading.toml` release train and rejects an
+internal dependency lower bound older than the workspace release. Five other
+paths in the Makefile, including the `target/%/$(APP)` build rules, still name
+the target directory literally, so none of them work under a `CARGO_TARGET_DIR`
+that points outside the tree. Run those targets without such an override.
+Making them read the directory from `cargo metadata` would be a Makefile-wide
+change rather than a fix to one recipe, and is worth doing only if the
+shared-cache layout is wanted here.
 
 lading is pinned four times: in `ci.yml`, in the Makefile's `LADING_REF`, in
 `pyproject.toml`'s `python-tools` dependency group for a bare `uv run lading`,
