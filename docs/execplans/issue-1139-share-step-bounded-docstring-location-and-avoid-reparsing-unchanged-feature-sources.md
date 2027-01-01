@@ -251,21 +251,29 @@ exact commands, and the draft PR is pushed.
       tests pass, 2026-12-31). `rstest-bdd-server/.../docstring_protocol.rs`
       checks the protocol range against the original snapshot for CRLF and
       non-ASCII prefixes (server indexing tests, 26 pass).
-- [x] M4 benchmark: `annotated_and_ordinary_features_parse_at_comparable_cost`
+- [x] M4 benchmark:
+      `annotated_large_and_cached_features_parse_at_comparable_cost`
       in the macro docstring tests mirrors the loader (ordinary: one parse;
       annotated: parse, rewrite, re-parse) and printed 200 ordinary loads in
       10,444 us against 200 annotated loads in 19,778 us on this host, with
       the parse counts in `an_unchanged_source_is_parsed_once` and
       `an_annotated_source_is_parsed_twice_and_cached` (1/2/0).
-- [x] M4 mutation evidence. A full scoped `cargo-mutants` 27.1.0 sweep
+- [x] M4 mutation evidence. The full scoped `cargo-mutants` 27.1.0 sweep
       (`-f` over `docstring/{mod,locate,scan,fence,ast,splice}.rs`, 220 mutants)
-      was aborted after the first result: each mutant rebuilds the package
-      behind the shared compile-admission queue (146 s build + 2 s test for
-      one mutant on this contended host), so 220 mutants are impractical here.
-      The first result was a real gap and is fixed: `DocStringScanError`'s
-      `Display` was untested; `scan_error_display_names_the_problem` now pins
-      every variant's message. Manual compiling mutations (each applied to
-      the file, the targeted `docstring` tests run, the file restored) gave:
+      was first aborted on a cold queue (146 s build + 2 s test for one mutant
+      on this contended host). In-place runs on a warm target (`--in-place
+      --package rstest-bdd-patterns --test-package rstest-bdd-patterns
+      --all-features`, `--baseline skip`, about 73 s per mutant) completed
+      `docstring/fence.rs` (5 mutants: 3 caught, 2 unviable) and
+      `docstring/mod.rs` plus `docstring/locate.rs` (56 mutants: 34 caught, 16
+      unviable, 6 missed); the four real gaps the missed mutants exposed are
+      covered by new tests and the rerun caught five of the six, with the sixth
+      an equivalent mutant (below). The remaining production files are swept
+      the same way. The first aborted result was also a real gap and is fixed:
+      `DocStringScanError`'s `Display` was untested;
+      `scan_error_display_names_the_problem` now pins every variant's message.
+      Manual compiling mutations (each applied to the file, the targeted
+      `docstring` tests run, the file restored) gave:
       KILLED — `range_within` dropping `start >= outer.start`; `Fence::closes`
       always true; `find_closing` ignoring the fence family; `rewrite` dropping
       the prefix before the annotation; `splice_removals` skipping sorting;
@@ -700,14 +708,14 @@ Run, sequentially and logged under `/tmp`:
 
 ## Revision note
 
-- 2026-12-31: Closed the plan after M4. The header now reads
-  `Status: COMPLETE`, the M4 docs/publication checkbox is ticked with the
-  hosted CI evidence, the superseded proof figures in the M4 proofs entry point
-  at the CodeScene remediation entry that replaced them, and
-  `Outcomes & retrospective` records the delivered behaviour, proof and
-  mutation evidence, and the hostile-host limitations. No remaining work:
-  attributed bindings, handler signatures and caller-owned decoding stay with
-  `#1017` and ADR-0032.
+- 2026-12-31: Closed the plan after M4. The header then read
+  `Status: COMPLETE` (later reopened for the pre-merge review follow-up), the
+  M4 docs/publication checkbox is ticked with the hosted CI evidence, the
+  superseded proof figures in the M4 proofs entry point at the CodeScene
+  remediation entry that replaced them, and `Outcomes & retrospective` records
+  the delivered behaviour, proof and mutation evidence, and the hostile-host
+  limitations. No remaining work: attributed bindings, handler signatures and
+  caller-owned decoding stay with `#1017` and ADR-0032.
 
 - 2026-12-31 (later): Recorded the verification boundary, the AST-source
   assumption and the two outstanding claims with their obstacle, compensating
@@ -854,3 +862,18 @@ Run, sequentially and logged under `/tmp`:
   arithmetic from removing three to six `//!` lines; hosted Proofs on
   `27673ce68` passed with these regions. No production DocString behaviour
   changed.
+
+- 2027-01-01 (mutation survivors): Replaced the manual-only mutation evidence
+  with in-place `cargo-mutants` 27.1.0 runs on a warm target (about 73 s per
+  mutant on this host, which makes a full sweep feasible incrementally). The
+  `fence.rs` sweep (5 mutants: 3 caught, 2 unviable) and the `mod.rs` +
+  `locate.rs` sweep (56 mutants: 34 caught, 16 unviable, 6 missed) exposed four
+  real test gaps: `LocatedDocString::deletion()` had no caller, empty ranges
+  (`start == end`, inside the source and at its end) were not pinned, and a
+  column-zero closing fence on the line after the opener sits exactly at
+  `opening.line_end`. Added tests for each and reran the six missed mutants:
+  five are now caught and one (`resume_line_start`'s `start + index + 1` turned
+  into `start + index * 1`) is equivalent because the window then starts on a
+  newline that `first_statement_line` skips as a blank line. Corrected the M4
+  benchmark test name and qualified the historical `Status: COMPLETE` revision
+  note. No production DocString behaviour changed.
