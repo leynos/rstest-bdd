@@ -2026,6 +2026,13 @@ as a dev-dependency:
 rstest-bdd-harness-gpui = "0.7.0"
 ```
 
+The adapter requires `gpui ^0.3.0` and Rust 1.100 or newer. Declare GPUI
+alongside the harness with `default-features = false` and
+`features = ["test-support"]`, and leave its `stacker` feature disabled so the
+legacy `stacksafe` and `proc-macro-error2` crates stay out of the graph. The
+[v0.7.0 migration guide][v0-7-0-migration-guide] gives the complete consumer
+manifest.
+
 A direct `rstest-bdd-harness` dependency is not required when using
 `GpuiHarness` through this first-party adapter crate. Add the base harness
 crate directly only when implementing a custom harness or importing base API

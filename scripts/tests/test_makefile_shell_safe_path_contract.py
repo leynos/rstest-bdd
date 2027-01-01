@@ -16,6 +16,8 @@ import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - runs the trusted repository Makefile with a fixed probe.
 from pathlib import Path
 
+from hypothesis import given, settings
+from hypothesis import strategies as st
 from makefile_contract_support import (
     is_native_windows_path,
     make_executable,
@@ -36,11 +38,21 @@ print-uv:
 \t@printf '%s\\n' '$(UV)'
 print-uvx:
 \t@printf '%s\\n' '$(UVX)'
+print-paths:
+\t@printf '%s\\n' $(foreach entry,$(PROBE_PATHS),'$(call shell_safe_path,$(entry))')
 """
 
 #: The POSIX path a drive-qualified path converts to when `cygpath` is absent.
 WINDOWS_DRIVE_PATH = r"C:\Tools\uv.exe"
 WINDOWS_FORWARD_PATH = "C:/Tools/uv.exe"
+
+#: Generated drive-qualified paths, and paths that are not drive-qualified.
+#: Both alphabets exclude spaces, quotes, commas, and Make metacharacters so the
+#: batched probe command line stays a single shell word per path.
+DRIVE_QUALIFIED_PATH = st.from_regex(
+    r"[A-Za-z]:[\\/][A-Za-z0-9._-]+(?:[\\/][A-Za-z0-9._-]+)*", fullmatch=True
+)
+POSIX_PATH = st.from_regex(r"[A-Za-z0-9._-][A-Za-z0-9._/-]*", fullmatch=True)
 
 
 def _run_probe(
@@ -182,3 +194,33 @@ def test_an_inherited_uv_value_is_made_shell_safe() -> None:
             f"an inherited {name} must be converted for the recipe shell, "
             f"got {result.stdout!r}"
         )
+
+
+@given(path=DRIVE_QUALIFIED_PATH)
+@settings(deadline=None, max_examples=25)
+def test_generated_drive_qualified_paths_are_converted(path: str) -> None:
+    """Every generated drive-qualified path becomes POSIX-shell safe."""
+    rendered = _run_probe(
+        "print-paths",
+        environment={**_tool_environment(), "PROBE_PATHS": path},
+    )
+
+    assert rendered.returncode == 0, rendered.stderr
+    assert rendered.stdout.strip() == _expected_posix(path), (
+        f"{path!r} should convert to {_expected_posix(path)!r}"
+    )
+
+
+@given(path=POSIX_PATH)
+@settings(deadline=None, max_examples=25)
+def test_generated_posix_paths_pass_through_unchanged(path: str) -> None:
+    """Every generated non-drive path reaches the recipe shell unchanged."""
+    rendered = _run_probe(
+        "print-paths",
+        environment={**_tool_environment(), "PROBE_PATHS": path},
+    )
+
+    assert rendered.returncode == 0, rendered.stderr
+    assert rendered.stdout.strip() == path, (
+        f"{path!r} must pass through unchanged, got {rendered.stdout!r}"
+    )

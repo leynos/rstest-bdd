@@ -167,16 +167,29 @@ plan and the current release tooling are the closest precedents.
   `CodeScene Code Health Review (main)`, and
   `build-test (linux, default features)` passed; both Windows `build-test`
   lanes failed one remaining assertion.
-- [ ] Milestone CI repair round after head `9f52fa303`: the Windows
+- [x] Milestone CI repair round after head `9f52fa303`: the Windows
   `build-test` lanes failed only
   `test_makefile_shell_safe_path_contract.py::test_uv_and_uvx_defaults_resolve_through_the_shell_safe_helper`
   because `_normalize_tool_path` routed the received POSIX-style `/c/.../uv`
   path through `pathlib.Path`, which on Windows rewrites it to `\c\...\uv`
-  before comparison with the expected `.exe`-stripped path. The working tree
-  strips the case-insensitive `.exe` suffix from the string directly, so both
-  spellings compare as `/c/.../uv` and `\c\...\uv` is never produced. Local
-  targeted pytest, Ruff, Pylint, ty, `make check-fmt`, and `make markdownlint`
-  pass; the repair is not yet committed, pushed, or validated by hosted CI.
+  before comparison with the expected `.exe`-stripped path. The repair landed in
+  `0396f4597`: `_normalize_tool_path` strips the case-insensitive `.exe`
+  suffix from the string directly, so both spellings compare as `/c/.../uv` and
+  `\c\...\uv` is never produced. Local targeted pytest, Ruff, Pylint, ty,
+  `make check-fmt`, and `make markdownlint` passed, and hosted CI on
+  `0396f4597` passed every job, including both Windows `build-test` lanes.
+- [x] Review repair round after head `0396f4597`: the CodeRabbit pre-merge
+  checks raised two warnings and one non-failing documentation gap. The repair
+  adds deterministic Hypothesis property tests for the published-GPUI graph
+  query in `scripts/tests/test_published_gpui_graph.py` (generated GPUI
+  versions and sources, component versions around the 1.0.0 floor, generated
+  intermediate chains, and a forbidden package at a generated reachable
+  position) and for the Makefile `shell_safe_path` helper in
+  `scripts/tests/test_makefile_shell_safe_path_contract.py` (generated
+  drive-qualified paths convert, generated POSIX paths pass through). It also
+  states the GPUI 0.3 declaration, `stacker` guidance, and Rust 1.100 floor in
+  the users' guide's "Using the GPUI harness" section, and refreshes this plan
+  for `0396f4597`.
 - [x] Phase 3 Task 2: measured and documented the stable Rust floor. Existing
   CI MSRV commands passed (`1.88.0` workspace and `1.89.0` cargo-bdd); the
   clean consumer at `1.88.0` failed resolution, `1.89.0` failed upstream E0658
@@ -311,6 +324,12 @@ plan and the current release tooling are the closest precedents.
   and broke the comparison against the expected path. The default-resolution
   test now strips the suffix from the string directly, leaving
   `/c/hostedtoolcache/.../uv` unchanged.
+- The CodeRabbit pre-merge review of head `0396f4597` reported the ExecPlan
+  stale for `0396f4597` and found the new graph query and path helper lacking
+  property tests. The helpers and regexes constrain the generated inputs so the
+  Make probe stays a single shell word per path, and the graph strategies build
+  a deep copy of the known-good metadata so failures isolate the generated
+  dimension.
 
 ## Gates and evidence
 
@@ -600,3 +619,9 @@ inherited-value regression test, and refreshed the developer guide.
 Windows `build-test` lanes passed and the remaining failure was `pathlib.Path`
 rewriting the POSIX-style `/c/...` tool path into backslashes; changed the
 contract's suffix normalization to string slicing and refreshed the plan.
+
+2027-01-01: recorded all-green hosted CI on `0396f4597`, where both Windows
+`build-test` lanes passed, and recorded the CodeRabbit review round: added
+Hypothesis property tests for the graph query and the `shell_safe_path` helper,
+stated the GPUI 0.3 declaration and Rust 1.100 floor in the users' guide's
+"Using the GPUI harness" section, and refreshed the plan.
