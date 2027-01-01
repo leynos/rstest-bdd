@@ -211,6 +211,10 @@
   the public-API boundary for the examples rule, the decision to deny
   `missing_errors_doc`, and the bespoke checker and shrinking allowlist that
   enforce examples.
+- [ADR 0043: capability-scoped filesystem access in the nested-Cargo
+  preparation][adr-0043] records the `cap_std::fs::Dir` boundary, handle-bound
+  relative link targets and cycle identity, and the macOS execute-only-parent
+  limitation.
 
 ## Execution plans
 
@@ -253,6 +257,7 @@
 [adr-0040]: adrs/adr-0040-public-api-surface-gate.md
 [adr-0041]: adrs/adr-0041-typed-harness-context-extractors.md
 [adr-0042]: adrs/adr-0042-scope-documentation-examples-to-public-api.md
+[adr-0043]: adrs/adr-0043-capability-scoped-preparation-filesystem-access.md
 [complexity-guide]: complexity-antipatterns-and-refactoring-strategies.md
 [doc-standard]: developers-guide.md#canonical-documentation-standard-for-public-api
 [cucumber-async]: cucumber-rs-migration-and-async-patterns.md

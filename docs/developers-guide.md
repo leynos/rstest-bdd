@@ -3671,6 +3671,155 @@ whose tests use either module enables the feature on its dev-dependency; the
 harness's own self dev-dependency does the same. Neither module is part of the
 supported public surface.
 
+### Capability-scoped filesystem access in the nested-Cargo preparation
+
+`nested_cargo::preparation` opens and traverses prepared trees only through
+`cap_std::fs::Dir` capabilities. The `preparation/authority` module is the
+single place that opens one from an ambient path, and the only place the
+operating system's own path resolution is used instead of one directory's; the
+component resolver that implements the second role lives in its `resolver`
+child module. The shared `preparation::link_target` module resolves a symbolic
+link target from the capability that listed the link, for both the input hash
+and fingerprint-record inspection:
+
+- `canonical_path` resolves `.`, `..` and symbolic links component by
+  component. `Dir::canonicalize` cannot answer this: it refuses an absolute
+  link target and any `..` above its own root, both of which occur in fixture
+  trees. The link-target resolver uses it for the target of a link that is
+  rooted or absolute, whose position is its own and may lie outside the
+  directory holding the link — which a capability deliberately refuses to
+  follow. A relative link target is resolved from the capability that listed
+  the link by `preparation::link_target`, climbing with `Dir::open_parent_dir`
+  through this same boundary, so it stays bound to the listed tree if the
+  directory's path is renamed or replaced; a target that cannot be bound fails
+  rather than falling back to the logical path. A Windows root-relative target
+  (`\data\file`) is anchored at the root of the volume containing the link,
+  read from the open directory handle by `authority::volume_root` rather than
+  from the process's drive or a logical path; the same re-anchoring applies
+  when a link chain reaches such a target. Fingerprint record directories
+  reached through relative or absolute outward links are inspected with this
+  shared resolver, so they are recorded as the baseline recorded them without
+  reopening a replaceable path.
+- `directory_identity` answers the input walk's cycle check from the open
+  directory handle — device and inode on Unix, volume serial number and file
+  index through `GetFileInformationByHandle` on Windows, and a canonical path
+  only on platforms with neither — so the identity belongs to the tree that was
+  read. On macOS cap-primitives 4.0.3 opens directories for reading rather than
+  with `O_PATH`, so a searchable but unreadable parent (`--x`) fails with
+  `PermissionDenied` where the baseline succeeded; ADR 0043 records this as an
+  accepted compatibility limitation, since macOS is not a CI lane here. Linux
+  keeps the baseline behaviour through `O_PATH`, pinned by a test.
+
+Every other module names its work below a capability: the stamp is read,
+written and removed relative to `Preparation::directory`, the discovery walk
+descends with `Dir::open_dir` from the profile it was given, and the input hash
+holds one capability per directory it walks. Stamp-directory creation holds a
+capability on the directory reached so far: each component is entered or
+created through that handle, `..` opens the parent through it, and a symbolic
+link is read and resolved from it by `preparation::link_target`. Creation
+carries the traversal count across components and into each link's target, so
+the whole path keeps the operating system's single `ELOOP` bound, and the
+refusal reports the platform's own loop error (`authority::loop_error`, `ELOOP`
+on Unix and `ERROR_CANT_RESOLVE_FILENAME` on Windows) rather than a synthetic
+error; the Linux regression
+`creation_preserves_the_baseline_link_traversal_limit` compares capability
+creation with `std::fs::create_dir_all` at and below the bound, including the
+raw operating-system code and the kind of the refusal. Refusals for dangling
+links and non-directory entries keep the baseline codes too: `AlreadyExists`
+for a dangling link and for a final non-directory, `NotADirectory` for a
+non-directory with further components, as pinned by the Linux regressions
+`create_dir_all_refuses_a_dangling_link_as_the_baseline` and
+`create_dir_all_matches_baseline_refusals_for_non_directories`. The stamp read
+resolves an outward link the same way from the opened stamp-directory handle; a
+link whose target is a directory is resolved to its name below the open parent
+rather than opened as a search-only capability, so the read opens that name as
+`std::fs::read_to_string` did and reports `EISDIR` for a readable directory
+(including one whose mode denies search) and `EACCES` for one whose mode denies
+read. A target ending in a `.` component needs search permission on the
+directory it follows, so a readable but non-searchable directory spelled
+`stamp/.` is `EACCES` while `stamp` alone is `EISDIR`; the resolver records
+that final `.` before component decomposition drops it and returns the opened
+directory handle so the read of `.` comes from the directory that was checked,
+and a rooted target ending in `.` walks from its volume root through the same
+resolver. A target ending in `/` keeps the directory requirement through the
+read: the named entry is marked as required to be a directory and
+`stamp/file.rs` opens its name with the separator still attached, so a
+replacement file is refused with `ENOTDIR` while a readable directory opens with
+`EISDIR` (including one whose mode denies search) and an unreadable one with
+`EACCES`. On Windows an absolute named target is canonicalized at the authority
+boundary, which reports whether the path or its final link target ended in a
+separator, and `named_rooted` carries that requirement into the named entry so
+the read keeps it; the Windows regression
+`a_directory_stamp_target_retains_its_requirement_through_the_windows_read`
+verifies the stored separator survives, replaces the directory after
+resolution, and compares the capability's refusal with
+`std::fs::read_to_string`. The Linux regression
+`a_stamp_link_to_a_directory_matches_the_baseline_refusal` parameterizes the
+directory cases `readable_directory`, `readable_directory_separator`,
+`unreadable_directory`, `non_searchable_directory`, `relative_dot`,
+`absolute_dot`, `relative_separator`, `absolute_separator` and
+`relative_unreadable_separator`, while
+`an_outward_stamp_link_to_a_directory_keeps_the_baseline_diagnostic` and
+`an_outward_stamp_link_ending_in_dot_keeps_the_baseline_diagnostic` pin the
+refusal, `Admission::Unreadable` text and gate refusal against the baseline;
+each proves the permission mode is enforced before comparing, with mode `0444`
+proved by `PermissionDenied` on a missing name beneath the directory. The Unix
+regression
+`a_directory_stamp_target_stays_bound_to_its_directory_through_the_read`
+parameterizes the `/.` and trailing-separator spellings, replaces the resolved
+directory with a regular file holding a matching stamp between resolution and
+the read, and checks the replacement is refused. Renaming and replacing the
+logical directory after opening therefore cannot redirect creation or
+substitute another tree's stamp. A directory target spelled with a final `.` is
+searched through its opened handle for every caller, so a record link to a
+non-searchable `locked/.` is excluded as `Path::is_dir` excluded it. The check
+asks the handle for its own metadata (`.`) rather than for a listing, so a
+searchable but unlistable `0111` directory stays a record directory; on Unix
+every rooted target walks from its volume root through the same handle walk, so
+an absolute target keeps the check. Fresh raw-link resolutions count the link
+the caller already read as the first traversal (`authority::link_traversed`),
+so a stamp link followed by one fewer than the platform's link limit further
+links resolves and one followed by that many reports the loop. The limit is the
+baseline's own: `authority::lookup_path` uses the kernel lookup bound (40 on
+Linux, 32 on macOS) for `metadata`, `read_to_string` and the input walk's root
+entry, and `authority::canonical_path` uses `canonicalize`'s `realpath` bound
+(40 on Linux, 33 on macOS). The input walk keeps one budget across the whole
+path, as `std::fs::metadata` did: `authority::lookup_path_counting` reports the
+links an ancestor path followed, the walk carries that count in `Entry` and
+`Walk` state, and the entry's own link and its target continue from it, so
+links split between the ancestor path and the final entry are refused past the
+lookup bound. The walk binds the count to the capability the resolver reached
+(`resolve_parent_counting` and `resolve_dir_counting` return the handle, not a
+spelling reopened by name), and the resolver's `..` step resolves from the open
+handle through `authority::open_parent_dir`. Each directory component the
+resolver opens is opened without following links
+(`cap_fs_ext::DirExt::open_dir_nofollow`), so a link that replaces a classified
+directory in the open window is discovered by the refused open and followed
+through the resolver's own counter instead of being followed by the kernel for
+free; both relative and absolute replacement targets are followed through that
+counter. The input walk binds its classified directory entries the same way
+(`input_hash/walk/entry.rs` opens through `authority::open_dir_nofollow` and
+hashes a discovered link as a link), and its classified regular files through
+`authority::open_nofollow` so a replacement link is reclassified and counted;
+the link-target resolver's `open_child` uses the no-follow open for both
+intermediate components and final directories, and stamp-directory creation
+opens and reopens missing components without following links too. The requested
+final directory (`resolve_dir_counting`) keeps the operating system's
+`NotADirectory` on Windows, where a non-directory interior component is still
+reported as absence to match `std::fs::canonicalize`. Stamp-directory creation
+keeps its caller-owned count. A path that canonicalizes to a filesystem root,
+such as a configuration link to `/`, is read through the root's own capability
+and keeps the operating system's refusal. On a case-insensitive macOS volume
+`canonical_path` returns the supplied component spelling where `realpath` would
+return the stored case; ADR 0043 records this as an accepted limitation
+alongside the execute-only parent limitation. New filesystem work in this
+module follows the same rule rather than opening an ambient path directly. The
+compiler probe in `preparation/toolchain.rs` and its `selection.rs` child, and
+the working-directory check in `preparation/lifecycle/staged.rs`, ask whether a
+path is a file or a directory through `authority::is_dir` and
+`authority::is_file`; both are discovery of the compiler or the directory the
+child will run in, not access to a prepared tree.
+
 ### In-crate test-support re-exports
 
 Shared library test support belongs in `src/test_support.rs`, behind a

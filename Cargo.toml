@@ -31,6 +31,7 @@ categories = ["development-tools::testing"]
 [workspace.dependencies]
 camino = "1.1.12"
 cap-std = { version = "4.0.2", features = ["fs_utf8"] }
+cap-fs-ext = "4.0.3"
 toml = "1.1"
 gherkin = { version = "0.16", default-features = false, features = ["parser"] }
 inventory = "0.3"
