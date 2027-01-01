@@ -13,7 +13,7 @@
 //! one — it is the primary contract; the rebuild-behaviour assertions are the
 //! end-to-end corroboration.
 //!
-//! Environment hygiene matters twice over: the two invocations in the rebuild
+//! Environment hygiene matters twice over: the invocations in the rebuild
 //! experiment must use **byte-identical** child environments (a rebuild
 //! triggered by an environment difference between run 1 and run 2 is the
 //! single most likely spurious-red cause), and the child must neither stall
@@ -31,6 +31,8 @@
 
 #[path = "harness/addition.rs"]
 mod addition;
+#[path = "harness/edit.rs"]
+mod edit;
 #[path = "harness/fixtures.rs"]
 mod fixtures;
 #[path = "harness/outcome.rs"]
@@ -50,17 +52,6 @@ use rstest_bdd_harness::nested_cargo;
 static DEP_INFO: OnceLock<DepInfoOutcome> = OnceLock::new();
 
 static REBUILD: OnceLock<RebuildOutcome> = OnceLock::new();
-
-/// The `Then` step's captured value in the fixture's feature file before the
-/// experiment edits it, and the value the edit switches it to.
-const ORIGINAL_EXPECTATION: u32 = 100;
-
-const EDITED_EXPECTATION: u32 = 101;
-
-/// The `Then` step line the rebuild test rewrites (value only — never the
-/// step keyword or pattern text; two CI legs compile under
-/// `strict-compile-time-validation`).
-const THEN_STEP_PREFIX: &str = "Then the bound expectation is ";
 
 /// Take an experiment's observation from where this runner allows.
 ///
@@ -191,7 +182,7 @@ fn build_rebuild_outcome(deadline: Instant) -> RebuildOutcome {
         Err(reason) => return outcome::RebuildOutcome::abandoned(reason),
     };
 
-    edit_captured_expectation();
+    edit::edit_captured_expectation();
 
     let second_captured = match run_cargo(&env, &["test", "--locked", "--offline"], deadline) {
         Ok(captured) => captured,
@@ -207,6 +198,25 @@ fn build_rebuild_outcome(deadline: Instant) -> RebuildOutcome {
     // Gherkin expectation. A bare `101` can appear in unrelated Cargo output.
     let names_new_expectation = second_captured.stdout.contains("right: 101");
 
+    // Prove the annotation-only edit independently: restore the fixture,
+    // return the numeric expectation to its original value, and rewrite ONLY
+    // the DocString opening annotation. The rebuilt step must observe the new
+    // annotation and fail naming it.
+    fixtures::restore_feature_file();
+    edit::edit_annotation_only();
+
+    let third_captured = match run_cargo(&env, &["test", "--locked", "--offline"], deadline) {
+        Ok(captured) => captured,
+        Err(err) => {
+            return outcome::RebuildOutcome::abandoned(format!("annotation cargo test: {err}"));
+        }
+    };
+    let annotation_failed = !third_captured.status;
+    let annotation_recompiled = third_captured
+        .stdout
+        .contains("Compiling rstest-bdd-rebuild-invalidation-fixture");
+    let names_new_annotation = third_captured.stdout.contains(edit::EDITED_ANNOTATION);
+
     outcome::RebuildOutcome {
         baseline_passed,
         baseline_output,
@@ -215,6 +225,12 @@ fn build_rebuild_outcome(deadline: Instant) -> RebuildOutcome {
             recompiled,
             names_new_expectation,
             output: second_captured.stdout,
+        },
+        annotation: outcome::AnnotationRun {
+            failed: annotation_failed,
+            recompiled: annotation_recompiled,
+            names_new_annotation,
+            output: third_captured.stdout,
         },
     }
 }
@@ -250,47 +266,6 @@ fn baseline_run(env: &process::ChildEnv, deadline: Instant) -> Result<(bool, Str
     run_cargo(env, &["test", "--locked", "--offline"], deadline)
         .map(|captured| (captured.status, captured.stdout))
         .map_err(|err| format!("baseline cargo test failed to run: {err}"))
-}
-
-/// Rewrite ONLY the captured value on the `Then` step of the scratch feature.
-///
-/// The mtime is pushed two seconds into the future so the change is never
-/// masked by filesystem timestamp granularity. The step line is asserted to be
-/// present first: if the fixture has drifted from the contract the experiment
-/// relies on, a silent no-op replacement would make the second run pass for a
-/// reason that has nothing to do with rebuild tracking.
-fn edit_captured_expectation() {
-    let feature_path = fixtures::scratch_feature_file();
-    let original = match std::fs::read_to_string(&feature_path) {
-        Ok(text) => text,
-        Err(err) => panic!("cannot read scratch feature file: {err}"),
-    };
-    let then_line_original = format!("{THEN_STEP_PREFIX}{ORIGINAL_EXPECTATION}");
-    let then_line_edited = format!("{THEN_STEP_PREFIX}{EDITED_EXPECTATION}");
-    let replaced = original.replace(&then_line_original, &then_line_edited);
-    assert_ne!(
-        replaced, original,
-        "expected to find the `Then` step line `{then_line_original}` in the fixture's feature file; the file has drifted from the contract the experiment relies on"
-    );
-    if let Err(err) = std::fs::write(&feature_path, &replaced) {
-        panic!(
-            "cannot rewrite scratch feature file {}: {err}",
-            feature_path.display()
-        );
-    }
-    // On Windows, drop the write handle before reopening to set the time.
-    let file = match std::fs::OpenOptions::new().write(true).open(&feature_path) {
-        Ok(file) => file,
-        Err(err) => panic!(
-            "cannot reopen scratch feature file {}: {err}",
-            feature_path.display()
-        ),
-    };
-    let future = std::time::SystemTime::now() + std::time::Duration::from_secs(2);
-    if let Err(err) = file.set_modified(future) {
-        panic!("cannot set the scratch feature mtime into the future: {err}");
-    }
-    drop(file);
 }
 
 /// Run a nested `cargo` invocation with the shared environment from the

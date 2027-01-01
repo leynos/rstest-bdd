@@ -54,7 +54,9 @@ impl DepInfoOutcome {
 /// Outcome of the edit-and-rebuild slice of the experiment: the baseline full
 /// run must pass, then only the captured expectation in the `.feature` file
 /// changes and the next run must recompile and fail against the new
-/// expectation.
+/// expectation. A separate annotation-only run restores the fixture, changes
+/// only the `DocString` opening annotation, and must recompile and fail naming
+/// the new annotation.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct RebuildOutcome {
     /// Whether the pre-edit `cargo test` run succeeded.
@@ -63,19 +65,22 @@ pub(crate) struct RebuildOutcome {
     pub(crate) baseline_output: String,
     /// The post-edit run's status and output.
     pub(crate) second: SecondRun,
+    /// The annotation-only run's status and output.
+    pub(crate) annotation: AnnotationRun,
 }
 
 impl RebuildOutcome {
     /// The observation of a run that never reached the baseline.
     ///
     /// The baseline is reported as failed — because it did not run — and the
-    /// second run as an unobserved default, so no rebuild assertion can pass
+    /// later runs as unobserved defaults, so no rebuild assertion can pass
     /// on a run that never happened.
     pub(crate) fn abandoned(reason: String) -> Self {
         Self {
             baseline_passed: false,
             baseline_output: reason,
             second: SecondRun::unobserved(),
+            annotation: AnnotationRun::unobserved(),
         }
     }
 }
@@ -101,6 +106,32 @@ impl SecondRun {
             failed: false,
             recompiled: false,
             names_new_expectation: false,
+            output: String::new(),
+        }
+    }
+}
+
+/// The annotation-only run: its status, whether it recompiled, whether its
+/// output names the new annotation, and its full output for failure reporting.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(crate) struct AnnotationRun {
+    /// Whether the annotation-only run failed.
+    pub(crate) failed: bool,
+    /// Whether the annotation-only run's output contains the `Compiling` line.
+    pub(crate) recompiled: bool,
+    /// Whether the annotation-only run's output names the new annotation.
+    pub(crate) names_new_annotation: bool,
+    /// The annotation-only run's full output, for failure reporting.
+    pub(crate) output: String,
+}
+
+impl AnnotationRun {
+    /// The annotation-only run that never happened.
+    pub(crate) fn unobserved() -> Self {
+        Self {
+            failed: false,
+            recompiled: false,
+            names_new_annotation: false,
             output: String::new(),
         }
     }

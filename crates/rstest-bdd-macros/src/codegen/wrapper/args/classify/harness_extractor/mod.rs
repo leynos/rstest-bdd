@@ -27,6 +27,8 @@ use super::{super::ungroup_type, Arg, ExtractedArgs, normalize_param_name};
 pub(crate) mod lifetimes;
 
 #[cfg(test)]
+mod docstring_precedence_tests;
+#[cfg(test)]
 mod grouped_reference_tests;
 #[cfg(test)]
 mod lifetime_tests;

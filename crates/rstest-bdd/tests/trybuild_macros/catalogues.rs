@@ -78,6 +78,7 @@ pub(super) fn run_failing_ui_tests(t: &trybuild::TestCases) -> io::Result<()> {
         UiFixtureCase::from("datatable_truthy_with_parse_with.rs"),
         UiFixtureCase::from("datatable_after_docstring.rs"),
         UiFixtureCase::from("docstring_with_datatable.rs"),
+        UiFixtureCase::from("docstring_extractor_conflicts.rs"),
         UiFixtureCase::from("docstring_duplicate.rs"),
         UiFixtureCase::from("docstring_unknown_key.rs"),
         UiFixtureCase::from("docstring_on_placeholder.rs"),

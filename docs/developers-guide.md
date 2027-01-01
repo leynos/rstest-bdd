@@ -2185,7 +2185,7 @@ workspace root; this is the only nextest configuration file the runner loads.
 The file sets the timeout policy for the test suite:
 
 - The default profile kills any test that runs past a 60 s `slow-timeout`
-  (`terminate-after = 1`, 5 s grace period) and applies a 140 m
+  (`terminate-after = 1`, 5 s grace period) and applies a 145 m
   `global-timeout` to the whole run. This gives the cargo-spawning group room
   for nested builds without relaxing any per-test limit. The global timeout
   must stay above the largest per-test budget below, or the run is killed
@@ -2211,7 +2211,7 @@ The file sets the timeout policy for the test suite:
   `make test` failed five times running in the `rstest-bdd::trybuild_macros`
   preparation, twice at the former 30-minute period and three times at the
   former nine-minute command bound, with up to 464 compile requests queued
-  ahead of it. The period is therefore 80 m, comfortably inside the 140 m
+  ahead of it. The period is therefore 80 m, comfortably inside the 145 m
   `global-timeout` that must also cover the assertions which follow, and every
   nextest pass the Makefile runs uses the longer `local` profile described
   below.
@@ -2298,15 +2298,15 @@ The file sets the timeout policy for the test suite:
   cold build.
 - All eight overrides also place matching tests, including
   `variant_admission`, in a `cargo-spawning` test group (`max-threads = 1`), so
-  nested Cargo builds do not contend with each other. The 140 m
+  nested Cargo builds do not contend with each other. The 145 m
   `global-timeout` is an operational ceiling sized for the nested-fixture lane.
   R-6 takes the one cold compile from the preparation override, where it is now
   paid, rather than from the compile tests' 20 m hang-detector periods:
   `4,800 + 180 + 180 + 600 × 3 + 600 = 7,560 s` for preparation, one cold CLI
   invocation, the `binary_test_support_cargo` example build, the rebuild lane's
   three scenarios and the prelude fixtures. The projected cold-cache increase
-  is about 19 s for each of twelve nested invocations, or 7,788 s total. The
-  configured 140 m ceiling is 8,400 s, which leaves 612 s above that
+  is about 19 s for each of thirteen nested invocations, or 7,807 s total. The
+  configured 145 m ceiling is 8,700 s, which leaves 893 s above that
   projection, exceeding the required 600 s reserve.
   `nested_cargo_run_retains_cold_build_reserve` reads every period from the
   parsed configuration, so raising an override re-sizes the requirement it
@@ -2430,7 +2430,7 @@ assertion budget. It is listed so that a reader who meets the 80 m period in
 | ------------------------ | ---------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | Per-test `slow-timeout`  | one assertion                      | `.config/nextest.toml`                                                                  | 60 s default; 20 m (120 m under `local`), 600 s or 180 s under the overrides |
 | Preparation budget       | one preparation test               | `.config/nextest.toml`                                                                  | 80 m; 240 m under `local`; 480 m under `local-deep-queue`                    |
-| nextest `global-timeout` | the whole test run                 | `.config/nextest.toml`                                                                  | 140 m; 360 m under `local`; 1,440 m under `local-deep-queue`                 |
+| nextest `global-timeout` | the whole test run                 | `.config/nextest.toml`                                                                  | 145 m; 360 m under `local`; 1,440 m under `local-deep-queue`                 |
 | Cargo watchdog           | one `cargo` invocation, wall clock | `RUN_RUST_CARGO_WAIT_TIMEOUT` on the coverage steps in `ci.yml` and `coverage-main.yml` | 9,900 s (165 m)                                                              |
 | Job `timeout-minutes`    | the whole job                      | the `build-test` matrix in `ci.yml`; the coverage jobs in `coverage-main.yml`           | 330 m on every `ci.yml` matrix lane; 240 m in `coverage-main.yml`            |
 
@@ -2468,7 +2468,7 @@ reads it from the configuration so a profile that raises it raises the
 requirement too.
 
 The watchdog is therefore sized as the global timeout, plus a termination
-allowance, plus a cold-build allowance: 140 m + 65 s + 15 m = 9,365 s. Both
+allowance, plus a cold-build allowance: 145 m + 65 s + 15 m = 9,665 s. Both
 coverage workflows declare 9,900 s (165 m) instead, because the shared
 compile-admission pool can stretch a cold instrumented build far beyond the
 measured 15 minutes and the watchdog is the tier that must never fire first.

@@ -135,6 +135,38 @@ fn test_fails_against_new_expectation() {
     );
 }
 
+#[then("editing only the annotation recompiles and changes the observed annotation")]
+fn annotation_edit_rebuilds_and_is_observed() {
+    let outcome = harness::rebuild_outcome();
+    assert_that!(
+        outcome.annotation.failed,
+        is_true(),
+        concat!(
+            "the annotation-only run must FAIL — the rebuilt step must observe the new annotation ",
+            "rather than the checked-in one.\noutput:\n{}",
+        ),
+        outcome.annotation.output
+    );
+    assert_that!(
+        outcome.annotation.recompiled,
+        is_true(),
+        concat!(
+            "the annotation-only run must recompile the fixture; its output should contain a ",
+            "`Compiling rstest-bdd-rebuild-invalidation-fixture` line.\noutput:\n{}",
+        ),
+        outcome.annotation.output
+    );
+    // The load-bearing proof: the new annotation string exists only in the
+    // edited Gherkin text, so a failure naming it proves the binary was
+    // recompiled from that annotation.
+    assert_that!(
+        outcome.annotation.names_new_annotation,
+        is_true(),
+        "the annotation-only run must name the new annotation in its output.\noutput:\n{}",
+        outcome.annotation.output
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Step functions for scenario 2: "Adding a feature file to a bound directory
 // triggers a rebuild".

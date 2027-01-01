@@ -72,6 +72,19 @@ fn parse_marker_list(attr: &syn::Attribute, list: &syn::MetaList) -> syn::Result
     Ok(DocStringMarker::With(decoder))
 }
 
+/// Whether `arg` carries an explicit `#[docstring]` marker.
+///
+/// The marker claims the parameter before the harness-extractor stage, so an
+/// extractor-shaped decoder output such as `app::Harness<T>` is classified as
+/// a `DocString` binding rather than a harness extractor. A malformed or
+/// duplicate marker still reaches [`classify_docstring_binding`] and receives
+/// its own diagnostic.
+pub(crate) fn has_docstring_marker(arg: &syn::PatType) -> bool {
+    arg.attrs
+        .iter()
+        .any(|attribute| attribute.path().is_ident("docstring"))
+}
+
 /// Extract a `#[docstring]` marker, validating conflicts and returning the
 /// chosen binding when the marker is present.
 ///

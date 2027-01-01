@@ -1,0 +1,49 @@
+error: invalid step function signature: `#[docstring]` cannot be combined with `#[harness_context]`
+
+         = help: Use a step attribute (such as `#[given]`) on `fn name(...args...)` with supported step arguments/fixtures (step attributes include `#[given]`, `#[when]`, and `#[then]`); remove `self` if present.
+
+  --> tests/ui_macros/docstring_extractor_conflicts.rs:26:5
+   |
+26 | /     #[harness_context]
+27 | |     document: Harness<String>,
+   | |_____________________________^
+
+error: invalid step function signature: `#[docstring]` cannot be combined with `#[harness_context]`
+
+         = help: Use a step attribute (such as `#[given]`) on `fn name(...args...)` with supported step arguments/fixtures (step attributes include `#[given]`, `#[when]`, and `#[then]`); remove `self` if present.
+
+  --> tests/ui_macros/docstring_extractor_conflicts.rs:35:5
+   |
+35 | /     #[harness_context]
+36 | |     document: Harness<String>,
+   | |_____________________________^
+
+error: invalid step function signature: `#[docstring]` cannot be combined with `#[datatable]`
+
+         = help: Use a step attribute (such as `#[given]`) on `fn name(...args...)` with supported step arguments/fixtures (step attributes include `#[given]`, `#[when]`, and `#[then]`); remove `self` if present.
+
+  --> tests/ui_macros/docstring_extractor_conflicts.rs:44:5
+   |
+44 | /     #[datatable]
+45 | |     document: Harness<String>,
+   | |_____________________________^
+
+error: invalid step function signature: `#[docstring]` cannot be combined with `#[step_args]`
+
+         = help: Use a step attribute (such as `#[given]`) on `fn name(...args...)` with supported step arguments/fixtures (step attributes include `#[given]`, `#[when]`, and `#[then]`); remove `self` if present.
+
+  --> tests/ui_macros/docstring_extractor_conflicts.rs:53:5
+   |
+53 | /     #[step_args]
+54 | |     document: Harness<String>,
+   | |_____________________________^
+
+error: invalid step function signature: `#[docstring]` cannot be combined with `#[from]`
+
+         = help: Use a step attribute (such as `#[given]`) on `fn name(...args...)` with supported step arguments/fixtures (step attributes include `#[given]`, `#[when]`, and `#[then]`); remove `self` if present.
+
+  --> tests/ui_macros/docstring_extractor_conflicts.rs:62:5
+   |
+62 | /     #[from(db)]
+63 | |     document: Harness<String>,
+   | |_____________________________^

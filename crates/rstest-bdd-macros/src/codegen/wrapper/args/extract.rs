@@ -23,6 +23,7 @@ use super::{
         classify_step_struct,
         extract_step_struct_attribute,
         harness_extractor::{self, ParamLabel},
+        has_docstring_marker,
     },
     harness_borrow,
     normalize_param_name,
@@ -149,6 +150,18 @@ fn classify_argument(
     declared: &HashSet<String>,
 ) -> syn::Result<()> {
     let (arg, pattern, ty) = next_typed_argument(input)?;
+    // An explicit `#[docstring]` marker claims the parameter before the
+    // extractor stage: a decoder may legitimately produce a foreign target
+    // type whose final path segment reads like an extractor (`app::Harness<T>`),
+    // and a conflicting marker must still produce the DocString diagnostic.
+    if has_docstring_marker(arg) {
+        let pat = simple_ident(pattern)?;
+        // `has_docstring_marker` proved the attribute is present, so the
+        // classifier either records the binding or returns the diagnostic;
+        // it cannot fall through to another stage.
+        classify_docstring_binding(state, arg, &pat, placeholders)?;
+        return Ok(());
+    }
     if let Some(request) = extractor_request(arg, &ty) {
         return harness_extractor::classify_harness_extractor(
             state,

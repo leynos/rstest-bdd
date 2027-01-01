@@ -16,7 +16,7 @@ pub(crate) mod harness_extractor;
 mod step_struct;
 mod type_shape;
 
-pub(super) use docstring_binding::classify_docstring_binding;
+pub(super) use docstring_binding::{classify_docstring_binding, has_docstring_marker};
 pub(super) use fixture_or_step::classify_fixture_or_step;
 pub(crate) use harness_context::classify_harness_context;
 pub(super) use step_struct::{classify_step_struct, extract_step_struct_attribute};
