@@ -293,6 +293,17 @@ retained for this item; the survey below sets initial budgets.
   clean, 44 bridge/Makefile contract tests passed,
   `check_verus_kernel_bridge.py --repo-root .` exits 0, `make -B spelling`,
   markdownlint and `mdtablefix --check` clean.
+- [x] (2027-01-01) `make public-api` passed on the final tree
+  (`scripts/check_public_api.py --toolchain nightly-2026-08-07 --tool-version
+  0.53.0 --timeout 3600`):
+  `rstest-bdd`, `rstest-bdd-harness` and `rstest-bdd-patterns` public surfaces
+  match their recordings. The gate took about 55 minutes under queue
+  contention. Then replayed the 21 commits onto #1143's next head `9b56835bb`
+  (D25), which gates `failure_kind_label` on the `diagnostics` feature and so
+  repairs the failing `--no-default-features` lane; `git range-diff` reports
+  every patch identical. The only Rust source change since the `public-api` run
+  is that `cfg` gate on two crate-private items, which leaves the public
+  surface untouched.
 - [ ] `EP-M5` remaining: open the draft PR, run `coderabbit review --agent`,
   clear findings, babysit CI to merge.
 
@@ -512,6 +523,15 @@ retained for this item; the survey below sets initial budgets.
   rejecting a disjunction that weakens the postcondition; that is the base
   checker's behaviour, left unchanged and recorded as an outstanding
   observation. Date: 2027-01-01, implementing agent.
+- D25. Decision: replayed the branch onto #1143's next head `9b56835bb`
+  (`Gate the failure-kind label on the diagnostics feature`) with
+  `git rebase --onto 9b56835bb 93f041bbb`. The base's fix addresses the
+  `build-test (linux, default features)` failure on the feature-off lane
+  (`failure_kind_label` unused without `diagnostics`) that was blocking #1166.
+  `git range-diff` reports all 21 patches identical. `make public-api` passed
+  before this replay; the only library change since is the base's `cfg` gate on
+  two crate-private items, which cannot alter the public API surface. Date:
+  2027-01-01, implementing agent.
 
 ## Outcomes & retrospective
 
@@ -805,3 +825,5 @@ checkpoint commit; every commit is independently gated.
   identical.
 - 2027-01-01: Split the bridge checker and its tests under the Python module
   budget (D24).
+- 2027-01-01: `make public-api` passed; replayed onto #1143's head `9b56835bb`
+  (D25).
