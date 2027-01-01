@@ -394,7 +394,21 @@ inventory below and include contingency.
       uses `StreamCapture` in `collect_after_stop`; dropping it leaves every
       harness file identical to `8768d64f1`. The final delta is the 20
       cargo-bdd files, the developers' guide sentence and this ExecPlan.
+- [x] (2027-01-01) On the `8768d64f1` base (commit `b62caeb1e`),
+      `cargo test --offline -p cargo-bdd --bin cargo-bdd` passed 91 tests,
+      `cargo clippy --offline -p cargo-bdd --all-targets --all-features -- -D
+      warnings` exited 0 (`/tmp/1146-rebase8768-clippy.out`), and `cs delta
+      8768d64f1 HEAD --output-format json` was empty. The pull request
+      description now names the new base. The full workspace gates will be
+      re-run after the final retarget onto `main`, since #1145 owns those
+      files and is still moving.
 - [ ] M4 remaining: the pull request is still a draft stacked on the unopened
+      #1145 prerequisite; it must be retargeted and marked ready once #1145
+      merges, then merged under `$pr-babysitting`. The #1115 qualification
+      re-run also waits on #1115 landing. A Lody automation wait
+      (`issue-1146-wait-1145-pr`, id `84fd9ecc-fd88-461f-b140-a0bc65bab4c7`)
+      is registered to resume this session when the #1145 branch moves past
+      `8768d64f1` or a pull request mentioning #1145 appears.
       #1145 prerequisite; it must be retargeted and marked ready once #1145
       merges, then merged under `$pr-babysitting`. The #1115 qualification
       re-run also waits on #1115 landing.
