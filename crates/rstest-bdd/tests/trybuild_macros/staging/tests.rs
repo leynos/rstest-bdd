@@ -155,12 +155,10 @@ fn collect_feature_files_folds_crlf_and_skips_other_files() -> io::Result<()> {
     collect_feature_files(&dir, Utf8Path::new("."), &mut features)?;
     features.sort_by(|a, b| a.0.cmp(&b.0));
 
+    let expected_relative = nested.join("feature.feature").into_string();
     assert_eq!(
         features,
-        vec![(
-            String::from("nested/feature.feature"),
-            String::from("Feature: CRLF\n")
-        )],
+        vec![(expected_relative, String::from("Feature: CRLF\n"))],
         "only nested `.feature` files should be collected with LF endings"
     );
     Ok(())
