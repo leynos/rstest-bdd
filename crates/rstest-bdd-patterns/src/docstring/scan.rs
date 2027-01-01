@@ -182,7 +182,7 @@ pub(super) fn find_closing(
 /// match, so the scan jumps to its end in one step instead of rescanning the
 /// tail at each position. Otherwise the cursor advances by one character,
 /// staying inside `source` and `search_end`; `None` means the range ended.
-fn next_body_position(
+pub(super) fn next_body_position(
     source: &str,
     cursor: usize,
     resume: usize,

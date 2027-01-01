@@ -10,11 +10,86 @@ use super::{
     super::{
         DocStringScanError,
         locate,
-        scan::{NewlineMatch, find_closing, match_nl, parse_opening},
+        scan::{
+            NewlineMatch,
+            find_closing,
+            match_nl,
+            next_body_position,
+            parse_opening,
+            range_within,
+        },
     },
+    closing::feature_with,
     slice,
     step_line_end,
 };
+
+#[test]
+fn range_within_requires_both_bounds_inside_the_outer_range() {
+    let source = "abcdef";
+    assert_eq!(
+        range_within(source, &(2..5), 0, 3),
+        None,
+        "a start before the outer range is rejected even when the end lies inside it"
+    );
+    assert_eq!(
+        range_within(source, &(2..5), 3, 6),
+        None,
+        "an end past the outer range is rejected even when the start lies inside it"
+    );
+    assert_eq!(
+        range_within(source, &(2..5), 3, 4),
+        Some(3..4),
+        "both bounds inside the outer range and on character boundaries are accepted"
+    );
+}
+
+#[test]
+fn range_within_rejects_an_end_inside_a_multibyte_character() {
+    let source = "aé";
+    assert_eq!(
+        range_within(source, &(0..source.len()), 0, 2),
+        None,
+        "an end that splits a character is not a source slice"
+    );
+}
+
+#[rstest]
+#[case::resume("abcdef", 1, 3, 5, Some(3))]
+#[case::ascii("abc", 0, 0, 3, Some(1))]
+#[case::utf8("aé", 1, 1, 3, Some(3))]
+#[case::range_end_before_next_char("a", 0, 0, 0, None)]
+#[case::cursor_inside_character("é", 1, 1, 2, None)]
+fn next_body_position_stays_inside_source_and_range(
+    #[case] source: &str,
+    #[case] cursor: usize,
+    #[case] resume: usize,
+    #[case] search_end: usize,
+    #[case] expected: Option<usize>,
+) {
+    assert_eq!(
+        next_body_position(source, cursor, resume, search_end),
+        expected,
+        "cursor {cursor} in {source:?} with resume {resume} and range end {search_end}"
+    );
+}
+
+#[rstest]
+#[case::attached_tag("@tag")]
+#[case::not_a_tag(" xy")]
+fn a_closing_tail_without_a_separated_tag_is_invalid(#[case] trailing: &str) {
+    let source = feature_with(
+        "      \"\"\"\n",
+        &format!("      body\"\"\"{trailing}\n    And another\n"),
+    );
+    let start = step_line_end(&source).expect("the step line ends");
+    let end = source.find("And another").expect("the next step");
+    let located = locate(&source, start..end);
+    assert!(
+        matches!(located, Err(DocStringScanError::InvalidClosingFence { .. })),
+        "a closing fence followed by {trailing:?} is not a valid close: {located:?}"
+    );
+}
 
 #[test]
 fn an_empty_range_never_reads_the_byte_at_its_start() {
