@@ -197,7 +197,12 @@ Obligations and methods:
    - progress: each step consumes at least one byte and the index never
      exceeds the pattern length;
    - valid boundaries: every emitted token span starts and ends on UTF-8
-     character boundaries and tokens are contiguous and in source order;
+     character boundaries and tokens are contiguous and in source order. The
+     kernel scan positions are proved character boundaries in `utf8_spec.rs`
+     for valid UTF-8 input (closed and invalid results, close successors and
+     hint starts); the lexer's `char_indices` iteration and token span
+     contiguity/order are asserted by proptest, with the vstd iterator-model
+     obstacle and follow-up under #1134 recorded in the decision log;
    - order/multiplicity preservation: the projection of placeholders equals the
      filtered token sequence and distinct names are exactly the deduplicated
      occurrence names in first-seen order;
@@ -205,10 +210,12 @@ Obligations and methods:
      escape, off-by-one span) rejected at named regions via
      `VERUS_NEGATIVE_CONTROLS`; vacuity probe.
 4. Bounded delimiter states. Method: Kani harness under `cfg(kani)` exercising
-   the production scan over bounded inputs (for example up to 16 bytes) with
-   assertions that match the Verus spec; bounded claim stated. If Kani is not
-   wired into this repository's gates, run it manually and record the command
-   and bound; do not make it a required gate.
+   the production scan over bounded inputs of at most four bytes (unwind 9) and
+   `project_occurrences` over at most two tokens with concrete names (unwind 6
+   and 8); six harnesses verify manually with
+   `kani crates/rstest-bdd-patterns/tests/kani/step_pattern.rs`. Symbolic
+   `String` and `Vec` contents were avoided because they exceeded CBMC's heap
+   budget; the bounded claim is recorded and the harness is not a required gate.
 5. Suite sensitivity. Method: focused `cargo-mutants` on the changed production
    files (`rstest-bdd-patterns` pattern modules, specificity, projection;
    `rstest-bdd-macros` pattern/utils/pattern; runtime `StepPattern`; server
@@ -240,7 +247,13 @@ External assumptions: `regex` crate matching and compilation semantics;
       add
   proptest oracle and tests. The public-API recording in
   `tools/public-api/rstest-bdd-patterns.api` was refreshed under
-  `make update-public-api`.
+  `make update-public-api`. On 2027-01-01 the property oracle was extended to
+  generate malformed hints, nested placeholder bodies and escaped braces, and
+  to compare placeholder spans, token order, UTF-8 character-boundary endpoints
+  and escaped-brace literal text against the production lexer and
+  `CompiledPattern`; a seeded generator-coverage test samples 4096 trees and
+  asserts every segment and outcome class is reached. Named `rstest` cases pin
+  malformed hints and nested bodies.
 - [x] (2026-12-31) EP-M3: MACRO MIGRATION. Replace the private macro byte
       scanner
   and `MacroPattern` regex assembly; update macro unit tests. Trybuild
@@ -257,7 +270,17 @@ External assumptions: `regex` crate matching and compilation semantics;
   byte, and `trybuild=step_pattern_shared_compiler` passed the compile-pass
   fixture.
 - [x] (2026-12-31) EP-M4: RUNTIME AND SERVER. Migrate `StepPattern` caching and
-  server indexing/diagnostics to the shared projection.
+  server indexing/diagnostics to the shared projection. On 2027-01-01 server
+  registry tests were added for the shared compiled projection (occurrence
+  order, names, hints and byte spans, distinct names, specificity and regex),
+  for reindexing a file with a changed projection, and for excluding malformed
+  patterns while reporting their compile errors; the placeholder diagnostics
+  table gained a malformed-pattern exclusion case. Existing tests already
+  covered repeated placeholder occurrences and specificity ties. Verified on
+  2027-01-01: `cargo test -p rstest-bdd-server --lib compiled_projection`
+  passes both registry tests and
+  `cargo test -p rstest-bdd-server --test diagnostics_placeholder` passes all
+  five cases.
 - [x] (2026-12-31) EP-M5: PROOF. Add Verus proof tree
   (`verus/step_pattern/`), negative controls (`verus/step_pattern/negative/`:
   N0 vacuity probe, N1 lost duplicate, N2 misclassified escape, N3 off-by-one
@@ -270,7 +293,31 @@ External assumptions: `regex` crate matching and compilation semantics;
   `n2_scan.rs:188`, `n3_scan.rs:126`); `make verus-trust-audit` reports 0
   trusted items; the Kani harness binds unwind 9 (scan) and 7 (four-flag
   projection) and all five harnesses pass, including the
-  `closed_placeholder_is_not_unterminated` control.
+  `closed_placeholder_is_not_unterminated` control. On 2027-01-01 the
+  projection proof was replaced and cleaned up: `placeholder_indices` was
+  removed from production, `project_occurrences` (in `kernel/projection.rs`) is
+  the proven occurrence projection, and `projection_spec.rs` states its contract
+  (`occs_match` over occurrence views, `distinct_match` against the first-seen
+  distinct reference, and the distinct-count bound). The proof also carries
+  `utf8_spec.rs`, which proves that every position `scan_contract` reports is a
+  UTF-8 character boundary in valid UTF-8 input. On this revision the proof
+  root reports 83 verified, 0 errors; the trust audit reports 0 trusted items;
+  the four step-pattern negative controls are N0 (`n0_probe.rs:17`), the
+  duplicate-loss projection N1 (`n1_projection.rs:30-38`), N2
+  (`n2_scan.rs:188`) and N3 (`n3_scan.rs:126`). The bridge checker now compares
+  the shipped projection functions in `kernel/projection.rs` with
+  `verified_projection.rs`, and compares `Token`, `PlaceholderOccurrence` and
+  the four brace constants. The Kani harness has six harnesses (scan unwind 9;
+  projection unwind 6 and 8 over at most two tokens with concrete names,
+  because symbolic `String` and `Vec` heap exceeded CBMC's memory budget); all
+  six verify. Deterministic gates on the 2027-01-01 working tree:
+  `make check-fmt` rc=0, `make lint` rc=0 (Clippy, rustdoc, Whitaker, Python
+  linters, the script checks including `check_verus_step_pattern_bridge.py`,
+  and the 400-line check), and `make markdownlint` rc=0 (spelling and
+  markdownlint). `cargo test -p rstest-bdd-patterns --all-features` passes 94
+  lib, 3 integration, 17 property, 18 pattern and 27 doctest cases; the bridge
+  Python suites pass 22 tests, and the server projection and diagnostics tests
+  pass.
 - [ ] EP-M6: MUTATION AND EVIDENCE. Run focused `cargo-mutants`, record
   survivors, link results under #1134. Progress at 2026-12-31 18:48:
   `cargo-mutants --no-config --workspace -j 1 --timeout 600
@@ -498,6 +545,28 @@ External assumptions: `regex` crate matching and compilation semantics;
   assertion because the tracking fixture is excluded, while the unfiltered
   corpus is exercised by hosted CI.
 
+- (2027-01-01) Verus cannot model `str::char_indices`, `Chars` or `Peekable`
+  (the probe found no vstd specifications and rejected an external type
+  specification), so the lexer's iterator loop cannot be proved directly. The
+  kernel scan offsets are proved to be UTF-8 character boundaries in
+  `utf8_spec.rs` using `vstd::utf8` (`valid_utf8`, `is_char_boundary`); the
+  lexer iterator and token contiguity are covered by proptest span and boundary
+  assertions. `assume_specification` was rejected as a fix because it would add
+  a trusted item and fail `make verus-trust-audit`.
+- (2027-01-01) Kani standalone compiles the harness with Rust 2015 edition
+  resolution, so `pub(crate) use projection::project_occurrences;` inside
+  `kernel.rs` failed to resolve; `self::projection::project_occurrences` works
+  in both editions. Symbolic `String`/`Vec` contents in the projection harness
+  hit CBMC's memory cliff; harnesses now use concrete fixed names and a
+  two-token/two-case bound, and all six harnesses verify (the repeated-name
+  harness takes about 95 seconds).
+- (2027-01-01) Moving `project_occurrences` into `kernel/projection.rs` meant
+  the bridge checker had to compare that file (not `kernel.rs`) with
+  `verified_projection.rs`; `Token` is an enum and `PlaceholderOccurrence` a
+  struct in both, so the checker gained struct and constant comparisons in the
+  new `scripts/verus_step_pattern_declarations.py` module (`parse_struct` and
+  `parse_constant`).
+
 ## Decision log
 
 - D1: `CompiledPattern` in `rstest-bdd-patterns` becomes the single validated
@@ -557,6 +626,26 @@ External assumptions: `regex` crate matching and compilation semantics;
   duplicate-loss and escape-misclassification negative controls, and real regex
   capture tests.
 
+- D8: Remove `placeholder_indices` (a Boolean-flag projection) and prove the
+  production `project_occurrences` directly. Rationale: the scrutiny finding
+  required a proof connecting the token stream through the occurrence
+  projection to names, hints, spans and first-seen distinct names, which the
+  flag helper could not provide. The projection twin now has a loop invariant
+  `occs_match`/`distinct_match` contract, and the bridge checker matches
+  `kernel/projection.rs` against `verified_projection.rs`; N1 seeds a
+  duplicate-loss fault in the projection twin and fails at its `occs_match`
+  invariant (`n1_projection.rs:30-38`).
+- D9: Split the UTF-8 boundary claim into a proven kernel part and a tested
+  lexer part. Rationale: `vstd` has no model for `CharIndices`/`Peekable`, and
+  adding `assume_specification` would introduce a trusted item contrary to the
+  zero-trust audit. `utf8_spec.rs` proves that valid UTF-8 input yields
+  character-boundary positions for every closed/invalid scan result and for
+  name/whitespace run ends; proptest asserts placeholder/brace spans are
+  character boundaries, ordered and non-overlapping, and literal escaped braces
+  remain literal text. The residual lexer-iterator and token contiguity proof
+  gap, with this obstacle and compensating evidence, is recorded under issue
+  #1134 as a follow-up.
+
 ## Outcomes & retrospective
 
 `rstest-bdd-patterns` now owns the single step-pattern grammar and projection:
@@ -574,12 +663,17 @@ migration guide section 8, and the six changed compile-fail diagnostics
 trybuild snapshots.
 
 The proof tree in `verus/step_pattern/` verifies the kernel and projection with
-69 verified functions and 0 errors; ten negative controls (six harness-borrow
+83 verified functions and 0 errors; ten negative controls (six harness-borrow
 and four step-pattern) fail in their pinned regions; the trust audit reports 0
-trusted items. The Kani harness cross-checks five bounded properties, the
-proptest oracle checks four properties against an independent segment model,
-and the bridge checker locks the shipped kernel to its Verus twin statement for
-statement.
+trusted items. The Kani harness cross-checks six bounded properties, the
+proptest oracle checks the grammar and span properties against an independent
+segment model plus a seeded generator-coverage test, and the bridge checker
+locks the shipped kernel, the shipped projection module, the shared types and
+the brace constants to their Verus twins statement for statement. The UTF-8
+boundary proof covers every scan-reported position; the lexer's
+`char_indices`-driven token contiguity is covered by proptest because vstd does
+not model that iterator, and the residual gap is recorded as a follow-up under
+issue #1134.
 
 Lessons learned:
 
@@ -667,3 +761,13 @@ shared-grammar-valid patterns and has no overlapping fixtures.
   snapshots and the compile-pass fixture, focused test and check-fmt results on
   the repaired tree, the #1116 fixture coordination, the coding-plan deviations
   in D7, and the rebase onto `origin/main` (`b70efb1a5`).
+- Updated 2027-01-01 after the proof-scrutiny rework: removed
+  `placeholder_indices`, proved the production `project_occurrences` contract in
+  `verified_projection.rs`/`projection_spec.rs`, added `utf8_spec.rs`
+  character-boundary lemmas, updated the bridge checker and its tests for the
+  projection module, `Token`/`PlaceholderOccurrence` and brace constants, moved
+  N1 to duplicate-loss at `n1_projection.rs:30-38`, extended the proptest
+  oracle and coverage test, added server registry transition tests, and updated
+  the Kani harness bounds. The proof root now reports 83 verified, 0 errors;
+  six Kani harnesses pass; the UTF-8 lexer-iterator gap and follow-up under
+  #1134 are recorded in D9.

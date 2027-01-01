@@ -1,250 +1,23 @@
 """Failure-driven coverage for the Verus step-pattern bridge check."""
 
-from pathlib import Path
+import typing as typ
 
 import pytest
 from check_verus_step_pattern_bridge import BridgeError, check_bridge
-
-KERNEL = Path("crates/rstest-bdd-patterns/src/pattern/kernel.rs")
-TWIN = Path("crates/rstest-bdd-patterns/src/pattern/kernel/verified.rs")
-PROJECTION_TWIN = Path(
-    "crates/rstest-bdd-patterns/src/pattern/kernel/verified_projection.rs"
-)
-PROOF_ROOT = Path("verus/step_pattern/main.rs")
-
-
-def write_proof_root(tmp_path: Path, kernel_path: Path, template: str) -> None:
-    """Write a proof root importing `kernel_path`, expanding `{relative}`."""
-    proof_root = tmp_path / PROOF_ROOT
-    relative = kernel_path.relative_to(proof_root.parent, walk_up=True).as_posix()
-    proof_root.write_text(template.replace("{relative}", relative), encoding="utf-8")
-
-
-PROOF_FUNCTIONS = (
-    "is_name_byte",
-    "is_ascii_whitespace",
-    "scan_name",
-    "skip_whitespace",
-    "scan_hint",
-    "scan_balanced_body",
-    "scan_placeholder",
+from step_pattern_bridge_fixtures import (
+    EXPORT_BLOCK,
+    PROJECTION,
+    PROJECTION_TWIN_BODY,
+    SHIPPED_BODY,
+    SHIPPED_FUNCTIONS,
+    SHIPPED_PROJECTION,
+    TWIN_BODY,
+    write_proof_root,
+    write_tree,
 )
 
-SHIPPED_BODY = """\
-#[cfg(not(verus_keep_ghost))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PlaceholderScan {
-    Closed { close: usize },
-    Unterminated,
-}
-
-#[cfg(not(verus_keep_ghost))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HintScan {
-    Closed { start: usize, close: usize },
-    Unterminated,
-}
-"""
-
-SHIPPED_FUNCTIONS = """\
-#[cfg(not(verus_keep_ghost))]
-pub(crate) fn is_name_byte(byte: u8) -> bool {
-    byte == b'_'
-}
-
-#[cfg(not(verus_keep_ghost))]
-pub(crate) fn is_ascii_whitespace(byte: u8) -> bool {
-    byte == b' '
-}
-
-#[cfg(not(verus_keep_ghost))]
-pub(crate) fn scan_name(bytes: &[u8], start: usize) -> usize {
-    let mut index = start + 1;
-    while index < bytes.len() {
-        index += 1;
-    }
-    index
-}
-
-#[cfg(not(verus_keep_ghost))]
-pub(crate) fn skip_whitespace(bytes: &[u8], index: usize) -> usize {
-    let mut cursor = index;
-    cursor
-}
-
-#[cfg(not(verus_keep_ghost))]
-fn scan_hint(bytes: &[u8], colon: usize) -> HintScan {
-    let hint_start = colon + 1;
-    HintScan::Unterminated
-}
-
-#[cfg(not(verus_keep_ghost))]
-fn scan_balanced_body(bytes: &[u8], start: usize) -> PlaceholderScan {
-    let mut cursor = start;
-    PlaceholderScan::Unterminated
-}
-
-#[cfg(not(verus_keep_ghost))]
-pub fn scan_placeholder(bytes: &[u8], start: usize) -> PlaceholderScan {
-    let name_end = scan_name(bytes, start);
-    let after_whitespace = skip_whitespace(bytes, name_end);
-    PlaceholderScan::Unterminated
-}
-
-#[cfg(not(verus_keep_ghost))]
-pub(crate) fn placeholder_indices(flags: &[bool]) -> Vec<usize> {
-    let mut indices: Vec<usize> = Vec::new();
-    let mut index: usize = 0;
-    while index < flags.len() {
-        if flags[index] {
-            indices.push(index);
-        }
-        index += 1;
-    }
-    indices
-}
-"""
-
-EXPORT_BLOCK = """\
-#[cfg(verus_keep_ghost)]
-#[path = "kernel/verified.rs"]
-mod verified;
-#[cfg(verus_keep_ghost)]
-#[path = "kernel/verified_projection.rs"]
-mod verified_projection;
-#[cfg(verus_keep_ghost)]
-pub use verified::{
-    HintScan,
-    PlaceholderScan,
-    placeholder_indices,
-    scan_name,
-    scan_placeholder,
-    skip_whitespace,
-};
-"""
-
-TWIN_BODY = """\
-use vstd::prelude::{verus};
-
-verus! {
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PlaceholderScan {
-    Closed { close: usize },
-    Unterminated,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HintScan {
-    Closed { start: usize, close: usize },
-    Unterminated,
-}
-
-pub fn is_name_byte(byte: u8) -> (result: bool)
-    ensures result == (byte == b'_'),
-{
-    byte == b'_'
-}
-
-pub fn is_ascii_whitespace(byte: u8) -> (result: bool)
-    ensures result == (byte == b' '),
-{
-    byte == b' '
-}
-
-pub fn scan_name(bytes: &[u8], start: usize) -> (result: usize)
-    ensures result <= bytes.len(),
-{
-    let mut index = start + 1;
-    while index < bytes.len() {
-        index += 1;
-    }
-    index
-}
-
-pub fn skip_whitespace(bytes: &[u8], index: usize) -> (result: usize)
-    ensures result <= bytes.len(),
-{
-    let mut cursor = index;
-    cursor
-}
-
-pub fn scan_hint(bytes: &[u8], colon: usize) -> (result: HintScan)
-    ensures true,
-{
-    let hint_start = colon + 1;
-    HintScan::Unterminated
-}
-
-pub fn scan_balanced_body(bytes: &[u8], start: usize) -> (result: PlaceholderScan)
-    ensures true,
-{
-    let mut cursor = start;
-    PlaceholderScan::Unterminated
-}
-
-pub fn scan_placeholder(bytes: &[u8], start: usize) -> (result: PlaceholderScan)
-    ensures true,
-{
-    let name_end = scan_name(bytes, start);
-    let after_whitespace = skip_whitespace(bytes, name_end);
-    PlaceholderScan::Unterminated
-}
-
-}
-"""
-
-PROJECTION_TWIN_BODY = """\
-use vstd::prelude::{verus};
-
-verus! {
-
-pub fn placeholder_indices(flags: &[bool]) -> (result: Vec<usize>)
-    ensures true,
-{
-    let mut indices: Vec<usize> = Vec::new();
-    let mut index: usize = 0;
-    while index < flags.len() {
-        if flags[index] {
-            indices.push(index);
-        }
-        index += 1;
-    }
-    indices
-}
-
-}
-"""
-
-
-def write_tree(
-    root: Path,
-    *,
-    kernel: str | None = None,
-    twin: str | None = None,
-    projection_twin: str | None = None,
-) -> Path:
-    """Write a minimal proof tree and return the kernel path."""
-    kernel_path = root / KERNEL
-    kernel_path.parent.mkdir(parents=True, exist_ok=True)
-    if kernel is None:
-        kernel = SHIPPED_BODY + "\n" + SHIPPED_FUNCTIONS + "\n" + EXPORT_BLOCK
-    kernel_path.write_text(kernel, encoding="utf-8")
-    verified = root / TWIN
-    verified.parent.mkdir(parents=True, exist_ok=True)
-    verified.write_text(TWIN_BODY if twin is None else twin, encoding="utf-8")
-    projection = root / PROJECTION_TWIN
-    projection.write_text(
-        PROJECTION_TWIN_BODY if projection_twin is None else projection_twin,
-        encoding="utf-8",
-    )
-    (root / PROOF_ROOT).parent.mkdir(parents=True, exist_ok=True)
-    write_proof_root(
-        root,
-        kernel_path,
-        '#[path = "{relative}"]\nmod kernel;\n\nfn main() {}\n',
-    )
-    return kernel_path
+if typ.TYPE_CHECKING:
+    from pathlib import Path
 
 
 def test_matching_tree_passes(tmp_path: Path) -> None:
@@ -257,7 +30,7 @@ def test_matching_tree_passes(tmp_path: Path) -> None:
 def test_missing_export_is_refused(tmp_path: Path) -> None:
     """A kernel that omits a verified re-export is refused."""
     kernel = (SHIPPED_BODY + "\n" + SHIPPED_FUNCTIONS + "\n" + EXPORT_BLOCK).replace(
-        "    placeholder_indices,\n", ""
+        "    project_occurrences,\n", ""
     )
     write_tree(tmp_path, kernel=kernel)
 
@@ -307,6 +80,20 @@ def test_rustfmt_layout_difference_passes(tmp_path: Path) -> None:
     check_bridge(tmp_path)
 
 
+def test_parameter_trailing_comma_layout_passes(tmp_path: Path) -> None:
+    """A single-line shipped signature matches a multi-line trailing-comma twin."""
+    shipped = SHIPPED_PROJECTION.replace(
+        "pub(crate) fn project_occurrences(\n"
+        "    tokens: &[Token],\n"
+        ") -> (Vec<PlaceholderOccurrence>, Vec<String>) {",
+        "pub(crate) fn project_occurrences(tokens: &[Token])"
+        " -> (Vec<PlaceholderOccurrence>, Vec<String>) {",
+    )
+    write_tree(tmp_path, projection=shipped)
+
+    check_bridge(tmp_path)
+
+
 def test_parameter_divergence_is_refused(tmp_path: Path) -> None:
     """A changed parameter list between shipped and twin is refused."""
     twin = TWIN_BODY.replace(
@@ -332,11 +119,13 @@ def test_enum_divergence_is_refused(tmp_path: Path) -> None:
 
 def test_projection_divergence_is_refused(tmp_path: Path) -> None:
     """A changed projection step in the twin is refused."""
-    projection = PROJECTION_TWIN_BODY.replace("indices.push(index);", "indices.pop();")
-    write_tree(tmp_path, projection_twin=projection)
+    projection_twin = PROJECTION_TWIN_BODY.replace(
+        "distinct.push(name.clone());", "distinct.pop();"
+    )
+    write_tree(tmp_path, projection_twin=projection_twin)
 
     with pytest.raises(
-        BridgeError, match="placeholder_indices executable statements differ"
+        BridgeError, match="project_occurrences executable statements differ"
     ):
         check_bridge(tmp_path)
 
@@ -390,4 +179,98 @@ def test_renamed_path_is_refused(tmp_path: Path) -> None:
     )
 
     with pytest.raises(BridgeError, match="expected"):
+        check_bridge(tmp_path)
+
+
+def test_missing_projection_module_is_refused(tmp_path: Path) -> None:
+    """A tree without the production projection module is refused."""
+    write_tree(tmp_path)
+    (tmp_path / PROJECTION).unlink()
+
+    with pytest.raises(
+        BridgeError, match="production projection module does not exist"
+    ):
+        check_bridge(tmp_path)
+
+
+def test_constant_divergence_is_refused(tmp_path: Path) -> None:
+    """A changed brace constant in the scan twin is refused."""
+    twin = TWIN_BODY.replace(
+        "const OPEN_BRACE: u8 = b'{';", "const OPEN_BRACE: u8 = b'[';"
+    )
+    write_tree(tmp_path, twin=twin)
+
+    with pytest.raises(BridgeError, match="OPEN_BRACE differs"):
+        check_bridge(tmp_path)
+
+
+def test_projection_enum_divergence_is_refused(tmp_path: Path) -> None:
+    """A changed `Token` variant in the projection twin is refused."""
+    projection_twin = PROJECTION_TWIN_BODY.replace(
+        "    CloseBrace { index: usize },\n",
+        "    CloseBrace { index: usize },\n    Extra,\n",
+    )
+    write_tree(tmp_path, projection_twin=projection_twin)
+
+    with pytest.raises(BridgeError, match="Token differs"):
+        check_bridge(tmp_path)
+
+
+def test_projection_struct_divergence_is_refused(tmp_path: Path) -> None:
+    """A changed `PlaceholderOccurrence` field in the projection twin is refused."""
+    projection_twin = PROJECTION_TWIN_BODY.replace(
+        "    pub start: usize,\n", "    pub offset: usize,\n"
+    )
+    write_tree(tmp_path, projection_twin=projection_twin)
+
+    with pytest.raises(BridgeError, match="PlaceholderOccurrence differs"):
+        check_bridge(tmp_path)
+
+
+def test_shipped_projection_divergence_is_refused(tmp_path: Path) -> None:
+    """A changed shipped projection that the twin does not match is refused."""
+    projection = SHIPPED_PROJECTION.replace(
+        "occurrences.push(PlaceholderOccurrence {",
+        "occurrences.clear();\n            occurrences.push(PlaceholderOccurrence {",
+    )
+    write_tree(tmp_path, projection=projection)
+
+    with pytest.raises(
+        BridgeError, match="project_occurrences executable statements differ"
+    ):
+        check_bridge(tmp_path)
+
+
+def test_helper_divergence_is_refused(tmp_path: Path) -> None:
+    """A changed `name_is_recorded` step in the projection twin is refused."""
+    projection_twin = PROJECTION_TWIN_BODY.replace(
+        "            return true;\n        }\n        index += 1;\n    }\n    false",
+        "            return false;\n        }\n        index += 1;\n    }\n    false",
+    )
+    write_tree(tmp_path, projection_twin=projection_twin)
+
+    with pytest.raises(
+        BridgeError, match="name_is_recorded executable statements differ"
+    ):
+        check_bridge(tmp_path)
+
+
+def test_missing_projection_function_is_refused(tmp_path: Path) -> None:
+    """A projection twin that omits a required function is refused."""
+    projection_twin = PROJECTION_TWIN_BODY.replace(
+        "pub fn name_is_recorded(names: &[String], name: &str) -> (result: bool)\n"
+        "    ensures true,\n{\n"
+        "    let mut index: usize = 0;\n"
+        "    while index < names.len() {\n"
+        "        if names[index].as_str() == name {\n"
+        "            return true;\n"
+        "        }\n"
+        "        index += 1;\n"
+        "    }\n"
+        "    false\n}\n\n",
+        "",
+    )
+    write_tree(tmp_path, projection_twin=projection_twin)
+
+    with pytest.raises(BridgeError, match="does not define name_is_recorded"):
         check_bridge(tmp_path)

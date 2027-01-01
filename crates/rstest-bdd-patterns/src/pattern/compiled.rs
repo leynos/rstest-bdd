@@ -13,28 +13,9 @@ use std::sync::Arc;
 
 use regex::Regex;
 
-use super::{
-    compiler::build_regex_from_tokens,
-    kernel::placeholder_indices,
-    lexer::{Token, lex_pattern},
-};
+pub use super::kernel::PlaceholderOccurrence;
+use super::{compiler::build_regex_from_tokens, kernel::project_occurrences, lexer::lex_pattern};
 use crate::{PatternError, SpecificityScore};
-
-/// One placeholder occurrence in a step pattern, in source order.
-///
-/// Duplicate names are preserved: `{x} and {x}` yields two occurrences, each
-/// with its own byte span and optional hint.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PlaceholderOccurrence {
-    /// Placeholder identifier (e.g., `"value"` from `"{value:u32}"`).
-    pub name: String,
-    /// Optional type hint (e.g., `Some("u32")`).
-    pub hint: Option<String>,
-    /// Byte offset of the opening `{` in the original pattern.
-    pub start: usize,
-    /// Exclusive byte offset after the closing `}` in the original pattern.
-    pub end: usize,
-}
 
 /// A validated step pattern with its projection and compiled regex.
 ///
@@ -70,42 +51,6 @@ pub struct CompiledPattern {
     specificity: SpecificityScore,
     /// Compiled anchored regular expression.
     regex: Arc<Regex>,
-}
-
-/// Build the ordered occurrences and distinct names from lexed tokens.
-///
-/// The kernel's `placeholder_indices` selects the placeholder positions in
-/// source order, so every occurrence (including duplicate names) is kept in
-/// order; the distinct list is the first-seen order of those names.
-fn project_occurrences(tokens: &[Token]) -> (Vec<PlaceholderOccurrence>, Vec<String>) {
-    let flags: Vec<bool> = tokens
-        .iter()
-        .map(|token| matches!(token, Token::Placeholder { .. }))
-        .collect();
-    let indices = placeholder_indices(&flags);
-    let mut occurrences = Vec::with_capacity(indices.len());
-    let mut distinct: Vec<String> = Vec::new();
-    for index in indices {
-        let Some(Token::Placeholder {
-            start,
-            end,
-            name,
-            hint,
-        }) = tokens.get(index)
-        else {
-            continue;
-        };
-        if !distinct.contains(name) {
-            distinct.push(name.clone());
-        }
-        occurrences.push(PlaceholderOccurrence {
-            name: name.clone(),
-            hint: hint.clone(),
-            start: *start,
-            end: *end,
-        });
-    }
-    (occurrences, distinct)
 }
 
 impl CompiledPattern {

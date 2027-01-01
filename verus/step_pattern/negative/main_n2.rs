@@ -15,6 +15,10 @@ mod kernel_lemmas;
 mod scan;
 #[path = "../projection_lemmas.rs"]
 mod projection_lemmas;
+#[path = "../projection_spec.rs"]
+mod projection_spec;
+#[path = "../run_lemmas.rs"]
+mod run_lemmas;
 #[path = "../spec.rs"]
 mod spec;
 

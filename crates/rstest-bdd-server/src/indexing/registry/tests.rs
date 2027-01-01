@@ -199,3 +199,122 @@ fn step_ids_are_unique_and_are_not_reused() {
         highest_retired
     );
 }
+
+#[test]
+fn compiled_projection_populates_occurrences_and_specificity() {
+    let source = concat!(
+        "use rstest_bdd_macros::given;\n",
+        "#[given(\"I have {count:u32} and {count:u32} and {name:string}\")]\n",
+        "fn have_items(count: u32, name: String) {}\n",
+    );
+    let index =
+        index_rust_source(PathBuf::from("/tmp/projected.rs"), source).expect("index source");
+    let mut registry = StepDefinitionRegistry::default();
+    let errors = registry.replace_rust_file(&index);
+    assert!(errors.is_empty(), "pattern should compile: {errors:?}");
+
+    let step = registry
+        .steps_for_keyword(StepType::Given)
+        .first()
+        .expect("compiled step");
+    let compiled = &step.compiled;
+    assert_eq!(
+        compiled.occurrence_count(),
+        3,
+        "all occurrences are counted"
+    );
+    let occurrences: Vec<_> = compiled
+        .occurrences()
+        .iter()
+        .map(|occ| {
+            let span = step
+                .pattern
+                .get(occ.start..occ.end)
+                .expect("occurrence span lies on character boundaries");
+            (occ.name.as_str(), occ.hint.as_deref(), span)
+        })
+        .collect();
+    assert_eq!(
+        occurrences,
+        vec![
+            ("count", Some("u32"), "{count:u32}"),
+            ("count", Some("u32"), "{count:u32}"),
+            ("name", Some("string"), "{name:string}"),
+        ],
+        "occurrences preserve order, hints and byte spans"
+    );
+    assert_eq!(
+        compiled.distinct_names().collect::<Vec<_>>(),
+        vec!["count", "name"],
+        "distinct names are first-seen"
+    );
+    let expected = CompiledPattern::compile(&step.pattern).expect("pattern compiles");
+    assert_eq!(
+        compiled.specificity(),
+        expected.specificity(),
+        "specificity is shared from the compiled value"
+    );
+    assert!(
+        compiled.regex().is_match("I have 2 and 3 and \"bob\""),
+        "the compiled regex matches rendered values"
+    );
+}
+
+#[test]
+fn replacing_file_refreshes_compiled_projection_and_drops_malformed_patterns() {
+    let path = PathBuf::from("/tmp/refreshed.rs");
+    let first = concat!(
+        "use rstest_bdd_macros::given;\n",
+        "#[given(\"count {x} and {x}\")] fn count(x: u32) {}\n",
+    );
+    let second = concat!(
+        "use rstest_bdd_macros::given;\n",
+        "#[given(\"count {x}\")] fn count(x: u32) {}\n",
+        "#[given(\"broken {value:}\")] fn broken(value: u32) {}\n",
+    );
+    let first_index = index_rust_source(path.clone(), first).expect("index first source");
+    let second_index = index_rust_source(path.clone(), second).expect("index second source");
+    let mut registry = StepDefinitionRegistry::default();
+
+    assert!(registry.replace_rust_file(&first_index).is_empty());
+    let first_steps = registry.steps_for_file(&path);
+    let first_step = first_steps.first().expect("first file registers a step");
+    assert_eq!(
+        first_step.compiled.occurrence_count(),
+        2,
+        "the first file records both occurrences"
+    );
+
+    let errors = registry.replace_rust_file(&second_index);
+    assert_eq!(
+        errors.len(),
+        1,
+        "the malformed pattern is reported: {errors:?}"
+    );
+    let error = errors.first().expect("malformed pattern reported");
+    assert!(
+        error.pattern.contains("broken"),
+        "the error names the malformed pattern: {errors:?}"
+    );
+    let steps = registry.steps_for_file(&path);
+    assert_eq!(
+        steps.len(),
+        1,
+        "only the valid pattern remains registered: {steps:?}"
+    );
+    let step = steps.first().expect("replacement step registered");
+    assert_eq!(
+        step.pattern, "count {x}",
+        "the replacement pattern is registered"
+    );
+    assert_eq!(
+        step.compiled.occurrence_count(),
+        1,
+        "the replacement projection is stored"
+    );
+    assert_eq!(
+        step.compiled.distinct_names().collect::<Vec<_>>(),
+        vec!["x"],
+        "the replacement distinct names are stored"
+    );
+}

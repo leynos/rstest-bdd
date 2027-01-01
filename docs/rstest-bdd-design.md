@@ -944,7 +944,7 @@ whitespace rules, empty hints) and builds the metadata. The compiler module
 iterates over the tokens, escapes literal runs, replaces placeholders with
 capturing groups, and surfaces structural mistakes such as unbalanced braces.
 `CompiledPattern::compile` composes lexing, specificity scoring, the
-`placeholder_indices` occurrence projection and regex construction into one
+`project_occurrences` occurrence projection and regex construction into one
 validated value, so consumers (specificity, capture order, the language
 server's diagnostics) reuse facts instead of rescanning the pattern.
 
@@ -992,7 +992,7 @@ sequenceDiagram
     end
   end
   CP->>CP: SpecificityScore::from_tokens
-  CP->>CP: kernel::placeholder_indices -> PlaceholderOccurrence projection
+  CP->>CP: kernel::project_occurrences -> PlaceholderOccurrence projection
   CP->>CP: build_regex_from_tokens(text, tokens)
   alt stray depth != 0
     CP-->>SP: Err(PatternError)
@@ -4363,7 +4363,7 @@ Public APIs are re‑exported from `lib.rs`, so consumers continue to import fro
   - `scan_placeholder`
   - `scan_name`
   - `skip_whitespace`
-  - `placeholder_indices`
+  - `project_occurrences`
 
 - `pattern::compiler` — Token-to-regex translation:
   - `build_regex_from_pattern`

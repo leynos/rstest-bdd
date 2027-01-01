@@ -257,28 +257,31 @@ pub proof fn lemma_prefix_brace_free(bytes: Seq<u8>, start: int, name_end: int, 
 }
 
 /// A balanced body result yields a `scan_contract` result once the name and
-/// whitespace runs are known to end at or before the body start.
+/// whitespace runs are known to end at the body start.
 pub proof fn lemma_body_conjunction(
     bytes: Seq<u8>,
     start: int,
+    name_end: int,
     after_whitespace: int,
     result: PlaceholderScan,
 )
     requires
         0 <= start < bytes.len() as int,
         bytes[start] == b'{',
-        start < after_whitespace <= bytes.len() as int,
-        forall|j: int| start < j < after_whitespace ==> bytes[j] != b'{' && bytes[j] != b'}',
+        crate::spec::scan_name_contract(bytes, start, name_end),
+        crate::spec::skip_whitespace_contract(bytes, name_end, after_whitespace),
+        after_whitespace == bytes.len() as int || bytes[after_whitespace] != b':',
         crate::spec::balanced_contract(bytes, after_whitespace, result),
     ensures
         crate::spec::scan_contract(bytes, start, result),
 {
+    lemma_name_run_end(bytes, start, name_end);
+    lemma_ws_run_end(bytes, name_end, after_whitespace);
+    assert(!(after_whitespace < bytes.len() as int && bytes[after_whitespace] == b':'));
     match result {
         PlaceholderScan::Closed { close, hint } => {
-            assert(start < close);
             assert(hint.is_none());
             assert(crate::spec::balanced_closed_at(bytes, after_whitespace, close as int));
-            assert(after_whitespace <= close as int);
         }
         PlaceholderScan::Unterminated => {}
         PlaceholderScan::InvalidHint { .. } => {
@@ -288,16 +291,20 @@ pub proof fn lemma_body_conjunction(
 }
 
 /// A hint-scan result yields a `scan_contract` result when the colon sits at
-/// `after_whitespace` and the opening brace precedes it.
+/// `after_whitespace`.
 pub proof fn lemma_hint_case(
     bytes: Seq<u8>,
     start: int,
+    name_end: int,
     after_whitespace: int,
     result: HintScan,
 )
     requires
-        0 <= start < after_whitespace < bytes.len() as int,
+        0 <= start < bytes.len() as int,
         bytes[start] == b'{',
+        crate::spec::scan_name_contract(bytes, start, name_end),
+        crate::spec::skip_whitespace_contract(bytes, name_end, after_whitespace),
+        after_whitespace < bytes.len() as int,
         bytes[after_whitespace] == b':',
         crate::spec::hint_contract(bytes, after_whitespace, result),
     ensures
@@ -310,22 +317,34 @@ pub proof fn lemma_hint_case(
             HintScan::Unterminated => PlaceholderScan::Unterminated,
         }),
 {
+    lemma_name_run_end(bytes, start, name_end);
+    lemma_ws_run_end(bytes, name_end, after_whitespace);
+    assert(after_whitespace < bytes.len() as int && bytes[after_whitespace] == b':');
     match result {
         HintScan::Closed { start: hint_start, close } => {
-            assert(hint_start == after_whitespace + 1);
-            assert(start < hint_start);
+            assert(crate::spec::hint_closes_at(
+                bytes,
+                after_whitespace + 1,
+                hint_start as int,
+                close as int,
+            ));
         }
         HintScan::Invalid { at } => {
-            assert(after_whitespace + 1 <= at);
-            assert(start < at);
+            assert(crate::spec::hint_invalid_first(bytes, after_whitespace + 1, at as int));
         }
-        HintScan::Unterminated => {}
+        HintScan::Unterminated => {
+            assert(crate::spec::hint_unterminated(bytes, after_whitespace + 1));
+        }
     }
 }
 
+pub use crate::run_lemmas::{
+    lemma_name_run_end, lemma_name_run_skip, lemma_spaces_present_from_forall, lemma_ws_run_end,
+    lemma_ws_run_skip,
+};
+
 pub use crate::projection_lemmas::{
-    lemma_as_ints_index, lemma_as_ints_len, lemma_as_ints_push, lemma_indices_ref_complete,
-    lemma_indices_ref_len, lemma_indices_ref_sorted, lemma_indices_ref_step,
+    lemma_contains_name_match, lemma_distinct_match_push, lemma_occ_view_step, lemma_occs_push,
 };
 
 }

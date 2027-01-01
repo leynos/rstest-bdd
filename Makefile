@@ -667,7 +667,7 @@ VERUS_NEGATIVE_CONTROLS ?= \
 	verus/source_admission/negative/main_n2.rs:verus/source_admission/negative/n2_kernel.rs:316-316 \
 	verus/source_admission/negative/main_n3.rs:verus/source_admission/negative/n3_kernel.rs:316-316 \
 	verus/step_pattern/negative/main_n0.rs:verus/step_pattern/negative/n0_probe.rs:17-17 \
-	verus/step_pattern/negative/main_n1.rs:verus/step_pattern/negative/n1_projection.rs:35-35 \
+	verus/step_pattern/negative/main_n1.rs:verus/step_pattern/negative/n1_projection.rs:30-38 \
 	verus/step_pattern/negative/main_n2.rs:verus/step_pattern/negative/n2_scan.rs:188-188 \
 	verus/step_pattern/negative/main_n3.rs:verus/step_pattern/negative/n3_scan.rs:126-126
 VERUS_TRUST_ROOTS ?= $(VERUS_PROOF_FILES) $(VERUS_STEP_PATTERN_PROOF_FILE) \

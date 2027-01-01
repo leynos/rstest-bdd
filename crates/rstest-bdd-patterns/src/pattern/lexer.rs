@@ -2,40 +2,9 @@
 
 use std::{iter::Peekable, str::CharIndices};
 
+pub use super::kernel::Token;
 use super::placeholder::{PlaceholderSpec, parse_placeholder};
 use crate::errors::PatternError;
-
-/// Token produced by the pattern lexer.
-///
-/// Patterns are tokenized into a sequence of literal text segments and
-/// placeholder markers. Stray braces that do not form valid placeholders
-/// are preserved as separate tokens.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Token {
-    /// Literal text segment (e.g., `"Given "` from `"Given {value}"`).
-    Literal(String),
-    /// A valid placeholder with an optional type hint.
-    Placeholder {
-        /// Byte offset of the opening brace in the original pattern.
-        start: usize,
-        /// Exclusive byte offset after the placeholder's closing brace.
-        end: usize,
-        /// Placeholder identifier (e.g., `"value"` from `{value:u32}`).
-        name: String,
-        /// Optional type hint (e.g., `Some("u32")` from `{value:u32}`).
-        hint: Option<String>,
-    },
-    /// An unmatched opening brace that does not start a valid placeholder.
-    OpenBrace {
-        /// Byte offset of the brace in the original pattern.
-        index: usize,
-    },
-    /// An unmatched closing brace.
-    CloseBrace {
-        /// Byte offset of the brace in the original pattern.
-        index: usize,
-    },
-}
 
 /// Opening-brace delimiter recognized by the pattern lexer.
 const OPEN_BRACE: char = '{';
