@@ -341,9 +341,29 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
   pending; the earlier eight-step pass is evidence for the eight-step form only
   and is not carried forward to this head.
 
-- [ ] (2026-12-31 18:45Z) Validation of the expanded fourteen-step workflow
-  check, the Rust unit and integration tests, and the repository-wide gates on
-  the current head. Status remains `IN PROGRESS` until these pass.
+- [x] (2026-12-31 22:07Z) The full fourteen-step workflow check passed end to
+  end on `6dc652cdb` (log `/tmp/variant-workflow-14step3.log`, `RC=0`): steps
+  1-4 refused the empty isolated root with zero fixture commands and no record,
+  step 5 ran the real builds, cleans and recompiles, steps 6-8 passed with zero
+  commands, steps 9-10 passed warm with every case reported, zero commands and
+  unchanged record bytes, step 11 reused the record, step 12 refused stale,
+  corrupt and missing records across the Make consumer and both direct runner
+  routes, step 13's failed key probe left no record, and step 14 interrupted
+  the preparation through the `build.rustc` stand-in, verified invalidation,
+  reaped the tree, published no record and left both direct readers refusing.
+  The two independent defects the run exposed were fixed: the acknowledgement
+  bound now equals the preparation step's whole allowance (`d9849d834`), and
+  the fixed 1800 s per-step bound was two hours so the outer test binary's cold
+  compile under the shared queue no longer expires the detector (`6dc652cdb`).
+  Local gates on the tree: `make lint-python`, the 1063-test `scripts/tests`
+  suite, the 566-test `tests/workflow_contracts` suite, `make check-fmt`,
+  `make markdownlint` (0 errors) and `make -B spelling` pass. `make lint`
+  passed in full on the repair tree (`/tmp/lint-issue1129-r5.log`, exit 0),
+  including Clippy, rustdoc, Whitaker, Ruff, Pylint and the script checks; its
+  first run had failed at rustdoc because the public `input_hash` doc comment
+  linked the private `is_cache_directory`, and the repair removes that link.
+  `make test` and host CI for the final repair commit remain to be recorded;
+  the plan stays `IN PROGRESS` until those and the fresh assessments are clear.
 
 ## Surprises & discoveries
 
@@ -402,6 +422,25 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
   of a single `cargo nextest run`; the outer build in a fresh isolated root is
   therefore expected to take many minutes on this host, which is why the
   fourteen-step rerun needs a long foreground budget.
+
+- Observation: the fourteen-step rerun on `d9849d834` (log
+  `/tmp/variant-workflow-14step2.log`) failed at step 1 because the driver's
+  fixed 1800 s per-step bound expired while compiling the outer test binary in
+  the empty isolated target root: after 1800 s the root held 140 `build`
+  entries and no `deps` binary, and the shared compile-admission pool still had
+  a multi-minute queue. The step bound was therefore a hang detector that
+  assumed a warm outer binary. Impact: `STEP_TIMEOUT_SECONDS` is now 7200 s
+  (two hours) with a comment recording why, `PREPARATION_TIMEOUT_SECONDS`
+  becomes 75 minutes plus that bound, and the interruption control's
+  acknowledgement bound follows the preparation step's allowance. A unit test
+  pins the acknowledgement bound to `PREPARATION_TIMEOUT_SECONDS`, and the
+  developers guide names the two-hour bound. The rerun is pending.
+
+- Observation: `make lint` failed at its rustdoc step on the repair tree
+  because the public `input_hash` doc comment linked the private
+  `is_cache_directory` helper, which `-D warnings` rejects as a private
+  intra-doc link. Removing the link and keeping the prose description of the
+  `CACHEDIR.TAG` rule makes the doc build clean; `make lint` then exited 0.
 
 - Observation: the issue's "30 minute bound is unreachable under nextest" is
   accurate for the old test bodies, but the preparation override already runs

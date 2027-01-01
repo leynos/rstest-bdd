@@ -1941,12 +1941,11 @@ driver's step timeout is the preparation's own 75-minute deadline plus the
 assertion steps' two-hour bound, which also covers the outer test binary build
 each first step pays for in the empty isolated root on a contended host, so a
 preparation that legitimately spends its deadline is not killed earlier by the
-checker than by the policy it validates;
-the interruption control's wait for the stand-in's `-vV` acknowledgement uses
-that same whole-step allowance, because the started preparation builds the
-outer test binary against the isolated root before reaching the key probe, and
-its combined output is written to
-`variant-admission-interrupted-preparation.log` under the isolated root so a
+checker than by the policy it validates; the interruption control's wait for
+the stand-in's `-vV` acknowledgement uses that same whole-step allowance,
+because the started preparation builds the outer test binary against the
+isolated root before reaching the key probe, and its combined output is written
+to `variant-admission-interrupted-preparation.log` under the isolated root so a
 failed control quotes the log tail rather than an undrained pipe. Its helper
 modules are `scripts/variant_admission_workflow_step.py` (commands, environment
 and step timeout), `scripts/variant_admission_workflow_execution.py` (starting
