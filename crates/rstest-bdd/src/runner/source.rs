@@ -117,19 +117,45 @@ impl From<String> for SourcePath {
 /// the document.
 ///
 /// The public coordinates are the document path and optional line. The
-/// scenario name, tags, scope, and each step's docstring and table are carried
-/// only as a private label snapshot, so conversion can reject a same-location
-/// plan that would relabel the run without exposing labels as source
-/// coordinates. No column is carried: the plan accepts none, and adding one
-/// here would be an API extension this item does not need.
+/// scenario name, tags, scope, its own skip permission, and each step's
+/// docstring and table are carried only as a private bound-plan snapshot, so
+/// conversion can reject a same-location plan that would relabel the run
+/// without exposing labels as source coordinates. No column is carried: the
+/// plan accepts none, and adding one here would be an API extension this item
+/// does not need.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ScenarioIdentity {
     /// The frontend's own identifier for the document.
     path: SourcePath,
     /// Where the scenario is declared, when the frontend recorded it.
     line: Option<u32>,
-    /// The executed plan's labels, shared across clones of this identity.
-    labels: Option<Arc<PlanLabels>>,
+    /// The executed plan's labels and permission, shared across clones of this
+    /// identity.
+    bound: Option<BoundPlan>,
+}
+
+/// The executed plan facts the recorded outcome does not itself carry.
+///
+/// The permission sits beside the shared label heap rather than inside the
+/// `Arc` because the Kani empty-pass harness runs under a heap model whose
+/// drop-glue path depends on the `Arc` payload's layout; an extra field inside
+/// the `Arc` made CBMC unwind `memcmp` over a symbolic length.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct BoundPlan {
+    /// The plan's labels and step payloads, shared across clones.
+    labels: Arc<PlanLabels>,
+    /// Whether the executed plan itself permitted skipping.
+    allow_skipped: bool,
+}
+
+impl BoundPlan {
+    /// Snapshot the bound facts of `plan`.
+    fn of(plan: &ScenarioPlan) -> Self {
+        Self {
+            labels: Arc::new(PlanLabels::of(plan)),
+            allow_skipped: plan.allow_skipped(),
+        }
+    }
 }
 
 impl ScenarioIdentity {
@@ -139,7 +165,7 @@ impl ScenarioIdentity {
         Self {
             path: plan.source_path().clone(),
             line: plan.source_line(),
-            labels: Some(Arc::new(PlanLabels::of(plan))),
+            bound: Some(BoundPlan::of(plan)),
         }
     }
 
@@ -148,7 +174,7 @@ impl ScenarioIdentity {
     /// Constructor-shaped rather than a literal so the tests state the
     /// identity they give an outcome in one place. It is test-only because the
     /// production path goes through [`of`](Self::of), which makes the plan the
-    /// single source of a run's identity. The identity carries no label
+    /// single source of a run's identity. The identity carries no bound-plan
     /// snapshot, so it matches no plan and conversion refuses to pair it with
     /// one.
     #[cfg(test)]
@@ -157,7 +183,7 @@ impl ScenarioIdentity {
         Self {
             path,
             line,
-            labels: None,
+            bound: None,
         }
     }
 
@@ -171,18 +197,22 @@ impl ScenarioIdentity {
 
     /// Borrow the executed plan's label snapshot, when this identity has one.
     #[must_use]
-    pub(crate) fn labels(&self) -> Option<&PlanLabels> { self.labels.as_deref() }
+    pub(crate) fn labels(&self) -> Option<&PlanLabels> {
+        self.bound.as_ref().map(|b| b.labels.as_ref())
+    }
 
     /// Return the first scenario label that differs from `plan`.
     ///
     /// An identity built by [`new`](Self::new) carries no snapshot and
     /// therefore matches no plan.
     pub(crate) fn labels_mismatch(&self, plan: &ScenarioPlan) -> Option<&'static str> {
-        self.labels
-            .as_deref()
-            .map_or(Some("plan identity"), |labels| {
-                labels.scenario_mismatch(plan)
-            })
+        let Some(bound) = self.bound.as_ref() else {
+            return Some("plan identity");
+        };
+        if bound.allow_skipped != plan.allow_skipped() {
+            return Some("scenario allow_skipped");
+        }
+        bound.labels.scenario_mismatch(plan)
     }
 }
 

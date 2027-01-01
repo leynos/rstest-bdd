@@ -7745,16 +7745,17 @@ The plan is authoritative for the scenario's name, source path, optional line,
 tags, step-library scope, and its own `allow_skipped` permission. The outcome
 is authoritative for status, the forced-failure consequence, the failure kind,
 and the terminal coordinates. The conversion first checks the identity fields
-both models carry — path, line, and the scenario name, tags and scope carried
-in the outcome's private plan-label snapshot — and that any failure record
-names the same identity, then checks that the outcome's step count and every
-recorded step's index, keyword, text, source, docstring and data table match
-the planned invocation at that position, for every status rather than only a
-failure. It reduces the status, skip-policy flags, failure site and plan
-permission to the heap-free `Copy` shapes in `reporting::conversion::decision`
-and asks `decide` for the record status; `record_from` then builds the record
-from the runner's payloads and the plan's labels. The extraction and validation
-checks live in `reporting/conversion/validate.rs`.
+both models carry — path, line, and the scenario name, tags, scope and skip
+permission carried in the outcome's private bound-plan snapshot — and that any
+failure record names the same identity, then checks that the outcome's step
+count and every recorded step's index, keyword, text, source, docstring and
+data table match the planned invocation at that position, for every status
+rather than only a failure. It reduces the status, skip-policy flags, failure
+site and plan permission to the heap-free `Copy` shapes in
+`reporting::conversion::decision` and asks `decide` for the record status;
+`record_from` then builds the record from the runner's payloads and the plan's
+labels. The extraction and validation checks live in
+`reporting/conversion/validate.rs`.
 
 `decide` records `plan.allow_skipped()`, not the outcome's effective permission
 (which folds in `fail_on_skipped`), and rejects a forced skip that is
@@ -7790,11 +7791,11 @@ writers copy the failure kind label from
 (no `line` key) and new ones (`line` nullable, `failed` status, optional
 terminal coordinates). The conversion's extraction and validation layer lives in
 `reporting/conversion/validate.rs`; it compares the outcome's private
-plan-label snapshot (scenario name, tags, and step-library scope) and each
-step's docstring and data table with the plan before reducing the pair to the
-decision kernel's `Copy` inputs. An empty plan rejected by a `skip_unless`
-precondition publishes a `Failed` record and panics with the empty-plan
-diagnostic, not the `fail_on_skipped` skip message.
+bound-plan snapshot (scenario name, tags, step-library scope, and the plan's own
+`allow_skipped` permission) and each step's docstring and data table with the
+plan before reducing the pair to the decision kernel's `Copy` inputs. An empty
+plan rejected by a `skip_unless` precondition publishes a `Failed` record and
+panics with the empty-plan diagnostic, not the `fail_on_skipped` skip message.
 
 ### Verification harness inventory
 
@@ -7807,11 +7808,16 @@ finite symbolic inputs. None builds a heap-backed `Vec` whose drop path CBMC
 must unwind; the empty-pass harness leaks its single `ScenarioRecord` result so
 CBMC does not model the `Vec<String>` tag drop glue of a variant it cannot
 resolve. Under Kani 0.67.0 and CBMC 6.8.0 the count harness verifies in about 2
-s, the empty-pass harness in about 8 s, and the full decision-table harness in
-about 80 s: comparing symbolic refusal details directly makes CBMC lower
-`memcmp` over a symbolic length, so the harness maps refusals to a `Copy` code
-whose details it compares through a constant-bound byte loop against a concrete
-literal.
+s, the empty-pass harness in about 10 s, and the full decision-table harness in
+about 80 s to 3 min on a loaded shared host: comparing symbolic refusal details
+directly makes CBMC lower `memcmp` over a symbolic length, so the harness maps
+refusals to a `Copy` code whose details it compares through a constant-bound
+byte loop against a concrete literal. For the same reason the executed plan's
+`allow_skipped` permission is stored on `ScenarioIdentity` beside its shared
+`Arc<PlanLabels>` rather than inside it: an extra field inside the `Arc`
+payload made CBMC unwind `memcmp` past 3,000 iterations in the empty-pass
+harness instead of finishing in seconds, while placing the flag outside the
+`Arc` restores the bounded proof.
 
 | Harness                          | Module                         | Bounds                                                                                                                                                | Required covers | Proves                                                                                                                                                                                                                                                                                                 | Does not prove                                                                           |
 | -------------------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |

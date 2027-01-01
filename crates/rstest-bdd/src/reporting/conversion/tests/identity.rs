@@ -7,6 +7,7 @@
 
 use super::{not_found, planned};
 use crate::{
+    StepContext,
     StepKeyword,
     StepLibraryId,
     StepScope,
@@ -18,10 +19,12 @@ use crate::{
         ScenarioOutcomeParts,
         ScenarioPlan,
         ScenarioPlanBuilder,
+        ScenarioScope,
         ScenarioStatus as RunnerStatus,
         SourceLocation,
         StepInvocation,
         StepOutcome,
+        precondition_skip,
     },
 };
 
@@ -154,6 +157,32 @@ fn same_location_label_differences_are_refused() {
     for (original, paired, expected) in cases {
         assert_pair_refused(&original, &paired, expected);
     }
+}
+
+/// A same-location plan with the other skip permission cannot relabel a
+/// permitted skip, even when the outcome's effective permission is permissive.
+///
+/// With `fail_on_skipped` off, a plan that forbids skipping still produces an
+/// outcome whose effective permission is `true`, so policy alone cannot tell
+/// it apart from a plan that permits skipping. The executed plan's permission
+/// is therefore part of its identity.
+#[test]
+fn a_plan_with_the_other_skip_permission_is_refused() {
+    let plan = ScenarioPlanBuilder::new("Add two numbers", "spec/cases.toml")
+        .at_line(41)
+        .tag("@paired")
+        .step(plain_invocation())
+        .build();
+    let paired = ScenarioPlanBuilder::new("Add two numbers", "spec/cases.toml")
+        .at_line(41)
+        .tag("@paired")
+        .allow_skipped(true)
+        .step(plain_invocation())
+        .build();
+    let mut ctx = StepContext::default();
+    let scope = ScenarioScope::new(&mut ctx).with_skip_policy(false);
+    let outcome = precondition_skip(&plan, scope, Some("gate closed".to_owned()));
+    assert_identity_mismatch(&paired, &outcome, "scenario allow_skipped");
 }
 
 /// A failure record naming another identity than its outcome is refused.

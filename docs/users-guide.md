@@ -3212,15 +3212,15 @@ match record.status() {
 ```
 
 `record_from` validates the pair it is given: a mismatched path, scenario line,
-scenario name, tags, step-library scope, step count, or recorded step index,
-keyword, text, source, docstring or data table; a failure record naming another
-identity than its outcome; a forced skip under a plan that permits skipping;
-and a pass that carries a skip or failure are all rejected with a
-`ConversionError` rather than published as a false record. The record's
-`allow_skipped` is the plan's own permission (derived from `@allow_skipped` for
-a Gherkin frontend), not the ambient effective permission, so a report does not
-change with `fail_on_skipped`; `forced_failure` is the suite's policy
-consequence.
+scenario name, tags, step-library scope, skip permission, step count, or
+recorded step index, keyword, text, source, docstring or data table; a failure
+record naming another identity than its outcome; a forced skip under a plan
+that permits skipping; and a pass that carries a skip or failure are all
+rejected with a `ConversionError` rather than published as a false record. The
+record's `allow_skipped` is the plan's own permission (derived from
+`@allow_skipped` for a Gherkin frontend), not the ambient effective permission,
+so a report does not change with `fail_on_skipped`; `forced_failure` is the
+suite's policy consequence.
 
 JSON, JUnit and the diagnostics registry dump all emit the failure kind and any
 terminal coordinates. An empty plan is classified as `FailureKind::EmptyPlan`

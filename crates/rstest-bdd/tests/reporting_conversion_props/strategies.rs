@@ -113,7 +113,7 @@ pub(crate) fn any_inconsistent_kind() -> impl Strategy<Value = InconsistentKind>
         Just(InconsistentKind::SkippedStepText),
         Just(InconsistentKind::StepKeyword),
         Just(InconsistentKind::StepSource),
-        Just(InconsistentKind::PolicySkip),
+        Just(InconsistentKind::PlanPermission),
     ]
 }
 
