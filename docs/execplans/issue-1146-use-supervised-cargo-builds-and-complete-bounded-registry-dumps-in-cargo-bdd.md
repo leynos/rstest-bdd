@@ -206,10 +206,22 @@ inventory below and include contingency.
       was warmed directly with the identical cargo invocation (4 m 38 s), after
       which the preparation target passes (`nested_fixture_preparation` 87 s).
       The next full `make test` run resumes on the warmed tree.
-- [ ] M4 remaining: `make test` (remaining nextest, doctest, no-default,
-      fixture and pytest legs), the collector-module mutation survey, the
-      workspace 1.88 floor check, the #1115 resolver-2 feature qualification
-      evidence, and review to merge.
+- [ ] (2027-01-01) `make test` attempt 2 (`/tmp/1146-gate-test2.out`) after
+      all seven preparation tests passed (`/tmp/1146-prepare-fixtures-retry5.out`,
+      15,689 s under queue depths of 100–220). The nextest leg ran 4,105 tests:
+      4,027 passed, 22 skipped, and `rstest-bdd::trybuild_macros
+      runner::step_macros_compile` timed out at the local profile's 120-minute
+      period (`TIMEOUT [7200.007s]`). Its nested `cargo` builds never
+      compiled (`Compiling` absent from the capture; 96 dep-info files only),
+      so the bound was spent in compile admission, matching the recorded
+      host-contention baseline for this test and the #1145 session's own run
+      (`/tmp/test-1145-full4.out`: `step_macros_compile` hit its bound there
+      too). The doctest, no-default, fixture-lockfile and pytest legs did not
+      run because nextest aborts the target on the first failure.
+- [ ] M4 remaining: `make test` (the timed-out trybuild test and the legs
+      after nextest), the collector-module mutation survey, the workspace 1.88
+      floor check, the #1115 resolver-2 feature qualification evidence, and
+      review to merge.
 
 ## Deliverable inventory
 
