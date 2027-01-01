@@ -41,12 +41,6 @@ impl LoaderFixture {
     }
 
     /// The absolute path of `relative` inside the temporary directory.
-    // Only the Unix symlink test calls `path` directly; other targets only
-    // reach it through `write`.
-    #[cfg_attr(
-        not(unix),
-        expect(dead_code, reason = "only the symlink test calls it")
-    )]
     pub(super) fn path(&self, relative: &str) -> Utf8PathBuf { self.root.join(relative) }
 
     /// Write `contents` to `relative` through the directory capability.
