@@ -73,11 +73,14 @@ fn indexes_step_definitions_and_infers_patterns() {
 
 /// Find one indexed step definition by its function name.
 fn step_named<'a>(index: &'a RustStepFileIndex, function: &str) -> &'a IndexedStepDefinition {
-    index
+    let Some(step) = index
         .step_definitions
         .iter()
         .find(|step| step.function.name == function)
-        .unwrap_or_else(|| panic!("expected step `{function}`"))
+    else {
+        panic!("expected step `{function}`");
+    };
+    step
 }
 
 #[test]
