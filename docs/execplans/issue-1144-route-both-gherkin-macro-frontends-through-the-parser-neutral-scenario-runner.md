@@ -304,6 +304,10 @@ retained for this item; the survey below sets initial budgets.
   every patch identical. The only Rust source change since the `public-api` run
   is that `cfg` gate on two crate-private items, which leaves the public
   surface untouched.
+- [x] (2027-01-01) Replayed again onto #1143's next head `be7ec5ee4`
+  (`Filter the relabel property on a different name`, a test-property fix) with
+  `git rebase --onto be7ec5ee4 9b56835bb`; `git range-diff` reports all 21
+  patches identical and the base commit touches only a test and its ExecPlan.
 - [ ] `EP-M5` remaining: open the draft PR, run `coderabbit review --agent`,
   clear findings, babysit CI to merge.
 
@@ -532,6 +536,11 @@ retained for this item; the survey below sets initial budgets.
   before this replay; the only library change since is the base's `cfg` gate on
   two crate-private items, which cannot alter the public API surface. Date:
   2027-01-01, implementing agent.
+- D26. Decision: replayed onto #1143's head `be7ec5ee4` with
+  `git rebase --onto be7ec5ee4 9b56835bb`. The base commit filters a relabel
+  property test and touches no production code, so it cannot affect this
+  branch's Rust sources, tests or public API surface; `git range-diff` reports
+  all 21 patches identical. Date: 2027-01-01, implementing agent.
 
 ## Outcomes & retrospective
 
@@ -827,3 +836,4 @@ checkpoint commit; every commit is independently gated.
   budget (D24).
 - 2027-01-01: `make public-api` passed; replayed onto #1143's head `9b56835bb`
   (D25).
+- 2027-01-01: Replayed onto #1143's head `be7ec5ee4` (D26).
