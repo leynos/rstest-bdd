@@ -238,9 +238,31 @@ inventory below and include contingency.
       `features = ["nested-cargo-process-tree"]` and
       `features = ["raw_value"]`. A direct `cargo +1.88.0 check --locked
       --workspace --exclude cargo-bdd --lib --bins` remains queued.
-- [ ] M4 remaining: `make test` (the timed-out trybuild test and the legs
-      after nextest), the collector-module mutation survey, the workspace 1.88
-      floor check, and review to merge.
+- [x] (2027-01-01) The `make test` legs after nextest were run individually
+      after the aborted attempt 2: the workspace doctests
+      (`cargo test --doc --offline --workspace --all-features`,
+      `/tmp/1146-leg-doctest2.out`) exited 0 (the earlier unlogged-exit run
+      `/tmp/1146-leg-doctest.out` produced the same 15 crate summaries);
+      `cargo test --doc -p cargo-bdd --all-features` reports no library target
+      because `cargo-bdd` is binary-only; `make check-fixture-lockfiles` exited
+      0 with 9 fixture lockfiles up to date (`/tmp/1146-leg-lockfiles.out`);
+      and `uv run pytest scripts/tests` ran 1,042 tests, all passing, exit 0
+      (`/tmp/1146-leg-pytest.out`). The no-default-features preparation and
+      nextest leg remains.
+- [x] (2027-01-01) Workspace 1.88 floor check (`/tmp/1146-floor-188.out`):
+      `cargo +1.88.0 check --locked --offline --workspace --exclude cargo-bdd
+      --lib --bins` with `RUSTFLAGS="-D warnings -Clink-arg=-fuse-ld=mold"`
+      finished in 8 m 17 s with exit 0. Combined with the earlier
+      `cargo +1.89.0 check --locked -p cargo-bdd --bins` (exit 0), both CI
+      MSRV legs pass on this tree. Each declared floor's active dependency
+      graph was also audited with #1115's `release_metadata.too_new_active`
+      over the locked workspace metadata: no offender at 1.89 for
+      `cargo-bdd` (210 active packages, including `process-wrap 9.1.1` and
+      `cargo_metadata 0.23.1`), and no offender at 1.88 for any of the seven
+      library/adapter roots (30 to 175 active packages each).
+- [ ] M4 remaining: the no-default-features leg and the timed-out trybuild
+      test of `make test`, the collector-module mutation survey, and review to
+      merge.
 
 ## Deliverable inventory
 
