@@ -188,7 +188,8 @@ pub(crate) fn compiler_message_line(name: &str, executable: &Path) -> String {
 pub(crate) fn build_arm(name: &str, lines: &[String]) -> String {
     let mut arm = format!("{name})\n");
     for line in lines {
-        writeln!(arm, "    printf '%s\\n' '{line}'").expect("writing to a String cannot fail");
+        // Writing into a String is infallible, so the result needs no error arm.
+        let _ = writeln!(arm, "    printf '%s\\n' '{line}'");
     }
     arm.push_str("    ;;\n");
     arm

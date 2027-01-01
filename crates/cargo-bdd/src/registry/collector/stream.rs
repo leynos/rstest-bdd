@@ -17,12 +17,25 @@ use rstest_bdd_harness::nested_cargo::{self, ChildOutcome, ProcessCapture, Strea
 
 use super::super::{decode::require_complete, limits::RegistryLimits};
 
-/// Run one command under the supervised bounded capture.
+/// Run one command under the supervised bounded capture inside a phase span.
+///
+/// `phase` names the kind of child (`"metadata"`, `"build"` or `"dump"`); the
+/// span records only the phase and the two bounds, never the command's
+/// arguments or paths. The span is entered only around the synchronous
+/// supervised call and dropped when it returns.
 pub(super) fn run_supervised(
     cmd: &mut Command,
     limits: RegistryLimits,
     timeout: Duration,
+    phase: &'static str,
 ) -> Result<ProcessCapture> {
+    let span = tracing::info_span!(
+        "cargo_bdd.registry.child",
+        phase,
+        timeout_secs = timeout.as_secs(),
+        stream_bytes = limits.stream_bytes,
+    );
+    let _entered = span.enter();
     nested_cargo::run_bounded_capture(cmd, timeout, limits.stream_bytes)
         .map_err(|error| eyre!("{error}"))
 }
@@ -44,6 +57,16 @@ pub(super) fn complete_or_incomplete<'a>(
             stream.terminal_description(),
         )),
     }
+}
+
+/// Require the child's stderr to be a complete stream, or fail naming the
+/// child outcome, the stderr terminal reason and the per-stream limit.
+pub(super) fn complete_stderr_or_incomplete(
+    capture: &ProcessCapture,
+    subject: &str,
+    limit: usize,
+) -> Result<()> {
+    complete_or_incomplete(capture, capture.stderr(), subject, limit).map(|_| ())
 }
 
 /// Describe the child outcome for diagnostics.

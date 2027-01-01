@@ -49,7 +49,7 @@ Observable success without reading internals:
 
 ```plaintext
 cargo-bdd steps                                         # unchanged listing
-# a fake binary writes a valid JSON object then 2 MiB of trailing bytes
+# a fake binary writes a valid JSON object then 9 MiB of trailing bytes
 cargo-bdd steps                                         # non-zero, names the binary and the stream bound,
                                                         # stdout is empty (no partial registry)
 # a fake binary prints an unrecognized --dump-steps diagnostic but is killed by a descendant-held pipe
@@ -312,6 +312,32 @@ inventory below and include contingency.
       text only; `aggregate_tests.rs` uses one `entry_strategy` helper returning
       a boxed strategy. `cs delta` now emits zero bytes, and the `cargo-bdd`
       tests (89 passed), Clippy, rustfmt and rustdoc pass.
+- [x] (2027-01-01) CodeRabbit `--agent` review of the branch against the
+      #1145 head reported six findings; all were actioned. The major one gated
+      `boundary` with `#[cfg(all(test, unix))]` so the Unix-only support
+      module is not compiled on Windows. Three correctness and observability
+      findings were fixed: `decode_message_line` now validates an
+      unknown-reason record as complete JSON before ignoring it
+      (`validate_ignored_record`, so a truncated `{"reason":"future-kind",` is
+      malformed, with `a_truncated_unknown_reason_record_is_rejected`); the
+      failed-build skip requires complete stderr
+      (`complete_stderr_or_incomplete`, with
+      `a_failed_build_with_incomplete_stderr_aborts_instead_of_skipping`); and
+      `run_supervised` opens a `cargo_bdd.registry.child` span recording phase,
+      timeout and stream limit only. The pipe-draining padding records in
+      `boundary_tests.rs` now close their JSON. The two ExecPlan edits changed
+      the overflow example to 9 MiB of trailing bytes (above the 8 MiB stream
+      cap) and replaced a first-person pronoun. `cargo-bdd` tests are now 91
+      passed; Clippy, rustdoc, `make check-fmt`, `make markdownlint` and
+      `cs delta` are clean. The new stderr test pushed `boundary_tests.rs` to
+      425 lines, which Whitaker's 400-line `module-max-lines` gate rejected,
+      so the metadata-phase cases moved to
+      `collector/metadata_boundary_tests.rs` (96 lines), leaving
+      `boundary_tests.rs` at 341 lines with the same 91 tests passing. The
+      `boundary` and `boundary_tests` declarations are now
+      `#[cfg(all(test, unix))]`, and `build_arm` uses `let _ = writeln!(...)`
+      instead of `.expect()` so the test helper no longer trips
+      `clippy::expect_used`.
 - [ ] M4 remaining: the timed-out `step_macros_compile` test of `make test`
       (host compile-admission starvation, to be confirmed on hosted CI), and
       review to merge.
@@ -444,9 +470,10 @@ before owned allocation (dump preflight measures each raw entry with
   rustdoc-link and capability-filesystem findings in #1145-owned files. #1145
   has since fixed the same files on its own branch. The rebase onto `566687f3d`
   therefore resolves every conflict in those files by taking #1145's version,
-  dropping the now-empty duplicate fix-up commits. Keeping our versions would
-  both duplicate ownership and risk reintroducing a style #1145 has already
-  settled; the cargo-bdd registry change is the only subject of this branch.
+  dropping the now-empty duplicate fix-up commits. Keeping this branch's
+  versions would both duplicate ownership and risk reintroducing a style #1145
+  has already settled; the cargo-bdd registry change is the only subject of
+  this branch.
 
 ## Conformance basis
 

@@ -230,6 +230,19 @@ fn unknown_cargo_message_reasons_remain_ignorable() {
     );
 }
 
+#[test]
+fn a_truncated_unknown_reason_record_is_rejected() {
+    // Serde reports the unknown tag before reading the rest of the object, so
+    // forward compatibility must still require a complete JSON value.
+    let stream = b"{\"reason\":\"future-kind\",\"payload\":\"value\"\n";
+    let error = decode_test_binaries(stream, 4096)
+        .expect_err("a truncated unknown-reason record is malformed data");
+    assert!(
+        matches!(error, MessageError::Malformed { line: 1, .. }),
+        "the refusal names the offending line: {error}",
+    );
+}
+
 /// A minimal valid dump object with the given number of steps.
 fn dump_with_steps(count: usize) -> String {
     let steps: Vec<String> = (0..count)

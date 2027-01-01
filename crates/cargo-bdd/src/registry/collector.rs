@@ -47,11 +47,13 @@ use super::{
 mod admit_tests;
 #[cfg(test)]
 mod aggregate_tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod boundary;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod boundary_tests;
 mod build;
+#[cfg(all(test, unix))]
+mod metadata_boundary_tests;
 mod stream;
 
 use build::{BuildContext, build_test_binaries, has_test_targets};
@@ -145,7 +147,8 @@ fn load_metadata(
     timeout: Duration,
 ) -> Result<cargo_metadata::Metadata> {
     let mut cmd = cargo.metadata_command();
-    let capture = run_supervised(&mut cmd, limits, timeout).context("running `cargo metadata`")?;
+    let capture = run_supervised(&mut cmd, limits, timeout, "metadata")
+        .context("running `cargo metadata`")?;
     // Match the previous `MetadataCommand::exec` rule: a non-zero exit fails
     // the lookup even if the partial stdout happens to contain a JSON object.
     let status = stream::exited(capture.child(), "`cargo metadata`")?;
@@ -208,7 +211,7 @@ impl Collector {
     fn collect_binary(&mut self, bin: &Path, timeout: Duration) -> Result<()> {
         let mut cmd = Command::new(bin);
         cmd.arg("--dump-steps").env("RSTEST_BDD_DUMP_STEPS", "1");
-        let capture = run_supervised(&mut cmd, self.limits, timeout)
+        let capture = run_supervised(&mut cmd, self.limits, timeout, "dump")
             .with_context(|| format!("failed to run test binary {}", bin.display()))?;
         let Some(stdout) = classify_binary(bin, &capture, self.limits)? else {
             return Ok(());

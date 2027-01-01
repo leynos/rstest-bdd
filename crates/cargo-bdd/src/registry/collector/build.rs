@@ -20,7 +20,13 @@ use rstest_bdd_harness::nested_cargo::{self, ProcessCapture};
 use super::{
     super::{decode::decode_test_binaries, limits::RegistryLimits},
     CargoCommands,
-    stream::{complete_or_incomplete, exited, forward_diagnostics, run_supervised},
+    stream::{
+        complete_or_incomplete,
+        complete_stderr_or_incomplete,
+        exited,
+        forward_diagnostics,
+        run_supervised,
+    },
 };
 
 /// The bounds and command seam shared by every target build in one listing.
@@ -154,7 +160,7 @@ fn build_test_target(
         "--test",
         &target.name,
     ]);
-    let capture = run_supervised(&mut cmd, context.limits, context.timeout)
+    let capture = run_supervised(&mut cmd, context.limits, context.timeout, "build")
         .with_context(|| format!("failed to build test {subject}"))?;
     classify_build(&capture, &selection, context.limits)
 }
@@ -176,6 +182,11 @@ fn classify_build(
     let stdout = complete_or_incomplete(capture, capture.stdout(), subject, limits.stream_bytes)?;
     let bins = decode_build_messages(stdout, subject, limits.record_bytes)?;
     if !status.success() {
+        // A failed build is the warning-and-skip case only when its stderr is
+        // also a complete stream; a descendant still holding stderr open, or
+        // discarded excess, makes the operator-facing diagnostic ambiguous and
+        // must abort instead of skipping silently.
+        complete_stderr_or_incomplete(capture, subject, limits.stream_bytes)?;
         handle_build_failure(&selection.package.name, &selection.target.name)?;
         return Ok(Vec::new());
     }

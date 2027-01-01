@@ -177,20 +177,36 @@ fn classify_message_line(
 /// Decode one JSON message line into the test executable it names, if any.
 ///
 /// A `reason` that `cargo_metadata` does not know is a forward-compatible
-/// message from a newer Cargo and is ignored; any other deserialization
-/// failure is malformed data.
+/// message from a newer Cargo and is ignored, but only after the whole line
+/// is proven to be syntactically valid JSON: Serde reports an unknown tag
+/// before it finishes reading the object, so a truncated unknown-reason
+/// record would otherwise pass as forward-compatible. Any syntax error or
+/// other deserialization failure is malformed data.
 fn decode_message_line(
     line: &[u8],
     line_number: usize,
 ) -> Result<Option<std::path::PathBuf>, MessageError> {
     match serde_json::from_slice::<cargo_metadata::Message>(line) {
         Ok(message) => Ok(super::extract_test_executable(&message)),
-        Err(source) if is_unknown_reason(&source) => Ok(None),
+        Err(source) if is_unknown_reason(&source) => validate_ignored_record(line, line_number),
         Err(source) => Err(MessageError::Malformed {
             line: line_number,
             source,
         }),
     }
+}
+
+/// Accept an unknown-reason record only when the complete line is valid JSON.
+fn validate_ignored_record(
+    line: &[u8],
+    line_number: usize,
+) -> Result<Option<std::path::PathBuf>, MessageError> {
+    serde_json::from_slice::<&serde_json::value::RawValue>(line)
+        .map(|_| None)
+        .map_err(|source| MessageError::Malformed {
+            line: line_number,
+            source,
+        })
 }
 
 /// Decode a complete Cargo build-message stream into test-executable paths.

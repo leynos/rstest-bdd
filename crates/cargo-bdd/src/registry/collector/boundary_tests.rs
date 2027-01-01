@@ -5,14 +5,13 @@
 //! local shell scripts; see the `boundary` module's support helpers.
 #![cfg(unix)]
 
-use std::{io, path::Path, time::Duration};
+use std::{io, time::Duration};
 
 use serde_json::json;
 
 use super::{
     boundary::support::{
         FakeProject,
-        SHORT_TIMEOUT,
         TIMEOUT,
         build_arm,
         build_body,
@@ -21,7 +20,6 @@ use super::{
         limits,
         metadata_json,
         print_dump,
-        write_script,
     },
     collect_registry_using,
 };
@@ -82,7 +80,7 @@ fn full_pipes_are_drained_without_deadlock() -> io::Result<()> {
         concat!(
             "    i=0\n",
             "    while [ $i -lt 200 ]; do\n",
-            "      printf '%s\\n' '{{\"reason\":\"future-kind\",\"padding\":\"{pad}\"'\n",
+            "      printf '%s\\n' '{{\"reason\":\"future-kind\",\"padding\":\"{pad}\"}}'\n",
             "      printf '%s\\n' 'warning padding {pad}' >&2\n",
             "      i=$((i + 1))\n",
             "    done\n",
@@ -280,6 +278,34 @@ fn a_failed_target_build_warns_and_is_skipped() -> io::Result<()> {
 }
 
 #[test]
+fn a_failed_build_with_incomplete_stderr_aborts_instead_of_skipping() -> io::Result<()> {
+    let project = FakeProject::new()?;
+    // The build fails with a complete stdout, but a descendant keeps the
+    // stderr write end open. Its stderr is therefore incomplete, so the
+    // failure is ambiguous and must not take the warning-and-skip path.
+    let bad = build_arm("bad", &[]).replace(
+        "    ;;\n",
+        concat!(
+            "    echo \"partial compile error\" >&2\n",
+            "    sleep 3 >/dev/null &\n",
+            "    exit 101\n",
+            "    ;;\n",
+        ),
+    );
+    let arms = build_body(&[bad]);
+    let cargo = project.cargo(&metadata_json(project.root(), &["bad"]), arms)?;
+
+    let error = collect_registry_using(&cargo, limits(), TIMEOUT)
+        .expect_err("a failed build with incomplete stderr must abort");
+    let message = error.to_string();
+    assert!(
+        message.contains("target bad in package fake-pkg") && message.contains("incomplete"),
+        "the refusal names the target and the incomplete stderr: {message}",
+    );
+    Ok(())
+}
+
+#[test]
 fn aggregate_budget_refusal_aborts_the_whole_listing() -> io::Result<()> {
     let project = FakeProject::new()?;
     let dump = dump_with_step("p");
@@ -309,89 +335,6 @@ fn aggregate_budget_refusal_aborts_the_whole_listing() -> io::Result<()> {
         registry.steps.len(),
         2,
         "a total exactly at the budget is accepted",
-    );
-    Ok(())
-}
-
-#[test]
-fn metadata_failure_modes_are_distinguishable() -> io::Result<()> {
-    let project = FakeProject::new()?;
-    let cargo = project.cargo("unused", "  :\n")?;
-    write_script(
-        project.dir(),
-        Path::new("fake-cargo"),
-        "echo 'metadata exploded' >&2\nexit 3",
-    )?;
-    let error = collect_registry_using(&cargo, limits(), TIMEOUT)
-        .expect_err("a failing metadata call must abort");
-    let message = format!("{error:#}");
-    assert!(
-        message.contains("cargo metadata") && message.contains("metadata exploded"),
-        "a non-zero metadata exit carries its stderr: {message}",
-    );
-
-    write_script(
-        project.dir(),
-        Path::new("fake-cargo"),
-        "printf '%s\\n' '{\"packages\": ['",
-    )?;
-    let error = collect_registry_using(&cargo, limits(), TIMEOUT)
-        .expect_err("malformed metadata JSON must abort");
-    let message = format!("{error:#}");
-    assert!(
-        message.contains("failed to parse `cargo metadata`"),
-        "a malformed metadata body is a parse error: {message}",
-    );
-
-    let oversized = metadata_json(project.root(), &["only"]);
-    write_script(
-        project.dir(),
-        Path::new("fake-cargo"),
-        format!("printf '%s\\n' '{oversized}'"),
-    )?;
-    let mut bounds = limits();
-    bounds.stream_bytes = oversized.len() - 1;
-    let error = collect_registry_using(&cargo, bounds, TIMEOUT)
-        .expect_err("an oversized metadata stream must abort");
-    let message = format!("{error:#}");
-    assert!(
-        message.contains("cargo metadata") && message.contains("incomplete"),
-        "the metadata stream is bounded before parsing: {message}",
-    );
-    Ok(())
-}
-
-#[test]
-fn metadata_line_exactly_at_the_limit_is_accepted() {
-    let metadata = metadata_json(Path::new("/fake"), &["only"]);
-    let details = super::parse_metadata(metadata.as_bytes(), metadata.len())
-        .expect("a metadata line exactly at its limit is accepted");
-    assert_eq!(
-        details.workspace_members.len(),
-        1,
-        "the parsed document keeps the workspace member",
-    );
-
-    let error = super::parse_metadata(metadata.as_bytes(), metadata.len() - 1)
-        .expect_err("a metadata line one byte over its limit must be refused");
-    let message = format!("{error:#}");
-    assert!(
-        message.contains("stream limit"),
-        "the refusal names the limit it exceeded: {message}",
-    );
-}
-
-#[test]
-fn a_build_that_outlives_its_timeout_is_reported_as_timed_out() -> io::Result<()> {
-    let project = FakeProject::new()?;
-    let cargo = project.cargo(&metadata_json(project.root(), &["only"]), "  sleep 30\n")?;
-
-    let error = collect_registry_using(&cargo, limits(), SHORT_TIMEOUT)
-        .expect_err("a hung build must be terminated at its bound");
-    let message = format!("{error:#}");
-    assert!(
-        message.contains("wall-clock bound"),
-        "the harness timeout is distinguishable from parse failures: {message}",
     );
     Ok(())
 }
