@@ -72,7 +72,7 @@ jobs:
       RUFF_VERSION: '0.16.4'
       SCCACHE_VERSION: '0.12.0'
       TY_VERSION: '0.0.74'
-      WHITAKER_INSTALLER_VERSION: '0.2.12'
+      WHITAKER_INSTALLER_VERSION: '0.4.1'
       # Named vCPU constants for the two deployed runner shapes. Build and
       # test parallelism is derived from these, never from `-j auto`.
       # The recipe's starting shape. The ceiling shape was tried once and
@@ -477,7 +477,7 @@ jobs:
       RUFF_VERSION: '0.16.4'
       SCCACHE_VERSION: '0.12.0'
       TY_VERSION: '0.0.74'
-      WHITAKER_INSTALLER_VERSION: '0.2.12'
+      WHITAKER_INSTALLER_VERSION: '0.4.1'
       UBICLOUD_LINUX_VCPUS: '2'
       # GitHub-hosted Linux images have 4 vCPUs; the Ubicloud shape has 2.
       GITHUB_LINUX_VCPUS: '4'
@@ -787,7 +787,7 @@ jobs:
       RUFF_VERSION: '0.16.4'
       SCCACHE_VERSION: '0.12.0'
       TY_VERSION: '0.0.74'
-      WHITAKER_INSTALLER_VERSION: '0.2.12'
+      WHITAKER_INSTALLER_VERSION: '0.4.1'
       # Named vCPU constants for the two deployed runner shapes. Build and
       # test parallelism is derived from these, never from `-j auto`.
       # The recipe's starting shape. The ceiling shape was tried once and
