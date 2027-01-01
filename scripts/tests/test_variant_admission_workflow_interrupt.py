@@ -205,6 +205,51 @@ def test_a_failed_stop_still_attempts_the_stand_in_termination(
     )
 
 
+def test_a_reaped_leader_with_a_surviving_group_is_probed_and_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An exited Make leader's group must still be checked before deletion.
+
+    Once the leader has been reaped its group id may be reused, so the check
+    only probes the group and reports a member that remains; the driver keeps
+    the target root when it does.
+    """
+    removed: list[Path] = []
+    probed: list[subprocess.Popen[str]] = []
+    reaped = _FakeProcess()
+    reaped.running = False
+
+    def rmtree(path: Path, *, ignore_errors: bool = False) -> None:
+        """Record a removal attempt instead of deleting anything."""
+        del ignore_errors
+        removed.append(path)
+
+    def terminate_tree(process: subprocess.Popen[str]) -> None:
+        """Probe only the reaped leader's group, and report it still populated."""
+        probed.append(process)
+        msg = "process group 7 still has a member; the group cannot be signalled"
+        raise tree.TreeSurvivedError(msg)
+
+    def run_workflow(runner: object) -> None:
+        """Stop the reaped control's tree the way the driver's cleanup does."""
+        del runner
+        controls.stop_tree(
+            typ.cast("driver.Runner", object()),
+            typ.cast("subprocess.Popen[str]", reaped),
+        )
+
+    isolated = tmp_path / "isolated"
+    isolated.mkdir()
+    monkeypatch.setattr(controls, "terminate_tree", terminate_tree)
+    monkeypatch.setattr(driver, "run_workflow", run_workflow)
+    monkeypatch.setattr(driver.shutil, "rmtree", rmtree)
+    monkeypatch.setattr(driver.tempfile, "mkdtemp", lambda **kwargs: str(isolated))
+    assert driver.main([]) == 1, "a surviving group must fail the check"
+    assert probed == [reaped], "the reaped leader's group must be probed anyway"
+    assert not removed, "the target root must not be removed while a member remains"
+    assert isolated.is_dir(), "the isolated root must be kept for inspection"
+
+
 def test_a_surviving_stand_in_is_not_suppressed_and_keeps_its_files_restored(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

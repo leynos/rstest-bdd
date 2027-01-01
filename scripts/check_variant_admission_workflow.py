@@ -316,8 +316,7 @@ def main(argv: list[str] | None = None) -> int:
         keep = True
         report(
             sys.stderr,
-            f"FAILED: a step exceeded its bound and its "
-            f"processes could not be confirmed gone: {error}",
+            f"FAILED: a step's processes could not be confirmed gone: {error}",
         )
         return 1
     finally:

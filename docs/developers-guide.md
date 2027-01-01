@@ -1958,9 +1958,14 @@ attempts both terminations — the started process tree and the recorded stand-i
 When either process cannot be confirmed gone the control raises
 `UnknownTerminationError`, which the driver does not treat as an ordinary step
 failure: it keeps the isolated target root, because a process that may still be
-running may still be writing into it. The driver's `Runner.interrupt` is
-bounded too: when the preparation's tree cannot be confirmed empty it abandons
-the pipes and raises rather than waiting for a survivor with no bound.
+running may still be writing into it. A preparation whose Make leader has
+already exited is still checked: a descendant may remain in the leader's
+process group, so the group is probed (never signalled, because the reaped
+leader's id may have been reused) and a group that still has a member raises
+`TreeSurvivedError`, which likewise keeps the isolated target root. The driver's
+`Runner.interrupt` is bounded too: when the preparation's tree cannot be
+confirmed empty it abandons the pipes and raises rather than waiting for a
+survivor with no bound.
 
 Each fixture command records its working directory and manifest path the same
 way the record key resolves them: the command runs from the stable scratch root

@@ -418,20 +418,38 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
   root; the five CodeScene advisory findings were cleared by decomposition (all
   five files now score 10.0 under `cs review`) with no suppression; and the
   Files tolerance escalation is recorded in D8 (43 files against `1bf8d5eab`,
-  46 against `b70efb1a5`, 6,214 net lines). On the rebased tree the input-hash
-  `CACHEDIR.TAG` skip was reapplied to the new capability-scoped walk and its
-  tests moved to `input_hash/cache_tests.rs` to stay under 400 lines. Evidence
-  on the rebased tree: the 40 `input_hash` unit tests (including the four
-  cache-tag cases and the relative-home config case), Clippy on the harness
-  crate with all targets and features and `-D warnings` (pass), the full
-  `scripts/tests` suite (1,195 passed), the 566-test `tests/workflow_contracts`
-  suite, `make lint-python`, `make check-fmt`, `make markdownlint` (0 errors)
-  and `make -B spelling` all pass, and `cs review` scores all six changed files
-  10.0; the targeted interrupt/driver/process tests (9 passed) cover a
-  preparation stop that raises before the stand-in check, a surviving stand-in
-  that is not suppressed, and the driver keeping its root. Full `make lint`,
-  another run of the workflow check, hosted CI and fresh assessments on the
-  rebased head are pending, so the status stays `IN PROGRESS`.
+  46 against `b70efb1a5`, 6,401 net lines across `crates`, `scripts` and
+  `tests` and 6,418 with executable Makefile recipes, at that commit). On the
+  rebased tree the input-hash `CACHEDIR.TAG` skip was reapplied to the new
+  capability-scoped walk and its tests moved to `input_hash/cache_tests.rs` to
+  stay under 400 lines. Evidence on the rebased tree: the 40 `input_hash` unit
+  tests (including the four cache-tag cases and the relative-home config case),
+  Clippy on the harness crate with all targets and features and `-D warnings`
+  (pass), the full `scripts/tests` suite (1,195 passed), the 566-test
+  `tests/workflow_contracts` suite, `make lint-python`, `make check-fmt`,
+  `make markdownlint` (0 errors) and `make -B spelling` all pass, and
+  `cs review` scores all six changed files 10.0; the targeted
+  interrupt/driver/process tests (9 passed) cover a preparation stop that
+  raises before the stand-in check, a surviving stand-in that is not
+  suppressed, and the driver keeping its root. Full `make lint`, another run of
+  the workflow check, hosted CI and fresh assessments on the rebased head are
+  pending, so the status stays `IN PROGRESS`.
+
+- [x] (2027-01-01 09:35Z) Close the fifth assessment round's reaped-leader
+  finding (decision D15). `stop_tree` now probes the process group of an
+  already-reaped Make leader through `terminate_tree`, which signals nothing
+  for a reaped leader and raises `TreeSurvivedError` when a member remains; the
+  driver keeps its isolated target root on that error. The driver's
+  `TreeSurvivedError` message no longer claims a step exceeded its bound. New
+  test `test_a_reaped_leader_with_a_surviving_group_is_probed_and_kept` drives
+  `stop_tree` through `main` and asserts the group is probed, nothing is
+  removed and the root is kept; the three targeted interruption/driver test
+  modules pass (19 tests). D8's line totals are corrected: 6,401 net lines
+  across `crates`, `scripts` and `tests` against `b70efb1a5` at `87662bb7f`
+  (+6,716 / -315), 6,418 with executable Makefile recipes. Full `make lint`
+  passed on `87662bb7f` (`REV_START` and `REV_END` both `87662bb7f`, `RC=0`, log
+  `/tmp/lint-issue1129-r8.log`). The fifteen-step workflow rerun on the
+  rebased head and the hosted CI run remain pending.
 
 ## Surprises & discoveries
 
@@ -658,13 +676,16 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
   current rebase base `b70efb1a5`, because the rebase onto the `cap_std`
   refactor added `input_hash/markers.rs`, `walk.rs`, `walk/entry.rs` and the
   split-out `cache_tests.rs`, replacing the single `input_hash.rs` diff. Net
-  lines across `crates/**`, `scripts/**`, `tests/**` and executable Makefile
-  recipes measured 6,214 against `b70efb1a5` (`git diff b70efb1a5 --numstat`
-  summing to +6,537 / -323) and 6,141 against `1bf8d5eab`. A fourth assessment
-  round flagged that the file tolerance was exceeded without an escalation.
-  Decision: accept the Files tolerance escalation with the same rationale and
-  option set as the Code tolerance — every added file is a review-demanded
-  repair (the `cap_std` rebase's split of the input walk, the
+  lines across `crates/**`, `scripts/**` and `tests/**` measured 6,401 against
+  `b70efb1a5` at `87662bb7f` (`git diff b70efb1a5 --numstat` summing to +6,716
+  / -315), and 6,418 when executable Makefile recipes are included (+6,741 /
+  -323); the earlier figure of 6,214 (+6,537 / -323) was that narrower sum at
+  the pre-repair head `68721b9cd`. The sum against `1bf8d5eab` is not
+  comparable, because that base lacks the `cap_std` refactor. A fourth
+  assessment round flagged that the file tolerance was exceeded without an
+  escalation. Decision: accept the Files tolerance escalation with the same
+  rationale and option set as the Code tolerance — every added file is a
+  review-demanded repair (the `cap_std` rebase's split of the input walk, the
   stand-in/process/control modules needed to keep each file under 400 lines)
   and no scope beyond issue #1129 is added; options (a), (b) and (c) are the
   same. The configuration, documentation, interface and dependency tolerances
@@ -792,6 +813,24 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
   as before, which let cleanup failures turn into ordinary step failures and
   deleted the target root. Date/Author: 2027-01-01, agent implementing issue
   1129.
+- D15. Decision: close the fifth assessment round's reaped-leader finding.
+  `stop_tree` previously called `Runner.interrupt` only while `poll()` said the
+  Make leader was alive, so a leader that exited before the stand-in
+  acknowledged could leave a descendant in its process group while the driver
+  deleted the target root. After the leader is reaped its group id may be
+  reused, so the group must not be signalled; `stop_tree` now calls
+  `terminate_tree` for an already-reaped leader, which only probes the group
+  and raises `TreeSurvivedError` when a member remains. That error already
+  makes the driver keep the isolated target root. The driver's
+  `TreeSurvivedError` message no longer claims a step exceeded its bound,
+  because the reaped-leader path is reached without one. New test:
+  `test_a_reaped_leader_with_a_surviving_group_is_probed_and_kept`, which drives
+  `stop_tree` through `main` and asserts the group is probed, nothing is
+  removed and the root is kept. Rejected alternatives: calling
+  `runner.interrupt` for a reaped leader (it would send signals to a possibly
+  reused group), and signalling the group from `stop_tree` directly
+  (`terminate_tree` already owns the probe-only rule for a reaped leader).
+  Date/Author: 2027-01-01, agent implementing issue 1129.
 
 ## Outcomes & retrospective
 
@@ -1370,5 +1409,13 @@ not recorded in `tools/public-api/rstest-bdd-harness.api`, or a stand-in
   capability-scoped walk and moving its tests to `input_hash/cache_tests.rs`.
   Status remains `IN PROGRESS` pending hosted CI and fresh assessments on the
   rebased head.
+
+- 2027-01-01: Fifth assessment round (decision D15). The controls now probe
+  the process group of an already-reaped Make leader and report a surviving
+  member as `TreeSurvivedError`, so the driver keeps its target root; D8's line
+  totals are restated against `b70efb1a5` at `87662bb7f` (6,401 net across
+  `crates`, `scripts` and `tests`; 6,418 with executable Makefile recipes). Full
+  `make lint` passes on `87662bb7f`; the fifteen-step workflow rerun and
+  hosted CI remain pending for the repair head.
 
 [^issue]: <https://github.com/leynos/rstest-bdd/issues/1129>

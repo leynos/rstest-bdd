@@ -18,6 +18,7 @@ import os
 import time
 import typing as typ
 
+from prepared_fixture_tree import terminate_tree
 from variant_admission_workflow_judgements import StepFailureError
 from variant_admission_workflow_processes import terminate_recorded
 from variant_admission_workflow_records import (
@@ -159,14 +160,24 @@ def await_stand_in(
 
 
 def stop_tree(runner: driver.Runner, process: subprocess.Popen[str] | None) -> None:
-    """Interrupt the started preparation if it is still running.
+    """Interrupt the started preparation, or confirm its group has emptied.
 
     Called on every path, including after an assertion failure, so a process
     the control started is never left behind when the files it read are
-    restored.
+    restored. A leader that has already exited still has to be checked: a
+    descendant may be left in its process group, and the driver would then
+    remove the target root it is writing to. Once the leader is reaped its id
+    may be reused, so that case is only probed, never signalled;
+    [`terminate_tree`] owns that rule and reports a surviving group by raising
+    ``TreeSurvivedError``, which the driver treats as a reason to keep the
+    target root.
     """
     if process is not None and process.poll() is None:
         runner.interrupt(process)
+    elif process is not None:
+        # The leader is already reaped, so its group cannot be signalled;
+        # terminate_tree will only probe it and report a member that remains.
+        terminate_tree(process)
 
 
 def require_stand_in_gone(record: StandInRecord, what: str) -> None:
