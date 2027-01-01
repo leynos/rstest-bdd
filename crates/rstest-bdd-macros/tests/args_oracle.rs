@@ -42,10 +42,9 @@ enum Role {
 fn parameters() -> impl Strategy<Value = (usize, String, Role)> {
     (
         0usize..=3,
-        "[a-z][a-z0-9]{0,4}".prop_filter(
-            "base must parse as a non-keyword identifier",
-            |base| syn::parse_str::<syn::Ident>(base).is_ok(),
-        ),
+        "[a-z][a-z0-9]{0,4}".prop_filter("base must parse as a non-keyword identifier", |base| {
+            syn::parse_str::<syn::Ident>(base).is_ok()
+        }),
         prop::sample::select(vec![
             Role::Tier,
             Role::Explicit,

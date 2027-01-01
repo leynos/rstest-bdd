@@ -4068,13 +4068,13 @@ fixture registration and step-side fixture lookup on the same key scheme, so an
 implicit parameter such as `_world` registers and resolves as `world`, while
 `__world` resolves as `_world`.
 
-The function `rstest_bdd_patterns::step_pattern::compare_key()` owns that
-rule. The macro crate re-exports it as `compare_key()`, and the server's
-signature diagnostic uses the same function, so fixture, header, harness and
-placeholder comparisons cannot drift. Use it whenever macro code derives a
-fixture key from a Rust parameter name without an explicit override. Keeping
-the rule centralized avoids one side of macro expansion stripping a leading
-underscore while another side keeps it. The rule is deliberately distinct from
+The function `rstest_bdd_patterns::step_pattern::compare_key()` owns that rule.
+The macro crate re-exports it as `compare_key()`, and the server's signature
+diagnostic uses the same function, so fixture, header, harness and placeholder
+comparisons cannot drift. Use it whenever macro code derives a fixture key from
+a Rust parameter name without an explicit override. Keeping the rule
+centralized avoids one side of macro expansion stripping a leading underscore
+while another side keeps it. The rule is deliberately distinct from
 raw-identifier handling for inferred patterns (`infer_step_pattern`) and from
 generated scenario-name sanitization (`utils::ident`).
 
@@ -4090,23 +4090,22 @@ policy in a frontend adapter.
 
 Binding facts are owned by `rstest_bdd_patterns::binding`. The module defines
 `ParameterRole` (named capture, excluded harness/Gherkin argument, Gherkin
-argument, or `#[step_args]` bundle), `ParameterFacts`, `PatternBinding`
-(a view over the shared `CompiledPattern` projection), `derive_bindings`,
-`arity_check`, `requested_placeholder`, and the pure
-`parameter_requests_placeholder` and `role_can_consume` predicates. Placeholder
-names are matched literally; an implicit parameter identifier removes at most
-one leading underscore through `compare_key`; an explicit `#[from(name)]` is
-matched verbatim; a `#[step_args]` bundle claims every placeholder at once; an
-excluded role never claims one. The macro's terminal classifier calls
-`requested_placeholder` while the language server's
-`placeholder-count-mismatch` diagnostic calls `derive_bindings` and
-`arity_check` with the private parameter evidence captured while indexing
-(`indexing/rust/evidence.rs`). The evidence travels through crate-private
-indexing results and the registry's private `evidence_by_file` side map, not
-through the public `IndexedStepParameter` or `CompiledStepDefinition` shapes;
-a signature whose role cannot be proven is marked incomplete and suppresses
-the warning instead of guessing. Do not add a frontend-local copy of the
-placeholder-to-parameter rule.
+argument, or `#[step_args]` bundle), `ParameterFacts`, `PatternBinding` (a view
+over the shared `CompiledPattern` projection), `derive_bindings`, `arity_check`,
+`requested_placeholder`, and the pure `parameter_requests_placeholder` and
+`role_can_consume` predicates. Placeholder names are matched literally; an
+implicit parameter identifier removes at most one leading underscore through
+`compare_key`; an explicit `#[from(name)]` is matched verbatim; a
+`#[step_args]` bundle claims every placeholder at once; an excluded role never
+claims one. The macro's terminal classifier calls `requested_placeholder` while
+the language server's `placeholder-count-mismatch` diagnostic calls
+`derive_bindings` and `arity_check` with the private parameter evidence
+captured while indexing (`indexing/rust/evidence.rs`). The evidence travels
+through crate-private indexing results and the registry's private
+`evidence_by_file` side map, not through the public `IndexedStepParameter` or
+`CompiledStepDefinition` shapes; a signature whose role cannot be proven is
+marked incomplete and suppresses the warning instead of guessing. Do not add a
+frontend-local copy of the placeholder-to-parameter rule.
 
 Step wrapper argument classification enters through
 `classify_fixture_or_step()`, the terminal classifier in the pipeline. It
