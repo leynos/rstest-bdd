@@ -236,6 +236,16 @@ the actual callers.
   placeholder/typed comparison in the opposite direction. New properties compare
   `cmp_score` with an independent lexicographic oracle over all field
   combinations.
+- Hosted CI on the rebased head exposed three independent defects. The
+  `published-gpui` fixture target restored from `main`'s cache reused a stale
+  `rstest-bdd-patterns` build because `.crate` extraction preserves its 2006
+  archive mtime, which is older than the restored artefacts; staging now
+  touches extracted files before the fixture builds. Two Windows bridge tests
+  wrote Windows-separated `#[path]` strings into a Rust source fixture; the
+  fixture now emits POSIX paths like the checked-in proof root. The recorded
+  `tools/public-api/rstest-bdd.api` still named the old
+  `specificity::SpecificityScore` path, and was regenerated with
+  `make update-public-api`.
 
 ## Decision log
 
@@ -370,3 +380,9 @@ the rebased tree; mutation survivors prompted a property-test commit
 the gate results (including the unchanged-test Hypothesis timing flake and its
 clean rerun) and the CodeRabbit/CodeScene remediation. Status moves to COMPLETE
 pending the merge flow.
+
+2027-01-01: Rebased onto `origin/main` at `dd0e0277e` (head `74e58b5b4`). Hosted
+CI for `74e58b5b4` failed on three independent defects — stale published-GPUI
+fixture sources from the restored cache, Windows `#[path]` separators in the
+bridge test fixture, and the unregenerated public-API record — each repaired
+above with no change to the production resolution behaviour.

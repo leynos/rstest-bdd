@@ -1,7 +1,7 @@
 """Failure-driven coverage for the Verus step-resolution bridge check."""
 
 import dataclasses
-from pathlib import Path
+import typing as typ
 
 import pytest
 from verus_step_resolution_bridge import (
@@ -10,6 +10,9 @@ from verus_step_resolution_bridge import (
     BridgeError,
     check_step_resolution_bridge,
 )
+
+if typ.TYPE_CHECKING:
+    from pathlib import Path
 
 SCORE_TYPES = """\
 #[cfg(not(verus_keep_ghost))]
@@ -152,8 +155,8 @@ def write_tree(root: Path, overrides: TreeOverrides | None = None) -> None:
     )
     proof = root / "verus/step_resolution/main.rs"
     proof.parent.mkdir(parents=True)
-    score_rel = Path("../..") / SCORE_PATH
-    resolution_rel = Path("../..") / RESOLUTION_PATH
+    score_rel = score_path.relative_to(proof.parent, walk_up=True).as_posix()
+    resolution_rel = resolution_path.relative_to(proof.parent, walk_up=True).as_posix()
     proof.write_text(
         overrides.proof_root
         or (
