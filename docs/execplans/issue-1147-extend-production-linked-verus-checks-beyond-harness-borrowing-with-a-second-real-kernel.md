@@ -300,11 +300,14 @@ Obligations and evidence:
   before its base. Compensating evidence: hosted pull-request CI on `a6b2293ae`
   (run 53084152991) is green for `lint` (including the public-API recording and
   type check), `published-gpui`, all three `build-test` legs, MSRV 1.88/1.89,
-  CodeScene, and both proof workflows; local formatting, Markdown, spelling,
-  Python lint, full script tests (1,243 passed), workflow contracts (566
-  passed), and the repair-commit CodeRabbit review are clean. Follow-up: once
-  #1137 lands, rebase the child on `main`, re-run the gates, mark ready, and
-  merge; verify the landing SHA and post-merge main CI.
+  CodeScene, and both proof workflows; the retained `verus-transcripts`
+  artifact from Proofs run 53084152998 records both positive roots, all 11
+  controls, and 13 zero-trust audit targets; local formatting, Markdown,
+  spelling, Python lint, full script tests (1,243 passed), workflow contracts
+  (566 passed), and the repair-commit CodeRabbit review are clean; the #1134
+  tracker evidence comment is posted at issuecomment-8273283484. Follow-up:
+  once #1137 lands, rebase the child on `main`, re-run the gates, mark ready,
+  and merge; verify the landing SHA and post-merge main CI.
 - Outstanding claim: Kani does not cover either kernel. Obstacle: both kernels
   have unbounded Verus proofs; a bounded harness would duplicate rather than
   strengthen them. Compensating evidence: the Verus theorem, witnesses, seeded
