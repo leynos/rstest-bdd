@@ -3,7 +3,7 @@
 The wait is the one bound the interrupt controls rely on: it must succeed as
 soon as the stand-in writes its acknowledgement, report a preparation that
 exited without acknowledging, and report a bound that expired with the tail of
-the preparation's log. It also recognises the probe and compile invocations
+the preparation's log. It also identifies the probe and compile invocations
 that select the two controls. Each case drives the wait with a stand-in
 process and a small bound, so none spawns a compiler or waits out a real
 timeout.

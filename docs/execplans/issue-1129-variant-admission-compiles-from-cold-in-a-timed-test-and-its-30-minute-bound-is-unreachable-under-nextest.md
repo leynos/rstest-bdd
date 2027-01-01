@@ -401,8 +401,14 @@ git diff 1bf8d5eab --numstat -- crates scripts tests Makefile .config
   (including the relative-home case), the 28 `variant_admission` unit tests,
   `cargo clippy -p rstest-bdd-harness
   --all-targets --all-features -- -D warnings`,
-  and rustfmt check all pass. The fifteen-step end-to-end rerun, full
-  `make lint`, `make test` and hosted CI on the repair head are pending.
+  and rustfmt check all pass. The full fifteen-step workflow check passed end
+  to end on `c549ad158` (log `/tmp/variant-workflow-15step-issue1129.log`,
+  `REV_START`/`REV_END` both `c549ad158`, `RC=0`), including both interruption
+  controls: step 14 interrupted the blocked `-vV` probe, and step 15
+  interrupted a blocked fixture command and observed its `phase=started`
+  attempt with no `phase=finished` completion. Full `make lint` passed on the
+  same tree (`/tmp/lint-issue1129-r7b.log`, exit 0). `make test`, hosted CI and
+  fresh assessments on the repair head are pending.
 
 ## Surprises & discoveries
 
@@ -786,7 +792,8 @@ revision):
   (`/tmp/variant-workflow-14step3.log`, `RC=0`). The addendum of 2027-01-01
   grew the check to fifteen steps and changed the fixture command working
   directory, the report grammar and the stand-in termination; the fifteen-step
-  rerun on that head is pending.
+  form passed end to end on `c549ad158`
+  (`/tmp/variant-workflow-15step-issue1129.log`, `RC=0`).
 - `cargo test ... -p rstest-bdd-harness --test variant_admission` with
   preparation then assertion-only: 11 assertion tests pass in ~0.2 s.
 
@@ -804,10 +811,12 @@ Review-round evidence (on the review-repair revision):
   and `cargo +nightly-2026-08-07 fmt --all -- --check`: pass.
 - `make check-variant-admission-workflow` end-to-end rerun: the latest
   recorded end-to-end pass is the fourteen-step run on `6dc652cdb`
-  (`/tmp/variant-workflow-14step3.log`, `RC=0`); the fifteen-step rerun on the
-  repair head and the hosted CI run are recorded in the pull request. The run
-  is a local check, not a hosted required check, so the recorded pass is
-  evidence for `6dc652cdb` only and is not carried forward to later heads.
+  (`/tmp/variant-workflow-14step3.log`, `RC=0`); the fifteen-step form passed
+  end to end on `c549ad158` (`/tmp/variant-workflow-15step-issue1129.log`,
+  `REV_START`/`REV_END` both `c549ad158`, `RC=0`). The hosted CI run on the
+  repair head is recorded in the pull request. The check is a local check, not
+  a hosted required check, so each recorded pass is evidence for the revision
+  it ran on only and is not carried forward to later heads.
 
 The full local `make test` did not complete in the implementing session because
 the shared compile-admission queue exceeded the background command limit; the
@@ -1281,8 +1290,9 @@ not recorded in `tools/public-api/rstest-bdd-harness.api`, or a stand-in
   fifteen-step check and the new modules. The assessment's remaining limit is
   retained: the instrumented Linux coverage hand-off (a `prepare-command` in
   both Linux coverage workflows) has no completed runtime evidence yet, so the
-  required CI run on the repair head is needed before merging. Status remains
-  `IN PROGRESS` pending the fifteen-step rerun, Rust and Python gates, hosted
-  CI and fresh assessments on this head.
+  required CI run on the repair head is needed before merging. The fifteen-step
+  rerun and the local Python and Rust gates pass on `c549ad158`; status remains
+  `IN PROGRESS` pending `make test`, hosted CI and fresh assessments on the
+  repair head.
 
 [^issue]: <https://github.com/leynos/rstest-bdd/issues/1129>
