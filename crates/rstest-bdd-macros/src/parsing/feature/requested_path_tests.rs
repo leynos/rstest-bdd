@@ -55,6 +55,68 @@ fn alias_parse_error_names_the_requested_path() -> std::io::Result<()> {
 }
 
 #[test]
+fn oversized_read_error_names_the_requested_path_and_limit() -> std::io::Result<()> {
+    use rstest_bdd_patterns::source::MAX_FEATURE_RAW_BYTES;
+
+    let dir = tempfile::tempdir()?;
+    let oversized = dir.path().join("oversized.feature");
+    std::fs::write(&oversized, vec![b'a'; MAX_FEATURE_RAW_BYTES + 1])?;
+    let Err(err) = parse_and_load_feature(&oversized) else {
+        panic!("a feature over the raw cap must fail to load");
+    };
+    let message = err.to_string();
+    let rendered_path = format!("{oversized:?}");
+    let rendered_path = rendered_path.trim_matches('"');
+    let expected_message = format!(
+        "source is too large: {} bytes exceeds the raw limit {}",
+        MAX_FEATURE_RAW_BYTES + 1,
+        MAX_FEATURE_RAW_BYTES
+    );
+    assert!(
+        message.contains("failed to parse feature file"),
+        "the diagnostic must keep the parse prefix: {message}"
+    );
+    assert!(
+        message.contains(rendered_path),
+        "the loader diagnostic must name the requested path: {message}"
+    );
+    assert!(
+        message.contains(&expected_message),
+        "the loader diagnostic must report the raw cap: {message}"
+    );
+    Ok(())
+}
+
+#[test]
+fn exact_cap_feature_is_admitted() -> std::io::Result<()> {
+    use rstest_bdd_patterns::source::MAX_FEATURE_RAW_BYTES;
+
+    let dir = tempfile::tempdir()?;
+    let exact = dir.path().join("exact.feature");
+    let header = "Feature: exact\n  Scenario: s\n    Given a step\n";
+    let mut source = String::from(header);
+    source.push('#');
+    let comment_len = MAX_FEATURE_RAW_BYTES - source.len() - 1;
+    source.push_str(&"a".repeat(comment_len));
+    source.push('\n');
+    assert_eq!(
+        source.len(),
+        MAX_FEATURE_RAW_BYTES,
+        "the padded feature must sit exactly at the inclusive raw cap"
+    );
+    std::fs::write(&exact, source)?;
+    match parse_and_load_feature(&exact) {
+        Ok(feature) => assert_eq!(
+            feature.scenarios.len(),
+            1,
+            "the exact-cap feature must parse to its one scenario"
+        ),
+        Err(tokens) => panic!("a feature at the inclusive cap must load: {tokens}"),
+    }
+    Ok(())
+}
+
+#[test]
 fn alias_read_error_names_the_requested_path() -> std::io::Result<()> {
     let (_temp, alias) = symlinked_feature("unreadable.feature", "invalid.feature", b"\xff\xfe")?;
     let Err(err) = parse_and_load_feature(&alias) else {

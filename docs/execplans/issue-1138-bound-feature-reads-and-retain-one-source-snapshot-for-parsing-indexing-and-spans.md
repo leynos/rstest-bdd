@@ -63,11 +63,11 @@ are now rejected with a clear diagnostic.
 ## Tolerances (exception triggers)
 
 - Files: more than 30 non-ExecPlan files changed -> stop and escalate. The
-  measured count is 59 non-ExecPlan files, +6,822/-442 (6,380 net, 7,264 gross)
-  against the plan base `4ba7d0610` (30 code, 13 proof, 6 documentation, 10
-  configuration/script/tooling files; this ExecPlan is excluded from the
-  count); the breach and its disposition are recorded in `D10`, not waived
-  silently.
+  measured count after rebasing onto `origin/main` at `413032454` is 64
+  non-ExecPlan files, +7,078/-476 (6,602 net, 7,554 gross) against that merge
+  base (35 code, 13 proof, 6 documentation, 10 configuration/script/tooling
+  files; this ExecPlan is excluded from the count); the breach and its
+  disposition are recorded in `D10`, not waived silently.
 - Code: net lines over the whole workstream are bounded by reviewable
   milestones; no fixed numeric cap is set because the proof tree and tests are
   substantial. Stop at any unreviewable growth.
@@ -391,13 +391,22 @@ are now rejected with a clear diagnostic.
   asserts the corrected range. Date/Author: 2027-01-01, implementer.
 
 - D10. Tolerance escalation record: accept and record the file-count breach
-  rather than rewrite the tolerance. Measured against base `4ba7d0610` at the
-  assessment head, the branch changes 60 files (59 excluding this ExecPlan,
-  which is excluded by the budget convention): 30 code files (+3,512/-340,
-  3,172 net), 13 verification files (+1,889 net), 6 documentation files
-  (excluding ExecPlans, +208/-90, 118 net), and 10 configuration/script/tooling
-  files (+1,213/-12, 1,201 net), for +6,822/-442 (6,380 net, 7,264 gross). At
-  the plan commit `3db6a8999` the count was already 48 non-ExecPlan files.
+  rather than rewrite the tolerance. Measured against base `4ba7d0610`, at the
+  pre-merge repair head the branch changes 64 non-ExecPlan files (this ExecPlan
+  is excluded by the budget convention): 35 code files (+3,687/-343, 3,344
+  net), 13 verification files (+1,889 net), 6 documentation files (excluding
+  ExecPlans, +285/-117, 168 net), and 10 configuration/script/tooling files
+  (+1,213/-12, 1,201 net), for +7,074/-472 (6,602 net, 7,546 gross). At the
+  plan commit `3db6a8999` the count was already 48 non-ExecPlan files; the
+  pre-merge repair round added five code files (the oversized trybuild fixture
+  and snapshot, the production cap test, the requested-path diagnostic test,
+  and staging/registration edits) and the module/user/developer documentation
+  edits. At the assessment head `0d1bd44b8` the figures were 59 files,
+  +6,822/-442 (6,380 net, 7,264 gross). After rebasing onto `origin/main` at
+  `413032454` the same 64 files measure +7,078/-476 (6,602 net, 7,554 gross),
+  with the same per-category file counts (35 code +3,687/-343, 13 proof +1,889,
+  6 documentation +289/-121, 10 configuration +1,213/-12); the documentation
+  lines rose by four added and four deleted lines from the conflict rewrap.
   Options: (a) split the proof tree or the server migration into stacked PRs;
   (b) trim verification or coverage to the nominal cap; (c) continue as one PR
   and record the deviation. (a) would break the single-source-snapshot change
@@ -481,6 +490,40 @@ are now rejected with a clear diagnostic.
   callers that derive the flag from text. The contract, doc example, kernel
   test, `spec.rs`, and the three negative-control kernel copies agree.
   Date/Author: 2027-01-01, implementer.
+- D16. Pre-merge review findings on `0d1bd44b8` (CodeRabbit pre-merge comment
+  `8274191165`: two errors and three warnings) are repaired in one checkpoint:
+  the macro loader's production cap is exercised through `read_feature_source`
+  at exact fit and one byte over, with `parse_and_load_feature` asserting the
+  requested-path diagnostic; the three module docs (`indexing/feature/mod.rs`,
+  `parsing/feature/mod.rs`, `indexing/rust/entry.rs`) state purpose, utility,
+  function, and relationships; the macro-side 1 MiB raw cap is documented in
+  `docs/users-guide.md`, `docs/v0-8-0-migration-guide.md`, and
+  `docs/CHANGELOG.md`; `docs/rstest-bdd-design.md` §3.9.2 now describes
+  `rewrite_source_if_needed`, first-parse reuse, derived-span interpretation,
+  in-place terminal LF with authored length, the shared bounded reader and
+  `AdmissionError` outcomes, and the `Arc<Feature>` alias cache; and the
+  compile-fail trybuild fixture `scenario_oversized` exercises the production
+  rejection through the `normalized` diagnostic path (which already folds
+  caret-run widths and target roots), with `oversized.feature` generated during
+  staging. The exact-cap boundary is pinned by the macro unit test; the
+  trybuild case pins the one-byte-over rejection. Date/Author: 2027-01-01,
+  implementer.
+- D17. Rebase onto `origin/main` at `413032454` after the PR reported
+  `mergeable_state: dirty` because main advanced past the earlier base
+  `b70efb1a5` (commits #1174, #1175, #1157). Two conflicts were resolved: in
+  `crates/rstest-bdd/tests/trybuild_macros/normalized.rs` the file was rebuilt
+  from main's newer `run_path_only_diagnostics`/`PATH_ONLY_FIXTURES` structure
+  with `scenario_oversized.rs` added to the macro-diagnostic list and the
+  module doc retaining the caret-width folding note; in
+  `docs/developers-guide.md` main's side was taken and the branch's additions
+  (five trybuild staging rules with the generated oversized fixture, caret
+  folding note, `scenario_oversized` registration, cache-generation `v3`
+  rationale, `rewrite_source_if_needed` text, bounded-reader documentation,
+  source-admission proof-root description, and language-server admission text)
+  were reapplied. `docs/developers-guide.md` was rewrapped with `mdtablefix`
+  after the reapplication. The scope figures in `D10` were re-measured against
+  the new merge base and are recorded there. Date/Author: 2027-01-01,
+  implementer.
 
 ## Outcomes & retrospective
 
@@ -493,7 +536,10 @@ callers. Assessment repairs on 2027-01-01 added alias registration on a cache
 hit, the explicit empty-input normalized contract, removal of the unreachable
 post-loop fallback, corrected proof scope and outstanding claim (`D11`), DHAT
 allocation measurements (`D12`), the tolerance escalation record (`D10`), and
-the tracker evidence disposition (`D13`). EP-M6 (draft PR, CodeRabbit review,
+the tracker evidence disposition (`D13`). Pre-merge findings on `0d1bd44b8`
+were repaired (`D16`): production-cap and diagnostic tests, the three expanded
+module docs, the user, migration, changelog, and design documentation updates,
+and the staged oversized trybuild fixture. EP-M6 (draft PR, CodeRabbit review,
 merge) remains.
 
 ## Context and orientation
@@ -552,23 +598,30 @@ positive probe proving excess without appending.
 - `INV-01`: Checked arithmetic never overflows for any `usize` limit.
 - `INV-02`: Accepted raw length is <= raw limit; accepted normalized length
   (for feature policy) is strictly < normalized ceiling when one is set.
-- `INV-03a` (proved, count-only): A rejected fold never reaches the complete
-  state; a completed fold accounts for exactly the observed byte count, stays
-  within the raw limit, and ends in an observed zero-byte read. The reader
-  returns the rejection error before `finish`, so no rejected prefix becomes an
-  accepted source.
-- `INV-03b` (outstanding claim, `D11`): accepted bytes equal the complete
-  observed stream bytes exactly, and `read_source_with` with `observe_reading`
-  refines the fold model, decodes UTF-8, and applies the normalized ceiling as
-  proved. The current pure model carries counts, not byte sequences; the
-  whole-buffer `proptest` oracle, boundary tests, mutation sweep, and
-  inspection are compensating evidence, and the follow-up is recorded in `D11`.
-- `INV-04`: Completion is possible only after a successful zero-byte read
-  while the source is stable; `Interrupted` never completes or extends; a
-  positive probe rejects without appending.
-- `INV-05`: Raw excess takes precedence over invalid UTF-8; invalid UTF-8
-  produces distinct typed error; I/O errors preserve `ErrorKind`; the buffer
-  allocation is reused for the returned `String`.
+- `INV-03a` (proved, kernel and fold model only): A rejected fold never
+  reaches the complete state; a completed fold accounts for exactly the
+  observed byte count, stays within the raw limit, and ends in an observed
+  zero-byte read.
+- `INV-03b` (reader property, supported by inspection and tests, not proved;
+  `D11`): `read_source_with` returns the rejection error before `finish`, so no
+  rejected prefix becomes an accepted source, and accepted bytes equal the
+  complete observed stream bytes exactly; `observe_reading` preserves observed
+  bytes, and `finish` decodes UTF-8 and applies the normalized ceiling. The
+  current pure model carries counts, not byte sequences; the whole-buffer
+  `proptest` oracle, boundary tests, mutation sweep, and inspection are
+  compensating evidence, and the follow-up is recorded in `D11`.
+- `INV-04` (kernel and fold part proved; reader part supported by inspection
+  and tests): In the kernel/fold model, completion is possible only after a
+  zero-byte read, `Interrupted` never completes or extends, and a positive
+  probe transitions to rejection. In the production reader (inspection and
+  tests, not the fold theorem), the loop appends only in the `Reading` arm
+  after a positive read, returns `Complete` only from the zero-byte state, and
+  never appends on a rejecting probe; completion is conditional on source
+  stability at that observation.
+- `INV-05` (reader properties supported by inspection and tests, not proved):
+  Raw excess takes precedence over invalid UTF-8; invalid UTF-8 produces a
+  distinct typed error; I/O errors preserve `ErrorKind`; the buffer allocation
+  is reused for the returned `String`.
 
 ### Axioms (trusted, not verified here)
 
@@ -591,22 +644,24 @@ positive probe proving excess without appending.
 
 ### Methods per obligation
 
-- `INV-01..02`, `INV-03a`, `INV-04`: Verus proof in the proof root under
-  `verus/source_admission/` importing the production kernel module by
-  `#[path]`, with negative controls for overflow (N3), off-by-one acceptance
-  (N1) and completion without EOF (N2), plus the vacuity probe N0; bridge check
-  extended and registered in `make lint`. The fold theorem covers counts and
-  EOF events only (`D11`).
-- `INV-03b` and reader refinement: not proved; compensating evidence is the
-  whole-buffer `proptest` oracle with arbitrary non-empty chunk partitions,
-  interleaved `Interrupted`, CRLF, missing LF, multibyte scalars split across
-  chunks, malformed UTF-8 and small injected limits; boundary tests at exact
-  fit with EOF probe, one byte over, normalized length at the exclusive
-  ceiling, and simulated maximal counters; mutation sweep; and inspection. The
-  planned follow-up is recorded in `D11`.
-- `INV-05` and single-snapshot retention: boundary tests and typed error
-  tests, retained-capacity and pointer-identity tests, plus external DHAT
-  allocation measurements for small and full-cap fixtures (`D12`).
+- `INV-01`, `INV-02`, and the count/state parts of `INV-03a` and `INV-04`:
+  Verus proof in the proof root under `verus/source_admission/` importing the
+  production kernel module by `#[path]`, with negative controls for overflow
+  (N3), off-by-one acceptance (N1) and completion without EOF (N2), plus the
+  vacuity probe N0; bridge check extended and registered in `make lint`. The
+  fold theorem covers counts and EOF events only; it does not model buffer
+  appends or the reader loop (`D11`).
+- Reader properties (`INV-03b`, the reader part of `INV-04`, `INV-05`) and
+  single-snapshot retention: not proved; supported by the whole-buffer
+  `proptest` oracle with arbitrary non-empty chunk partitions, interleaved
+  `Interrupted`, CRLF, missing LF, multibyte scalars split across chunks,
+  malformed UTF-8 and small injected limits; boundary tests at exact fit with
+  EOF probe, one byte over, normalized length at the exclusive ceiling, and
+  simulated maximal counters; typed error tests; retained-capacity and
+  pointer-identity tests; mutation sweep; and inspection. The planned follow-up
+  for reader refinement and byte preservation is recorded in `D11`.
+- Allocation measurement: external Valgrind 3.26.0 DHAT measurements for small
+  and full-cap fixtures (`D12`, `Artefacts and notes`).
 - Resource measurement: deterministic read-count and retained-capacity tests
   in `measure_tests.rs`; Valgrind 3.26.0 DHAT external measurements for
   allocation counts and peak live heap (`D12`, `Artefacts and notes`).
@@ -793,6 +848,75 @@ proved.
 
 No new dependencies.
 
+## Pre-merge review findings on `0d1bd44b8`
+
+CodeRabbit pre-merge comment `8274191165` reported two errors and three
+warnings on `0d1bd44b8`; each is resolved in the repair commit following that
+head:
+
+- Testing (Overall): `io.rs` unit tests now exercise the production
+  `read_feature_source` at exact fit and one byte over
+  (`production_cap_admits_exact_fit_and_rejects_one_byte_over`), and
+  `requested_path_tests.rs` exercises `parse_and_load_feature` at exact fit
+  (`exact_cap_feature_is_admitted`) and on rejection
+  (`oversized_read_error_names_the_requested_path_and_limit`).
+- Module-Level Documentation: the `//!` docs in `indexing/feature/mod.rs`,
+  `parsing/feature/mod.rs`, and `indexing/rust/entry.rs` now state purpose,
+  utility, function, and the named relationships (shared admission API,
+  `workspace.rs`, `io.rs`, the alias cache, the cached line index, and parent
+  `indexing/rust/mod.rs`).
+- User-Facing Documentation: `docs/users-guide.md` documents the macro 1 MiB
+  cap and diagnostic in the `scenarios!` and rebuild-invalidation sections;
+  `docs/v0-8-0-migration-guide.md` §4.4 and "What does not need to change"
+  state the compile-time rejection separately from
+  `FeatureIndexError::SourceTooLarge`; `docs/CHANGELOG.md` names the macro
+  loader as user-visible.
+- Developer Documentation: `docs/rstest-bdd-design.md` §3.9.2 now describes
+  `rewrite_source_if_needed`, first-parse reuse, derived-span interpretation,
+  the in-place terminal LF with authored length, the shared bounded reader and
+  distinct `AdmissionError` outcomes, and the `Arc<Feature>` canonical and
+  requested alias cache, retaining the capability-scoped parent-directory and
+  symlink text.
+- Testing (Compile-Time / Ui): `scenario_oversized.rs`/`.stderr` is a
+  normalized compile-fail fixture (the normalized path folds caret-run width
+  and target roots), staged `oversized.feature` is generated at
+  `MAX_FEATURE_RAW_BYTES + 1` bytes in `staging/fixtures.rs`, the snapshot is
+  listed in `TARGET_ROOT_SNAPSHOTS`, and the fixture is registered in
+  `normalized::run_macro_diagnostics`. The exact-cap boundary is pinned by the
+  macro unit tests; the trybuild case pins the one-byte-over rejection.
+
+Gate evidence on the repair tree: `make check-fmt`; `make markdownlint` (207
+files, 0 errors); clippy `-D warnings` on macros and server; `make verus` (43 +
+28 verified, 0 errors); `make verus-negative` (10 controls matched);
+`make verus-trust-audit` (0 trusted items); patterns lib 130 passed; macros
+`parsing::feature` 82 passed including the two new requested-path cases; server
+`indexing` lib 83 passed; trybuild `staging::` 19 passed including
+`every_snapshot_naming_the_target_root_is_rewritten`; `make lint-whitaker`;
+rustdoc `-D warnings`; `cs review` 10.0/10 on the nine changed Rust files; and
+the filtered `runner::step_macros_compile` run over
+`trybuild=scenario_oversized` and `trybuild=scenario_feature_tracking` passed
+(406.34 s) on the prepared nested tree, with the oversized fixture matching its
+committed snapshot after normalization and the tracking dep-info assertion
+intact.
+
+After rebasing onto `origin/main` at `413032454` (`D17`), the rebased tree at
+`e385bdcae` re-ran the following: `make check-fmt` (269 files formatted; 212
+Markdown files unchanged); `make markdownlint` (211 files, 0 errors);
+`make verus`, `make verus-negative`, and `make verus-trust-audit` (rc 0, 0
+trusted items); the `make lint` script checks (`check_rs_file_lengths.py`,
+`check_unsafe_code_allows.py`, `check_users_guide_links.py`,
+`check_gpui_mapping_table.py`, `check_example_imports.py`,
+`check_prelude_exports.py`, `check_verus_kernel_bridge.py`,
+`check_source_admission_bridge.py`, `check_serial_nextest_matrix.py`, and
+`check_doc_examples.py`); patterns lib 130 passed and doctests 33 passed/5
+ignored; macros `parsing::feature` 83 passed; server `indexing::feature` 26
+passed; trybuild `staging::` 22 passed; and the rebased trybuild target
+compiled with 132 tests listed. Hosted `Proofs` run `53195206730` passed on
+`e385bdcae`. The rebased tree did not re-run the repository-wide
+`make test`/`make lint` or the nested-preparation filtered trybuild run locally
+(the preparation stamp hashes `crates/`, so the rebased tree needs a fresh
+nested preparation, which the hosted CI `build-test` lanes exercise).
+
 ## Revision note
 
 - 2026-12-31: Initial plan created from reconnaissance at `1bf8d5eab`.
@@ -819,8 +943,18 @@ No new dependencies.
   byte-preservation and reader-refinement claim (`D11`), DHAT allocation
   measurements (`D12`), the file-count tolerance escalation record (`D10`), and
   the tracker evidence disposition (`D13`).
-- 2027-01-01: Completed EP-M5 follow-up coverage for warm alias hits,
-  requested-path diagnostics, immediate and deferred supplied-text precedence,
-  disk, owned and borrowed rejection, CRLF and missing-LF replacement UTF-16
-  ranges, and oversized-replacement navigation refusal; recorded the CRLF
-  docstring span fix (`D9`) and the zero-survivor caller mutation sweep.
+- 2027-01-01: Recorded the pre-merge findings repair (`D16`) on `0d1bd44b8`,
+  the proof-scope split in `INV-03a`/`INV-03b`/`INV-04`/`INV-05` and `Methods`,
+  the updated tolerance figures (`D10`), the production-cap and requested-path
+  diagnostic tests, the three module-doc expansions, the user, migration,
+  changelog, and design documentation updates, and the staged
+  `scenario_oversized` trybuild fixture.
+- 2027-01-01: Completed EP-M5 follow-up coverage for warm alias hits, requested
+  path diagnostics, immediate and deferred supplied-text precedence, disk,
+  owned and borrowed rejection, CRLF and missing-LF replacement UTF-16 ranges,
+  and oversized-replacement navigation refusal; recorded the CRLF docstring
+  span fix (`D9`) and the zero-survivor caller mutation sweep.
+- 2027-01-01: Rebased the branch onto `origin/main` at `413032454` (`D17`),
+  resolved the `normalized.rs` and `developers-guide.md` conflicts, re-measured
+  the tolerance figures against the new merge base (`D10`), and recorded the
+  rebased-tree gate evidence after the force-push to `e385bdcae`.

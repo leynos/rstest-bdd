@@ -13,8 +13,11 @@
   second copy. The macro loader shares one `Arc<Feature>` across canonical and
   requested path aliases and reuses its first parse when no docstring media
   type needs rewriting. Feature sources larger than 1 MiB that previously
-  indexed are now rejected with `FeatureIndexError::SourceTooLarge`. See issue
-  1138.
+  indexed are now rejected with `FeatureIndexError::SourceTooLarge` in the
+  language server, and `#[scenario]`/`scenarios!` reject such files at compile
+  time with a `failed to parse feature file <path>: source is too large`
+  diagnostic; crates with previously accepted large feature files must reduce
+  or split them before compiling. See issue 1138.
 
 - Generated scenario tests now append a localized source block to deferred
   non-skip step-failure panics. After the existing `ExecutionError` prefix, the

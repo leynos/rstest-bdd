@@ -1491,7 +1491,7 @@ the generated manifest depends on.
 
 ### Trybuild fixture staging rules
 
-The core `rstest-bdd` staging has four rules for a new compile-fail case.
+The core `rstest-bdd` staging has five rules for a new compile-fail case.
 
 - A committed `.stderr` snapshot that contains `$WORKSPACE/target` must be
   listed in `TARGET_ROOT_SNAPSHOTS` in
@@ -1505,12 +1505,18 @@ The core `rstest-bdd` staging has four rules for a new compile-fail case.
   `INVALID_UTF8_SOURCE` and `INVALID_UTF8_STAGED` in `staging/fixtures.rs`.
   Staging reads every staged `*.feature` as text, and the spelling gate decodes
   the files it checks, so neither can see the raw fixture.
+- A feature fixture that is too large to commit, such as the one-byte-over
+  `oversized.feature` fixture for the raw cap, is generated in
+  `stage_trybuild_support_files` beside the staged fixture sources so the
+  binary-sized input never enters the repository.
 - A compile-fail expectation whose Gherkin parse error renders an unordered
   expected-token set must use `compile_fail_with_normalized_output` with
   `normalize_gherkin_expected_tokens`: registration lives in
   `trybuild_macros/normalized.rs` and the normalizer in `wrappers.rs`.
   `gherkin::ParseError` renders a `HashSet`, so the raw token order varies
-  between calls.
+  between calls. Loader diagnostics that underline a whole macro invocation
+  also use that normalized path, whose `normalize_caret_underline` folds
+  platform-dependent underline widths.
 - A fixture whose diagnostic names the trybuild target root can move with a
   wrapper's target redirection: `mbx` and similar wrappers leave `target` as a
   symlink to a cache directory, so the nested compiler reports the physical
@@ -1522,10 +1528,10 @@ The core `rstest-bdd` staging has four rules for a new compile-fail case.
   slashes on every host. Path-only diagnostics use
   `compile_fail_with_normalized_output` with `target_path_normalizer`;
   `scenario_missing_file`, `scenarios_autodiscovery_invalid_path`,
-  `scenarios_missing_dir`, `scenario_parse_error`, and `scenario_invalid_utf8`
-  are registered in `trybuild_macros/normalized.rs`. Relative paths, unrelated
-  absolute paths, already-normalized output, and an ordinary external
-  `--target-dir` keep their existing behaviour.
+  `scenarios_missing_dir`, `scenario_parse_error`, `scenario_invalid_utf8`, and
+  `scenario_oversized` are registered in `trybuild_macros/normalized.rs`.
+  Relative paths, unrelated absolute paths, already-normalized output, and an
+  ordinary external `--target-dir` keep their existing behaviour.
 
 ### Stamps live inside the artefact directory
 

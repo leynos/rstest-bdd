@@ -119,7 +119,39 @@ mod tests {
 
     use std::io::ErrorKind;
 
+    use rstest_bdd_patterns::source::{ByteDomain, MAX_FEATURE_RAW_BYTES};
+
     use super::*;
+
+    #[test]
+    fn production_cap_admits_exact_fit_and_rejects_one_byte_over() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let exact = dir.path().join("exact.feature");
+        std::fs::write(&exact, vec![b'a'; MAX_FEATURE_RAW_BYTES]).expect("write exact-fit feature");
+        let source = read_feature_source(&exact).expect("the production cap is inclusive");
+        assert_eq!(
+            source.len(),
+            MAX_FEATURE_RAW_BYTES,
+            "the exact-fit source must be returned at its full length"
+        );
+
+        let oversized = dir.path().join("oversized.feature");
+        std::fs::write(&oversized, vec![b'a'; MAX_FEATURE_RAW_BYTES + 1])
+            .expect("write oversized feature");
+        let error =
+            read_feature_source(&oversized).expect_err("one byte over the cap must be rejected");
+        assert!(
+            matches!(
+                error,
+                AdmissionError::TooLarge {
+                    len,
+                    limit,
+                    domain: ByteDomain::Raw,
+                } if len == MAX_FEATURE_RAW_BYTES + 1 && limit == MAX_FEATURE_RAW_BYTES
+            ),
+            "the production raw cap must reject the first byte over the limit: {error:?}"
+        );
+    }
 
     #[test]
     fn bounded_reader_admits_exact_fit_and_rejects_excess() {

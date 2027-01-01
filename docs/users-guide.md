@@ -3192,6 +3192,13 @@ union of feature, rule, scenario, and example tags described above. Scenarios
 that do not match simply do not generate a test, and outline examples drop
 unmatched rows.
 
+`#[scenario]` and `scenarios!` reject a bound `.feature` file whose raw byte
+length exceeds 1 MiB (1,048,576 bytes, inclusive): the file may contain at most
+1,048,576 bytes before the loader appends a missing terminal newline. A file
+larger than that, malformed UTF-8, or an unreadable file fails macro expansion
+with a `failed to parse feature file` diagnostic that names the requested path
+and the reason. Reduce or split an oversized feature file.
+
 The generated Rust test identifier comes from the feature file stem and the
 declaration title. Outline rows are `#[case::<label>]` values of that
 identifier, not separate functions; their runtime display names are rendered
@@ -5111,6 +5118,15 @@ reflect the new text immediately.
 `#[scenario]` tracks its single bound file. `scenarios!` tracks every
 `.feature` file it discovers in the bound directory — including files whose
 scenarios are excluded by a `tags =` filter.
+
+A bound `.feature` file whose raw byte length exceeds 1 MiB (1,048,576 bytes,
+inclusive) is rejected at compile time before parsing. `#[scenario]` reports a
+`failed to parse feature file <path>` diagnostic whose message is
+`source is too large: <len> bytes exceeds the raw limit 1048576`, and
+`scenarios!` reports the same diagnostic for each oversized file it discovers.
+Malformed UTF-8 and unreadable files also fail expansion through the same
+path-bearing diagnostic. Reduce or split an oversized file; the cap counts raw
+bytes, so a missing terminal newline does not change the limit.
 
 Generated scenario metadata renders feature paths as manifest-relative paths
 with `/` separators when the file is inside the consuming crate's manifest

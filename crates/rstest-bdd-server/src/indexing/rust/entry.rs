@@ -1,4 +1,17 @@
 //! Public Rust-indexing entry points and internal scenario-binding results.
+//!
+//! [`index_rust_file`] and [`index_rust_source`] expose step-definition
+//! indexing for paths and borrowed text, while the crate-internal
+//! `_with_bindings` and `index_rust_source_for_save` variants also return
+//! scenario-binding metadata for the language server. Every entry point
+//! applies the Rust-source admission policy from `rstest_bdd_patterns::source`
+//! before parsing: disk files flow through `read_source_with` under
+//! `RUST_SOURCE_LIMITS` with `LineFeedPolicy::RawOnly`, and borrowed text is
+//! checked with `check_rust_memory`, so raw length and UTF-8 failures map to
+//! distinct `RustStepIndexError` values. Admitted text is handed to the parent
+//! module `indexing/rust/mod.rs`, which parses it once with `syn` and collects
+//! step definitions, diagnostics, and parameter metadata from that syntax
+//! tree.
 
 use std::path::{Path, PathBuf};
 

@@ -4,6 +4,7 @@ use std::{env, io};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::{ambient_authority, fs::Dir};
+use rstest_bdd_patterns::source::MAX_FEATURE_RAW_BYTES;
 
 use super::{
     filesystem::{collect_feature_files, remove_dir_if_exists, write_feature_files},
@@ -19,6 +20,10 @@ const FEATURES_AUTO_DIR: &str = "tests/features/auto";
 /// every staged feature as text; it is renamed when copied.
 const INVALID_UTF8_SOURCE: &str = "invalid_utf8.feature.bin";
 const INVALID_UTF8_STAGED: &str = "invalid_utf8.feature";
+/// Staged feature one byte over the inclusive raw cap.
+///
+/// Generated during staging so the binary-sized fixture is not committed.
+const OVERSIZED_FEATURE_STAGED: &str = "oversized.feature";
 
 /// Returns the path to a macro fixture file, staging support files first.
 ///
@@ -110,6 +115,14 @@ fn stage_trybuild_support_files() -> io::Result<()> {
     target_dir_handle.write(
         trybuild_crate_relative.join(INVALID_UTF8_STAGED),
         fixtures_dir.read(INVALID_UTF8_SOURCE)?,
+    )?;
+
+    // Stage a feature one byte over the raw cap so the compile-fail fixture
+    // exercises the production size rejection without a committed large file.
+    let oversized = vec![b'a'; MAX_FEATURE_RAW_BYTES + 1];
+    target_dir_handle.write(
+        trybuild_crate_relative.join(OVERSIZED_FEATURE_STAGED),
+        oversized,
     )?;
 
     // Stage auto-discovery feature files for `scenarios!` compile-pass test.

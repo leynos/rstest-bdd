@@ -4135,38 +4135,51 @@ usually sits at column zero, its dedent removes little or nothing (padding
 before the token changes the common prefix), so steps receive the annotation
 followed by the body with much of its source indentation.
 
-Rstest-bdd therefore normalizes the feature source before parsing:
-`parsing::feature::docstring::strip_media_type_from_source` parses the original
-source once to locate the docstring openers, so invalid original Gherkin fails
-there, before any rewrite, and the rewrite cannot repair it. It then removes
-the annotation from a docstring delimiter line when the text after the
-delimiter is a single media-type token (starting with an ASCII alphanumeric,
-then ASCII alphanumerics plus `.+-_/`, optionally followed by `;` parameters;
-everything after the first `;` is removed without validating the parameters).
-`gherkin` then parses the same input it would see for a bare delimiter and
-applies its own dedent to the original body whitespace, so the result is
-byte-identical, including whitespace-only lines whose content influenced that
-dedent. Only the delimiter line of a multiline docstring is rewritten: a token
-on its own body line remains content, and a same-line docstring such as
-`"""json"""` is content as well (`json`), matching `gherkin`'s parse of the
-same-line form.
+Rstest-bdd therefore normalizes the feature source before the final parse.
+`parse_and_load_feature` first reads the loader source through the shared
+bounded reader in `rstest_bdd_patterns::source` under `FEATURE_SOURCE_LIMITS`
+(an inclusive raw cap of 1 MiB, with no normalized ceiling). The reader reports
+distinct `AdmissionError` outcomes for raw excess, malformed UTF-8, and I/O
+failures and never parses a truncated prefix. The loader appends a terminal
+line feed in place with `ensure_feature_terminal_lf` and keeps the authored
+length for diagnostics over the original source. It parses the prepared source
+once with `Feature::parse`; invalid original Gherkin fails there, before any
+rewrite, and the rewrite cannot repair it. It then passes that first AST and
+the prepared source to `parsing::feature::docstring::rewrite_source_if_needed`,
+which locates annotated docstring openers and returns a derived rewrite only
+when at least one opener carries an annotation. When no opener is annotated,
+`parse_and_load_feature` reuses the first AST without allocating a second
+buffer or parsing again. When a rewrite is returned, the loader parses the
+temporary derived text and spans from that parse are interpreted only against
+the derived text, never against authored offsets. The rewrite removes the
+annotation from a docstring delimiter line when the text after the delimiter is
+a single media-type token (starting with an ASCII alphanumeric, then ASCII
+alphanumerics plus `.+-_/`, optionally followed by `;` parameters; everything
+after the first `;` is removed without validating the parameters). `gherkin`
+then parses the same input it would see for a bare delimiter and applies its
+own dedent to the original body whitespace, so the result is byte-identical,
+including whitespace-only lines whose content influenced that dedent. Only the
+delimiter line of a multiline docstring is rewritten: a token on its own body
+line remains content, and a same-line docstring such as `"""json"""` is content
+as well (`json`), matching `gherkin`'s parse of the same-line form.
 
 Normalizing the already-parsed value is not equivalent: `gherkin` has already
 emptied whitespace-only lines, so a second dedent cannot reproduce the prefix
-the parser computed from their original content. The rewrite returns the parser
-error rather than a silently unchanged string; the loader maps it to the
-diagnostic that names the feature file, after running the Examples validation
-over the original source. When that validation fails, the loader returns the
-validation error instead of the path-bearing parse diagnostic, so the more
-specific message wins. The validation is compiled only under the
-`compile-time-validation` feature, which the crate's development dependency
-enables for the macro test suite.
+the parser computed from their original content. A parse failure before or
+after a rewrite maps to the diagnostic that names the feature file, after
+running the Examples validation over the original authored source. When that
+validation fails, the loader returns the validation error instead of the
+path-bearing parse diagnostic, so the more specific message wins. The
+validation is compiled only under the `compile-time-validation` feature, which
+the crate's development dependency enables for the macro test suite.
 
 The loader resolves the requested path before reading it and opens the resolved
 file's parent as a `cap_std::fs_utf8::Dir` capability, so a symlink whose
 target lies outside the link's own directory remains readable; diagnostics keep
 the requested path. `Feature::parse_path` is no longer used: the rewritten
-source is parsed with `Feature::parse`.
+source is parsed with `Feature::parse`. Parsed features are cached as
+`Arc<Feature>` under both the canonical and requested paths, so alias lookups
+share one parsed AST.
 
 The alternative — fixing `gherkin` upstream — is preferable, but it cannot
 correct the parser version this workspace pins. The workaround is deliberately

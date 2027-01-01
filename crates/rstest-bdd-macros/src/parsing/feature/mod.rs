@@ -1,4 +1,18 @@
 //! Feature file loading and scenario extraction.
+//!
+//! [`parse_and_load_feature`] loads a `.feature` file named by a macro
+//! attribute and returns the parsed `gherkin::Feature` shared with later
+//! expansions. The child `io` module (`io.rs`) performs the bounded read
+//! through the shared reader in `rstest_bdd_patterns::source` under
+//! `FEATURE_SOURCE_LIMITS`, so oversized and non-UTF-8 files fail with typed
+//! `AdmissionError` diagnostics that name the requested path. After appending
+//! a terminal line feed when missing, the loader parses once, runs
+//! `docstring::rewrite_source_if_needed`, and reparses only when an annotated
+//! docstring opener requires derived text. Parsed features are cached as
+//! `Arc<Feature>` under the canonical and requested paths, so alias lookups
+//! share one AST. `scenario_view` resolves scenario indices and background
+//! composition for `extract_scenario_steps`, which converts steps and Examples
+//! tables into macro input.
 
 use std::{
     collections::HashMap,

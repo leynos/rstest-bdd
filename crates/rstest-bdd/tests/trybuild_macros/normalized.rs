@@ -3,7 +3,10 @@
 //! A Gherkin parse error renders its expected tokens in hash order, which
 //! varies between calls, so the comparison sorts them first. Trybuild
 //! normalizes the feature path in the message itself, and the `-->` location
-//! lines go through the shared fixture-path normalizer.
+//! lines go through the shared fixture-path normalizer. Loader diagnostics
+//! that underline a whole macro invocation also go through
+//! `normalize_caret_underline`, because platforms render the underlined width
+//! differently.
 
 use std::{ffi::OsString, io};
 
@@ -67,7 +70,11 @@ pub(super) fn run_macro_diagnostics(
     effective_root: Option<&str>,
 ) -> io::Result<()> {
     run_path_only_diagnostics(target_dir, effective_root, PATH_ONLY_FIXTURES)?;
-    for case in ["scenario_parse_error.rs", "scenario_invalid_utf8.rs"] {
+    for case in [
+        "scenario_parse_error.rs",
+        "scenario_invalid_utf8.rs",
+        "scenario_oversized.rs",
+    ] {
         let normalizers = [
             function_normalizer(normalize_gherkin_expected_tokens),
             target_path_normalizer(target_dir, effective_root),

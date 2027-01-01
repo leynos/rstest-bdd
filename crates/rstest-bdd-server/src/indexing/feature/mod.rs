@@ -1,4 +1,17 @@
 //! Gherkin `.feature` file indexing support.
+//!
+//! [`index_feature_source`] and [`index_feature_source_owned`] turn one
+//! `.feature` buffer into a [`FeatureFileIndex`] of steps, scenario outlines,
+//! and example columns for the language server. Admission runs through the
+//! shared `rstest_bdd_patterns::source` helpers under
+//! `SERVER_FEATURE_SOURCE_LIMITS`: the raw byte length and UTF-8 are checked
+//! before any copy, and a missing terminal line feed is appended in place.
+//! Owned callers in `indexing/workspace.rs` and the document handlers pass
+//! save or disk text through the owned entry point so that the same buffer is
+//! parsed, scanned for spans, and retained by `FeatureFileIndex::new` for
+//! cached line indexing. `docstring`, `outline`, and `table` extract
+//! expression spans from that retained text, so spans and the line index
+//! cannot drift apart.
 
 use std::{ops::Range, path::PathBuf};
 

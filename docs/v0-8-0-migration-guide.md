@@ -238,6 +238,16 @@ an oversized source is copied, so a source that the bounds or `line-index`
 sources above 2 MiB raw bytes and malformed UTF-8 as
 `RustStepIndexError::Read(InvalidData)` with a typed payload.
 
+The macro loaders behind `#[scenario]` and `scenarios!` apply the same
+inclusive 1 MiB raw byte cap before parsing, so an oversized `.feature` file
+now fails compilation with a diagnostic beginning
+`failed to parse feature file <path>` whose message is
+`source is too large: <len> bytes exceeds the raw limit 1048576`, instead of
+expanding against the whole file. Crates that use the scenario macros with
+previously accepted feature files larger than 1 MiB must reduce or split those
+files before they can compile again. The cap is not reported through
+`FeatureIndexError::SourceTooLarge`, which belongs to the language server.
+
 ### 4.5 Optionally adopt the new helpers
 
 The following public items are new and optional:
@@ -355,11 +365,13 @@ reject `attributes = []`.
   unchanged.
 - `.feature` files and step definitions need no changes except for the source
   limits: a feature source above 1 MiB raw bytes or whose normalized text
-  reaches `u32::MAX` bytes is rejected with
-  `FeatureIndexError::SourceTooLarge`, a Rust step source above 2 MiB raw bytes
-  or malformed UTF-8 is rejected as a `RustStepIndexError::Read`, and oversized
-  sources must be reduced before indexing (see step 4.4). The clamping changes
-  affect only embedders that convert LSP positions or spans directly.
+  reaches `u32::MAX` bytes is rejected with `FeatureIndexError::SourceTooLarge`
+  by the language server, and `#[scenario]`/`scenarios!` reject the same 1 MiB
+  raw cap at compile time, a Rust step source above 2 MiB raw bytes or
+  malformed UTF-8 is rejected as a `RustStepIndexError::Read`, and oversized
+  sources must be reduced or split before indexing or compilation (see step
+  4.4). The clamping changes affect only embedders that convert LSP positions
+  or spans directly.
 - The four `cargo-bdd` boolean flags keep their names, help text, and
   precedence.
 - A relative or drive-less rooted `HOME` or `USERPROFILE` is still resolved
