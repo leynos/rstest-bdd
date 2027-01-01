@@ -41,18 +41,18 @@ pub enum StepError {
         /// Panic payload converted to a string.
         message: String,
     },
-    /// Raised when a caller-provided DocString decoder rejects the argument.
+    /// Raised when a caller-provided `DocString` decoder rejects the argument.
     ///
     /// The framework never interprets the annotation or body; the application
     /// owns the decoder and its error text. This variant carries the identity
     /// of the failing step and decoder, and the decoder's `Display` message,
-    /// but never the DocString body.
+    /// but never the `DocString` body.
     DocStringDecode {
         /// Pattern text used when invoking the step.
         pattern: String,
         /// Name of the step function.
         function: String,
-        /// Callable path used to decode the DocString.
+        /// Callable path used to decode the `DocString`.
         decoder: String,
         /// The decoder's `Display` error message.
         message: String,

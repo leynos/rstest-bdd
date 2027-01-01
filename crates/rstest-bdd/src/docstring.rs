@@ -1,6 +1,6 @@
 //! Attributed step doc strings and borrowed views of them.
 //!
-//! A Gherkin DocString is a step argument that carries an optional opaque
+//! A Gherkin `DocString` is a step argument that carries an optional opaque
 //! annotation (often a media type) after its opening fence plus an optional
 //! source location. The framework never interprets the annotation, chooses a
 //! decoder, or parses the body; frontends supply attribution and applications
@@ -300,8 +300,8 @@ impl<'a> From<&'a DocString> for DocStringRef<'a> {
     fn from(value: &'a DocString) -> Self { value.as_ref() }
 }
 
-/// Invoke a caller-provided DocString decoder, mapping its failure to a step
-/// error without exposing the DocString body.
+/// Invoke a caller-provided `DocString` decoder, mapping its failure to a step
+/// error without exposing the `DocString` body.
 ///
 /// Generated wrappers call this once per executed step. The callable contract
 /// is higher-ranked over the view lifetime with a fixed owned output type

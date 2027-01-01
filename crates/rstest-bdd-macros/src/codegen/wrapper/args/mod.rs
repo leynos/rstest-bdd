@@ -78,17 +78,17 @@ pub enum Arg {
         /// Stores the internal `ty` value.
         ty: syn::Type,
     },
-    /// A DocString argument: legacy `docstring: String`, owned `DocString`,
+    /// A `DocString` argument: legacy `docstring: String`, owned `DocString`,
     /// or decoded through a caller-provided callable.
     DocString {
         /// Stores the internal `pat` value.
         pat: syn::Ident,
-        /// How the wrapper binds this DocString argument.
+        /// How the wrapper binds this `DocString` argument.
         binding: DocStringBinding,
     },
 }
 
-/// How a DocString parameter is bound by a generated wrapper.
+/// How a `DocString` parameter is bound by a generated wrapper.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DocStringBinding {
     /// The legacy `docstring: String` parameter receives the body text.

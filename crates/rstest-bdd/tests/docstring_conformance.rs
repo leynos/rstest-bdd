@@ -1,4 +1,4 @@
-//! Cross-surface conformance for attributed DocStrings.
+//! Cross-surface conformance for attributed `DocString`s.
 //!
 //! Exercises `#[scenario]` and `scenarios!` over source-backed features with
 //! both fence kinds, feature and Rule backgrounds, multiple `Examples` blocks,
@@ -15,14 +15,14 @@ use rstest::fixture;
 use rstest_bdd::{DocString, DocStringRef};
 use rstest_bdd_macros::{given, scenario};
 
-/// Captured attributed DocString: body and annotation.
+/// Captured attributed `DocString`: body and annotation.
 type Captured = (String, Option<String>);
 
 #[rstest_bdd_test_macros::allow_fixture_expansion_lints]
 #[fixture]
 fn journal() -> RefCell<Vec<Captured>> { RefCell::default() }
 
-fn record(document: DocString, journal: &RefCell<Vec<Captured>>) {
+fn record(document: &DocString, journal: &RefCell<Vec<Captured>>) {
     journal.borrow_mut().push((
         document.content().to_owned(),
         document.media_type().map(str::to_owned),
@@ -31,12 +31,12 @@ fn record(document: DocString, journal: &RefCell<Vec<Captured>>) {
 
 #[given("the conformance background docstring is recorded")]
 fn record_background(#[docstring] document: DocString, journal: &RefCell<Vec<Captured>>) {
-    record(document, journal);
+    record(&document, journal);
 }
 
 #[given("the conformance outline docstring is recorded")]
 fn record_outline(#[docstring] document: DocString, journal: &RefCell<Vec<Captured>>) {
-    record(document, journal);
+    record(&document, journal);
 }
 
 fn decode_json(document: DocStringRef<'_>) -> Result<serde_json::Value, String> {
@@ -69,12 +69,12 @@ fn bypass_skip() {
 
 #[given("the conformance rule background docstring is recorded")]
 fn record_rule_background(#[docstring] document: DocString, journal: &RefCell<Vec<Captured>>) {
-    record(document, journal);
+    record(&document, journal);
 }
 
 #[given("the conformance rule step records its docstring")]
 fn record_rule_step(#[docstring] document: DocString, journal: &RefCell<Vec<Captured>>) {
-    record(document, journal);
+    record(&document, journal);
 }
 
 fn captured(journal: &RefCell<Vec<Captured>>) -> Vec<Captured> { journal.borrow().clone() }
@@ -93,18 +93,16 @@ fn outline_varies_content_and_annotation(
     value: &'static str,
 ) {
     let received = captured(&journal);
+    let [background, outline] = received.as_slice() else {
+        panic!("expected the feature background plus the outline step: {received:?}");
+    };
     assert_eq!(
-        received.len(),
-        2,
-        "feature background plus the outline step: {received:?}"
-    );
-    assert_eq!(
-        received[0],
+        *background,
         owned("\nbackground-body\n", "text/x-background"),
         "the feature background keeps its annotation"
     );
     assert_eq!(
-        received[1],
+        *outline,
         owned(&format!("\nbody:{value}\n"), fmt),
         "the outline annotation and body must come from the selected row"
     );
@@ -116,13 +114,11 @@ fn outline_varies_content_and_annotation(
 )]
 fn outline_annotation_only_placeholder(journal: RefCell<Vec<Captured>>, fmt: &'static str) {
     let received = captured(&journal);
+    let [_, outline] = received.as_slice() else {
+        panic!("expected the background plus the outline step: {received:?}");
+    };
     assert_eq!(
-        received.len(),
-        2,
-        "background plus outline step: {received:?}"
-    );
-    assert_eq!(
-        received[1],
+        *outline,
         owned("\nplain body\n", fmt),
         "an annotation-only placeholder must expand per row",
     );
@@ -138,13 +134,11 @@ fn outline_values_never_rescanned(
     second: &'static str,
 ) {
     let received = captured(&journal);
+    let [_, outline] = received.as_slice() else {
+        panic!("expected the background plus the outline step: {received:?}");
+    };
     assert_eq!(
-        received.len(),
-        2,
-        "background plus outline step: {received:?}"
-    );
-    assert_eq!(
-        received[1],
+        *outline,
         owned("\nbody:<second>\n", "fmt-<second>"),
         "a substituted value that spells another placeholder is not rescanned: first={first:?} second={second:?}",
     );
@@ -156,13 +150,11 @@ fn outline_values_never_rescanned(
 )]
 fn literal_angle_brackets_survive(journal: RefCell<Vec<Captured>>) {
     let received = captured(&journal);
+    let [_, literal, decoded] = received.as_slice() else {
+        panic!("expected the background and two steps: {received:?}");
+    };
     assert_eq!(
-        received.len(),
-        3,
-        "two steps plus the background: {received:?}"
-    );
-    assert_eq!(
-        received[1],
+        *literal,
         owned(
             "\n<message><item>literal</item></message>\n",
             "application/json"
@@ -170,7 +162,7 @@ fn literal_angle_brackets_survive(journal: RefCell<Vec<Captured>>) {
         "undeclared angle-bracket text stays literal in the body",
     );
     assert_eq!(
-        received[2],
+        *decoded,
         ("{\"id\":1}".to_owned(), Some("decoded".to_owned())),
         "the decoder receives the annotated JSON payload",
     );
@@ -207,7 +199,7 @@ fn rule_background_and_scenario_docstring(journal: RefCell<Vec<Captured>>) {
 }
 
 mod scenarios_macro_set {
-    //! `scenarios!` entry-point conformance for attributed DocStrings.
+    //! `scenarios!` entry-point conformance for attributed `DocString`s.
 
     use std::cell::RefCell;
 
@@ -218,7 +210,7 @@ mod scenarios_macro_set {
         static RECORDED: RefCell<Vec<(String, Option<String>)>> = const { RefCell::new(Vec::new()) };
     }
 
-    fn push(document: DocString) {
+    fn push(document: &DocString) {
         RECORDED.with(|slot| {
             slot.borrow_mut().push((
                 document.content().to_owned(),
@@ -228,10 +220,10 @@ mod scenarios_macro_set {
     }
 
     #[given("the scenarios-macro background docstring is recorded")]
-    fn record_set_background(#[docstring] document: DocString) { push(document); }
+    fn record_set_background(#[docstring] document: DocString) { push(&document); }
 
     #[given("the scenarios-macro outline docstring is recorded")]
-    fn record_set_outline(#[docstring] document: DocString) { push(document); }
+    fn record_set_outline(#[docstring] document: DocString) { push(&document); }
 
     #[then("the scenarios-macro docstring carries annotation \"{annotation}\" and body \"{body}\"")]
     fn assert_last_scenarios_macro(annotation: String, body: String) {
@@ -252,9 +244,9 @@ mod scenarios_macro_set {
     );
 }
 
-/// Async attributed binding on the macro execution path.
 mod async_step {
-    //! Async steps receive attributed DocStrings and decode synchronously.
+    //! Async attributed binding on the macro execution path: async steps receive
+    //! attributed `DocString`s and decode synchronously.
 
     use std::cell::RefCell;
 
@@ -275,11 +267,10 @@ mod async_step {
     fn async_journal() -> RefCell<Vec<(String, Option<String>)>> { RefCell::default() }
 
     fn decode_async(document: DocStringRef<'_>) -> Result<String, String> {
-        Ok(format!(
-            "{}|{}",
-            document.media_type().unwrap_or("<none>"),
-            document.content().trim()
-        ))
+        let media_type = document
+            .media_type()
+            .ok_or_else(|| "the async decoder requires an annotation".to_owned())?;
+        Ok(format!("{media_type}|{}", document.content().trim()))
     }
 
     #[given("the conformance async decode step records its payload")]

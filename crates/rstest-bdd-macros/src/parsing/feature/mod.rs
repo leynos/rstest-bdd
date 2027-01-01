@@ -29,7 +29,7 @@ pub(crate) struct StepSource {
     pub(crate) line: Option<u32>,
 }
 
-/// DocString metadata lowered from the feature source.
+/// `DocString` metadata lowered from the feature source.
 ///
 /// Alias of the lowerer's type so extraction and source recovery share one
 /// representation.
@@ -98,7 +98,7 @@ pub(crate) struct ScenarioData {
 
 /// Convert a Gherkin step to a `ParsedStep` from a source-backed snapshot.
 impl ParsedStep {
-    /// Convert `step` using its recovered DocString metadata, when present.
+    /// Convert `step` using its recovered `DocString` metadata, when present.
     fn from_step_with_docstring(
         step: &Step,
         docstring: Option<ParsedDocString>,
@@ -133,7 +133,7 @@ impl ParsedStep {
 impl TryFrom<&Step> for ParsedStep {
     type Error = syn::Error;
 
-    /// Convert a synthetic step with no source-backed DocString metadata.
+    /// Convert a synthetic step with no source-backed `DocString` metadata.
     fn try_from(step: &Step) -> Result<Self, Self::Error> {
         let docstring = step.docstring.as_ref().map(|content| ParsedDocString {
             content: content.clone(),
@@ -148,7 +148,7 @@ impl TryFrom<&Step> for ParsedStep {
 ///
 /// The index addresses the selection order documented by
 /// `scenario_view::iter_scenarios`: feature-level scenarios first, then
-/// rule-owned scenarios. `snapshot` supplies the source-backed DocString
+/// rule-owned scenarios. `snapshot` supplies the source-backed `DocString`
 /// metadata recovered when the feature was parsed.
 pub(crate) fn extract_scenario_steps(
     snapshot: &FeatureSnapshot,

@@ -50,7 +50,7 @@ pub(in crate::codegen::wrapper) struct BoundDataTableArg<'a> {
 pub(in crate::codegen::wrapper) struct BoundDocStringArg<'a> {
     /// Stores the internal `binding` value.
     pub(super) binding: &'a syn::Ident,
-    /// How the DocString argument is bound.
+    /// How the `DocString` argument is bound.
     pub(super) kind: &'a DocStringBinding,
 }
 

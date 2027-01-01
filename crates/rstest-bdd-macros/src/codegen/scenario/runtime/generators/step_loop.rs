@@ -28,7 +28,7 @@ pub(in crate::codegen::scenario::runtime) struct StepDataSlices<'a> {
     pub(in crate::codegen::scenario::runtime) step_lines: &'a [TokenStream2],
     /// One `(authored keyword, executed text)` tuple per step.
     pub(in crate::codegen::scenario::runtime) step_sources: &'a [TokenStream2],
-    /// One `Option<u32>` token per step for the DocString opening line.
+    /// One `Option<u32>` token per step for the `DocString` opening line.
     pub(in crate::codegen::scenario::runtime) docstring_lines: &'a [TokenStream2],
 }
 

@@ -27,7 +27,7 @@ pub(in crate::codegen::scenario::runtime) struct OutlineStepData<'a> {
     pub(in crate::codegen::scenario::runtime) all_rows_steps: &'a [ProcessedStepTokens],
     /// One optional source line per step, rendered for the panic.
     pub(in crate::codegen::scenario::runtime) step_lines: &'a [TokenStream2],
-    /// One optional DocString opening line per step, rendered for the panic.
+    /// One optional `DocString` opening line per step, rendered for the panic.
     pub(in crate::codegen::scenario::runtime) docstring_lines: &'a [TokenStream2],
 }
 

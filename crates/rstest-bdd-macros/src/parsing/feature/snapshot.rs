@@ -1,6 +1,6 @@
 //! Cached parsed features paired with the source they were parsed from.
 //!
-//! Source-backed lowering (DocString annotations and opening locations)
+//! Source-backed lowering (`DocString` annotations and opening locations)
 //! resolves byte offsets against the exact snapshot the parser read, so the
 //! cache keeps the source and AST together and never rereads a file for an
 //! older tree.
@@ -20,10 +20,10 @@ use crate::{
     utils::errors::error_to_tokens,
 };
 
-/// A parsed feature paired with the DocString metadata recovered from its
+/// A parsed feature paired with the `DocString` metadata recovered from its
 /// exact source snapshot.
 ///
-/// Source-backed lowering (DocString annotations and opening locations) runs
+/// Source-backed lowering (`DocString` annotations and opening locations) runs
 /// once at load time against the bytes the parser read, and the snapshot keeps
 /// the AST and its lowered metadata together so the cache never mixes a tree
 /// with a later file revision.
@@ -31,12 +31,12 @@ use crate::{
 pub(crate) struct FeatureSnapshot {
     /// The parsed feature.
     pub(crate) feature: Feature,
-    /// Lowered DocString metadata keyed by the owning step's start offset.
+    /// Lowered `DocString` metadata keyed by the owning step's start offset.
     docstrings: HashMap<usize, ParsedDocString>,
 }
 
 impl FeatureSnapshot {
-    /// Wrap a parsed feature with the DocString metadata recovered from it.
+    /// Wrap a parsed feature with the `DocString` metadata recovered from it.
     fn new(feature: Feature, docstrings: HashMap<usize, ParsedDocString>) -> Self {
         Self {
             feature,
@@ -45,7 +45,7 @@ impl FeatureSnapshot {
     }
 
     /// Build a snapshot around an already-parsed feature with no source-backed
-    /// DocString metadata.
+    /// `DocString` metadata.
     ///
     /// Tests that synthesize a feature AST use this; every position is treated
     /// as unknown rather than resolved against empty source bytes.
@@ -60,7 +60,7 @@ impl FeatureSnapshot {
     /// Borrow the parsed feature.
     pub(crate) fn feature(&self) -> &Feature { &self.feature }
 
-    /// Recover lowered DocString metadata for `step`.
+    /// Recover lowered `DocString` metadata for `step`.
     pub(crate) fn docstring_for(&self, step: &Step) -> Option<ParsedDocString> {
         self.docstrings.get(&step.span.start).cloned()
     }

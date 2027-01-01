@@ -117,7 +117,7 @@ pub(crate) enum Terminal {
         error: crate::ExecutionError,
         /// Where the failing invocation was written, from the plan.
         source: Option<SourceLocation>,
-        /// Where the failing step's DocString was written, when present.
+        /// Where the failing step's `DocString` was written, when present.
         argument_source: Option<SourceLocation>,
     },
 }

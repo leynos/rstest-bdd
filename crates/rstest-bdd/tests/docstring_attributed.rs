@@ -1,4 +1,4 @@
-//! Behavioural tests for attributed DocStrings and caller-provided decoding.
+//! Behavioural tests for attributed `DocString`s and caller-provided decoding.
 //!
 //! Covers the owned `#[docstring] document: DocString` binding through a
 //! source-backed scenario, the `#[docstring(with = decode)]` binding with a
@@ -41,7 +41,7 @@ fn captured() -> RefCell<Vec<Captured>> { RefCell::default() }
 #[fixture]
 fn decoded_id() -> RefCell<Option<u64>> { RefCell::default() }
 
-fn record(document: DocString, store: &RefCell<Vec<Captured>>) {
+fn record(document: &DocString, store: &RefCell<Vec<Captured>>) {
     store.borrow_mut().push(Captured {
         content: document.content().to_owned(),
         media_type: document.media_type().map(str::to_owned),
@@ -51,48 +51,46 @@ fn record(document: DocString, store: &RefCell<Vec<Captured>>) {
 
 #[given("the owned docstring is captured with the json fence")]
 fn capture_json(#[docstring] document: DocString, captured: &RefCell<Vec<Captured>>) {
-    record(document, captured);
+    record(&document, captured);
 }
 
 #[given("the owned docstring is captured with the backtick fence")]
 fn capture_backtick(#[docstring] document: DocString, captured: &RefCell<Vec<Captured>>) {
-    record(document, captured);
+    record(&document, captured);
 }
 
 #[given("the owned docstring is captured with an unrecognized annotation")]
 fn capture_custom(#[docstring] document: DocString, captured: &RefCell<Vec<Captured>>) {
-    record(document, captured);
+    record(&document, captured);
 }
 
 #[then("the captured docstrings carry their content, annotations, and locations")]
 fn assert_captured(captured: &RefCell<Vec<Captured>>) {
     let received = captured.borrow();
+    let [json, backtick, custom] = received.as_slice() else {
+        panic!("every capture step must record one attributed docstring: {received:?}");
+    };
     assert_eq!(
-        received.len(),
-        3,
-        "every capture step must record one attributed docstring: {received:?}"
-    );
-    assert_eq!(
-        received[0].content, "\n{\"id\": 7}\n",
+        json.content, "\n{\"id\": 7}\n",
         "the json body must keep its boundary newlines"
     );
     assert_eq!(
-        received[0].media_type.as_deref(),
+        json.media_type.as_deref(),
         Some("application/json"),
         "the json annotation must be preserved verbatim"
     );
     assert_eq!(
-        received[1].media_type.as_deref(),
+        backtick.media_type.as_deref(),
         Some("text/plain"),
         "the backtick annotation must be preserved verbatim"
     );
-    assert_eq!(received[1].content, "\nhello\n", "the backtick body");
+    assert_eq!(backtick.content, "\nhello\n", "the backtick body");
     assert_eq!(
-        received[2].media_type.as_deref(),
+        custom.media_type.as_deref(),
         Some("x-custom/thing; version=2"),
         "an unrecognized annotation is opaque metadata, not an error"
     );
-    assert_eq!(received[2].content, "\nbody\n", "the custom-annotated body");
+    assert_eq!(custom.content, "\nbody\n", "the custom-annotated body");
     assert!(
         received.iter().all(|item| item.line.is_some()),
         "source-backed macro runs must supply the opening-fence line: {received:?}"
@@ -121,10 +119,9 @@ fn receive_payload(
     #[docstring(with = decode_json)] payload: serde_json::Value,
     decoded_id: &RefCell<Option<u64>>,
 ) {
-    let id = payload
-        .get("id")
-        .and_then(serde_json::Value::as_u64)
-        .expect("the decoded payload must carry a numeric id");
+    let Some(id) = payload.get("id").and_then(serde_json::Value::as_u64) else {
+        panic!("the decoded payload must carry a numeric id: {payload}");
+    };
     decoded_id.replace(Some(id));
 }
 

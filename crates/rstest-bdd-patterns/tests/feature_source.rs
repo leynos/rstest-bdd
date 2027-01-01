@@ -1,8 +1,8 @@
-//! Behavioural tests for the shared Gherkin DocString source locator.
+//! Behavioural tests for the shared Gherkin `DocString` source locator.
 //!
 //! These cases pin the pure source-recognition contract used by both the
 //! procedural macros and the language server: both fence kinds, opaque opening
-//! annotations, inline DocStrings, relative indentation, CRLF, UTF-8, missing
+//! annotations, inline `DocString`s, relative indentation, CRLF, UTF-8, missing
 //! final newlines, and the rule that a bounded range never lends an attachment
 //! to an adjacent step or container.
 
@@ -11,7 +11,7 @@
 use rstest::rstest;
 use rstest_bdd_patterns::docstring::{DocStringFence, find_doc_string};
 
-/// Locate the single DocString in `source`, skipping directive lines.
+/// Locate the single `DocString` in `source`, skipping directive lines.
 fn locate(source: &str) -> rstest_bdd_patterns::docstring::SourceDocString {
     let fence = source
         .find("\"\"\"")
@@ -19,7 +19,10 @@ fn locate(source: &str) -> rstest_bdd_patterns::docstring::SourceDocString {
         .chain(source.find("```"))
         .min()
         .expect("the fixture should contain a fence");
-    let line_start = source[..fence].rfind('\n').map_or(0, |offset| offset + 1);
+    let line_start = source
+        .get(..fence)
+        .and_then(|prefix| prefix.rfind('\n'))
+        .map_or(0, |offset| offset + 1);
     find_doc_string(source, line_start..source.len()).expect("a DocString fence should be found")
 }
 
@@ -28,11 +31,13 @@ fn range_after_line_containing(source: &str, marker: &str) -> std::ops::Range<us
     let marker_start = source
         .find(marker)
         .expect("marker should exist in the fixture");
-    let line_start = source[..marker_start]
-        .rfind('\n')
+    let line_start = source
+        .get(..marker_start)
+        .and_then(|prefix| prefix.rfind('\n'))
         .map_or(0, |offset| offset + 1);
-    let next_line = source[line_start..]
-        .find('\n')
+    let next_line = source
+        .get(line_start..)
+        .and_then(|rest| rest.find('\n'))
         .map_or(source.len(), |offset| line_start + offset + 1);
     next_line..source.len()
 }
@@ -72,13 +77,13 @@ fn feature_source_recognizes_both_fence_kinds_with_annotations(
     );
     assert!(!doc.is_inline(), "a multiline DocString is not inline");
     assert_eq!(
-        &source[doc.opening()],
-        delimiter,
+        source.get(doc.opening()),
+        Some(delimiter),
         "the opening range covers the fence characters only"
     );
     assert_eq!(
-        &source[doc.closing()],
-        delimiter,
+        source.get(doc.closing()),
+        Some(delimiter),
         "the closing range covers the fence characters only"
     );
     assert_eq!(
@@ -292,7 +297,9 @@ fn feature_source_skips_blank_and_comment_trivia_before_the_fence() {
         "body is located"
     );
     assert!(
-        source[..doc.complete().start].ends_with("# separator comment\n"),
+        source
+            .get(..doc.complete().start)
+            .is_some_and(|prefix| prefix.ends_with("# separator comment\n")),
         "the complete range starts at the fence line, after trivia"
     );
 }

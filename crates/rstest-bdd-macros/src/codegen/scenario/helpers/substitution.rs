@@ -1,4 +1,4 @@
-//! Outline placeholder substitution for step text, DocStrings, and tables.
+//! Outline placeholder substitution for step text, `DocString`s, and tables.
 //!
 //! A declared Examples header turns an exact `<name>` token into a reference;
 //! every other angle-bracket sequence stays literal. Substitution copies each

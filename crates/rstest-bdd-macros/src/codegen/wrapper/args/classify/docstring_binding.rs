@@ -16,7 +16,7 @@ use super::{
     normalize_param_name,
 };
 
-/// Diagnostic for more than one DocString parameter in one signature.
+/// Diagnostic for more than one `DocString` parameter in one signature.
 const DUPLICATE_DOCSTRING_ERROR: &str =
     "only one docstring parameter is permitted per step function";
 /// Diagnostic for combining `#[docstring]` with `#[from]`.
@@ -95,16 +95,17 @@ fn extract_binding(
         .filter(|attribute| attribute.path().is_ident("docstring"))
         .cloned()
         .collect();
-    if matching.is_empty() {
+    let mut matching = matching.iter();
+    let Some(first) = matching.next() else {
         return Ok(None);
-    }
-    if matching.len() > 1 {
+    };
+    if let Some(second) = matching.next() {
         return Err(syn::Error::new_spanned(
-            &matching[1],
+            second,
             "duplicate `#[docstring]` attribute",
         ));
     }
-    let marker = parse_marker(&matching[0])?;
+    let marker = parse_marker(first)?;
     arg.attrs
         .retain(|attribute| !attribute.path().is_ident("docstring"));
 

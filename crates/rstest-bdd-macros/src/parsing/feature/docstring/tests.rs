@@ -1,7 +1,7 @@
-//! Unit tests for source-level DocString lowering.
+//! Unit tests for source-level `DocString` lowering.
 //!
 //! These cases pin the opaque-annotation contract: both fence kinds, trimmed
-//! opening suffixes incl. custom and parameterized labels, inline DocStrings
+//! opening suffixes incl. custom and parameterized labels, inline `DocString`s
 //! that close on the opening line, blank and empty bodies, first body lines
 //! resembling labels, relative indentation, CRLF, missing final newlines, and
 //! bounded ranges that never lend an attachment to an adjacent step.
@@ -12,7 +12,7 @@ use rstest::rstest;
 
 use super::{SourceSnapshot, lower_feature_docstrings};
 
-/// Collect every lowered DocString content, in AST traversal order.
+/// Collect every lowered `DocString` content, in AST traversal order.
 fn lowered_contents(source: &str) -> Result<Vec<String>, String> {
     let parsed = if source.ends_with('\n') {
         source.to_owned()
@@ -65,14 +65,16 @@ fn annotation_is_recovered_as_trimmed_text() {
     )
     .expect("annotation lowers");
     let recovered: Vec<_> = lowered.values().collect();
-    assert_eq!(recovered.len(), 1, "one step should yield one DocString");
+    let [item] = recovered.as_slice() else {
+        panic!("one step should yield one DocString: {recovered:?}");
+    };
     assert_eq!(
-        recovered[0].annotation.as_deref(),
+        item.annotation.as_deref(),
         Some("application/json ; charset=utf-8"),
         "the opening suffix is trimmed but otherwise opaque"
     );
     assert_eq!(
-        recovered[0].content, "\nbody\n",
+        item.content, "\nbody\n",
         "the body starts at the newline after the opening line"
     );
 }

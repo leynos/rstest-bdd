@@ -76,7 +76,7 @@ impl StepInvocation {
 
     /// Attach a body-only doc string to this invocation.
     ///
-    /// This convenience replaces any previous DocString argument and clears
+    /// This convenience replaces any previous `DocString` argument and clears
     /// its annotation and source metadata, keeping the body-only contract.
     ///
     /// # Examples

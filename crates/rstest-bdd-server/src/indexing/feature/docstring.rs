@@ -1,7 +1,7 @@
 //! Docstring span detection helpers.
 //!
 //! Fence recognition lives in the shared `rstest-bdd-patterns::docstring`
-//! utility so the macros and the language server agree on what a DocString is.
+//! utility so the macros and the language server agree on what a `DocString` is.
 //! This module supplies the per-step source bounds the server derives from the
 //! parsed AST and turns the located range into a `gherkin::Span`.
 
@@ -29,11 +29,11 @@ impl AsRef<str> for LineContent<'_> {
     fn as_ref(&self) -> &str { self.0 }
 }
 
-/// Bounded source range in which a step's DocString must appear.
+/// Bounded source range in which a step's `DocString` must appear.
 ///
 /// The range starts at the first byte of the line after the step directive and
 /// ends at the next AST element or container boundary, so one step can never
-/// donate its DocString to another.
+/// donate its `DocString` to another.
 pub(super) fn docstring_search_range(
     source: FeatureSource<'_>,
     step: &Step,
@@ -49,7 +49,7 @@ pub(super) fn docstring_search_range(
 
 /// Pick the earliest boundary after `step` within its container.
 ///
-/// A DocString precedes any data table in the grammar, so a table bounds the
+/// A `DocString` precedes any data table in the grammar, so a table bounds the
 /// search.
 fn docstring_end_bound(step: &Step, container_end: usize, source_len: usize) -> usize {
     let table_start = step
@@ -59,7 +59,7 @@ fn docstring_end_bound(step: &Step, container_end: usize, source_len: usize) -> 
     table_start.min(container_end).min(source_len)
 }
 
-/// Find the span of `step`'s DocString within `container_end`.
+/// Find the span of `step`'s `DocString` within `container_end`.
 ///
 /// Returns the complete argument span, from the opening line's first byte
 /// through the closing fence.

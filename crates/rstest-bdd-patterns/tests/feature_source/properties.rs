@@ -1,4 +1,4 @@
-//! Property tests for the shared Gherkin DocString source locator.
+//! Property tests for the shared Gherkin `DocString` source locator.
 //!
 //! Moved out of the parent test file so both stay inside the repository's
 //! 400-line budget. The properties assert that every range the locator reports
@@ -43,8 +43,8 @@ proptest! {
         prop_assert!(body_range.end <= closing.start && closing.end <= range.end);
         prop_assert_eq!(complete.start, opening.start - indent.len());
         prop_assert_eq!(complete.end, closing.end);
-        prop_assert_eq!(&source[opening.clone()], delimiter);
-        prop_assert_eq!(&source[closing.clone()], delimiter);
+        prop_assert_eq!(source.get(opening.clone()), Some(delimiter));
+        prop_assert_eq!(source.get(closing.clone()), Some(delimiter));
         prop_assert!(
             doc.annotation().is_none_or(|value| !value.is_empty() && value == value.trim()),
             "reported annotations are trimmed and non-empty"

@@ -16,7 +16,7 @@ use crate::{
     parsing::feature::ParsedDocString,
 };
 
-/// DocString value with attribution after optional outline substitution.
+/// `DocString` value with attribution after optional outline substitution.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct SubstitutedDocString {
     /// Normalized body text.
@@ -38,8 +38,6 @@ impl SubstitutedDocString {
     }
 }
 
-/// Result type for substituted step content: (text, docstring, table).
-
 /// Tokens for one step's value, docstring, and data table, in that order.
 type StepContentTokens = (TokenStream2, TokenStream2, TokenStream2);
 
@@ -59,7 +57,7 @@ pub(crate) struct ProcessedStepTokens {
     pub(crate) tables: Vec<TokenStream2>,
     /// One `(authored keyword, executed text)` tuple literal per step.
     pub(crate) step_sources: Vec<TokenStream2>,
-    /// One `Option<u32>` token per step: the DocString opening line, if any.
+    /// One `Option<u32>` token per step: the `DocString` opening line, if any.
     pub(crate) docstring_lines: Vec<TokenStream2>,
 }
 
@@ -124,7 +122,7 @@ pub(crate) fn generate_table_tokens(table: Option<&[Vec<String>]>) -> TokenStrea
     )
 }
 
-/// Build the `DocStringRef` literal for one attributed DocString.
+/// Build the `DocStringRef` literal for one attributed `DocString`.
 ///
 /// The expression uses only `const` constructors so it is valid inside the
 /// `const` step arrays emitted for outlines and precondition slices. The
@@ -340,10 +338,10 @@ pub(crate) fn process_step_lines(lines: &[Option<u32>]) -> Vec<TokenStream2> {
         .collect()
 }
 
-/// Render each parsed step's DocString opening line as an `Option<u32>` token.
+/// Render each parsed step's `DocString` opening line as an `Option<u32>` token.
 ///
 /// The array runs parallel to the step arrays so the failure context can
-/// report a conversion failure at the DocString rather than the step text.
+/// report a conversion failure at the `DocString` rather than the step text.
 pub(crate) fn process_docstring_lines(
     steps: &[crate::parsing::feature::ParsedStep],
 ) -> Vec<TokenStream2> {

@@ -89,7 +89,8 @@ impl FailureKind {
 
 /// Where a terminal failure occurred.
 ///
-/// A projection of [`ScenarioFailure`] for callers that want the site alone.
+/// A projection of [`ScenarioFailure`](super::ScenarioFailure) for callers that
+/// want the site alone.
 ///
 /// # Examples
 ///

@@ -1,10 +1,10 @@
-//! Recovering attributed DocStrings from feature source text.
+//! Recovering attributed `DocString`s from feature source text.
 //!
 //! The pinned `gherkin` 0.16 parser keeps an opening annotation as the first
 //! line of the docstring value and then dedents, so an annotation such as
 //! `"""json` contaminates the body and usually defeats dedenting. Rather than
 //! rewriting the source before parsing, the loader parses the original
-//! snapshot once and lowers each AST-confirmed DocString from the same bytes:
+//! snapshot once and lowers each AST-confirmed `DocString` from the same bytes:
 //! the shared `rstest_bdd_patterns::docstring` locator finds the bounded fence
 //! range, this module splits off the opaque annotation, reconstructs the
 //! equivalent bare-fence payload, and applies the parser's own dedent.
@@ -21,7 +21,7 @@ use gherkin::{Feature, Rule, Scenario, Step};
 use rstest_bdd_patterns::docstring::find_doc_string;
 use textwrap::dedent;
 
-/// One recovered DocString: normalized content plus attribution metadata.
+/// One recovered `DocString`: normalized content plus attribution metadata.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LoweredDocString {
     /// Dedented body text, byte-identical to the bare-fence form.
@@ -60,7 +60,7 @@ impl<'a> SourceSnapshot<'a> {
     fn original_len(self) -> usize { self.original.len() }
 }
 
-/// Locate and lower the DocString of every step in `feature`.
+/// Locate and lower the `DocString` of every step in `feature`.
 ///
 /// Returns a map from each owning step's byte offset (`step.span.start`) to
 /// its lowered metadata. Real parsed steps have distinct start offsets, so the
@@ -68,7 +68,7 @@ impl<'a> SourceSnapshot<'a> {
 ///
 /// # Errors
 ///
-/// Returns a diagnostic message when an AST-confirmed DocString cannot be found
+/// Returns a diagnostic message when an AST-confirmed `DocString` cannot be found
 /// in its bounded source range, which means the snapshot and AST disagree.
 pub(crate) fn lower_feature_docstrings(
     feature: &Feature,
@@ -82,11 +82,11 @@ pub(crate) fn lower_feature_docstrings(
     Ok(lowerer.recovered)
 }
 
-/// Traversal state recovering DocStrings from one source snapshot.
+/// Traversal state recovering `DocString`s from one source snapshot.
 struct DocstringLowerer<'a> {
     /// The parsed source snapshot.
     snapshot: SourceSnapshot<'a>,
-    /// Lowered DocStrings keyed by the owning step's start offset.
+    /// Lowered `DocString`s keyed by the owning step's start offset.
     recovered: HashMap<usize, LoweredDocString>,
 }
 
@@ -94,7 +94,7 @@ impl DocstringLowerer<'_> {
     /// Visit every container of `feature` in source order.
     fn walk_feature(&mut self, feature: &Feature) -> Result<(), String> {
         let feature_end = self.clamp(feature.span.end);
-        for background in feature.background.iter() {
+        if let Some(background) = feature.background.as_ref() {
             self.walk_steps(&background.steps, feature_end)?;
         }
         for scenario in &feature.scenarios {
@@ -135,7 +135,7 @@ impl DocstringLowerer<'_> {
         Ok(())
     }
 
-    /// Recover one step's DocString, when the AST carries one.
+    /// Recover one step's `DocString`, when the AST carries one.
     fn walk_step(&mut self, step: &Step, end: usize) -> Result<(), String> {
         if step.docstring.is_none() {
             return Ok(());
@@ -148,12 +148,12 @@ impl DocstringLowerer<'_> {
         Ok(())
     }
 
-    /// Lower the DocString of `step`, bounded by `end` in the source.
+    /// Lower the `DocString` of `step`, bounded by `end` in the source.
     fn lower(&self, step: &Step, end: usize) -> Result<LoweredDocString, String> {
         let parsed = self.snapshot.parsed();
         let range = step_range(parsed, step, self.snapshot.original_len(), end);
         let Some(located) = find_doc_string(parsed, range.clone()) else {
-            return Err(self.disagreement(step, &range));
+            return Err(Self::disagreement(step, &range));
         };
         let content = dedent(reconstruct_body(parsed, &located));
         let source = location_of(parsed, located.opening().start);
@@ -164,9 +164,9 @@ impl DocstringLowerer<'_> {
         })
     }
 
-    /// Build the diagnostic for an AST-confirmed DocString that the source
+    /// Build the diagnostic for an AST-confirmed `DocString` that the source
     /// does not carry at its bounded position.
-    fn disagreement(&self, step: &Step, range: &std::ops::Range<usize>) -> String {
+    fn disagreement(step: &Step, range: &std::ops::Range<usize>) -> String {
         format!(
             "feature source and parsed AST disagree about the doc string of step \
              '{} {}' near byte {}..{}",
@@ -191,7 +191,7 @@ impl DocstringLowerer<'_> {
     }
 }
 
-/// Bounded byte range in `source` where `step`'s DocString must appear.
+/// Bounded byte range in `source` where `step`'s `DocString` must appear.
 ///
 /// The range starts at the first byte of the line after the step directive and
 /// ends at the next AST element or container boundary. The step's directive
@@ -213,7 +213,7 @@ fn step_range(
 /// Borrow the equivalent bare-fence payload from the located source.
 ///
 /// The body range begins immediately after the opening fence line's content,
-/// or immediately after the opening fence for an inline DocString, so it is
+/// or immediately after the opening fence for an inline `DocString`, so it is
 /// already the exact text the parser receives for a bare fence: the opening
 /// line's line ending (if any) followed by the raw body and closing
 /// indentation.

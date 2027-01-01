@@ -1,10 +1,10 @@
-//! Locating Gherkin DocString arguments in feature source text.
+//! Locating Gherkin `DocString` arguments in feature source text.
 //!
-//! The Gherkin parser turns a DocString into a string and forgets where its
-//! fences sat. Frontends that need a DocString's opening annotation or its
+//! The Gherkin parser turns a `DocString` into a string and forgets where its
+//! fences sat. Frontends that need a `DocString`'s opening annotation or its
 //! source position therefore recover the argument from the same source
 //! snapshot they parsed. This module owns that pure source recognition: given
-//! a bounded byte range, it finds one DocString fence, its body range, its
+//! a bounded byte range, it finds one `DocString` fence, its body range, its
 //! indentation, and its opening suffix without reading past the range.
 //!
 //! The utility deliberately knows nothing about abstract syntax trees,
@@ -38,7 +38,7 @@
 
 use std::ops::Range;
 
-/// Which fence opens a Gherkin DocString.
+/// Which fence opens a Gherkin `DocString`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DocStringFence {
     /// A triple-quote fence (`"""`).
@@ -78,7 +78,7 @@ impl DocStringFence {
     }
 }
 
-/// A located DocString argument, expressed as byte ranges into the searched
+/// A located `DocString` argument, expressed as byte ranges into the searched
 /// source.
 ///
 /// Ranges cover the opening fence, the body between the fences, the closing
@@ -86,7 +86,7 @@ impl DocStringFence {
 /// caller supplied.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceDocString {
-    /// Fence kind that opened the DocString.
+    /// Fence kind that opened the `DocString`.
     fence: DocStringFence,
     /// Byte range of the opening fence characters only.
     opening: Range<usize>,
@@ -105,7 +105,7 @@ pub struct SourceDocString {
 }
 
 impl SourceDocString {
-    /// Return the fence kind that opened this DocString.
+    /// Return the fence kind that opened this `DocString`.
     #[must_use]
     pub const fn fence(&self) -> DocStringFence { self.fence }
 
@@ -115,9 +115,9 @@ impl SourceDocString {
 
     /// Return the byte range of the body between the fences.
     ///
-    /// For a multiline DocString this excludes the opening fence line, so a
-    /// bare DocString's parser payload is a leading newline followed by this
-    /// range. For an inline DocString it is the text between the fences.
+    /// For a multiline `DocString` this excludes the opening fence line, so a
+    /// bare `DocString`'s parser payload is a leading newline followed by this
+    /// range. For an inline `DocString` it is the text between the fences.
     #[must_use]
     pub fn body(&self) -> Range<usize> { self.body.clone() }
 
@@ -135,8 +135,8 @@ impl SourceDocString {
 
     /// Borrow the trimmed opening annotation, when one was present.
     ///
-    /// An inline DocString such as `"""hello"""` has no annotation: its text
-    /// is body content. A multiline DocString with a non-blank suffix reports
+    /// An inline `DocString` such as `"""hello"""` has no annotation: its text
+    /// is body content. A multiline `DocString` with a non-blank suffix reports
     /// that suffix trimmed, even when it is not a media type.
     #[must_use]
     pub fn annotation(&self) -> Option<&str> { self.annotation.as_deref() }
@@ -228,11 +228,11 @@ fn find_closing(lines: &[Line<'_>], opening: usize, fence: DocStringFence) -> Op
     None
 }
 
-/// Find the DocString fence in `source[range]`.
+/// Find the `DocString` fence in `source[range]`.
 ///
 /// Only blank, whitespace-only, and `#` comment lines may precede the opening
 /// fence inside `range`. Any other line means the range does not start with
-/// the DocString, and the function returns `None` rather than searching for a
+/// the `DocString`, and the function returns `None` rather than searching for a
 /// later argument. The returned ranges are absolute byte offsets into
 /// `source`, always inside `range`.
 ///

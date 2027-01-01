@@ -254,7 +254,7 @@ fn indexes_a_rule_only_outline_exactly_once() {
 }
 
 /// Feature text whose Rule background, Rule scenario, and feature-level step
-/// carry attributed DocStrings that must not cross their container boundary.
+/// carry attributed `DocString`s that must not cross their container boundary.
 const ATTRIBUTED_RULE_DOCSTRINGS: &str = concat!(
     "Feature: attributed docstrings\n",
     "  Scenario: feature case\n",

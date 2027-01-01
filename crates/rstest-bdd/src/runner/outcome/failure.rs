@@ -74,7 +74,7 @@ enum FailureRepr {
         error: ExecutionError,
         /// Where the frontend wrote the failing invocation.
         source: Option<SourceLocation>,
-        /// Where the frontend wrote the failing step's DocString, when present.
+        /// Where the frontend wrote the failing step's `DocString`, when present.
         argument_source: Option<SourceLocation>,
     },
     /// The run skipped, and policy converts that skip into a failure.
@@ -100,7 +100,7 @@ impl ScenarioFailure {
         Self::step_with_argument_source(scenario, index, error, source, None)
     }
 
-    /// Build a step failure that also carries the supplied DocString's
+    /// Build a step failure that also carries the supplied `DocString`'s
     /// location, keeping the invocation and argument identities distinct.
     #[must_use]
     pub(crate) fn step_with_argument_source(
@@ -267,10 +267,10 @@ impl ScenarioFailure {
         }
     }
 
-    /// Borrow the supplied DocString's location for this step failure.
+    /// Borrow the supplied `DocString`'s location for this step failure.
     ///
     /// Returns the argument source regardless of failure kind; a failure caused
-    /// by something other than the argument still has the DocString's location
+    /// by something other than the argument still has the `DocString`'s location
     /// inspectable.
     #[must_use]
     pub fn argument_source(&self) -> Option<&SourceLocation> {
@@ -284,7 +284,7 @@ impl ScenarioFailure {
 
     /// Select the location a diagnostic for this failure should report.
     ///
-    /// A conversion failure reports the DocString's opening location when the
+    /// A conversion failure reports the `DocString`'s opening location when the
     /// frontend supplied one; every other failure, and a conversion failure
     /// without an argument location, reports the invocation location. This is a
     /// selection only: [`step_source`](Self::step_source) and

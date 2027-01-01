@@ -132,7 +132,7 @@ pub(super) fn gen_docstring_decl(
         ident,
         &quote! { format!("Step '{}' requires a doc string", #pattern) },
     );
-    let decl = match arg.kind {
+    match arg.kind {
         DocStringBinding::Legacy => gen_optional_decl(
             Some(arg),
             StepMeta { pattern, ident },
@@ -165,8 +165,7 @@ pub(super) fn gen_docstring_decl(
                 }
             };
         }),
-    };
-    decl
+    }
 }
 
 /// Placeholder metadata and generated identifiers a wrapper needs.

@@ -27,17 +27,21 @@ static NO_DOC_BODY_CALLS: AtomicUsize = AtomicUsize::new(0);
 
 fn counting_decode(document: DocStringRef<'_>) -> Result<String, String> {
     DECODE_CALLS.fetch_add(1, Ordering::SeqCst);
-    Ok(document.content().trim().to_owned())
+    let payload = document.content().trim();
+    if payload.is_empty() {
+        return Err("the fixture payload must not be empty".to_owned());
+    }
+    Ok(payload.to_owned())
 }
 
-fn no_doc_decode(document: DocStringRef<'_>) -> Result<String, String> {
+fn no_doc_decode(_document: DocStringRef<'_>) -> Result<String, String> {
     NO_DOC_DECODE_CALLS.fetch_add(1, Ordering::SeqCst);
-    Ok(document.content().trim().to_owned())
+    Err("no decoder may run when the docstring is missing".to_owned())
 }
 
-fn bypass_decode(document: DocStringRef<'_>) -> Result<String, String> {
+fn bypass_decode(_document: DocStringRef<'_>) -> Result<String, String> {
     BYPASS_DECODE_CALLS.fetch_add(1, Ordering::SeqCst);
-    Ok(document.content().trim().to_owned())
+    Err("no decoder may run for a bypassed step".to_owned())
 }
 
 #[given("an isolated counting decode step")]

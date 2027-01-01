@@ -128,6 +128,10 @@ pub(in crate::codegen::scenario::runtime) fn generate_failure_context(
             )
         }
 
+        #[expect(
+            clippy::too_many_arguments,
+            reason = "generated failure-context helper bridges macro data to the localized rendering",
+        )]
         fn __rstest_bdd_failure_context(
             feature_path: &str,
             step_line: ::core::option::Option<u32>,

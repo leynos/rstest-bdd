@@ -137,7 +137,7 @@ pub struct StepOutcome {
     text: String,
     /// Where the invocation was written, when the plan recorded it.
     source: Option<SourceLocation>,
-    /// Where the supplied DocString was written, when the plan recorded one.
+    /// Where the supplied `DocString` was written, when the plan recorded one.
     argument_source: Option<SourceLocation>,
     /// What actually happened.
     record: StepRecord,
@@ -252,10 +252,10 @@ impl StepOutcome {
     #[must_use]
     pub const fn source(&self) -> Option<&SourceLocation> { self.source.as_ref() }
 
-    /// Borrow where the supplied DocString was written, when the plan supplied
+    /// Borrow where the supplied `DocString` was written, when the plan supplied
     /// one.
     ///
-    /// Distinct from [`source`](Self::source): a step and its DocString can sit
+    /// Distinct from [`source`](Self::source): a step and its `DocString` can sit
     /// at different lines, and both identities stay inspectable. Available for
     /// every status, including [`Bypassed`](StepStatus::Bypassed).
     #[must_use]

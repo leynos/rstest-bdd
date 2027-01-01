@@ -25,7 +25,7 @@ pub(crate) struct ProcessedSteps {
     pub(crate) step_lines: Vec<TokenStream2>,
     /// One `(authored keyword, executed text)` token tuple per step.
     pub(crate) step_sources: Vec<TokenStream2>,
-    /// One `Option<u32>` token per step for the DocString opening line.
+    /// One `Option<u32>` token per step for the `DocString` opening line.
     pub(crate) docstring_lines: Vec<TokenStream2>,
 }
 
@@ -145,7 +145,7 @@ pub(crate) struct OutlineTestTokensConfig<'a> {
     /// One `Option<u32>` token per step; substitution leaves lines unchanged,
     /// so every row shares this array.
     pub(crate) step_lines: Vec<TokenStream2>,
-    /// One `Option<u32>` token per step for the DocString opening line.
+    /// One `Option<u32>` token per step for the `DocString` opening line.
     pub(crate) docstring_lines: Vec<TokenStream2>,
     /// Metadata shared by each generated outline case.
     pub(crate) metadata: ScenarioMetadata<'a>,
