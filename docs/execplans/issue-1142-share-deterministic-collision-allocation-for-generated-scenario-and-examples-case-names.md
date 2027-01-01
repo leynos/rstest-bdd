@@ -377,6 +377,18 @@ no-trust-weakening constraints):
   the fixture passed a direct trybuild compile-pass run (1 passed) and a
   temporary integration-test run of the same macro bindings (17 generated tests
   passed, removed after the check).
+- [x] 2027-01-01: Head `8c7a09220` hosted CI is green: all required and
+  non-required checks pass, including `build-test (linux, default features)`,
+  both Windows lanes, `lint`, MSRV 1.88/1.89, `published-gpui`, `Verus proofs`,
+  and `CodeScene Code Health Review (main)`; `vk watch --required` reported 5
+  satisfied, 0 failed, 0 pending. Local gates on the head: `make check-fmt`,
+  `make markdownlint`, and `make typecheck` passed. The reassessments on
+  `1142-EP-20270101-2`, `1142-PROOF-20270101-2`, and `1142-ISSUE-20270101-2`
+  found no production correctness defect but asked for the terminal-cursor
+  descriptions to be corrected; commit `847074c15` updates the ExecPlan
+  invariants, the allocator test comment, and the `witness_exhaustion` doc
+  comment, and the pinned `make verus` re-run reported 43 + 31 verified, 0
+  errors.
 - [ ] Seek equilibrium (hosted CI, assessments, CodeRabbit review) and merge.
 
 ## Surprises & discoveries
@@ -1042,3 +1054,13 @@ post results to #1134, and shepherd to merge.
   `5327f0192` (code/tests 35 files / 3,477; proof 16 / 2,856; config/scripts 7
   / 244; docs 3 / 132); the file budget is revised to 62 in the tolerance
   escalation record.
+- 2027-01-01: Reassessment on `8c7a09220` confirmed no production correctness
+  defect and asked for the terminal-cursor descriptions to match the kernel:
+  the ExecPlan invariants `I3`/`I5` now say emitting `max_suffix` or finding
+  the range exhausted records `None` (terminal exhaustion) rather than a
+  clamped cursor, the allocator test comment no longer claims the cursor stays
+  at the ceiling, and `witness_exhaustion` now says the used set is unchanged
+  while the exhausted stem's cursor is recorded as `None` (commit `847074c15`).
+  Pinned `make verus` after the doc change still reports 43 + 31 verified, 0
+  errors; the focused `name_allocation` suite passed 28 tests; `make check-fmt`
+  and `make markdownlint` pass.
