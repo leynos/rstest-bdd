@@ -14,6 +14,10 @@ use super::spec::{PlanSpec, PolicySpec, Precondition, SOURCES, StepKind, StepSha
 pub(crate) enum InconsistentKind {
     /// The plans name different documents.
     IdentityPath,
+    /// The plans name different scenarios at the same location.
+    IdentityName,
+    /// The plans carry different scenario tags at the same location.
+    IdentityTags,
     /// The plans name different scenario lines.
     IdentityLine,
     /// The plans have different step counts.
@@ -47,7 +51,70 @@ pub(crate) fn pair_for(
     kind: InconsistentKind,
     fail_on_skipped: bool,
 ) -> (PlanSpec, PlanSpec, PolicySpec, PairError) {
-    let base = PlanSpec {
+    let base = base_plan();
+    let (run_plan, other, error, fail_on_skipped) = match kind {
+        InconsistentKind::IdentityPath => (
+            base.clone(),
+            with_path(&base),
+            PairError::Identity,
+            fail_on_skipped,
+        ),
+        InconsistentKind::IdentityName => (
+            base.clone(),
+            with_name(&base),
+            PairError::Identity,
+            fail_on_skipped,
+        ),
+        InconsistentKind::IdentityTags => (
+            base.clone(),
+            with_tags(&base),
+            PairError::Identity,
+            fail_on_skipped,
+        ),
+        InconsistentKind::IdentityLine => (
+            base.clone(),
+            with_line(&base),
+            PairError::Identity,
+            fail_on_skipped,
+        ),
+        InconsistentKind::StepCount => (
+            base.clone(),
+            with_extra_step(&base),
+            PairError::Step,
+            fail_on_skipped,
+        ),
+        InconsistentKind::FailedStepText => (
+            with_steps(&base, vec![StepKind::Assertion]),
+            with_steps(&base, vec![StepKind::Panic]),
+            PairError::Step,
+            fail_on_skipped,
+        ),
+        InconsistentKind::SkippedStepText => (
+            with_steps(&base, vec![StepKind::Skip]),
+            base,
+            PairError::Step,
+            fail_on_skipped,
+        ),
+        InconsistentKind::StepKeyword => (
+            base.clone(),
+            with_keyword(&base),
+            PairError::Step,
+            fail_on_skipped,
+        ),
+        InconsistentKind::StepSource => (
+            base.clone(),
+            with_shifted_source(&base),
+            PairError::Step,
+            fail_on_skipped,
+        ),
+        InconsistentKind::PolicySkip => policy_pair(base),
+    };
+    (run_plan, other, PolicySpec { fail_on_skipped }, error)
+}
+
+/// The common plan both sides of a pair start from.
+fn base_plan() -> PlanSpec {
+    PlanSpec {
         name: "paired plan".to_owned(),
         tags: vec!["@paired".to_owned()],
         source: SOURCES[0],
@@ -58,59 +125,73 @@ pub(crate) fn pair_for(
         steps: vec![StepKind::Pass],
         keyword_override: None,
         line_shift: 0,
-    };
-    let (run_plan, other, error, fail_on_skipped) = match kind {
-        InconsistentKind::IdentityPath => {
-            let mut other = base.clone();
-            other.source = SOURCES[1];
-            (base, other, PairError::Identity, fail_on_skipped)
-        }
-        InconsistentKind::IdentityLine => {
-            let mut other = base.clone();
-            other.scenario_line = Some(42);
-            (base, other, PairError::Identity, fail_on_skipped)
-        }
-        InconsistentKind::StepCount => {
-            let mut other = base.clone();
-            other.steps.push(StepKind::Pass);
-            (base, other, PairError::Step, fail_on_skipped)
-        }
-        InconsistentKind::FailedStepText => {
-            let mut run_plan = base.clone();
-            run_plan.steps = vec![StepKind::Assertion];
-            let mut other = base;
-            other.steps = vec![StepKind::Panic];
-            (run_plan, other, PairError::Step, fail_on_skipped)
-        }
-        InconsistentKind::SkippedStepText => {
-            // A skipped run paired with a plan whose single step has different
-            // text: the count, path and line agree, so only the per-step
-            // identity catches the mismatch.
-            let mut run_plan = base.clone();
-            run_plan.steps = vec![StepKind::Skip];
-            (run_plan, base, PairError::Step, fail_on_skipped)
-        }
-        InconsistentKind::StepKeyword => {
-            let mut other = base.clone();
-            other.keyword_override = Some(StepKeyword::Then);
-            (base, other, PairError::Step, fail_on_skipped)
-        }
-        InconsistentKind::StepSource => {
-            let mut other = base.clone();
-            other.line_shift = 1;
-            (base, other, PairError::Step, fail_on_skipped)
-        }
-        InconsistentKind::PolicySkip => {
-            // `fail_on_skipped = true` makes a disallowed plan's skip forced,
-            // which a paired plan that permits skipping cannot produce. Both
-            // plans keep the same skip step so policy is the only disagreement.
-            let mut run_plan = base.clone();
-            run_plan.steps = vec![StepKind::Skip];
-            let mut other = base;
-            other.steps = vec![StepKind::Skip];
-            other.allow_skipped = true;
-            (run_plan, other, PairError::Policy, true)
-        }
-    };
-    (run_plan, other, PolicySpec { fail_on_skipped }, error)
+    }
+}
+
+/// Clone `base` with a different document path.
+fn with_path(base: &PlanSpec) -> PlanSpec {
+    let mut other = base.clone();
+    other.source = SOURCES[1];
+    other
+}
+
+/// Clone `base` with a different scenario name.
+fn with_name(base: &PlanSpec) -> PlanSpec {
+    let mut other = base.clone();
+    "another scenario".clone_into(&mut other.name);
+    other
+}
+
+/// Clone `base` with different scenario tags.
+fn with_tags(base: &PlanSpec) -> PlanSpec {
+    let mut other = base.clone();
+    other.tags = vec!["@other".to_owned()];
+    other
+}
+
+/// Clone `base` with a different scenario line.
+fn with_line(base: &PlanSpec) -> PlanSpec {
+    let mut other = base.clone();
+    other.scenario_line = Some(42);
+    other
+}
+
+/// Clone `base` with one extra passing step.
+fn with_extra_step(base: &PlanSpec) -> PlanSpec {
+    let mut other = base.clone();
+    other.steps.push(StepKind::Pass);
+    other
+}
+
+/// Clone `base` with the supplied step kinds.
+fn with_steps(base: &PlanSpec, steps: Vec<StepKind>) -> PlanSpec {
+    let mut other = base.clone();
+    other.steps = steps;
+    other
+}
+
+/// Clone `base` with an overridden first-step keyword.
+fn with_keyword(base: &PlanSpec) -> PlanSpec {
+    let mut other = base.clone();
+    other.keyword_override = Some(StepKeyword::Then);
+    other
+}
+
+/// Clone `base` with every step's source line shifted by one.
+fn with_shifted_source(base: &PlanSpec) -> PlanSpec {
+    let mut other = base.clone();
+    other.line_shift = 1;
+    other
+}
+
+/// Build the policy-only disagreement pair.
+///
+/// `fail_on_skipped = true` makes a disallowed plan's skip forced, which a
+/// paired plan that permits skipping cannot produce. Both plans keep the same
+/// skip step so policy is the only disagreement.
+fn policy_pair(base: PlanSpec) -> (PlanSpec, PlanSpec, PairError, bool) {
+    let run_plan = with_steps(&base, vec![StepKind::Skip]);
+    let mut other = with_steps(&base, vec![StepKind::Skip]);
+    other.allow_skipped = true;
+    (run_plan, other, PairError::Policy, true)
 }

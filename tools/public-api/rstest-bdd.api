@@ -1506,6 +1506,7 @@ pub type rstest_bdd::reporting::ScenarioTags = alloc::sync::Arc<[alloc::string::
 pub mod rstest_bdd::runner
 #[non_exhaustive] pub enum rstest_bdd::runner::FailureKind
 pub rstest_bdd::runner::FailureKind::Assertion
+pub rstest_bdd::runner::FailureKind::EmptyPlan
 pub rstest_bdd::runner::FailureKind::MissingFixture
 pub rstest_bdd::runner::FailureKind::Other
 pub rstest_bdd::runner::FailureKind::Panic

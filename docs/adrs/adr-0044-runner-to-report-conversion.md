@@ -55,9 +55,11 @@ the reverse — while preserving everything a report needs.
 - Preserve the scenario's name, path, optional line, tags, scope, skip reason
   and skip policy.
 - Represent an unknown scenario line as absent rather than substituting zero.
-- Refuse a pair that contradicts itself (mismatched identity, step count, or
-  recorded step index, keyword, text, or source, a forced skip under a
-  permissive plan, a pass carrying a skip or failure).
+- Refuse a pair that contradicts itself (mismatched source coordinates,
+  scenario name, tags, scope, step count, or recorded step index, keyword,
+  text, source, docstring or data table; a failure record naming another
+  identity; a forced skip under a permissive plan; a pass carrying a skip or
+  failure).
 - Record a pass only after an awaited scenario completes, so a cancelled future
   publishes nothing.
 - Serialize the new failure and terminal-coordinate fields in JSON, JUnit and
@@ -102,18 +104,18 @@ contradiction is an error rather than a false record.
 arm. `ScenarioRecord::line()` returns `Option<u32>` and serializes as `null`
 when unknown. The JSON schema keeps the existing `passed` and `skipped` labels
 and adds `failed`, whose object carries `kind` (`undefined`, `missing_fixture`,
-`assertion`, `panic`, `other`) and optional `terminal_path`, `terminal_line` and
-`terminal_column`; the skip object gains optional `terminal_path` and
-`terminal_column` beside `terminal_line`. The registry dump gains optional
-`failure_kind`, `terminal_path`, `terminal_line` and `terminal_column`, and
-`line` becomes nullable. JUnit emits one `<failure type="kind">` element for a
-returned failure and keeps the fail-on-skipped
-`<failure type="fail_on_skipped">` double element for a forced skip; the suite
-totals follow one table — pass `(1, 0, 0)`, ordinary skip `(1, 1, 0)`, forced
-skip `(1, 1, 1)` (including a precondition skip that policy forces to fail),
-and failure or empty plan `(1, 0, 1)`. A forced precondition skip is a forced
-`Skipped` record, not a `Failed` record, and its failure total is the extra
-element `junit::counts` emits for any forced skip.
+`assertion`, `panic`, `other`, `empty_plan`) and optional `terminal_path`,
+`terminal_line` and `terminal_column`; the skip object gains optional
+`terminal_path` and `terminal_column` beside `terminal_line`. The registry dump
+gains optional `failure_kind`, `terminal_path`, `terminal_line` and
+`terminal_column`, and `line` becomes nullable. JUnit emits one
+`<failure type="kind">` element for a returned failure and keeps the
+fail-on-skipped `<failure type="fail_on_skipped">` double element for a forced
+skip; the suite totals follow one table — pass `(1, 0, 0)`, ordinary skip
+`(1, 1, 0)`, forced skip `(1, 1, 1)` (including a precondition skip that policy
+forces to fail), and failure or empty plan `(1, 0, 1)`. A forced precondition
+skip is a forced `Skipped` record, not a `Failed` record, and its failure total
+is the extra element `junit::counts` emits for any forced skip.
 
 Producers and readers of the registry dump must be upgraded together within a
 workspace: an older `cargo-bdd` cannot read the new `failed` status or a `null`
@@ -131,6 +133,18 @@ rejects a pair where the plan permits skipping and the outcome denies it, or
 where a forced skip is permitted or the plan permits skipping. This keeps a
 report stable across a change to `fail_on_skipped` and makes it match the tag.
 
+### Executed-plan identity and the empty-plan classification
+
+A `ScenarioOutcome` exposes only the source coordinates (document path and
+optional line) publicly. To stop a same-location plan from relabelling a run,
+`ScenarioIdentity` carries a private shared snapshot of the executed plan's
+labels — name, tags, step-library scope, and each step's docstring and data
+table — which conversion compares against the plan it is handed. Skip
+permission is deliberately excluded from that snapshot so a plan differing only
+in `allow_skipped` still reports the policy mismatch rather than an identity
+mismatch. An empty-plan failure is classified as `FailureKind::EmptyPlan`,
+which is distinct from `Other` in the record and in every exporter.
+
 ### Publication and precondition skips
 
 Generated tests build the plan once, record each step through the bridge that
@@ -146,7 +160,9 @@ body publishes nothing rather than a partial record or a false pass. A
 `precondition_skip` bridge; the runtime records every planned step as bypassed
 in the diagnostics registry with the rejection as the reason. An empty plan is
 assembled as an `EmptyPlan` failure before any terminal is interpreted, so a
-precondition rejection on an empty plan cannot downgrade it to a skip.
+precondition rejection on an empty plan cannot downgrade it to a skip, and the
+bridge panics with the empty-plan diagnostic rather than the `fail_on_skipped`
+skip message.
 
 ## Consequences
 
@@ -155,7 +171,8 @@ precondition rejection on an empty plan cannot downgrade it to a skip.
   publish through the one conversion.
 - A failed run now appears in JSON, JUnit and the registry dump with its kind
   and terminal coordinates instead of being silently absent.
-- An empty plan is a structured failure in every report.
+- An empty plan is a structured failure in every report, classified as
+  `EmptyPlan` rather than `Other`.
 - The compatibility boundary is a breaking change for exhaustive
   `ScenarioStatus` matches and for mixed-version workspace dumps, documented in
   the migration guide.

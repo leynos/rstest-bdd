@@ -47,13 +47,15 @@ pub fn publish_outcome(plan: &ScenarioPlan, outcome: &ScenarioOutcome) {
 ///
 /// Hands the rejection to the runner's narrow precondition bridge, converts
 /// the outcome through the production conversion, publishes the record once,
-/// and panics with the existing `fail_on_skipped` message when the fold
-/// rejects the skip.
+/// and panics when the fold rejects the outcome. An empty plan is reported as
+/// the empty-plan failure it is, not as a skip forced by `fail_on_skipped`;
+/// only a forced skip produces the `fail_on_skipped` message.
 ///
 /// # Panics
 ///
-/// Panics without publishing when the outcome does not convert, and after
-/// publishing when `fail_on_skipped` turns the skip into a forced failure.
+/// Panics without publishing when the outcome does not convert, after
+/// publishing when the plan is empty, and after publishing when
+/// `fail_on_skipped` turns the skip into a forced failure.
 pub fn finish_precondition(plan: &ScenarioPlan, message: Option<String>) {
     record_precondition_bypassed(plan, message.as_deref());
     let mut context = crate::StepContext::default();
@@ -63,6 +65,13 @@ pub fn finish_precondition(plan: &ScenarioPlan, message: Option<String>) {
     let Err(failure) = outcome.into_harness_result() else {
         return;
     };
+    if matches!(failure.site(), crate::runner::FailureSite::EmptyPlan) {
+        panic!(
+            "Scenario failed: the plan contained no steps\n(feature: {}, scenario: {})",
+            plan.source(),
+            plan.name(),
+        );
+    }
     let skip_message = failure
         .skip()
         .and_then(crate::runner::ScenarioSkip::message)

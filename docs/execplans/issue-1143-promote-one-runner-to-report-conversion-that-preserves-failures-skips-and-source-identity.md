@@ -292,12 +292,16 @@ canonical fold used by the skip and failure handlers.
   shape (passed, skipped with symbolic `allow_skipped` and `forced_failure`,
   failed) and asserts the documented `(tests, skipped, failures)` counts;
   `an_empty_pass_is_not_converted` asserts a zero-step pass is refused as
-  `ConversionError::EmptyPlan`; `conversion_decision_is_total` explores the
-  production decision kernel over symbolic plan permission, effective skip
-  permission, forced flag, failure site, failure kind, step count and failure
-  index `0..=3`. The wider `report_policy_matrix` calling `record_from` on a
-  symbolic `ScenarioPlan` was measured intractable under CBMC's heap model (see
-  Outstanding claims) and retired in favour of the kernel harness plus the
+  `ConversionError::EmptyPlan`; `conversion_decision_is_total` compares the
+  production decision kernel against an independently written decision table
+  (`reporting/conversion/kani/expected.rs`) over symbolic plan permission,
+  effective skip permission, forced flag, failure site, failure kind (all six
+  variants), step count and failure index `0..=3`, asserting the exact
+  `Decision` including the output `allow_skipped` and `forced_failure` flags
+  and the preserved failure kind, or the exact typed refusal code for every
+  inconsistent shape. The wider `report_policy_matrix` calling `record_from` on
+  a symbolic `ScenarioPlan` was measured intractable under CBMC's heap model
+  (see Outstanding claims) and retired in favour of the kernel harness plus the
   property oracle.
 - Verus: `verus/reporting/spec.rs` models the status/count table,
   `totals.rs` defines the sequence totals, `lemmas.rs` proves the table lemmas
@@ -483,6 +487,28 @@ canonical fold used by the skip and failure handlers.
   bound before a tail-position `complete` call; the macro codegen tests were
   updated for the new expansion shape.
 
+- 2027-01-01: addressed the `1143-EP-20270101-1` (PR #1166) and
+  `1143-PROOF-20270101-1` (PR #1166) reassessment findings. Conversion now
+  compares the outcome's private plan-label snapshot (scenario name, tags, and
+  step-library scope, shared through `Arc` in `runner/plan_labels.rs`) and each
+  step's docstring and data table with the plan, and rejects a failure record
+  naming another identity; `validate_identity`, `validate_steps` and
+  `outcome_shape` moved to `reporting/conversion/validate.rs`. `FailureKind`
+  gains `EmptyPlan` (wire label `empty_plan`), preserved through
+  `decide_failed`, JSON, JUnit and the registry dump. `finish_precondition`
+  panics with the empty-plan diagnostic for `FailureSite::EmptyPlan` rather
+  than the `fail_on_skipped` skip message and is covered by a new
+  `tests/precondition_bridge.rs` binary. `conversion_decision_is_total` was
+  rewritten to compare against an independently written decision table over
+  every status shape, failure site, failure kind and policy combination; the
+  refusal detail comparison uses an explicit constant-bound byte loop because
+  CBMC lowers symbolic-length `memcmp` unboundedly. Kani 0.67.0 / CBMC 6.8.0:
+  `conversion_decision_is_total` 94 s, `an_empty_pass_is_not_converted` 8.2 s,
+  `junit_counts_are_total` 1.8 s, 3/3 successful. #1180 opened for the
+  extraction-proof gap, and the developers' guide, ADR-0044, design, users'
+  guide, migration guide and changelog are updated; the recorded public API
+  surface gains `FailureKind::EmptyPlan`.
+
 ## Decision log
 
 - D1–D6 above were fixed before implementation; see the issue body for the
@@ -544,9 +570,9 @@ canonical fold used by the skip and failure handlers.
   policies, inconsistent step identities and missing coordinates and checks
   records, JSON and parsed JUnit against an independent oracle; the unit tests
   pin every `ConversionError` variant; the Kani kernel harness covers the
-  decision itself. **Follow-up:** track the residual extraction gap in a
-  follow-up issue under roadmap 13.2.1 (for example, a bounded abstraction over
-  the step count and payloads, or a Verus model of the validation loop).
+  decision itself. **Follow-up:** #1180 tracks the residual extraction gap
+  under roadmap 13.2.1 (for example, a bounded abstraction over the step count
+  and payloads, or a Verus model of the validation loop).
 - **Verus model integers and bounds.** The Verus totals are mathematical `nat`
   values; the Rust writer accumulates `usize` over realizable slice lengths.
   Each record contributes at most one to each total, so a total bounded by the

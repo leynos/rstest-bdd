@@ -105,6 +105,8 @@ pub(crate) fn any_plan_spec() -> impl Strategy<Value = PlanSpec> {
 pub(crate) fn any_inconsistent_kind() -> impl Strategy<Value = InconsistentKind> {
     prop_oneof![
         Just(InconsistentKind::IdentityPath),
+        Just(InconsistentKind::IdentityName),
+        Just(InconsistentKind::IdentityTags),
         Just(InconsistentKind::IdentityLine),
         Just(InconsistentKind::StepCount),
         Just(InconsistentKind::FailedStepText),

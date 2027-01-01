@@ -7,6 +7,7 @@
 
 mod empty;
 mod failure;
+mod identity;
 mod policy;
 mod support;
 

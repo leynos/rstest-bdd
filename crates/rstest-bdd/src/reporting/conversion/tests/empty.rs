@@ -37,7 +37,7 @@ fn an_empty_plan_failure_converts_without_a_terminal() {
     let ScenarioStatus::Failed(details) = record.status() else {
         panic!("expected a failure; got {:?}", record.status());
     };
-    assert_eq!(details.kind(), FailureKind::Other);
+    assert_eq!(details.kind(), FailureKind::EmptyPlan);
     assert_eq!(details.terminal_path(), None);
     assert_eq!(details.terminal_line(), None);
 }
@@ -65,6 +65,6 @@ fn an_empty_precondition_plan_converts_as_an_empty_plan_failure() {
     let ScenarioStatus::Failed(details) = record.status() else {
         panic!("expected a failure; got {:?}", record.status());
     };
-    assert_eq!(details.kind(), FailureKind::Other);
+    assert_eq!(details.kind(), FailureKind::EmptyPlan);
     assert_eq!(details.terminal_path(), None);
 }

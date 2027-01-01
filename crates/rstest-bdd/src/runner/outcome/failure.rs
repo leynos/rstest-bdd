@@ -52,6 +52,14 @@ pub enum FailureKind {
     Panic,
     /// A failure this version does not classify more precisely.
     Other,
+    /// The plan contained no invocations, so the run failed without executing
+    /// a step.
+    ///
+    /// This is not a projection of an [`ExecutionError`]: it is a fact about
+    /// the plan itself, carried as a failure so a reporter can distinguish an
+    /// empty plan from an unclassified step failure with no terminal
+    /// coordinates.
+    EmptyPlan,
 }
 
 impl FailureKind {
@@ -348,6 +356,13 @@ impl ScenarioFailure {
     /// Return the scenario's one-based line, when the plan recorded one.
     #[must_use]
     pub const fn scenario_line(&self) -> Option<u32> { self.scenario.line() }
+
+    /// Borrow the scenario identity the failure was built with.
+    ///
+    /// Crate-private: conversion checks that the failure names the same
+    /// executed plan as the outcome carrying it.
+    #[must_use]
+    pub(crate) const fn scenario_identity(&self) -> &ScenarioIdentity { &self.scenario }
 }
 
 /// Render the failure.
