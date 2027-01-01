@@ -4907,10 +4907,10 @@ with `#[path]`, so the functions verified there are the ones the crate ships.
   `crates/rstest-bdd-patterns/tests/support/pattern_props_ranges.rs`
   reconstructs each token's byte range from the source (escapes, doubled
   braces, stray braces and multibyte literals), rejects a literal token that
-  consumes a single unescaped brace or backslash, and checks contiguity and
-  order for every generated pattern that compiles and every lexable error
-  pattern; `assume_specification` is not used because it would add a trusted
-  item.
+  consumes a single unescaped brace or a non-trailing backslash, and checks
+  contiguity and order for every generated pattern that compiles and every
+  lexable error pattern; `assume_specification` is not used because it would
+  add a trusted item.
 - `verus/step_pattern/witnesses.rs` asserts contract instances on concrete
   pattern values, including repeated placeholder names, to show the contracts
   are satisfiable; it does not execute the kernel.

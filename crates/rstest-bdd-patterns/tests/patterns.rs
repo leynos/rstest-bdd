@@ -329,3 +329,23 @@ fn token_ranges_reject_an_unescaped_brace_in_a_literal() {
         "a leading literal that does not match the source must be rejected"
     );
 }
+
+/// The range model rejects a lone backslash before more source text.
+#[test]
+fn token_ranges_reject_a_non_trailing_backslash_in_a_literal() {
+    use rstest_bdd_patterns::pattern::lexer::Token;
+    use token_ranges::{RangeError, check_token_coverage};
+
+    let source = r"\a}";
+    let misclassified = vec![
+        Token::Literal(r"\a".to_owned()),
+        Token::CloseBrace { index: 2 },
+    ];
+    assert!(
+        matches!(
+            check_token_coverage(source, &misclassified),
+            Err(RangeError::LiteralUnescaped { at: 0, ch: '\\' })
+        ),
+        "a lone backslash before more source text must not locate as a literal"
+    );
+}
