@@ -48,7 +48,12 @@ pub use extractors::{Harness, HarnessMut};
 pub use guards::{FixtureRef, FixtureRefMut};
 pub use insert_outcome::InsertOutcome;
 
-use crate::panic_support::{drop_guarded_payload, panic_message, report_drop_panic};
+use crate::panic_support::{
+    dispose_panic_payload,
+    drop_guarded_payload,
+    panic_message,
+    report_drop_panic,
+};
 
 /// Reserved fixture key used for harness-provided context.
 ///
@@ -254,7 +259,10 @@ impl<'a> StepContext<'a> {
     /// local: a panicking destructor is logged, and every other value is still
     /// dropped. The first panic payload is returned so the scope destructor can
     /// decide whether to resume it (generated scenario tests) or leave it logged
-    /// (the public runner contract); later payloads are only logged.
+    /// (the public runner contract); later payloads are logged and then dropped
+    /// through [`dispose_panic_payload`], because a payload may carry a value
+    /// whose own destructor panics and a bare drop would let that escape or
+    /// abort.
     ///
     /// `pub(crate)` rather than `pub`: the runner's scope destructor is the only
     /// caller, and this crate's public surface is permanent.
@@ -265,6 +273,8 @@ impl<'a> StepContext<'a> {
                 report_drop_panic(Some(panic_message(payload.as_ref())));
                 if first_panic.is_none() {
                     first_panic = Some(payload);
+                } else {
+                    dispose_panic_payload(Some(payload));
                 }
             }
         }

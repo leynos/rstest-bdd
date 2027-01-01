@@ -99,24 +99,38 @@ impl Drop for CleanupGuard<'_, '_> {
         // map is drained before the guards run, so an unwind escaping mid-drain
         // would strand every value the loop had not reached.
         let first_panic = self.ctx.clear_values();
-        if self.propagate_panic {
-            resume_cleanup_panic(first_panic);
-        }
+        finish_cleanup_panic(first_panic, self.propagate_panic);
     }
 }
 
-/// Resume the first cleanup panic when no unwind is already in progress.
+/// Resume or dispose the first cleanup panic according to the guard's policy.
 ///
-/// Generated scenario tests use this to fail on a panicking retained override
-/// destructor. During an existing unwind the payload is only logged (already
-/// done by `clear_values`); resuming there would be a double panic and abort.
-fn resume_cleanup_panic(payload: Option<Box<dyn std::any::Any + Send>>) {
-    if let Some(payload) = payload
-        && !std::thread::panicking()
-    {
-        std::panic::resume_unwind(payload);
+/// Generated scenario tests resume the first panic when no unwind is already in
+/// progress, so a panicking retained override destructor fails the test. During
+/// an existing unwind resuming would be a double panic and abort, so the payload
+/// is only logged. Either way the original payload is dropped through
+/// [`dispose_panic_payload`] rather than bare: a payload whose own destructor
+/// panics must not escape cleanup or abort the process while the original
+/// failure unwinds. When resuming, the panic is re-raised with the rendered
+/// message as a fresh `String` payload, so the test harness never has to drop
+/// an arbitrary user payload whose destructor may itself panic.
+fn finish_cleanup_panic(payload: Option<Box<dyn std::any::Any + Send>>, propagate: bool) {
+    let Some(payload) = payload else {
+        return;
+    };
+    let resumable = should_resume_cleanup_panic(propagate);
+    let message = resumable.then(|| crate::panic_support::panic_message(payload.as_ref()));
+    crate::panic_support::dispose_panic_payload(Some(payload));
+    if let Some(message) = message {
+        std::panic::resume_unwind(Box::new(message));
     }
 }
+
+/// Whether a generated-test cleanup panic should be resumed.
+///
+/// Split out so each branch stays simple and the double-panic condition reads
+/// as a named predicate: resuming is only safe when outside an unwind.
+fn should_resume_cleanup_panic(propagate: bool) -> bool { propagate && !std::thread::panicking() }
 
 /// A single-use lifecycle token owning the cleanup guard around a
 /// caller-supplied [`StepContext`].

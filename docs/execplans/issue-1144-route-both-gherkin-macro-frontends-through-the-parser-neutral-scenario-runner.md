@@ -378,6 +378,15 @@ retained for this item; the survey below sets initial budgets.
   retained override passed, and the `scenarios!` child-process case passed; the
   failing-scenario case reproduced base's SIGABRT abort on a destructor panic
   during unwind, confirming the D36 decision.
+- [x] (2027-01-01) Third PR #1172 assessment repairs (D40): guarded panic
+  payload disposal in cleanup, the generated-test scope and the step boundary,
+  added `tests/cleanup_panic_payload.rs` with hostile payload child processes,
+  and documented the policy. Evidence:
+  `cargo clippy -p rstest-bdd --all-features --all-targets -- -D warnings`
+  clean; `panic_support` 4 passed; `cleanup_panic` 5 passed/3 ignored;
+  `cleanup_panic_payload` 4 passed/2 ignored; `runner_panics` 11 passed;
+  `step_return_lifetime` 3 passed/1 ignored; `execution::tests::unwind` 9
+  passed; `cargo test -p rstest-bdd --lib` 272 passed.
 - [ ] `EP-M5` remaining: clear the remaining review findings and babysit CI and
   the stacked base PR #1166 to merge.
 
@@ -763,6 +772,28 @@ retained for this item; the survey below sets initial budgets.
   additions and 2,790 deletions, a net increase of 5,202 lines (limit 4,000);
   both thresholds remain exceeded for the same reasons recorded in D30, and the
   escalation stands. Date: 2027-01-01, implementing agent.
+- D40. Decision: guard every disposal of an erased panic payload against a
+  payload whose own destructor panics. A destructor can raise a payload through
+  `panic_any` whose `Drop` implementation panics, and dropping that payload
+  bare during cleanup or while another panic unwinds either escapes cleanup or
+  aborts the process and replaces the original failure. `panic_support` now
+  provides `dispose_panic_payload`, which drops a payload under `catch_unwind`,
+  logs a nested panic through `report_drop_panic`, and leaks the nested payload
+  rather than recursing through a destructor that may keep panicking. It is
+  used for later payloads in `StepContext::clear_values`, for the first payload
+  in `CleanupGuard`'s cleanup when it is not resumed (including during an
+  existing unwind), for the payload caught by `drop_guarded`, and for the
+  non-skip payload consumed at the step boundary in `execution::unwind`. When a
+  generated-test cleanup panic is resumed, the original payload is disposed
+  through the same helper and the panic is re-raised with the rendered message
+  as a fresh `String` payload, so the test harness never drops an arbitrary
+  user payload. Evidence: `panic_support` unit test, `execution::tests::unwind`
+  boundary test (red when the boundary drops the payload bare),
+  `cleanup_panic_payload` integration tests (public runner, generated scope
+  with two hostile overrides, and a failing scenario with a hostile payload in
+  child processes, all non-aborting), `cleanup_panic` (5 passed, 3 ignored),
+  `runner_panics` (11 passed) and `step_return_lifetime` (3 passed, 1 ignored).
+  Date: 2027-01-01, implementing agent.
 
 ## Outcomes & retrospective
 
@@ -1097,3 +1128,7 @@ checkpoint commit; every commit is independently gated.
   on the restacked tree. The awaited non-harness body now wraps its unit block
   in `(async #block).await` so both the unreachable-code warning and the
   cancellation regression stay clean.
+- 2027-01-01: Third assessment repairs (D40): guarded panic-payload disposal
+  and hostile-payload child tests. Remaining: re-run the repository gates on
+  the final head, update the PR body, reply to the assessment comments, and
+  babysit CI and the stacked base PR #1166 to merge.

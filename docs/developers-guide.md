@@ -7344,8 +7344,16 @@ by `context/__macro_support.rs`:
   after the drain when no unwind is already in progress. The public
   `ScenarioScope::new` leaves the panic logged, preserving `run_scenario`'s
   single-failure-channel contract; during an existing unwind both scopes log
-  rather than aborting the process. `cleanup_panic.rs` pins the generated-test
-  behaviour through `#[scenario]`, a harness and `scenarios!`.
+  rather than aborting the process. Every payload that is not resumed is
+  disposed through `panic_support::dispose_panic_payload`, which drops the
+  erased payload under `catch_unwind` and leaks a nested payload whose own
+  destructor panics, so a `panic_any` payload cannot escape cleanup or abort
+  the process. When resuming, the scope disposes the original payload and
+  re-raises the rendered message as a fresh `String` payload so the test
+  harness never drops an arbitrary user payload. `cleanup_panic.rs` pins the
+  generated-test behaviour through `#[scenario]`, a harness and `scenarios!`,
+  and `cleanup_panic_payload.rs` covers hostile payload destructors through
+  child processes, the public runner and the generated scope.
 - `PassRecorder` records a pass on drop only when no other path recorded an
   outcome, no unwind is in progress, and a body that can be abandoned at a
   suspension point has reached `complete`. A fallible body returning `Err` calls

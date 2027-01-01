@@ -503,6 +503,15 @@ The runner's decision logic is checked from three directions.
   with a separate target directory; the differential and oracle suites and the
   passing destructor-panic scenarios matched the base, and the failing-scenario
   destructor panic reproduced base's process abort.
+- **Hostile panic payloads**
+  (`crates/rstest-bdd/tests/cleanup_panic_payload.rs`, unit tests in
+  `panic_support.rs` and `execution::tests::unwind`, and D40 in the issue #1144
+  ExecPlan) cover a payload raised with `panic_any` whose own destructor
+  panics. Because an abort cannot be caught in-process, the generated-scope and
+  failing-scenario cases run in child copies of the test binary and assert both
+  that no abort occurred and that the expected failure or resumed message was
+  reported. The boundary unit test is the red control: dropping the payload
+  bare makes it fail with the hostile destructor panic.
 - **Multi-poll cleanup** (`crates/rstest-bdd/tests/runner_multi_poll.rs` and
   `crates/rstest-bdd-harness-tokio/tests/multi_poll_cleanup.rs`) resume a
   suspending `async fn` step across several polls, assert one cleanup on

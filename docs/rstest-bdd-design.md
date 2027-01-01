@@ -1631,7 +1631,10 @@ that its cleanup logs each destructor panic, drains every override, and then
 resumes the first panic when no unwind is in progress. That keeps the
 pre-migration generated-test behaviour where a retained override with a
 panicking destructor failed the test, while the public `ScenarioScope::new`
-keeps the runner's catch-and-log contract.
+keeps the runner's catch-and-log contract. Erased panic payloads whose own
+destructor panics are disposed under a guard rather than dropped bare, and a
+resumed cleanup panic carries the rendered message as a fresh `String` payload
+so the test harness never drops an arbitrary user payload.
 
 An awaited scenario calls `run_plan_async` and wraps its unit body in
 `(async #block).await` before `PassRecorder::complete`; a harness selects
