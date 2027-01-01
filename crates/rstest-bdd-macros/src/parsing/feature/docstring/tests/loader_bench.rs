@@ -5,7 +5,8 @@
 //! `parse_and_load_feature` so the measured cost is the real loader path:
 //! one parse for an ordinary file, two for an annotated one, and none for a
 //! warm cache hit. The assertions pin the parser call counts and loose
-//! anti-quadratic bounds, never an exact duration.
+//! annotated-versus-ordinary comparability bounds at each size, never an exact
+//! duration; cost growth between the two sizes is not asserted.
 
 use std::{fmt::Write as _, time::Instant};
 
@@ -72,7 +73,8 @@ fn median_load_micros(
 /// features at small and large sizes, plus the warm-cache hit path.
 ///
 /// The timings are reported in assertion messages; the assertions pin the
-/// parse counts and a loose anti-quadratic bound, never an exact time.
+/// parse counts and a loose annotated-versus-ordinary comparability bound at
+/// each size, never an exact time, and do not assert cost growth between sizes.
 #[test]
 fn annotated_large_and_cached_features_parse_at_comparable_cost() {
     let small = multi_step_feature(1, false);

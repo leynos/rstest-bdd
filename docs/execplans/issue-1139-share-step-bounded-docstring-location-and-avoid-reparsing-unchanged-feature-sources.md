@@ -591,7 +591,9 @@ reports original-source block spans through the cached line index. Legacy
 same-line content, whitespace-only body lines, CRLF, bare-body dedent and the
 annotation grammar — is preserved and covered by the parser-differential
 property tests and the protocol-range property test. A missing closer inside
-the step's range is an error and is never recovered from a later step.
+the step's AST-derived range is an error and is never recovered from a later
+step; the pinned parser may absorb a directive-looking line into the body
+before deriving that range, so the guarantee is bounded by the parsed range.
 
 The pure arithmetic kernel (`clamp_to`, `range_bounds`, `ranges_disjoint`,
 `spliced_len`) is Verus-verified over the production file through the bridge
@@ -661,12 +663,13 @@ Outstanding claims:
   a second worktree behind the same contended compile-admission queue; the
   production-loader bench in `loader_bench.rs` instead loads matched 1-step and
   60-step ordinary and annotated files through `parse_and_load_feature`,
-  asserting exact parse counts and loose anti-quadratic bounds rather than an
-  exact duration. Compensating evidence: the loader parse-count seam proves one
-  parse on an unchanged miss, two on a rewrite and zero on a cache hit, and the
-  annotated/ordinary timing comparison runs in the macro suite. Follow-up:
-  measure the same fixtures at `1bf8d5eab` on an uncontended host when a
-  baseline figure is required.
+  asserting exact parse counts and loose annotated-versus-ordinary timing
+  bounds at each size rather than an exact duration; it does not assert how
+  cost scales between the two sizes. Compensating evidence: the loader
+  parse-count seam proves one parse on an unchanged miss, two on a rewrite and
+  zero on a cache hit, and the annotated/ordinary timing comparison runs in the
+  macro suite. Follow-up: measure the same fixtures at `1bf8d5eab` on an
+  uncontended host when a baseline figure is required.
 
 ## Conformance basis
 
@@ -752,13 +755,17 @@ Run, sequentially and logged under `/tmp`:
   trybuild fixture (`docstring_invalid_closing_fence`) for the feature the
   pinned parser rejects before the DocString rewrite runs. No reachable feature
   file reaches `docstring_diagnostic` through `#[scenario]`: the pinned parser
-  rejects a missing closer, trailing text after a first fence and a later-step
-  recovery before the rewrite; the arm is covered by direct loader tests and
-  the reachable closing-rule outcome by the trybuild case. A source the pinned
-  parser accepts cannot produce overlapping located annotations, so the splice
-  arm is reached through a synthetic AST (a cloned background step) rather than
-  a feature file; the loader still surfaces any refusal as
-  `StripError::SpliceFailed` with the step span and path.
+  rejects trailing text after a first fence before the rewrite, and for a
+  missing closer it absorbs following lines into the DocString body until it
+  finds a fence or end of input, so the AST-derived range includes the
+  absorbing fence and the locator still searches only that parsed range; the
+  later-step non-recovery case is exercised against an explicit locator
+  boundary in the patterns and server tests. The arm is covered by direct
+  loader tests and the reachable closing-rule outcome by the trybuild case. A
+  source the pinned parser accepts cannot produce overlapping located
+  annotations, so the splice arm is reached through a synthetic AST (a cloned
+  background step) rather than a feature file; the loader still surfaces any
+  refusal as `StripError::SpliceFailed` with the step span and path.
 
 - 2027-01-01 (rebase onto live main): Rebased the 22-commit series onto main
   `5c0270cb3` after PR `#1160` became conflicted. The only conflict was
@@ -788,3 +795,13 @@ Run, sequentially and logged under `/tmp`:
   nested `.feature` files fold CRLF while other files are skipped; documented
   the fifth staging rule in `docs/developers-guide.md`. No production DocString
   behaviour changed.
+
+- 2027-01-01 (assessment follow-up): Addressed the two remaining findings from
+  the assessment reply `8269485591` on head `460e26478`. Qualified the
+  missing-closer guarantee in `docs/users-guide.md` and this plan: the bounds
+  come from the pinned parser's AST, which may absorb a directive-looking line
+  into the DocString body until it finds a fence, so the locator's guarantee is
+  bounded by the parsed range rather than by author intent. Removed the
+  anti-quadratic claim from `loader_bench.rs` and this plan: the benchmark
+  compares annotated and ordinary loads at each size with loose bounds and does
+  not assert cost growth between the two sizes.
