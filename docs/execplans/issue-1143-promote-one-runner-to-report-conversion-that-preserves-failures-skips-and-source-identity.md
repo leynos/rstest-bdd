@@ -410,6 +410,14 @@ canonical fold used by the skip and failure handlers.
   errors), `make verus-negative` (all eight controls matched, including N6 and
   N7) and `make verus-trust-audit` (zero trusted items). `.cache/kani/` is
   ignored beside `.cache/z3/`.
+- 2027-01-01: on `93f041bbb` the Linux, both Windows, lint, published-gpui,
+  MSRV, CodeScene, Kani smoke and Verus checks were green except the Linux
+  feature-off step, which compiles `rstest-bdd` without `diagnostics` under
+  `-D warnings` and rejected `failure_kind_label` as dead code because its only
+  callers (JSON, JUnit, registry dump) are feature-gated. The helper and its
+  re-export are now gated on `diagnostics`;
+  `cargo check -p rstest-bdd --all-targets --no-default-features` and the
+  default-features lib check both pass under `-D warnings`.
 
 ## Decision log
 

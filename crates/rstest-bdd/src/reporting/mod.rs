@@ -23,6 +23,7 @@ pub mod conversion;
 mod record;
 mod status;
 pub use record::{ScenarioMetadata, ScenarioRecord, ScenarioTags};
+#[cfg(feature = "diagnostics")]
 pub(crate) use status::failure_kind_label;
 pub use status::{FailedScenario, ScenarioStatus, SkippedScenario};
 

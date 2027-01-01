@@ -355,7 +355,9 @@ impl SkippedScenario {
 ///
 /// The JSON report, the `JUnit` report, and the registry dump all spell a
 /// failure kind the same way, so the single mapping lives here rather than
-/// being copied into each writer.
+/// being copied into each writer. Every caller is gated on the `diagnostics`
+/// feature, so a default-features-off build would otherwise see a dead item.
+#[cfg(feature = "diagnostics")]
 #[must_use]
 pub(crate) const fn failure_kind_label(kind: FailureKind) -> &'static str {
     match kind {
