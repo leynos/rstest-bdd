@@ -1705,7 +1705,7 @@ field.
 
 #### 2.6.5 Runner-to-report conversion and failure status
 
-ADR 0043 records the one-way projection from a runner outcome to a reporting
+ADR 0044 records the one-way projection from a runner outcome to a reporting
 record. `reporting::conversion::record_from(plan, outcome)` is the single
 production conversion: the plan supplies the scenario's name, path, optional
 line, tags, step-library scope and its own `allow_skipped` permission, while
@@ -1724,7 +1724,7 @@ and the *task* counts in JUnit follow one mapping — pass `(1, 0, 0)`, ordinary
 skip `(1, 1, 0)`, forced skip `(1, 1, 1)`, failure `(1, 0, 1)` — exposed as
 `reporting::junit::counts`. The compatibility boundary and the skip-permission
 rule (the record carries the plan's `@allow_skipped` decision, not the ambient
-effective permission) are recorded in ADR 0043 and the v0.8.0 migration guide.
+effective permission) are recorded in ADR 0044 and the v0.8.0 migration guide.
 
 Generated tests build a `ScenarioPlan` once, route each step result through the
 runner's `absorb` and `step_outcome` in the macro support bridge, assemble with

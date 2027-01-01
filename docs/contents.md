@@ -216,9 +216,8 @@
   relative link targets and cycle identity, and the macOS execute-only-parent
   limitation.
 - [ADR 0044: one runner-to-report conversion and a failure status][adr-0044]
-  records the validated one-way projection, the non-exhaustive `Failed`
-  status, the compatibility boundary, and the plan-authoritative skip
-  permission.
+  records the validated one-way projection, the non-exhaustive `Failed` status,
+  the compatibility boundary, and the plan-authoritative skip permission.
 
 ## Execution plans
 

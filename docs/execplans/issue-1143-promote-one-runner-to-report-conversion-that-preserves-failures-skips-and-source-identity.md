@@ -7,8 +7,8 @@ and `Outstanding claims` must be kept up to date as work proceeds.
 
 Status: IN PROGRESS. Branch
 `issue-1143-promote-one-runner-to-report-conversion-that-preserves-failures-skips-and-source-identity`,
-rebased onto `5327f0192` (main keeps ADR-0042, so this change's ADR is
-ADR-0043). Approved by the user implicitly through the issue prompt; the
+rebased onto `b70efb1a5` (main owns ADRs 0042 and 0043, so this change's ADR
+is ADR-0044). Approved by the user implicitly through the issue prompt; the
 issue's acceptance and verification criteria are the working specification.
 
 ## Purpose
@@ -240,7 +240,7 @@ canonical fold used by the skip and failure handlers.
       per-mutant costs (about 7 minutes each) put a full run over the
       conversion, status and runner files out of reach on this host; the
       one-off mutation checks of the two Kani harnesses are recorded below.
-- [x] Docs: design §2.6.5 reporting, ADR-0043 (renumbered from ADR-0042 after
+- [x] Docs: design §2.6.5 reporting, ADR-0044 (renumbered from ADR-0042 after
       the rebase; the documentation-examples ADR on main keeps 0042),
       developers' guide, users' guide, v0.8.0 migration guide, crate
       changelog, `make update-public-api` recording.
@@ -314,7 +314,7 @@ canonical fold used by the skip and failure handlers.
   `cfg(kani)`, with `tools/kani/VERSION`, Makefile targets, contract tests and
   the `kani-smoke`/`kani-nightly` jobs.
 - 2026-12-31: rebased onto `4ba7d0610` (main claimed ADR-0042, so the
-  conversion ADR is ADR-0043 and is referenced as such from the design,
+  conversion ADR is ADR-0044 and is referenced as such from the design,
   changelog, users' guide and contents). The rebase pulled in the workspace
   `missing_errors_doc` deny and the `check_doc_examples.py` lint step; the
   branch was brought into line with those and the other new clippy/Whitaker
