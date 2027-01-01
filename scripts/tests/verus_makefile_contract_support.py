@@ -154,6 +154,80 @@ FAKE = (
     .replace("@AUDIT_PREFIX@", _AUDIT_PREFIX_JSON)
 )
 
+# The Make recipes run the proof runner as a native child process, which on
+# Windows cannot execute a POSIX shell script by path. Running the fake through
+# the test interpreter as a Python script keeps one cross-platform stand-in
+# while recording the same NUL-separated argument log.
+_PYTHON_FAKE_TEMPLATE = """\
+import os
+import sys
+import time
+
+if os.environ.get("VERUS_BIN") or os.environ.get("INPUT_VERUS_BIN"):
+    print(
+        "inherited verifier override: "
+        f"{os.environ.get('VERUS_BIN', '')} "
+        f"{os.environ.get('INPUT_VERUS_BIN', '')}",
+        file=sys.stderr,
+    )
+    raise SystemExit(97)
+
+log = os.environ["FAKE_PROVER_TOOLS_LOG"]
+with open(log, "ab") as handle:
+    handle.write("\\0".join([sys.argv[0], *sys.argv[1:]]).encode("utf-8"))
+    handle.write(b"\\n")
+
+sleep = os.environ.get("FAKE_SLEEP")
+if sleep:
+    time.sleep(float(sleep))
+
+arguments = sys.argv[1:]
+proof_file = None
+expect_failure = None
+for index, argument in enumerate(arguments[:-1]):
+    if argument == "--proof-file":
+        proof_file = arguments[index + 1]
+    elif argument == "--expect-failure":
+        expect_failure = arguments[index + 1]
+if arguments[:2] == ["verus", "run"]:
+    print("verification results:: 1 verified, 0 errors")
+    if proof_file is not None and proof_file.endswith("main.rs"):
+        raise SystemExit(0)
+    if os.environ.get("FAKE_VERIFY_NEGATIVE") == "1":
+        raise SystemExit(0)
+    raise SystemExit(1)
+if arguments[:2] == ["verus", "analyse-log"]:
+    if expect_failure is not None:
+        if os.environ.get("FAKE_WRONG_REGION") == "1":
+            print('@WRONG_REGION@')
+            raise SystemExit(2)
+        print('@MATCHED_CONTROL@')
+        raise SystemExit(0)
+    print('@VERIFIED@')
+    raise SystemExit(0)
+if arguments[:1] == ["audit"]:
+    trusted = int(os.environ.get("TRUSTED_ITEMS", "0"))
+    if trusted == 0:
+        print('@AUDIT_EMPTY@')
+    else:
+        items = ",".join(
+            '{"item":"assume","path":"x","line":1,"column":1}'
+            for _ in range(trusted)
+        )
+        print('@AUDIT_PREFIX@' + items + "]}")
+    raise SystemExit(0)
+raise SystemExit(0)
+"""
+
+FAKE_PYTHON = (
+    _PYTHON_FAKE_TEMPLATE
+    .replace("@WRONG_REGION@", _WRONG_REGION_JSON)
+    .replace("@MATCHED_CONTROL@", _MATCHED_CONTROL_JSON)
+    .replace("@VERIFIED@", _VERIFIED_JSON)
+    .replace("@AUDIT_EMPTY@", _AUDIT_EMPTY_JSON)
+    .replace("@AUDIT_PREFIX@", _AUDIT_PREFIX_JSON)
+)
+
 
 @dc.dataclass(frozen=True, slots=True)
 class MakeInvocation:
@@ -192,6 +266,50 @@ class MakeOptions:
     make_args: tuple[str, ...] = ()
 
 
+def _make_executable() -> str:
+    """Return the local Make executable or fail with a clear message."""
+    executable = shutil.which("make")
+    if executable is None:
+        msg = "make executable should be available"
+        raise RuntimeError(msg)
+    return executable
+
+
+def _prover_tools_argument(selected: Path, *, is_default_fake: bool) -> str:
+    """Return the quoted Make value for ``PROVER_TOOLS``.
+
+    Parameters
+    ----------
+    selected : pathlib.Path
+        The stand-in or caller-supplied prover-tools path.
+    is_default_fake : bool
+        Whether *selected* is the generated Python stand-in that needs this
+        interpreter before its script path.
+
+    Returns
+    -------
+    str
+        The shell-quoted command value. An explicit override (such as a
+        missing path) is quoted as given so the runner reports its own start
+        failure.
+    """
+    if not is_default_fake:
+        return shlex.quote(_shell_path(selected))
+    interpreter = shlex.quote(_shell_path(sys.executable))
+    return f"{interpreter} {shlex.quote(_shell_path(selected))}"
+
+
+def _recorded_calls(log: Path) -> tuple[tuple[str, ...], ...]:
+    """Return the recorded argument vectors in a stand-in log, if any."""
+    if not log.exists():
+        return ()
+    return tuple(
+        tuple(line.split("\0"))
+        for line in log.read_text(encoding="utf-8").splitlines()
+        if line
+    )
+
+
 def run_make(
     target: str,
     tmp_path: Path,
@@ -199,26 +317,28 @@ def run_make(
 ) -> MakeInvocation:
     """Run one target with a recording prover-tools fake."""
     selected_options = options or MakeOptions()
-    fake = write_executable(tmp_path / "prover-tools", FAKE)
+    fake = tmp_path / "prover-tools.py"
+    fake.write_text(FAKE_PYTHON, encoding="utf-8")
     log = tmp_path / "prover-tools.log"
     environment = make_environment()
-    environment["FAKE_PROVER_TOOLS_LOG"] = _shell_path(log)
+    # The stand-in is a native Python child, so it opens the log by the
+    # platform path rather than the recipe shell's POSIX spelling.
+    environment["FAKE_PROVER_TOOLS_LOG"] = str(log)
     if selected_options.environment_extra:
         environment.update(selected_options.environment_extra)
-    executable = shutil.which("make")
-    if executable is None:
-        msg = "make executable should be available"
+    is_default_fake = selected_options.prover_tools is None
+    selected = fake if is_default_fake else selected_options.prover_tools
+    if selected is None:
+        msg = "selected stand-in path must be defined"
         raise RuntimeError(msg)
-    selected = (
-        fake if selected_options.prover_tools is None else selected_options.prover_tools
-    )
+    prover_tools = _prover_tools_argument(selected, is_default_fake=is_default_fake)
     result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - the local Makefile is trusted.
         [
-            executable,
+            _make_executable(),
             "--no-print-directory",
             target,
             "PROVER_TOOLS_CONTRACT_TEST=1",
-            f"PROVER_TOOLS={shlex.quote(_shell_path(selected))}",
+            f"PROVER_TOOLS={prover_tools}",
             f"VERUS_RUN_DIR={shlex.quote(_shell_path(tmp_path / 'verus-run'))}",
             # Override the uv launcher with this test interpreter. On Windows
             # `command -v uv` expands to a native drive path whose backslashes
@@ -234,14 +354,7 @@ def run_make(
         check=False,
         timeout=60,
     )
-    records: tuple[tuple[str, ...], ...] = ()
-    if log.exists():
-        records = tuple(
-            tuple(line.split("\0"))
-            for line in log.read_text(encoding="utf-8").splitlines()
-            if line
-        )
-    return MakeInvocation(result, records)
+    return MakeInvocation(result, _recorded_calls(log))
 
 
 def recorded_arguments(
