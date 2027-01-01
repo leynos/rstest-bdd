@@ -149,21 +149,34 @@ plan and the current release tooling are the closest precedents.
   `lint`, `published-gpui`, Linux `build-test`, all three MSRV lanes,
   `Verus proofs`, `changes`, and CodeScene passed; both Windows `build-test`
   lanes still failed.
-- [ ] Milestone CI repair round after head `aa4ed9d68`: the Windows
+- [x] Milestone CI repair round after head `aa4ed9d68`: the Windows
   `build-test` lanes failed because `uv run --script`, used by the
   shared-actions coverage runner, exports `UV` as the native Windows path
   `C:\hostedtoolcache\windows\uv\0.12.19\x86_64\uv.exe`, so the Makefile's
   `UV ?=` default was skipped and the recipe shell received the unmodified
   drive-qualified path; the shell-safe contract test also compared Python's
   `.EXE` suffix spelling with the MSYS shell's suffixless resolution. The
-  working tree converts the resolved `UV` and `UVX` values with `override`
-  after the `?=` defaults, normalizes the `.exe` suffix in the tool-path
-  contract, and adds an inherited-`UV`/`UVX` regression test. Local checks
-  pass: targeted pytest `5 + 14` and the Makefile/GPUI contract suite
+  repair landed in `9f52fa303`: it converts the resolved `UV` and `UVX` values
+  with `override` after the `?=` defaults, normalizes the `.exe` suffix in the
+  tool-path contract, and adds an inherited-`UV`/`UVX` regression test. Local
+  checks passed: targeted pytest `5 + 14` and the Makefile/GPUI contract suite
   (`110 passed`), Ruff format and lint, Pylint 10.00, ty `0.0.74`,
   `mbake validate Makefile`, `make check-fmt`, `make markdownlint`, and
-  `cs check` 10.00 on the changed test. The repair is not yet committed,
-  pushed, or validated by hosted CI.
+  `cs check` 10.00 on the changed test. On hosted CI for `9f52fa303`, `changes`,
+  `lint`, `published-gpui`, all three MSRV lanes, `Verus proofs`,
+  `CodeScene Code Health Review (main)`, and
+  `build-test (linux, default features)` passed; both Windows `build-test`
+  lanes failed one remaining assertion.
+- [ ] Milestone CI repair round after head `9f52fa303`: the Windows
+  `build-test` lanes failed only
+  `test_makefile_shell_safe_path_contract.py::test_uv_and_uvx_defaults_resolve_through_the_shell_safe_helper`
+  because `_normalize_tool_path` routed the received POSIX-style `/c/.../uv`
+  path through `pathlib.Path`, which on Windows rewrites it to `\c\...\uv`
+  before comparison with the expected `.exe`-stripped path. The working tree
+  strips the case-insensitive `.exe` suffix from the string directly, so both
+  spellings compare as `/c/.../uv` and `\c\...\uv` is never produced. Local
+  targeted pytest, Ruff, Pylint, ty, `make check-fmt`, and `make markdownlint`
+  pass; the repair is not yet committed, pushed, or validated by hosted CI.
 - [x] Phase 3 Task 2: measured and documented the stable Rust floor. Existing
   CI MSRV commands passed (`1.88.0` workspace and `1.89.0` cargo-bdd); the
   clean consumer at `1.88.0` failed resolution, `1.89.0` failed upstream E0658
@@ -292,6 +305,12 @@ plan and the current release tooling are the closest precedents.
   with `override` after the defaults and normalizing the `.exe` suffix for
   comparison fixes both, and an inherited-`UV`/`UVX` regression test covers the
   environment route.
+- Hosted CI on head `9f52fa303` showed that `pathlib.Path` on Windows rewrites
+  a POSIX-style `/c/.../uv` string into `\c\...\uv`, so routing the tool-path
+  contract's received value through `Path` to strip `.exe` changed its shape
+  and broke the comparison against the expected path. The default-resolution
+  test now strips the suffix from the string directly, leaving
+  `/c/hostedtoolcache/.../uv` unchanged.
 
 ## Gates and evidence
 
@@ -576,3 +595,8 @@ coverage runner's `uv run --script` exports a native `UV` path that bypassed the
 suffixless resolution. Applied `override UV`/`UVX` conversion after the
 defaults, normalized the `.exe` suffix in the contract test, added the
 inherited-value regression test, and refreshed the developer guide.
+
+2027-01-01: recorded hosted CI on `9f52fa303`, where every job except both
+Windows `build-test` lanes passed and the remaining failure was `pathlib.Path`
+rewriting the POSIX-style `/c/...` tool path into backslashes; changed the
+contract's suffix normalization to string slicing and refreshed the plan.

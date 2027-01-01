@@ -119,10 +119,11 @@ def _expected_tool_path(name: str) -> str:
 def _normalize_tool_path(path: str) -> str:
     """Return *path* without Windows' case-insensitive `.exe` suffix."""
     # `shutil.which` keeps the suffix PATHEXT supplies, while the MSYS shell
-    # resolves the same executable without it; compare through the stem.
-    candidate = Path(path)
-    if candidate.suffix.lower() == ".exe":
-        return str(candidate.with_suffix(""))
+    # resolves the same executable without it; compare through the stem. Do not
+    # route the path through `Path`: on Windows it would rewrite the POSIX-style
+    # `/c/...` path the recipe shell receives into backslashes.
+    if path.lower().endswith(".exe"):
+        return path[: -len(".exe")]
     return path
 
 
