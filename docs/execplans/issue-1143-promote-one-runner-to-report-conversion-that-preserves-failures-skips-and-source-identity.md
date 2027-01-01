@@ -418,6 +418,13 @@ canonical fold used by the skip and failure handlers.
   re-export are now gated on `diagnostics`;
   `cargo check -p rstest-bdd --all-targets --no-default-features` and the
   default-features lib check both pass under `-D warnings`.
+- 2027-01-01: on `9b56835bb` the Windows strict lane failed the property
+  `relabelled_plans_supply_the_records_labels`: shrinking found a generated
+  relabel where the new name equalled the old, so the property's
+  `scenario_name != old_name` assertion failed. The property now filters the
+  paired name on the strategy (the name includes the original), so the
+  assertion stays meaningful; 40 repeat runs and a 1,000-case local run pass,
+  and Clippy is clean on the target.
 
 ## Decision log
 
