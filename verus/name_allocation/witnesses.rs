@@ -97,7 +97,8 @@ proof fn witness_collision_skips_used_suffix() {
     ));
 }
 
-/// A full suffix range reports exhaustion with the state unchanged.
+/// A full suffix range reports exhaustion with the used set unchanged and the
+/// exhausted stem's cursor recorded as `None`.
 proof fn witness_exhaustion() {
     let before = Set::empty()
         .insert(seq!['r'])

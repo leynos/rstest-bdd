@@ -800,12 +800,13 @@ Invariants and lemmas:
 - `I3` Least eligible suffix: the emitted suffix is the smallest value `s >=`
   the namespace's initial suffix such that `{stem}_{s}` is free in the used
   set, except the base name itself is returned first when free; the per-stem
-  cursor advances to just past the emitted suffix, clamped at `max_suffix`.
+  cursor advances to just past the emitted suffix, and emitting `max_suffix`
+  records terminal exhaustion (`None`) instead of a next suffix.
 - `I4` Determinism: replaying the same sequence of bases yields the same
   sequence of emitted names.
 - `I5` Explicit exhaustion: when every suffix from the current cursor through
-  `usize::MAX` is used, allocation returns the exhaustion error without
-  wrapping.
+  `usize::MAX` is used, allocation records terminal exhaustion (`None`) and
+  returns the exhaustion error without wrapping a counter.
 - `I6` Reservation order: feature-level reservations precede rule-owned
   allocations expansion-wide; row labels are allocated before tag filtering and
   all-empty rows consume none.

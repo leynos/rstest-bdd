@@ -102,7 +102,7 @@ fn exhausted_stem_resumes_from_the_stored_cursor() {
         allocator.allocate("same").is_err(),
         "every suffix through the ceiling is used",
     );
-    // The cursor must stay at the ceiling: a later free suffix below it
+    // Exhaustion must be terminal: a later free suffix below the ceiling
     // would mean the failed allocation rewound or wrapped the counter.
     assert_eq!(
         allocator.allocate("same"),
@@ -110,7 +110,7 @@ fn exhausted_stem_resumes_from_the_stored_cursor() {
             stem: "same".to_owned(),
             last_suffix: 3,
         }),
-        "a failed allocation must leave the cursor at the ceiling",
+        "a failed allocation must keep the stem exhausted without wrapping",
     );
 }
 
