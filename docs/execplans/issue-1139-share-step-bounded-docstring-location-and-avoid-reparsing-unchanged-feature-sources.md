@@ -268,8 +268,13 @@ exact commands, and the draft PR is pushed.
       `docstring/mod.rs` plus `docstring/locate.rs` (56 mutants: 34 caught, 16
       unviable, 6 missed); the four real gaps the missed mutants exposed are
       covered by new tests and the rerun caught five of the six, with the sixth
-      an equivalent mutant (below). The remaining production files are swept
-      the same way. The first aborted result was also a real gap and is fixed:
+      an equivalent mutant (below). The same in-place run covered
+      `docstring/ast.rs`, `docstring/splice.rs` and `docstring/scan/newline.rs`
+      (72 mutants: 36 caught, 20 unviable, 16 missed); new tests for sequence
+      indexing, each range-check clause and the CR/LF shapes leave one
+      equivalent survivor (below). `docstring/scan.rs` (104 mutants) and
+      `docstring/kernel.rs` (40 mutants) remain to be swept the same way. The
+      first aborted result was also a real gap and is fixed:
       `DocStringScanError`'s `Display` was untested;
       `scan_error_display_names_the_problem` now pins every variant's message.
       Manual compiling mutations (each applied to the file, the targeted
@@ -877,3 +882,18 @@ Run, sequentially and logged under `/tmp`:
   newline that `first_statement_line` skips as a blank line. Corrected the M4
   benchmark test name and qualified the historical `Status: COMPLETE` revision
   note. No production DocString behaviour changed.
+
+- 2027-01-01 (more mutation survivors): The in-place sweep of `ast.rs`,
+  `splice.rs` and `scan/newline.rs` (72 mutants: 36 caught, 20 unviable, 16
+  missed) exposed three more gaps, all now covered: `step_search_in_sequence`
+  was only reached through `step_searches`, so `tests/sequence.rs` pins every
+  sequence index and the `None` results at and past the step count; each clause
+  of `splice_removals`' range check was redundant for the existing fixtures, so
+  one table gives every clause its own rejecting input; and `match_nl` had
+  untested CR/LF shapes (comment CRLF with a tail, a bare CR in a comment, a CR
+  at the source end, a truncated CR, a whitespace run ending at the limit). The
+  rerun caught all but one equivalent survivor: `cr_line_ending` returning
+  `None`. The comment scan then advances past the CR and finds the same LF (or
+  the same range end, reporting `Matched` at the source end and `Truncated`
+  otherwise), so the `nl()` result is unchanged. No production DocString
+  behaviour changed.
