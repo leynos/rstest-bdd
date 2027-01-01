@@ -158,8 +158,20 @@ fn file_evidence_looks_up_steps_by_index() {
     let first = classify("fn a(x: u32) {}");
     let second = classify("fn b(y: u32) {}");
     let file = FileParameterEvidence::new(vec![first.clone(), second.clone()]);
-    assert_eq!(file.len(), 2);
-    assert_eq!(file.as_slice().first(), Some(&first));
-    assert_eq!(file.as_slice().get(1), Some(&second));
-    assert_eq!(file.as_slice().get(2), None);
+    assert_eq!(file.len(), 2, "file evidence records both steps");
+    assert_eq!(
+        file.as_slice().first(),
+        Some(&first),
+        "the first step keeps source order"
+    );
+    assert_eq!(
+        file.as_slice().get(1),
+        Some(&second),
+        "the second step follows in source order"
+    );
+    assert_eq!(
+        file.as_slice().get(2),
+        None,
+        "there is no evidence beyond the two steps"
+    );
 }

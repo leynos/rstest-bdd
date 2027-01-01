@@ -51,22 +51,96 @@ fn runtime_keyword(spelling: &str) -> StepKeyword {
     }
 }
 
+/// The fixture source whose real macro expansions the test observes.
+const FIXTURE_SOURCE: &str =
+    include_str!("../../rstest-bdd-server/tests/fixtures/step_pattern_pairing.rs");
+
+/// Return the one-based source lines of the step attribute and function item
+/// declaration for `function`.
+///
+/// The fixture gives every step function a single-line signature. Only the
+/// `#[given]`, `#[when]`, and `#[then]` attributes are step attributes, so an
+/// intervening `#[expect]` attribute is ignored.
+fn source_lines(function: &str) -> (u32, u32) {
+    let mut step_attribute = None;
+    for (index, line) in FIXTURE_SOURCE.lines().enumerate() {
+        let trimmed = line.trim_start();
+        let line_number = u32::try_from(index + 1).ok();
+        if ["#[given", "#[when", "#[then"]
+            .iter()
+            .any(|prefix| trimmed.starts_with(prefix))
+        {
+            step_attribute = line_number;
+        }
+        if trimmed.starts_with(&format!("fn {function}(")) {
+            let Some(declaration) = line_number else {
+                panic!("fixture function `{function}` line {index} does not fit in u32");
+            };
+            let Some(attribute) = step_attribute else {
+                panic!("fixture function `{function}` has no step attribute");
+            };
+            return (attribute, declaration);
+        }
+    }
+    panic!("fixture function `{function}` not found");
+}
+
+/// Every expected function occupies distinct attribute and declaration lines.
+fn assert_source_lines_are_distinct() {
+    let mut seen = std::collections::HashSet::new();
+    for (_, function, _) in EXPECTED {
+        let (attribute, declaration) = source_lines(function);
+        for line in [attribute, declaration] {
+            assert!(
+                seen.insert(line),
+                "fixture function `{function}` shares source line {line} with another function"
+            );
+        }
+    }
+}
+
 #[test]
 fn macros_register_the_expected_patterns() {
-    let registered: Vec<(StepKeyword, &str)> = iter::<Step>
+    assert_source_lines_are_distinct();
+    let registered: Vec<(StepKeyword, &str, u32)> = iter::<Step>
         .into_iter()
-        .map(|step| (step.keyword, step.pattern.as_str()))
+        .map(|step| (step.keyword, step.pattern.as_str(), step.line))
         .collect();
-    for (keyword, _, pattern) in EXPECTED {
+    let mut seen = std::collections::HashSet::new();
+    for (keyword, function, pattern) in EXPECTED {
         let keyword = runtime_keyword(keyword);
+        let (attribute, declaration) = source_lines(function);
+        let matched: Vec<u32> = registered
+            .iter()
+            .filter(|(k, p, _)| *k == keyword && *p == *pattern)
+            .map(|(_, _, line)| *line)
+            .collect();
+        let Some(&matched_line) = matched.first() else {
+            panic!(
+                "macro registration for `{function}` ({keyword:?} `{pattern}`) is missing; registered: {registered:?}"
+            );
+        };
+        assert_eq!(
+            matched.len(),
+            1,
+            "macro registration for `{function}` ({keyword:?} `{pattern}`) must be unique; registered: {registered:?}"
+        );
         assert!(
-            registered
-                .iter()
-                .any(|(k, p)| *k == keyword && *p == *pattern),
-            "macro registration is missing {keyword:?} `{pattern}`; registered: {registered:?}"
+            matched_line == attribute || matched_line == declaration,
+            "macro registration for `{function}` ({keyword:?} `{pattern}`) came from line {matched_line}; expected its step attribute line {attribute} or declaration line {declaration}; registered: {registered:?}"
+        );
+        assert!(
+            seen.insert((keyword, pattern)),
+            "duplicate expected entry for {keyword:?} `{pattern}`"
         );
     }
 }
 
-#[scenario(path = "tests/features/step_pattern_pairing.feature")]
-fn step_pattern_pairing_scenario() {}
+#[scenario(path = "tests/features/step_pattern_pairing.feature", index = 0)]
+fn step_pattern_pairing_scalar_scenario() {}
+
+#[scenario(path = "tests/features/step_pattern_pairing.feature", index = 1)]
+fn step_pattern_pairing_docstring_table_scenario() {}
+
+#[scenario(path = "tests/features/step_pattern_pairing.feature", index = 2)]
+fn step_pattern_pairing_inferred_scenario() {}

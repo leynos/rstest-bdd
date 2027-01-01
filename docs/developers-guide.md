@@ -4111,12 +4111,16 @@ A bounded Kani harness at `crates/rstest-bdd-patterns/tests/kani/binding.rs`
 checks the pure spelling and binding predicates: explicit empty literals stay
 explicit, `compare_key` removes at most one leading underscore, an excluded
 role never consumes a placeholder, and a named capture claims a placeholder
-through the shared comparison key. Parameter names come from a fixed table of
-eight identifiers and explicit literals from seven entries, with
-`#[kani::unwind]` bounds of 20 or 30. Run it manually with
+through the shared comparison key. The excluded-role harness also calls the
+production per-parameter allocation rule (`binding/derive.rs::allocate`) with a
+matching excluded parameter and a matching named-capture control. Parameter
+names come from a fixed table of eight identifiers and explicit literals from
+seven entries, with `#[kani::unwind]` bounds of 20 (40 for the excluded-role
+harness). Run it manually with
 `kani crates/rstest-bdd-patterns/tests/kani/binding.rs`; it is not a required
 gate, and the unbounded spelling and binding properties are covered by the
-`proptest` suites in `step_pattern.rs` and `binding/tests.rs`.
+`proptest` suites in `step_pattern.rs`, `binding/tests.rs`, and
+`binding/props.rs`.
 
 Step wrapper argument classification enters through
 `classify_fixture_or_step()`, the terminal classifier in the pipeline. It

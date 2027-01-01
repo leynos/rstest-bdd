@@ -20,49 +20,117 @@ pub(super) struct OracleResult {
 /// direct style from the issue's decision table rather than the shared
 /// derivation's allocation helper.
 pub(super) fn derive(placeholders: &[String], parameters: &[ParameterFacts]) -> OracleResult {
-    let mut claimed: Vec<String> = Vec::new();
-    let mut allocations = Vec::new();
-    let mut has_bundle = false;
-    for facts in parameters {
-        let allocation = match facts.role() {
-            ParameterRole::Excluded => Allocation::Unbound,
-            ParameterRole::Bundle => {
-                has_bundle = true;
-                for name in placeholders {
-                    if !claimed.contains(name) {
-                        claimed.push(name.clone());
-                    }
-                }
-                Allocation::Bundle
-            }
-            ParameterRole::GherkinArgument => {
-                let ident_ok = facts
-                    .declared_identifier()
-                    .is_some_and(|name| placeholders.iter().any(|p| p == name));
-                let explicit_ok = facts
-                    .explicit_name()
-                    .is_none_or(|name| placeholders.iter().any(|p| p == name));
-                if ident_ok && explicit_ok {
-                    named(placeholders, facts, &mut claimed, has_bundle)
-                } else {
-                    Allocation::Unbound
-                }
-            }
-            ParameterRole::NamedCapture => named(placeholders, facts, &mut claimed, has_bundle),
-        };
-        allocations.push(allocation);
-    }
-    let mut unbound: Vec<String> = placeholders
+    let mut walk = Walk::new(placeholders);
+    let allocations = parameters
         .iter()
-        .filter(|name| !claimed.contains(name))
-        .cloned()
+        .map(|facts| walk.allocate(facts))
         .collect();
-    unbound.sort();
+    let unbound = walk.unbound();
     OracleResult {
         allocations,
         unbound,
-        has_bundle,
+        has_bundle: walk.state.has_bundle,
     }
+}
+
+/// A parameter walk carrying the placeholder list and claim bookkeeping.
+struct Walk<'a> {
+    /// Literal placeholder names from the pattern.
+    placeholders: &'a [String],
+    /// Claim bookkeeping for parameters seen so far.
+    state: ClaimState,
+}
+
+impl<'a> Walk<'a> {
+    /// Start a walk over `placeholders` with no claims.
+    fn new(placeholders: &'a [String]) -> Self {
+        Self {
+            placeholders,
+            state: ClaimState::default(),
+        }
+    }
+
+    /// Allocate one parameter by its role, updating the claim bookkeeping.
+    fn allocate(&mut self, facts: &ParameterFacts) -> Allocation {
+        match facts.role() {
+            ParameterRole::Excluded => Allocation::Unbound,
+            ParameterRole::Bundle => self.claim_bundle(),
+            ParameterRole::GherkinArgument => self.gherkin(facts),
+            ParameterRole::NamedCapture => self.named(facts),
+        }
+    }
+
+    /// Let a bundle claim every placeholder at once.
+    fn claim_bundle(&mut self) -> Allocation {
+        self.state.has_bundle = true;
+        for name in self.placeholders {
+            if !self.state.claimed.contains(name) {
+                self.state.claimed.push(name.clone());
+            }
+        }
+        Allocation::Bundle
+    }
+
+    /// Bind a Gherkin argument only when its literal identifier names a
+    /// placeholder.
+    fn gherkin(&mut self, facts: &ParameterFacts) -> Allocation {
+        let ident_ok = facts
+            .declared_identifier()
+            .is_some_and(|name| self.is_placeholder(name));
+        let explicit_ok = facts
+            .explicit_name()
+            .is_none_or(|name| self.is_placeholder(name));
+        if ident_ok && explicit_ok {
+            self.named(facts)
+        } else {
+            Allocation::Unbound
+        }
+    }
+
+    /// Whether `name` is one of the pattern's literal placeholder names.
+    fn is_placeholder(&self, name: &str) -> bool {
+        self.placeholders
+            .iter()
+            .any(|placeholder| placeholder.as_str() == name)
+    }
+
+    /// Claim a named capture parameter against the pattern's placeholders.
+    fn named(&mut self, facts: &ParameterFacts) -> Allocation {
+        let Some(found) =
+            key(facts).and_then(|key| self.placeholders.iter().find(|name| name.as_str() == key))
+        else {
+            return Allocation::Unbound;
+        };
+        if self.state.has_bundle {
+            return Allocation::BundleConflict(found.clone());
+        }
+        if self.state.claimed.contains(found) {
+            return Allocation::Duplicate(found.clone());
+        }
+        self.state.claimed.push(found.clone());
+        Allocation::Placeholder(found.clone())
+    }
+
+    /// Return the sorted placeholder names left unclaimed.
+    fn unbound(&self) -> Vec<String> {
+        let mut unbound: Vec<String> = self
+            .placeholders
+            .iter()
+            .filter(|name| !self.state.claimed.contains(name))
+            .cloned()
+            .collect();
+        unbound.sort();
+        unbound
+    }
+}
+
+/// Claim bookkeeping maintained while the oracle walks the parameters.
+#[derive(Default)]
+struct ClaimState {
+    /// Placeholder names already claimed by an earlier parameter.
+    claimed: Vec<String>,
+    /// Whether a `#[step_args]` bundle appeared.
+    has_bundle: bool,
 }
 
 /// Normalize an implicit identifier by removing one leading underscore
@@ -75,26 +143,4 @@ fn key(facts: &ParameterFacts) -> Option<&str> {
     let mut chars = ident.chars();
     let is_stripped = chars.next() == Some('_');
     Some(if is_stripped { chars.as_str() } else { ident })
-}
-
-/// Oracle helper for a named capture claim.
-fn named(
-    placeholders: &[String],
-    facts: &ParameterFacts,
-    claimed: &mut Vec<String>,
-    has_bundle: bool,
-) -> Allocation {
-    let Some(found) =
-        key(facts).and_then(|key| placeholders.iter().find(|name| name.as_str() == key))
-    else {
-        return Allocation::Unbound;
-    };
-    if has_bundle {
-        return Allocation::BundleConflict(found.clone());
-    }
-    if claimed.contains(found) {
-        return Allocation::Duplicate(found.clone());
-    }
-    claimed.push(found.clone());
-    Allocation::Placeholder(found.clone())
 }

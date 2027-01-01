@@ -57,8 +57,12 @@ impl PatternBinding {
     /// use rstest_bdd_patterns::{CompiledPattern, binding::PatternBinding};
     /// let compiled = CompiledPattern::compile("{count} and {count}").expect("valid");
     /// let binding = PatternBinding::from_compiled(&compiled);
-    /// assert_eq!(binding.occurrence_count(), 2);
-    /// assert_eq!(binding.distinct_names(), ["count"]);
+    /// assert_eq!(binding.occurrence_count(), 2, "both occurrences are kept");
+    /// assert_eq!(
+    ///     binding.distinct_names(),
+    ///     ["count"],
+    ///     "a repeated placeholder name is listed once"
+    /// );
     /// ```
     #[must_use]
     pub fn from_compiled(compiled: &CompiledPattern) -> Self {
@@ -91,7 +95,11 @@ impl PatternBinding {
     /// ```
     /// use rstest_bdd_patterns::binding::PatternBinding;
     /// let binding = PatternBinding::from_pattern("hello {name}").expect("valid pattern");
-    /// assert_eq!(binding.occurrence_count(), 1);
+    /// assert_eq!(
+    ///     binding.occurrence_count(),
+    ///     1,
+    ///     "the pattern carries one placeholder occurrence"
+    /// );
     /// ```
     pub fn from_pattern(pattern: &str) -> Result<Self, PatternError> {
         CompiledPattern::compile(pattern).map(|compiled| Self::from_compiled(&compiled))

@@ -299,7 +299,11 @@ fn evidence_tracks_steps_through_replace_and_invalidate() {
         second_evidence.as_slice(),
         "a replacement save replaces the evidence as well as the steps"
     );
-    assert_eq!(registry.evidence_for_file(&path).len(), 1);
+    assert_eq!(
+        registry.evidence_for_file(&path).len(),
+        1,
+        "the replacement evidence record count stays one"
+    );
 
     registry.invalidate_file(&path);
     assert!(

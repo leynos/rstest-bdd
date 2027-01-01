@@ -84,11 +84,26 @@ proptest! {
             Role::DocString => placeholder == "docstring",
         };
         let result = match outcome {
-            Ok(extracted) => extracted,
+            Ok(extracted) => {
+                prop_assert!(
+                    expected_claims,
+                    "macro accepted a signature the shared rule expects to leave unbound: pattern `{}` param `{}` role {:?}",
+                    pattern,
+                    param,
+                    role
+                );
+                extracted
+            }
             Err(err) => {
                 prop_assert!(
                     !expected_claims,
                     "macro rejected a signature the shared rule expects to bind: {}",
+                    err
+                );
+                prop_assert!(
+                    err.to_string()
+                        .contains("missing step arguments for placeholders"),
+                    "unexpected rejection reason: {}",
                     err
                 );
                 return Ok(());

@@ -13,12 +13,12 @@
 //!   placeholder exactly.
 //!
 //! The proof root is a standalone Kani crate, so it includes the production
-//! `step_pattern.rs`, `binding/facts.rs` and `binding/pattern.rs` with
-//! `#[path]`. A minimal stand-in for the shared `CompiledPattern` supplies the
-//! fixed projection `PatternBinding::from_compiled` reads, so the production
-//! derivation and spelling policy run without compiling the regex engine. The
-//! compiled projection's own order and multiplicity properties are proved in
-//! `verus/step_pattern/`.
+//! `step_pattern.rs`, `binding/facts.rs`, `binding/pattern.rs` and
+//! `binding/derive.rs` files with `#[path]`. A minimal stand-in for the shared `CompiledPattern` supplies
+//! the fixed projection `PatternBinding::from_compiled` reads, so the
+//! production derivation and spelling policy run without compiling the regex
+//! engine. The compiled projection's own order and multiplicity properties are
+//! proved in `verus/step_pattern/`.
 //!
 //! Kani cannot construct a symbolic `String`, so parameter names are drawn from
 //! a fixed table of short valid identifiers covering zero to three leading
@@ -33,16 +33,21 @@
 //!   --harness excluded_role_cannot_consume_a_placeholder
 //! ```
 
-#![allow(dead_code, reason = "the harness uses a subset of the shared API")]
-
 #[path = "../../src/step_pattern.rs"]
+#[expect(dead_code, reason = "the harness exercises a subset of the shared policy")]
 mod step_pattern;
 
 #[path = "../../src/binding/facts.rs"]
+#[expect(dead_code, reason = "the harness exercises a subset of the shared facts")]
 mod facts;
 
 #[path = "../../src/binding/pattern.rs"]
+#[expect(dead_code, reason = "the harness exercises a subset of the shared pattern view")]
 mod pattern;
+
+#[path = "../../src/binding/derive.rs"]
+#[expect(dead_code, reason = "the harness exercises a subset of the shared derivation")]
+mod derive;
 
 /// Minimal stand-in for the crate's pattern error type.
 #[derive(Debug)]
@@ -101,6 +106,7 @@ impl CompiledPattern {
     fn compile(_pattern: &str) -> Result<Self, PatternError> { Err(PatternError::Invalid) }
 }
 
+use derive::{Allocation, allocate};
 use facts::{ParameterFacts, ParameterRole, parameter_requests_placeholder, role_can_consume};
 use pattern::PatternBinding;
 use step_pattern::{Spelling, compare_key, is_explicit_pattern, spell_step_pattern};
@@ -181,26 +187,42 @@ fn explicit_empty_stays_explicit() {
 fn compare_key_removes_at_most_one_underscore() {
     let name = symbolic_name();
     let key = compare_key(name);
-    let removed = name.len() - key.len();
+    let name_bytes = name.as_bytes();
+    let key_bytes = key.as_bytes();
+    assert!(
+        name_bytes.len() >= key_bytes.len(),
+        "the key cannot be longer than the name"
+    );
+    let removed = name_bytes.len() - key_bytes.len();
     assert!(removed <= 1, "at most one underscore may be removed");
-    assert!(name.ends_with(key), "the key is a suffix of the name");
-    if name.starts_with('_') {
+    // Every byte of the key is the corresponding byte of the name shifted by
+    // `removed`; the slice comparison is bytewise to avoid char decoding.
+    let mut index = 0;
+    while index < key_bytes.len() {
         assert!(
-            key == &name[1..],
+            key_bytes[index] == name_bytes[index + removed],
+            "the key keeps the name bytes after the removed underscore"
+        );
+        index += 1;
+    }
+    let starts_underscore = name_bytes.first() == Some(&b'_');
+    if starts_underscore {
+        assert!(
+            removed == 1,
             "a leading underscore is the removed character"
         );
     } else {
         assert!(
-            key == name,
+            removed == 0,
             "a name without a leading underscore is unchanged"
         );
     }
-    if name.starts_with("__") {
-        assert!(key.starts_with('_'), "a double underscore keeps one");
-        let suffix = name.strip_prefix("__").unwrap_or("");
-        let mut expected = String::from("_");
-        expected.push_str(suffix);
-        assert!(key == expected, "only the first underscore goes");
+    if starts_underscore && name_bytes.get(1) == Some(&b'_') {
+        assert!(
+            key_bytes.first() == Some(&b'_'),
+            "a double underscore keeps one"
+        );
+        assert!(removed == 1, "only the first underscore goes");
     }
 }
 
@@ -228,7 +250,7 @@ fn text_eq(left: &str, right: &str) -> bool {
 /// An excluded parameter role can never consume a placeholder, even when its
 /// name matches the placeholder literally.
 #[kani::proof]
-#[kani::unwind(30)]
+#[kani::unwind(40)]
 fn excluded_role_cannot_consume_a_placeholder() {
     let parameter_name = symbolic_name();
     let excluded = ParameterFacts::identifier(parameter_name).with_role(ParameterRole::Excluded);
@@ -258,6 +280,39 @@ fn excluded_role_cannot_consume_a_placeholder() {
     assert!(
         binding.occurrence_count() == 1,
         "the witness pattern carries one placeholder occurrence"
+    );
+    // Exercise the production single-lookup derivation with the matching
+    // excluded parameter: the placeholder must stay unclaimed. The same input
+    // with a NamedCapture role is the successful-claim control, so the
+    // assertion is not vacuous. The full `derive_bindings` entry point builds
+    // and drops `Vec<String>` claim bookkeeping, which exceeds CBMC's heap
+    // budget; `requested_placeholder` runs the same `ParameterRole` gate, and
+    // the full allocation path is covered by the oracle proptest in
+    // `binding/oracle_props.rs`.
+    let binding = PatternBinding::from_compiled(&CompiledPattern::single("value"));
+    let mut excluded_claimed: Vec<String> = Vec::new();
+    let mut excluded_bundle = false;
+    let excluded_allocation =
+        allocate(&binding, &witness_excluded, &mut excluded_claimed, &mut excluded_bundle);
+    assert!(
+        matches!(excluded_allocation, Allocation::Unbound),
+        "the production allocation must leave the matching placeholder unclaimed for an excluded parameter"
+    );
+    assert!(
+        excluded_claimed.is_empty(),
+        "the excluded parameter must claim no placeholder"
+    );
+    let mut named_claimed: Vec<String> = Vec::new();
+    let mut named_bundle = false;
+    let named_allocation =
+        allocate(&binding, &witness_named, &mut named_claimed, &mut named_bundle);
+    assert!(
+        matches!(named_allocation, Allocation::Placeholder(_)),
+        "the named-capture control must claim the matching placeholder"
+    );
+    assert!(
+        named_claimed.len() == 1 && text_eq(named_claimed.first().map_or("", String::as_str), "value"),
+        "the named-capture control records the claimed placeholder"
     );
 }
 

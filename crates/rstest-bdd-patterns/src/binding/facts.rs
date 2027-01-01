@@ -18,13 +18,18 @@ pub(super) use crate::step_pattern::compare_key;
 ///
 /// ```
 /// use rstest_bdd_patterns::binding::parameter_requests_placeholder;
-/// assert!(parameter_requests_placeholder("_param", None, "param"));
-/// assert!(!parameter_requests_placeholder("__param", None, "param"));
-/// assert!(parameter_requests_placeholder(
-///     "renamed",
-///     Some("param"),
-///     "param"
-/// ));
+/// assert!(
+///     parameter_requests_placeholder("_param", None, "param"),
+///     "one leading underscore is removed before comparison"
+/// );
+/// assert!(
+///     !parameter_requests_placeholder("__param", None, "param"),
+///     "a double underscore keeps one underscore"
+/// );
+/// assert!(
+///     parameter_requests_placeholder("renamed", Some("param"), "param"),
+///     "an explicit name is matched verbatim"
+/// );
 /// ```
 #[must_use]
 pub fn parameter_requests_placeholder(
@@ -69,8 +74,14 @@ pub enum ParameterRole {
 ///
 /// ```
 /// use rstest_bdd_patterns::binding::{ParameterRole, role_can_consume};
-/// assert!(!role_can_consume(ParameterRole::Excluded));
-/// assert!(role_can_consume(ParameterRole::NamedCapture));
+/// assert!(
+///     !role_can_consume(ParameterRole::Excluded),
+///     "excluded roles never consume a placeholder"
+/// );
+/// assert!(
+///     role_can_consume(ParameterRole::NamedCapture),
+///     "named captures may consume a placeholder"
+/// );
 /// ```
 #[must_use]
 pub const fn role_can_consume(role: ParameterRole) -> bool {
@@ -101,7 +112,11 @@ impl ParameterFacts {
     /// ```
     /// use rstest_bdd_patterns::binding::{ParameterFacts, ParameterRole};
     /// let facts = ParameterFacts::identifier("_count").with_role(ParameterRole::NamedCapture);
-    /// assert_eq!(facts.binding_key(), Some("count"));
+    /// assert_eq!(
+    ///     facts.binding_key(),
+    ///     Some("count"),
+    ///     "one leading underscore is removed from the identifier"
+    /// );
     /// ```
     #[must_use]
     pub fn identifier(ident: impl Into<String>) -> Self {
@@ -184,7 +199,11 @@ impl ParameterFacts {
 /// ```
 /// use rstest_bdd_patterns::binding::{ParameterRole, parameter};
 /// let facts = parameter("_count", ParameterRole::NamedCapture);
-/// assert_eq!(facts.binding_key(), Some("count"));
+/// assert_eq!(
+///     facts.binding_key(),
+///     Some("count"),
+///     "one leading underscore is removed from the parameter key"
+/// );
 /// ```
 #[must_use]
 pub fn parameter(ident: impl Into<String>, role: ParameterRole) -> ParameterFacts {

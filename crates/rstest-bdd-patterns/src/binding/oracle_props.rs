@@ -10,9 +10,12 @@ use proptest::prelude::*;
 use super::{oracle, *};
 
 /// Derive allocations for a pattern and an explicit list of facts.
-fn facts_for(pattern: &str, params: &[ParameterFacts]) -> BindingFacts {
-    let binding = PatternBinding::from_pattern(pattern).expect("pattern should compile");
-    derive_bindings(&binding, params)
+fn facts_for(
+    pattern: &str,
+    params: &[ParameterFacts],
+) -> Result<BindingFacts, crate::PatternError> {
+    let binding = PatternBinding::from_pattern(pattern)?;
+    Ok(derive_bindings(&binding, params))
 }
 
 proptest! {
@@ -78,12 +81,32 @@ proptest! {
         );
         let mut expected_unbound = expected.unbound.clone();
         expected_unbound.dedup();
-        prop_assert_eq!(derived.unbound_placeholders(), expected_unbound.as_slice());
-        prop_assert_eq!(derived.has_bundle(), expected.has_bundle);
-        prop_assert_eq!(derived.parameter_count(), parameters.len());
+        prop_assert_eq!(
+            derived.unbound_placeholders(),
+            expected_unbound.as_slice(),
+            "unbound placeholders for `{}` params {:?}",
+            pattern,
+            parameters
+        );
+        prop_assert_eq!(
+            derived.has_bundle(),
+            expected.has_bundle,
+            "bundle detection for `{}` params {:?}",
+            pattern,
+            parameters
+        );
+        prop_assert_eq!(
+            derived.parameter_count(),
+            parameters.len(),
+            "parameter count for `{}`",
+            pattern
+        );
         prop_assert_eq!(
             derived.all_placeholders_claimed(),
-            expected_unbound.is_empty()
+            expected_unbound.is_empty(),
+            "all-claimed predicate for `{}` params {:?}",
+            pattern,
+            parameters
         );
         // Hand-counted from the oracle's own allocation kinds so a mutation
         // that changes a derived predicate is caught here.
@@ -169,14 +192,14 @@ proptest! {
 }
 
 #[test]
-fn bundle_named_parameter_is_a_conflict_not_a_claim() {
+fn bundle_named_parameter_is_a_conflict_not_a_claim() -> Result<(), crate::PatternError> {
     let facts = facts_for(
         "I have {count} {colour}",
         &[
             parameter("args", ParameterRole::Bundle),
             parameter("count", ParameterRole::NamedCapture),
         ],
-    );
+    )?;
     assert!(facts.has_bundle_conflicts(), "the named parameter collides");
     assert!(
         !facts.has_duplicate_claims(),
@@ -187,17 +210,18 @@ fn bundle_named_parameter_is_a_conflict_not_a_claim() {
         1,
         "only the bundle claims the pattern; the conflicting parameter does not"
     );
+    Ok(())
 }
 
 #[test]
-fn named_captures_without_repeats_report_no_duplicate_claims() {
+fn named_captures_without_repeats_report_no_duplicate_claims() -> Result<(), crate::PatternError> {
     let facts = facts_for(
         "I have {count} {colour}",
         &[
             parameter("count", ParameterRole::NamedCapture),
             parameter("_colour", ParameterRole::NamedCapture),
         ],
-    );
+    )?;
     assert!(
         !facts.has_duplicate_claims(),
         "distinct placeholders are each claimed once"
@@ -209,14 +233,16 @@ fn named_captures_without_repeats_report_no_duplicate_claims() {
         ArityCheck::Satisfied,
         "every placeholder is claimed"
     );
+    Ok(())
 }
 
 #[test]
-fn unclaimed_placeholder_fails_arity_with_the_proven_shortfall() {
+fn unclaimed_placeholder_fails_arity_with_the_proven_shortfall() -> Result<(), crate::PatternError>
+{
     let facts = facts_for(
         "I have {count} {colour}",
         &[parameter("count", ParameterRole::NamedCapture)],
-    );
+    )?;
     assert_eq!(
         arity_check(&facts),
         ArityCheck::Mismatch {
@@ -226,14 +252,16 @@ fn unclaimed_placeholder_fails_arity_with_the_proven_shortfall() {
         },
         "one capture cannot satisfy two distinct placeholders"
     );
+    Ok(())
 }
 
 #[test]
-fn bundle_satisfies_arity_but_duplicate_claims_report_only_named_parameters() {
+fn bundle_satisfies_arity_but_duplicate_claims_report_only_named_parameters()
+-> Result<(), crate::PatternError> {
     let bundle = facts_for(
         "I have {count} {colour}",
         &[parameter("args", ParameterRole::Bundle)],
-    );
+    )?;
     assert_eq!(
         arity_check(&bundle),
         ArityCheck::Satisfied,
@@ -246,7 +274,7 @@ fn bundle_satisfies_arity_but_duplicate_claims_report_only_named_parameters() {
             parameter("x", ParameterRole::NamedCapture),
             parameter("other", ParameterRole::Excluded),
         ],
-    );
+    )?;
     assert!(repeated.has_duplicate_claims(), "the repeat is recorded");
     assert_eq!(
         repeated.bound_parameter_count(),
@@ -259,9 +287,10 @@ fn bundle_satisfies_arity_but_duplicate_claims_report_only_named_parameters() {
             parameter("x", ParameterRole::NamedCapture),
             parameter("x", ParameterRole::NamedCapture),
         ],
-    );
+    )?;
     assert!(mixed.has_duplicate_claims(), "the repeat is recorded");
     assert_eq!(mixed.bound_parameter_count(), 1, "one parameter claims");
+    Ok(())
 }
 
 /// Choose an explicit `#[from(name)]` spelling from a placeholder pair.

@@ -26,12 +26,26 @@
 /// use rstest_bdd_patterns::step_pattern::{Spelling, spell_step_pattern};
 ///
 /// let inferred = spell_step_pattern("r#type_logs_in", None);
-/// assert_eq!(inferred, Spelling::Inferred("type logs in".to_owned()));
-/// assert!(inferred.is_inferred());
+/// assert_eq!(
+///     inferred,
+///     Spelling::Inferred("type logs in".to_owned()),
+///     "a missing literal infers from a raw identifier"
+/// );
+/// assert!(
+///     inferred.is_inferred(),
+///     "the inferred spelling reports inferred"
+/// );
 ///
 /// let explicit = spell_step_pattern("user_logs_in", Some("the user signs in"));
-/// assert_eq!(explicit, Spelling::Explicit("the user signs in".to_owned()));
-/// assert!(!explicit.is_inferred());
+/// assert_eq!(
+///     explicit,
+///     Spelling::Explicit("the user signs in".to_owned()),
+///     "an explicit literal is returned verbatim"
+/// );
+/// assert!(
+///     !explicit.is_inferred(),
+///     "the explicit spelling reports explicit"
+/// );
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Spelling {
@@ -49,8 +63,14 @@ impl Spelling {
     /// ```
     /// use rstest_bdd_patterns::step_pattern::Spelling;
     ///
-    /// assert!(Spelling::Inferred("a b".to_owned()).is_inferred());
-    /// assert!(!Spelling::Explicit(String::new()).is_inferred());
+    /// assert!(
+    ///     Spelling::Inferred("a b".to_owned()).is_inferred(),
+    ///     "the inferred variant reports inferred"
+    /// );
+    /// assert!(
+    ///     !Spelling::Explicit(String::new()).is_inferred(),
+    ///     "the explicit variant reports explicit"
+    /// );
     /// ```
     #[must_use]
     pub const fn is_inferred(&self) -> bool { matches!(self, Self::Inferred(_)) }
@@ -62,7 +82,11 @@ impl Spelling {
     /// ```
     /// use rstest_bdd_patterns::step_pattern::Spelling;
     ///
-    /// assert_eq!(Spelling::Explicit("a".to_owned()).as_str(), "a");
+    /// assert_eq!(
+    ///     Spelling::Explicit("a".to_owned()).as_str(),
+    ///     "a",
+    ///     "as_str borrows the explicit pattern text"
+    /// );
     /// ```
     #[must_use]
     pub fn as_str(&self) -> &str {
@@ -78,7 +102,11 @@ impl Spelling {
     /// ```
     /// use rstest_bdd_patterns::step_pattern::Spelling;
     ///
-    /// assert_eq!(Spelling::Inferred("a".to_owned()).into_string(), "a");
+    /// assert_eq!(
+    ///     Spelling::Inferred("a".to_owned()).into_string(),
+    ///     "a",
+    ///     "into_string returns the inferred pattern text"
+    /// );
     /// ```
     #[must_use]
     pub fn into_string(self) -> String {
@@ -105,18 +133,22 @@ impl Spelling {
 /// assert_eq!(
 ///     spell_step_pattern("user_logs_in", None),
 ///     Spelling::Inferred("user logs in".to_owned()),
+///     "a missing literal infers from the identifier"
 /// );
 /// assert_eq!(
 ///     spell_step_pattern("user_logs_in", Some(" ")),
 ///     Spelling::Inferred("user logs in".to_owned()),
+///     "a whitespace-only literal infers from the identifier"
 /// );
 /// assert_eq!(
 ///     spell_step_pattern("user_logs_in", Some("")),
 ///     Spelling::Explicit(String::new()),
+///     "an explicit empty literal stays explicit"
 /// );
 /// assert_eq!(
 ///     spell_step_pattern("user_logs_in", Some("the user logs in")),
 ///     Spelling::Explicit("the user logs in".to_owned()),
+///     "non-blank explicit text is preserved"
 /// );
 /// ```
 #[must_use]
@@ -145,9 +177,21 @@ pub(crate) fn is_explicit_pattern(text: &str) -> bool { text.is_empty() || !text
 /// ```
 /// use rstest_bdd_patterns::step_pattern::infer_step_pattern;
 ///
-/// assert_eq!(infer_step_pattern("user_logs_in"), "user logs in");
-/// assert_eq!(infer_step_pattern("r#type_logs_in"), "type logs in");
-/// assert_eq!(infer_step_pattern("_leading"), " leading");
+/// assert_eq!(
+///     infer_step_pattern("user_logs_in"),
+///     "user logs in",
+///     "underscores become spaces"
+/// );
+/// assert_eq!(
+///     infer_step_pattern("r#type_logs_in"),
+///     "type logs in",
+///     "one raw-identifier prefix is removed"
+/// );
+/// assert_eq!(
+///     infer_step_pattern("_leading"),
+///     " leading",
+///     "a leading underscore becomes a leading space"
+/// );
 /// ```
 #[must_use]
 pub fn infer_step_pattern(ident: &str) -> String {
@@ -166,10 +210,18 @@ pub fn infer_step_pattern(ident: &str) -> String {
 /// ```
 /// use rstest_bdd_patterns::step_pattern::compare_key;
 ///
-/// assert_eq!(compare_key("param"), "param");
-/// assert_eq!(compare_key("_param"), "param");
-/// assert_eq!(compare_key("__param"), "_param");
-/// assert_eq!(compare_key("_"), "");
+/// assert_eq!(compare_key("param"), "param", "no underscore is removed");
+/// assert_eq!(
+///     compare_key("_param"),
+///     "param",
+///     "one leading underscore is removed"
+/// );
+/// assert_eq!(
+///     compare_key("__param"),
+///     "_param",
+///     "a double underscore keeps one underscore"
+/// );
+/// assert_eq!(compare_key("_"), "", "a lone underscore becomes empty");
 /// ```
 #[must_use]
 pub fn compare_key(name: &str) -> &str { name.strip_prefix('_').unwrap_or(name) }
@@ -181,10 +233,22 @@ pub fn compare_key(name: &str) -> &str { name.strip_prefix('_').unwrap_or(name) 
 /// ```
 /// use rstest_bdd_patterns::step_pattern::keys_match;
 ///
-/// assert!(keys_match("_param", "param"));
-/// assert!(!keys_match("__param", "param"));
-/// assert!(!keys_match("__param", "_param"));
-/// assert!(keys_match("__param", "__param"));
+/// assert!(
+///     keys_match("_param", "param"),
+///     "one leading underscore compares equal"
+/// );
+/// assert!(
+///     !keys_match("__param", "param"),
+///     "a double underscore does not match a plain name"
+/// );
+/// assert!(
+///     !keys_match("__param", "_param"),
+///     "a double underscore does not match a single-underscore name"
+/// );
+/// assert!(
+///     keys_match("__param", "__param"),
+///     "identical double-underscore names match"
+/// );
 /// ```
 #[must_use]
 pub fn keys_match(left: &str, right: &str) -> bool { compare_key(left) == compare_key(right) }
@@ -259,10 +323,22 @@ mod tests {
             ident in "[a-z][a-z0-9_]{0,16}",
         ) {
             let inferred = infer_step_pattern(&ident);
-            prop_assert!(!inferred.contains('#'), "inferred pattern retains `#`: {inferred:?}");
-            prop_assert!(!inferred.contains('_'), "inferred pattern retains `_`: {inferred:?}");
+            prop_assert!(
+                !inferred.contains('#'),
+                "inferred pattern retains `#`: {:?}",
+                inferred
+            );
+            prop_assert!(
+                !inferred.contains('_'),
+                "inferred pattern retains `_`: {:?}",
+                inferred
+            );
             let raw = format!("r#{ident}");
-            prop_assert_eq!(infer_step_pattern(&raw), inferred);
+            prop_assert_eq!(
+                infer_step_pattern(&raw),
+                inferred,
+                "a single raw prefix is stripped"
+            );
         }
 
         #[test]
@@ -272,7 +348,12 @@ mod tests {
         ) {
             let name = format!("{}{base}", "_".repeat(underscores));
             let expected = format!("{}{base}", "_".repeat(underscores.saturating_sub(1)));
-            prop_assert_eq!(compare_key(&name), expected);
+            prop_assert_eq!(
+                compare_key(&name),
+                expected,
+                "comparison key for {:?}",
+                name
+            );
         }
 
         #[test]
@@ -282,7 +363,8 @@ mod tests {
             let result = spell_step_pattern("some_fn_name", Some(&text));
             prop_assert!(
                 matches!(result, Spelling::Explicit(ref value) if value == &text),
-                "explicit text must be returned unchanged: {result:?}"
+                "explicit text must be returned unchanged: {:?}",
+                result
             );
         }
     }

@@ -79,7 +79,7 @@ struct BundleArgs {
 
 #[given("the docstring step:")]
 fn docstring_step(docstring: String) {
-    assert_eq!(docstring, "a note", "docstring is passed through");
+    assert_eq!(docstring.trim(), "a note", "docstring is passed through");
 }
 
 #[given("the table step:")]

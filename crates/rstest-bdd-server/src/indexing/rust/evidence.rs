@@ -114,60 +114,73 @@ fn classify_argument(input: &syn::FnArg) -> (ParameterFacts, bool) {
 
 /// Classify one named parameter from its attributes and type shape.
 fn classify_typed_argument(pat_type: &syn::PatType, ident: &str) -> (ParameterFacts, bool) {
-    if let Some(classified) = extractor_stage(pat_type, ident) {
-        return classified;
-    }
-    if let Some(classified) = marked_stage(pat_type, ident, "step_args") {
-        return classified;
-    }
-    if let Some(classified) = marked_stage(pat_type, ident, "harness_context") {
-        return classified;
-    }
-    if let Some(classified) = gherkin_argument_stage(pat_type, ident) {
-        return classified;
-    }
-    terminal_stage(pat_type, ident)
+    let stages: [Stage; 4] = [
+        extractor_stage,
+        step_args_stage,
+        harness_context_stage,
+        gherkin_argument_stage,
+    ];
+    let matched = stages.into_iter().find_map(|stage| stage(pat_type, ident));
+    matched.unwrap_or_else(|| terminal_stage(pat_type, ident))
 }
 
-/// Classify a parameter carrying a marker attribute, if it is valid.
-///
-/// Returns `None` when the attribute is absent so later stages can run. A
-/// repeated attribute, one that takes arguments, or one combined with a
-/// conflicting role is reported incomplete.
-fn marked_stage(
-    pat_type: &syn::PatType,
-    ident: &str,
-    marker: &str,
-) -> Option<(ParameterFacts, bool)> {
-    let count = count_attr(pat_type, marker);
-    if count == 0 {
-        return None;
-    }
-    let malformed = count > 1
-        || pat_type
+/// One classification stage that returns `None` when it does not apply.
+type Stage = fn(&syn::PatType, &str) -> Option<(ParameterFacts, bool)>;
+
+/// Whether every occurrence of attribute `marker` is a bare marker path.
+fn marker_is_well_formed(pat_type: &syn::PatType, marker: &str) -> bool {
+    count_attr(pat_type, marker) <= 1
+        && pat_type
             .attrs
             .iter()
             .filter(|attr| last_segment_is(attr, marker))
-            .any(|attr| !matches!(attr.meta, syn::Meta::Path(_)));
-    if malformed {
-        return Some((ParameterFacts::unnamed(), false));
+            .all(|attr| matches!(attr.meta, syn::Meta::Path(_)))
+}
+
+/// Whether the parameter carries any role attribute named in `names`.
+fn has_any_attr(pat_type: &syn::PatType, names: &[&str]) -> bool {
+    names.iter().any(|name| count_attr(pat_type, name) > 0)
+}
+
+/// Classify a `#[step_args]` bundle parameter, if the marker is present.
+fn step_args_stage(pat_type: &syn::PatType, ident: &str) -> Option<(ParameterFacts, bool)> {
+    if count_attr(pat_type, "step_args") == 0 {
+        return None;
     }
-    let conflicts: &[&str] = if marker == "step_args" {
-        &["from", "harness_context", "datatable"]
+    let rejected = !marker_is_well_formed(pat_type, "step_args")
+        || has_any_attr(pat_type, &["from", "harness_context", "datatable"])
+        || matches!(ungroup(&pat_type.ty), syn::Type::Reference(_));
+    Some(if rejected {
+        (ParameterFacts::unnamed(), false)
     } else {
-        &["from", "step_args", "datatable"]
-    };
-    let rejected = conflicts.iter().any(|name| count_attr(pat_type, name) > 0)
-        || matches!(marker, "step_args" if matches!(ungroup(&pat_type.ty), syn::Type::Reference(_)));
+        (named(ident, ParameterRole::Bundle), true)
+    })
+}
+
+/// Classify a `#[harness_context]` parameter, if the marker is present.
+fn harness_context_stage(pat_type: &syn::PatType, ident: &str) -> Option<(ParameterFacts, bool)> {
+    if count_attr(pat_type, "harness_context") == 0 {
+        return None;
+    }
+    let rejected = !marker_is_well_formed(pat_type, "harness_context")
+        || has_any_attr(pat_type, &["from", "step_args", "datatable"]);
+    Some(if rejected {
+        (ParameterFacts::unnamed(), false)
+    } else {
+        (named(ident, ParameterRole::Excluded), true)
+    })
+}
+
+/// Classify a `#[datatable]` parameter, if the marker is present.
+fn marked_datatable(pat_type: &syn::PatType, ident: &str) -> (ParameterFacts, bool) {
+    let rejected = !marker_is_well_formed(pat_type, "datatable")
+        || ident == "docstring"
+        || count_attr(pat_type, "from") > 0;
     if rejected {
-        return Some((ParameterFacts::unnamed(), false));
-    }
-    let role = if marker == "step_args" {
-        ParameterRole::Bundle
+        (ParameterFacts::unnamed(), false)
     } else {
-        ParameterRole::Excluded
-    };
-    Some((named(ident, role), true))
+        (named(ident, ParameterRole::GherkinArgument), true)
+    }
 }
 
 /// Classify a `DataTable` or `DocString` parameter, if recognized.
@@ -176,19 +189,8 @@ fn marked_stage(
 /// the terminal stage can treat it as a placeholder or fixture. A recognized
 /// parameter whose form the macro rejects is reported incomplete.
 fn gherkin_argument_stage(pat_type: &syn::PatType, ident: &str) -> Option<(ParameterFacts, bool)> {
-    let marker_count = count_attr(pat_type, "datatable");
-    if marker_count > 0 {
-        let malformed = marker_count > 1
-            || pat_type
-                .attrs
-                .iter()
-                .filter(|attr| last_segment_is(attr, "datatable"))
-                .any(|attr| !matches!(attr.meta, syn::Meta::Path(_)));
-        let rejected = malformed || ident == "docstring" || count_attr(pat_type, "from") > 0;
-        if rejected {
-            return Some((ParameterFacts::unnamed(), false));
-        }
-        return Some((named(ident, ParameterRole::GherkinArgument), true));
+    if count_attr(pat_type, "datatable") > 0 {
+        return Some(marked_datatable(pat_type, ident));
     }
     if ident == "datatable" {
         let canonical = is_datatable_type(&pat_type.ty) || is_cached_table_type(&pat_type.ty);
@@ -234,18 +236,25 @@ fn extractor_stage(pat_type: &syn::PatType, ident: &str) -> Option<(ParameterFac
         return None;
     }
     let shape = extractor_shape(&pat_type.ty)?;
-    let rejected = shape.behind_reference
-        || ["step_args", "harness_context", "datatable"]
-            .iter()
-            .any(|name| count_attr(pat_type, name) > 0)
+    Some(if extractor_is_rejected(pat_type, ident, &shape) {
+        (ParameterFacts::unnamed(), false)
+    } else {
+        (named(ident, ParameterRole::Excluded), true)
+    })
+}
+
+/// Whether a recognized extractor shape is rejected by the macro.
+fn extractor_is_rejected(
+    pat_type: &syn::PatType,
+    ident: &str,
+    shape: &type_shape::ExtractorShape,
+) -> bool {
+    shape.behind_reference
+        || shape.rejected_lifetime
+        || has_any_attr(pat_type, &["step_args", "harness_context", "datatable"])
         || has_from_named(pat_type, HARNESS_CONTEXT_FIXTURE)
         || ident == "datatable"
         || ident == "docstring"
-        || shape.rejected_lifetime;
-    if rejected {
-        return Some((ParameterFacts::unnamed(), false));
-    }
-    Some((named(ident, ParameterRole::Excluded), true))
 }
 
 /// Build facts for a named parameter with a role.

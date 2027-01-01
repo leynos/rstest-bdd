@@ -54,6 +54,17 @@ impl ExtractorContext {
 
 /// Parse the generic arguments of a `Harness`/`HarnessMut` final segment.
 fn extractor_context(ty: &syn::Type) -> Option<ExtractorContext> {
+    let (lifetime, context) = extractor_arguments(ty)?;
+    let has_static_outer = lifetime.is_some_and(|lt| lt.ident == "static");
+    let invalid_context = contains_non_static_lifetime(context) || is_unsized_type(context);
+    Some(ExtractorContext {
+        has_static_outer,
+        invalid_context,
+    })
+}
+
+/// Borrow the optional outer lifetime and context type of a `Harness` shape.
+fn extractor_arguments(ty: &syn::Type) -> Option<(Option<&syn::Lifetime>, &syn::Type)> {
     let syn::Type::Path(path) = ty else {
         return None;
     };
@@ -61,32 +72,30 @@ fn extractor_context(ty: &syn::Type) -> Option<ExtractorContext> {
         return None;
     }
     let segment = path.path.segments.last()?;
-    if segment.ident != "Harness" && segment.ident != "HarnessMut" {
+    if !matches!(segment.ident.to_string().as_str(), "Harness" | "HarnessMut") {
         return None;
     }
     let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
         return None;
     };
+    extractor_shaped_arguments(arguments)
+}
+
+/// Split a `Harness` argument list into the optional outer lifetime and
+/// context type, rejecting any other argument.
+fn extractor_shaped_arguments(
+    arguments: &syn::AngleBracketedGenericArguments,
+) -> Option<(Option<&syn::Lifetime>, &syn::Type)> {
     let mut lifetime = None;
     let mut context = None;
     for argument in &arguments.args {
         match argument {
-            syn::GenericArgument::Lifetime(outer) if lifetime.is_none() => {
-                lifetime = Some(outer.clone());
-            }
-            syn::GenericArgument::Type(inner) if context.is_none() => {
-                context = Some(inner.clone());
-            }
+            syn::GenericArgument::Lifetime(outer) if lifetime.is_none() => lifetime = Some(outer),
+            syn::GenericArgument::Type(inner) if context.is_none() => context = Some(inner),
             _ => return None,
         }
     }
-    let context = context?;
-    let has_static_outer = lifetime.as_ref().is_some_and(|lt| lt.ident == "static");
-    let invalid_context = contains_non_static_lifetime(&context) || is_unsized_type(&context);
-    Some(ExtractorContext {
-        has_static_outer,
-        invalid_context,
-    })
+    Some((lifetime, context?))
 }
 
 /// Whether `ty` mentions a lifetime other than `'static`.

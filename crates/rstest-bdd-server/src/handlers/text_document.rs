@@ -9,7 +9,7 @@ pub(in crate::handlers) mod indexing_metrics;
 mod rust_index_result;
 
 use indexing_metrics::{feature_indexing_outcome, record_indexing_outcome};
-use rust_index_result::apply_rust_index_result;
+use rust_index_result::{IndexedRustStepResult, apply_rust_index_result};
 
 use super::{
     diagnostics::{
@@ -24,7 +24,6 @@ use super::{
 use crate::{
     indexing::{
         FeatureIndexError,
-        FileParameterEvidence,
         RustSourceIndexResult,
         RustStepIndexError,
         index_feature_source,
@@ -196,22 +195,15 @@ pub(super) fn apply_rust_source_index_result(
                 record_indexing_outcome("scenario-binding", diagnostic.failure_category());
                 diagnostic.emit_warning();
             }
-            (Ok(steps), parameter_evidence)
+            Ok(IndexedRustStepResult::new(steps, parameter_evidence))
         }
         Err(error) => {
             state.upsert_rust_scenario_bindings(path, Vec::new());
             state.report_indexed_scope_conflicts();
-            (Err(error), FileParameterEvidence::default())
+            Err(error)
         }
     };
-    let (step_result, parameter_evidence) = step_result;
-    apply_rust_index_result(
-        state,
-        path,
-        step_result,
-        parameter_evidence,
-        diagnostic_publication,
-    );
+    apply_rust_index_result(state, path, step_result, diagnostic_publication);
 }
 
 #[cfg(test)]

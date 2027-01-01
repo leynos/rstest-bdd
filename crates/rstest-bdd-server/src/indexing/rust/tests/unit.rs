@@ -98,12 +98,24 @@ fn raw_identifier_inference_matches_macro_spelling() {
     assert!(bare.pattern_inferred, "missing literal infers");
 
     let whitespace = by_name("r#match_logs_in");
-    assert_eq!(whitespace.pattern, "match logs in");
-    assert!(whitespace.pattern_inferred);
+    assert_eq!(
+        whitespace.pattern, "match logs in",
+        "whitespace-only literal infers from a raw identifier"
+    );
+    assert!(
+        whitespace.pattern_inferred,
+        "whitespace-only literal is inferred"
+    );
 
     let empty_parens = by_name("r#loop_again");
-    assert_eq!(empty_parens.pattern, "loop again");
-    assert!(empty_parens.pattern_inferred);
+    assert_eq!(
+        empty_parens.pattern, "loop again",
+        "empty attribute parentheses infer from a raw identifier"
+    );
+    assert!(
+        empty_parens.pattern_inferred,
+        "empty attribute parentheses are inferred"
+    );
 }
 
 #[test]
