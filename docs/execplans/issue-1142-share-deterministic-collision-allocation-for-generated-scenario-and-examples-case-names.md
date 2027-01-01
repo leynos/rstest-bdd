@@ -252,13 +252,12 @@ no-trust-weakening constraints):
   `bumpy_road_function` flagged clustered nesting in
   `reserve_feature_level_names`; the per-entry work now lives on the
   `FeatureReservation` context type.
-- [ ] The first `make test` reached the preparation pass and passed three of
-  seven preparation tests (`cargo-bdd::cli`, `feature_rebuild_invalidation`,
-  `prelude_fixture`) before the 2-hour background command limit interrupted
-  `rstest-bdd::trybuild_macros` preparation with SIGTERM; it was not a test
-  failure. The trybuild preparation was re-run separately with
-  `make nextest-run` and passed; its timed `step_macros_compile` and the
-  outline fixtures remain in progress.
+- [x] 2026-12-31: The first `make test` reached the preparation pass and passed
+  three of seven preparation tests (`cargo-bdd::cli`,
+  `feature_rebuild_invalidation`, `prelude_fixture`) before the 2-hour
+  background command limit interrupted `rstest-bdd::trybuild_macros`
+  preparation with SIGTERM; it was not a test failure. A later run on
+  2027-01-01 completed the full target (see below).
 - [x] 2026-12-31: Draft PR #1164 opened with the session link, `Closes #1142`,
   and a `## References` section; results linked in #1134 (comment 8258380780).
   Two `coderabbit review --agent` rounds ran: the first produced seven findings
@@ -389,7 +388,17 @@ no-trust-weakening constraints):
   invariants, the allocator test comment, and the `witness_exhaustion` doc
   comment, and the pinned `make verus` re-run reported 43 + 31 verified, 0
   errors.
-- [ ] Seek equilibrium (hosted CI, assessments, CodeRabbit review) and merge.
+- [ ] Seek equilibrium (assessments, CodeRabbit review) and merge.
+- [x] 2027-01-01: Full local `make test` completed on head `5bad154b5` (exit 0;
+  log `/tmp/issue1142/make-test-5bad154.log`, run detached so it outlived the
+  two-hour tool limit). Preparation pass: 7/7 passed (log durations 478 s, 640
+  s, 162 s, 2,322 s, 933 s, 1,276 s and 2,634 s for the trybuild, GPUI, Tokio
+  and server workspace-discovery preparations). Timed workspace nextest pass:
+  4,126 tests run, 4,126 passed, 22 skipped. No-default-features `rstest-bdd`
+  nextest pass: 1,311 tests run, 1,311 passed, 11 skipped. Workspace doctests
+  all ok. `check-fixture-lockfiles` ok. `pytest scripts/tests`: 1,148 passed.
+  The `make test` acceptance command is now verified locally on this head,
+  closing the gap recorded from the interrupted runs.
 
 ## Surprises & discoveries
 
@@ -601,13 +610,16 @@ Implementation, proptest oracle suites, measurements, Verus proof and negative
 controls, focused mutation evidence, and documentation are complete.
 `make check-fmt`, `make lint`, `make typecheck`, `make spelling`, and
 `make markdownlint` pass, as do the targeted `outline_case_names` (34 tests),
-scenario fixtures (39 tests), and the full macros library suite (1,013 tests).
-`make test` was interrupted by the tool's two-hour background limit during the
-nextest preparation pass (`rstest-bdd::trybuild_macros` preparation SIGTERM
-after 4,927 s; the three preparations that finished passed), and the trybuild
-`step_macros_compile` alone also hit the same limit, so the full `make test`
-and the trybuild lane remain to be completed in CI or a longer-running shell.
-No failure was observed in any test that ran.
+scenario fixtures (39 tests), and the full macros library suite (1,014 tests).
+The full literal `make test` target completed green on head `5bad154b5`
+(2027-01-01, exit 0; log `/tmp/issue1142/make-test-5bad154.log`). Earlier
+attempts had been interrupted by the tool's two-hour background limit during
+the nextest preparation pass, so this run was started detached (`setsid`)
+writing to a log; preparation passed 7/7, the timed workspace nextest pass ran
+4,126 tests (4,126 passed, 22 skipped), every workspace doctest binary was ok,
+the no-default-features `rstest-bdd` pass ran 1,311 tests (1,311 passed, 11
+skipped), `check-fixture-lockfiles` passed, and `pytest scripts/tests` passed
+1,148 tests. No local test gap remains for this head.
 
 Follow-up assessment validation (2027-01-01, working tree on `11bc0d0f9`): full
 macros library suite 1,013 passed; filtered `name_allocation` suite 28 passed;
@@ -888,17 +900,17 @@ Actual evidence recorded on 2026-12-31 (local sandbox Verus
 Residual gaps: any seam not covered by the production-linked Verus root (for
 example a test-only policy adapter or the `format_ident!` conversion) must be
 recorded here with compensating tests and follow-up. The recorded gaps are: the
-full local `make test`/trybuild lane (hosted `build-test (linux)` on
-`703a05414` passed; no local failure was observed), the final full
-`cargo-mutants` re-run of the 34-mutant list, Kani harnesses (repository-wide
-Kani wiring absent), the static-`libstd` allocation measurement target
-(follow-up issue #1176), and the bridge's non-equivalence of the `std` and
-`vstd` collection implementations (compensated by proptests and the
-production-linked contract). The A5 skip-fault attribution is qualified in the
-developers' guide: the skip-disabled run isolates the skip fault from the
-cursor-update and used-set fields (removing both name and cursor violations
-together), while an ad hoc name-only Verus clause probe showed the least-free
-name clause alone rejects A5 at line 203 and accepts the production body.
+final full `cargo-mutants` re-run of the 34-mutant list, Kani harnesses
+(repository-wide Kani wiring absent), the static-`libstd` allocation
+measurement target (follow-up issue #1176), and the bridge's non-equivalence of
+the `std` and `vstd` collection implementations (compensated by proptests and
+the production-linked contract). The full local `make test` lane is no longer a
+gap: it completed green on head `5bad154b5` (2027-01-01). The A5 skip-fault
+attribution is qualified in the developers' guide: the skip-disabled run
+isolates the skip fault from the cursor-update and used-set fields (removing
+both name and cursor violations together), while an ad hoc name-only Verus
+clause probe showed the least-free name clause alone rejects A5 at line 203 and
+accepts the production body.
 
 ## Plan of work
 
@@ -1066,3 +1078,13 @@ post results to #1134, and shepherd to merge.
   Pinned `make verus` after the doc change still reports 43 + 31 verified, 0
   errors; the focused `name_allocation` suite passed 28 tests; `make check-fmt`
   and `make markdownlint` pass.
+- 2027-01-01: Full local `make test` completed green on head `5bad154b5`
+  (exit 0, log `/tmp/issue1142/make-test-5bad154.log`), closing the local
+  acceptance gap left by the two interrupted runs. Progress, Outcomes and the
+  residual-gaps list record the completed results (preparation 7/7, workspace
+  nextest 4,126/4,126 with 22 skipped, no-default-features nextest 1,311/1,311
+  with 11 skipped, doctests ok, fixture lockfiles ok, pytest 1,148 passed) and
+  retract the claim that `make test` is unverified locally. The remaining gaps
+  are unchanged: the full mutation re-run, Kani wiring, the static-`libstd`
+  measurement target (#1176), and the Verus bridge's collection-equivalence
+  boundary.
