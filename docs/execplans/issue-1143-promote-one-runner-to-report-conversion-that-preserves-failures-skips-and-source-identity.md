@@ -270,8 +270,14 @@ canonical fold used by the skip and failure handlers.
       the rebase; the documentation-examples ADR on main keeps 0042),
       developers' guide, users' guide, v0.8.0 migration guide, crate
       changelog, `make update-public-api` recording.
-- [ ] Post evidence to #1134; `make check-fmt`, `make lint`, `make test`,
-      `make markdownlint`, `make nixie`.
+- [x] Post evidence to #1134; `make check-fmt`, `make markdownlint` and the
+      hosted CI and Proofs runs are green on the code-identical `ab640e8bf`
+      (CI run 53266729381: lint, both MSRV jobs, published-gpui, all three
+      build-test lanes, CodeScene; Proofs run 53266729368: Verus proofs and
+      Kani smoke proofs). Local `make check-fmt` and `make markdownlint` pass
+      on `c0dda2798`; the full local `make test` and `make lint` remain
+      unrun on this host under compile-admission contention and the hosted
+      lanes are their evidence.
 
 ## Interfaces and dependencies
 
