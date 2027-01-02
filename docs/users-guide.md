@@ -3231,11 +3231,12 @@ skip `(1, 1, 1)` (including a precondition skip that `fail_on_skipped` forces
 to fail), and a failure or empty plan `(1, 0, 1)`. Empty plans never report as
 passes, even when a precondition also rejects them; that rejection panics with
 the empty-plan diagnostic rather than the `fail_on_skipped` skip message. A
-generated scenario whose plan contains no steps — including none inherited from
-an applicable feature or rule `Background` — publishes an `EmptyPlan` failure
-and fails its test rather than passing silently. A scenario declared on an
-`async fn` without a harness records a pass only after its body completes, so
-dropping the future at a suspension point publishes nothing.
+generated scenario whose plan contains no steps — the scenario's own steps
+followed by those in any applicable feature and rule `Background` blocks —
+publishes an `EmptyPlan` failure and fails its test rather than passing
+silently. A scenario declared on an `async fn` without a harness records a pass
+only after its body completes, so dropping the future at a suspension point
+publishes nothing.
 
 ## Autodiscovering scenarios
 

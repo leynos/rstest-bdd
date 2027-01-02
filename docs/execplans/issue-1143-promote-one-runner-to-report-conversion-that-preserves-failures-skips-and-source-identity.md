@@ -583,6 +583,17 @@ canonical fold used by the skip and failure handlers.
   plan definition (no steps including none from an applicable `Background`),
   and the crate changelog sentence remains accurate.
 
+- 2027-01-02: the follow-up reply on `8b0b7f80f` (comment 8296991375) narrowed
+  two points in that wording: an affected scenario is defined by its generated
+  plan containing no steps, not by executing no steps (a rejected `skip_unless`
+  precondition executes no steps yet still yields a precondition skip, not an
+  `EmptyPlan` failure, because the plan is non-empty); and a `Background`
+  counts only when it actually supplies steps, since an empty `Background` adds
+  none. The migration guide's audience list, impact table, section 8, "What
+  does not need to change" and checklist, and the users' guide sentence, now
+  say the plan consists of the scenario's own steps followed by the steps in
+  applicable feature and rule `Background` blocks.
+
 ## Decision log
 
 - D1–D6 above were fixed before implementation; see the issue body for the
