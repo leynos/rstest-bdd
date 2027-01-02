@@ -12,7 +12,7 @@
 //! it needs re-resolving against the language active at publication time.
 //!
 //! The global collector is the deliberate publication boundary: the JSON and
-//! JUnit reporters and the diagnostics registry dump read a non-clearing
+//! `JUnit` reporters and the diagnostics registry dump read a non-clearing
 //! snapshot of the process-wide record set through `reporting::snapshot`, and
 //! a generated test has no per-run sink to thread through its expansion. Tests
 //! isolate by draining the collector with `reporting::drain` under a serial
