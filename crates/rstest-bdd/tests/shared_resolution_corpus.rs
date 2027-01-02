@@ -273,6 +273,30 @@ fn check_execution(
     }
 }
 
+/// Check one outcome row in one scope: lookup first, then execution.
+fn check_row_in_scope(
+    row: &CorpusOutcome<'static>,
+    label: &str,
+    scope: StepScope,
+    keyword: StepKeyword,
+) -> Result<(), String> {
+    check_resolution(row, scope, keyword)
+        .map_err(|error| format!("{} [{label}] lookup: {error}", row.scenario))?;
+    check_execution(row, scope, keyword)
+        .map_err(|error| format!("{} [{label}] execution: {error}", row.scenario))
+}
+
+/// Validate one outcome row and check it in every scope that row selects.
+fn check_row(row: &CorpusOutcome<'static>) -> Result<(), String> {
+    row.validate_schema()
+        .map_err(|error| format!("shared corpus row {:?} is malformed: {error}", row.scenario))?;
+    let keyword = parse_keyword(row.keyword);
+    for (label, scope) in scopes_for(row) {
+        check_row_in_scope(row, label, scope, keyword)?;
+    }
+    Ok(())
+}
+
 #[test]
 fn shared_corpus_matches_runtime_lookup_and_execution() {
     let Ok(outcomes) = parse_outcomes(OUTCOMES) else {
@@ -283,17 +307,8 @@ fn shared_corpus_matches_runtime_lookup_and_execution() {
         "shared corpus outcomes table must not be empty"
     );
     for row in &outcomes {
-        if let Err(error) = row.validate_schema() {
-            panic!("shared corpus row {:?} is malformed: {error}", row.scenario);
-        }
-        let keyword = parse_keyword(row.keyword);
-        for (label, scope) in scopes_for(row) {
-            if let Err(error) = check_resolution(row, scope, keyword) {
-                panic!("{} [{label}] lookup: {error}", row.scenario);
-            }
-            if let Err(error) = check_execution(row, scope, keyword) {
-                panic!("{} [{label}] execution: {error}", row.scenario);
-            }
+        if let Err(error) = check_row(row) {
+            panic!("{error}");
         }
     }
 }
