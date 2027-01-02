@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- DocString source location is now a shared, step-bounded utility in
+  `rstest_bdd_patterns::docstring`: both the procedural macros and the language
+  server locate the fence, body and legacy annotation inside one AST-derived
+  range per owning step, so a missing closing fence is reported rather than
+  recovered from a later step. The macro feature loader parses an ordinary
+  feature once and rewrites/reparses only when an annotation is removed, and
+  cache hits reuse the same source snapshot and AST. The arithmetic kernel is
+  verified with Verus. See issue 1139.
+
 - Feature and Rust sources are now size-bounded before parsing. The macro
   feature loader and language server admit at most 1 MiB of raw feature bytes
   (and the server keeps its exclusive `u32::MAX` normalized line-index
@@ -10,14 +19,16 @@
   parsed. The language server carries one owned source buffer through parsing,
   span scanning, and its cached line index, appending the synthetic terminal
   newline in place, and supplied save text moves into that buffer without a
-  second copy. The macro loader shares one `Arc<Feature>` across canonical and
-  requested path aliases and reuses its first parse when no docstring media
-  type needs rewriting. Feature sources larger than 1 MiB that previously
-  indexed are now rejected with `FeatureIndexError::SourceTooLarge` in the
-  language server, and `#[scenario]`/`scenarios!` reject such files at compile
-  time with a `failed to parse feature file <path>: source is too large`
-  diagnostic; crates with previously accepted large feature files must reduce
-  or split them before compiling. See issue 1138.
+  second copy. The macro loader shares one `Arc<FeatureEntry>` snapshot and
+  AST across canonical and requested path aliases, reuses its first parse when
+  no docstring media type needs rewriting, and takes only the read lock for a
+  lookup before registering any missing alias key explicitly. Feature sources
+  larger than 1 MiB that previously indexed are now rejected with
+  `FeatureIndexError::SourceTooLarge` in the language server, and
+  `#[scenario]`/`scenarios!` reject such files at compile time with a
+  `failed to parse feature file <path>: source is too large` diagnostic; crates
+  with previously accepted large feature files must reduce or split them before
+  compiling. See issue 1138.
 
 - Generated scenario tests now append a localized source block to deferred
   non-skip step-failure panics. After the existing `ExecutionError` prefix, the

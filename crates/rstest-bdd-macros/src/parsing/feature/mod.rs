@@ -1,27 +1,24 @@
 //! Feature file loading and scenario extraction.
 //!
 //! [`parse_and_load_feature`] loads a `.feature` file named by a macro
-//! attribute and returns the parsed `gherkin::Feature` shared with later
-//! expansions. The child `io` module (`io.rs`) performs the bounded read
-//! through the shared reader in `rstest_bdd_patterns::source` under
-//! `FEATURE_SOURCE_LIMITS`, so oversized and non-UTF-8 files fail with typed
-//! `AdmissionError` diagnostics that name the requested path. After appending
-//! a terminal line feed when missing, the loader parses once, runs
-//! `docstring::rewrite_source_if_needed`, and reparses only when an annotated
-//! docstring opener requires derived text. Parsed features are cached as
-//! `Arc<Feature>` under canonical and requested keys. Lookups take only the
-//! read lock, and explicit alias registration records a hit's missing keys so
-//! alias lookups share one AST without queries mutating the cache.
+//! attribute and returns the shared `Arc<FeatureEntry>`: the exact source
+//! snapshot its spans refer to plus the parsed `gherkin::Feature`. The `io`
+//! module performs the bounded read through `rstest_bdd_patterns::source`
+//! under `FEATURE_SOURCE_LIMITS`, so oversized and non-UTF-8 files fail with
+//! typed `AdmissionError` diagnostics naming the requested path. After
+//! appending a terminal line feed when missing, the loader parses once and
+//! reparses only when an annotated docstring opener needs derived text.
+//! Cache lookups take only the read lock; explicit alias registration then
+//! records missing keys so aliases share one snapshot without a query writing.
 //! `scenario_view` resolves scenario indices and background composition for
-//! `extract_scenario_steps`, which converts steps and Examples tables into
-//! macro input.
+//! `extract_scenario_steps`.
 
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
 
-use gherkin::{Feature, GherkinEnv, Step};
+use gherkin::{Feature, Step};
 use rstest_bdd_patterns::source::ensure_feature_terminal_lf;
 
 mod cache;
@@ -30,8 +27,16 @@ mod io;
 
 pub(crate) mod scenario_view;
 
-use cache::{cache_keys, lookup_cached_feature, register_feature_aliases};
-use io::{parse_diagnostic, read_diagnostic, read_feature_source};
+#[cfg(test)]
+pub(crate) use cache::count_parser_calls;
+use cache::{
+    FeatureEntry,
+    cache_keys,
+    lookup_cached_feature,
+    parse_feature_source as parse_source_seam,
+    register_feature_aliases,
+};
+use io::{docstring_diagnostic, parse_diagnostic, read_diagnostic, read_feature_source};
 use scenario_view::{ScenarioEntry, scenario_at, scenario_count};
 
 use crate::{
@@ -207,24 +212,36 @@ fn read_feature_source_for(
 }
 
 /// Parse an admitted feature source, rewriting docstrings when required.
+///
+/// The authored text before any synthetic terminal line feed is the input to
+/// the Examples validation and parse diagnostics. An unchanged source keeps
+/// the first parse and the prepared text as its snapshot; only a genuine
+/// annotation rewrite allocates and parses a derived buffer.
 fn parse_feature_source(
     requested_path: &Path,
-    source: &mut String,
-) -> Result<Arc<Feature>, proc_macro2::TokenStream> {
-    let edited_source = ensure_feature_terminal_lf(source);
+    mut source: String,
+) -> Result<Arc<FeatureEntry>, proc_macro2::TokenStream> {
+    let edited_source = ensure_feature_terminal_lf(&mut source);
     let original_source = source.get(..edited_source).unwrap_or(source.as_str());
-    let initial = Feature::parse(source.as_str(), GherkinEnv::default())
-        .map_err(|err| parse_diagnostic(requested_path, original_source, &err))?;
-    match docstring::rewrite_source_if_needed(source, &initial) {
-        None => Ok(Arc::new(initial)),
+    let initial = Arc::new(
+        parse_source_seam(source.as_str())
+            .map_err(|err| parse_diagnostic(requested_path, original_source, &err))?,
+    );
+    let entry = match docstring::rewrite_source_if_needed(source.as_str(), &initial)
+        .map_err(|err| docstring_diagnostic(requested_path, &err))?
+    {
+        None => Arc::new(FeatureEntry::new(source, initial)),
         Some(rewritten) => {
             // Derived text is temporary; spans from this parse are interpreted
             // only against this derived text, never against authored offsets.
-            let reparsed = Feature::parse(&rewritten, GherkinEnv::default())
-                .map_err(|err| parse_diagnostic(requested_path, original_source, &err))?;
-            Ok(Arc::new(reparsed))
+            let feature = Arc::new(
+                parse_source_seam(&rewritten)
+                    .map_err(|err| parse_diagnostic(requested_path, original_source, &err))?,
+            );
+            Arc::new(FeatureEntry::new(rewritten, feature))
         }
-    }
+    };
+    Ok(entry)
 }
 
 /// Parse and load a feature file from the given path.
@@ -236,23 +253,23 @@ fn parse_feature_source(
 /// tables where possible.
 pub(crate) fn parse_and_load_feature(
     path: &Path,
-) -> Result<Arc<Feature>, proc_macro2::TokenStream> {
+) -> Result<Arc<FeatureEntry>, proc_macro2::TokenStream> {
     let resolved = ResolvedFeaturePath::resolve(path);
-    if let Some(feature) = lookup_cached_feature(&resolved.keys) {
+    if let Some(entry) = lookup_cached_feature(&resolved.keys) {
         // A hit under one alias registers the other keys explicitly, so a later
-        // lookup after the file is removed still finds the shared AST.
-        let _registration = register_feature_aliases(&resolved.keys, &feature);
-        return Ok(feature);
+        // lookup after the file is removed still finds the shared snapshot.
+        let _registration = register_feature_aliases(&resolved.keys, &entry);
+        return Ok(entry);
     }
 
     if let Err(err) = validate_feature_file_exists(&resolved.requested_path) {
         return Err(error_to_tokens(&err));
     }
 
-    let mut source = read_feature_source_for(&resolved)?;
-    let feature = parse_feature_source(&resolved.requested_path, &mut source)?;
-    let _registration = register_feature_aliases(&resolved.keys, &feature);
-    Ok(feature)
+    let source = read_feature_source_for(&resolved)?;
+    let entry = parse_feature_source(&resolved.requested_path, source)?;
+    let _registration = register_feature_aliases(&resolved.keys, &entry);
+    Ok(entry)
 }
 
 /// Extract the scenario data for the given feature and flattened index.

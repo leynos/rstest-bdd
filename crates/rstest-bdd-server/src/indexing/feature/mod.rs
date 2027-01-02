@@ -34,17 +34,16 @@ use super::{
     IndexedTable,
 };
 
-mod docstring;
 mod outline;
 mod table;
 
-use docstring::find_docstring_span;
 use outline::{
     ScenarioStepIndices,
     build_scenario_outline,
     extract_example_columns,
     is_scenario_outline,
 };
+use rstest_bdd_patterns::docstring;
 
 /// Accumulates indexed steps and scenario outlines during feature indexing.
 ///
@@ -70,6 +69,9 @@ impl<'a> FeatureSource<'a> {
 
     /// Return the source length in bytes.
     fn len(self) -> usize { self.0.len() }
+
+    /// Return the complete source text.
+    fn as_str(&self) -> &'a str { self.0 }
 }
 
 /// Parse and index a `.feature` file from source text.
@@ -172,6 +174,7 @@ fn index_feature_text(
         steps.extend(index_steps_for_container(
             source_text,
             &background.steps,
+            background.span.end,
             &mut feature_last_primary,
         )?);
     }
@@ -258,6 +261,7 @@ fn process_scenarios(
         accumulators.steps.extend(index_steps_for_container(
             source,
             &scenario.steps,
+            docstring::scenario_step_limit(scenario),
             &mut last_primary,
         )?);
         let step_end_index = accumulators.steps.len();
@@ -290,6 +294,7 @@ fn process_rule(
         accumulators.steps.extend(index_steps_for_container(
             source,
             &background.steps,
+            background.span.end,
             &mut last_primary,
         )?);
     }
@@ -321,10 +326,11 @@ fn process_rule(
 fn index_steps_for_container(
     source: FeatureSource<'_>,
     steps: &[gherkin::Step],
+    container_limit: usize,
     last_primary: &mut Option<StepType>,
 ) -> Result<Vec<IndexedStep>, FeatureIndexError> {
     let mut indexed = Vec::with_capacity(steps.len());
-    for step in steps {
+    for (index, step) in steps.iter().enumerate() {
         let table = step.table.as_ref().map(|t| IndexedTable {
             rows: t.rows.clone(),
             span: t.span,
@@ -332,12 +338,19 @@ fn index_steps_for_container(
 
         let docstring = match step.docstring.as_ref() {
             Some(value) => {
-                let start_from = table.as_ref().map_or(step.span.end, |table| table.span.end);
-                let span = find_docstring_span(source, start_from)
-                    .ok_or(FeatureIndexError::DocstringSpanNotFound(step.span))?;
+                let search =
+                    docstring::step_search_in_sequence(source.len(), steps, index, container_limit)
+                        .ok_or(FeatureIndexError::DocstringSpanNotFound(step.span))?;
+                let span = docstring::locate(source.as_str(), search)
+                    .map_err(|_| FeatureIndexError::DocstringSpanNotFound(step.span))?
+                    .ok_or(FeatureIndexError::DocstringSpanNotFound(step.span))?
+                    .block;
                 Some(IndexedDocstring {
                     value: value.clone(),
-                    span,
+                    span: gherkin::Span {
+                        start: span.start,
+                        end: span.end,
+                    },
                 })
             }
             None => None,

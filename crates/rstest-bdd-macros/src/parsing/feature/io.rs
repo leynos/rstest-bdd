@@ -89,6 +89,23 @@ pub(super) fn read_diagnostic(
     error_to_tokens(&syn::Error::new(proc_macro2::Span::call_site(), msg))
 }
 
+/// Build the diagnostic for a source whose DocString annotations could not be
+/// normalized.
+///
+/// A source that reparses after the rewrite fails through the ordinary parse
+/// diagnostic, not here; this reports only the step-bounded location or splice
+/// refusal, naming the feature path so the failure is actionable.
+pub(super) fn docstring_diagnostic(
+    feature_path: &Path,
+    error: &super::docstring::StripError,
+) -> proc_macro2::TokenStream {
+    let msg = format!(
+        "failed to normalize DocString annotations in feature file {}: {error}",
+        feature_path.display()
+    );
+    error_to_tokens(&syn::Error::new(proc_macro2::Span::call_site(), msg))
+}
+
 /// Build the diagnostic for a feature source that does not parse.
 ///
 /// Surfaces the Examples validation over the original source first, because

@@ -75,13 +75,17 @@ pub(super) fn run_macro_diagnostics(
     effective_root: Option<&str>,
 ) -> io::Result<()> {
     run_path_only_diagnostics(target_dir, effective_root, PATH_ONLY_FIXTURES)?;
-    for case in ["scenario_parse_error.rs", "scenario_invalid_utf8.rs"] {
-        let normalizers = [
-            function_normalizer(normalize_gherkin_expected_tokens),
-            target_path_normalizer(target_dir, effective_root),
-            fixture_path_normalizer(target_dir),
-            function_normalizer(normalize_caret_underline),
-        ];
+    let normalizers = [
+        function_normalizer(normalize_gherkin_expected_tokens),
+        target_path_normalizer(target_dir, effective_root),
+        fixture_path_normalizer(target_dir),
+        function_normalizer(normalize_caret_underline),
+    ];
+    for case in [
+        "scenario_parse_error.rs",
+        "scenario_invalid_utf8.rs",
+        "docstring_invalid_closing_fence.rs",
+    ] {
         compile_fail_with_normalized_output(
             macros_fixture(MacroFixtureCase::from(case)),
             &normalizers,

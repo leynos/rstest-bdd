@@ -5,6 +5,7 @@
 //! the regex construction code paths.
 
 mod capture;
+pub mod docstring;
 mod errors;
 mod hint;
 mod keyword;

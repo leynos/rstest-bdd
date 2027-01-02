@@ -106,8 +106,8 @@ fn exact_cap_feature_is_admitted() -> std::io::Result<()> {
     );
     std::fs::write(&exact, source)?;
     match parse_and_load_feature(&exact) {
-        Ok(feature) => assert_eq!(
-            feature.scenarios.len(),
+        Ok(entry) => assert_eq!(
+            entry.feature.scenarios.len(),
             1,
             "the exact-cap feature must parse to its one scenario"
         ),

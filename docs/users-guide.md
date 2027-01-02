@@ -4399,6 +4399,30 @@ annotation itself, see
 [Stop stripping doc string media types by hand][docstring-media-types-migration]
 in the v0.8.0 migration guide.
 
+Feature files without a media-type annotation are parsed once; an annotated
+file is rewritten and parsed a second time only to remove the annotation. In
+the language server, the reported DocString range covers the opening delimiter
+line through the closing delimiter, excluding the closing line's line ending,
+and is computed from the unmodified source text.
+
+A doc string needs a closing delimiter inside its own step's parsed bounds,
+before the next parsed step, table, `Examples` block or enclosing Rule or
+scenario. If no closing delimiter is found there, locating the doc string is an
+error; the scanner never searches past those bounds for a later step's closing
+delimiter. The pinned Gherkin parser derives those bounds, and it may absorb a
+line that looks like a later step into the doc string body until it finds a
+closing delimiter; such a line is then part of the doc string, not a boundary.
+The first matching closing delimiter after the opening delimiter closes the
+block. After that delimiter, the rest of its line must hold only spaces or
+tabs, optionally followed by a `#` comment, up to the line ending or end of the
+file; the pinned parser's next element (a following step, table, tag list or
+`Examples:`) may also begin after separating spaces or tabs on the same line.
+Any other text after the delimiter on that line is not a valid closer. In the
+language server, a feature file that fails to parse is logged as a parse
+failure, and a doc string whose span cannot be located fails indexing with a
+doc string span failure outcome; a macro build reports a doc string parse or
+location failure as a compile error naming the feature file.
+
 ## Limitations and roadmap
 
 The `rstest‑bdd` project is evolving. Several features described in the design
@@ -4883,19 +4907,21 @@ The language server provides the following capabilities:
   a warning, and the server continues without failing.
 - **Feature indexing (on save)**: Parses saved `.feature` files using the
   `gherkin` parser and records steps, doc strings, data tables, and Examples
-  header columns with byte offsets. Parse failures are logged. Feature sources
-  are admitted before parsing: the raw file or supplied text may contain at
-  most 1 MiB (1,048,576 bytes), and the normalized length (raw length plus one
-  when the source is empty or does not already end in `\n`) must stay below the
-  `line-index` ceiling of `u32::MAX` bytes. A source over the raw cap, at or
-  over that ceiling, malformed UTF-8, or unreadable is rejected with a distinct
-  error (`FeatureIndexError::SourceTooLarge` or `FeatureIndexError::Read`); the
-  rejection is logged, no truncated prefix is parsed, and any retained index
-  and its diagnostics for that file are dropped so navigation cannot resolve
-  stale steps. Files that were previously accepted between 1 MiB and just under
-  4 GiB are now rejected and must be reduced. A non-zero column on a final
-  empty line clamps to the end of the text, and a column past a line's content
-  clamps before its `\n` or `\r\n` terminator.
+  header columns with byte offsets. Parse failures are logged, and a doc string
+  whose span cannot be located fails indexing with a doc string span failure
+  outcome. Feature sources are admitted before parsing: the raw file or
+  supplied text may contain at most 1 MiB (1,048,576 bytes), and the normalized
+  length (raw length plus one when the source is empty or does not already end
+  in `\n`) must stay below the `line-index` ceiling of `u32::MAX` bytes. A
+  source over the raw cap, at or over that ceiling, malformed UTF-8, or
+  unreadable is rejected with a distinct error (`FeatureIndexError::SourceTooLarge`
+  or `FeatureIndexError::Read`); the rejection is logged, no truncated prefix
+  is parsed, and any retained index and its diagnostics for that file are
+  dropped so navigation cannot resolve stale steps. Files that were previously
+  accepted between 1 MiB and just under 4 GiB are now rejected and must be
+  reduced. A non-zero column on a final empty line clamps to the end of the
+  text, and a column past a line's content clamps before its `\n` or `\r\n`
+  terminator.
 - **Rust step indexing (on save)**: Parses saved `.rs` files with `syn` and
   records `#[given]`, `#[when]`, and `#[then]` functions, including the step
   keyword, pattern string (including inferred patterns when the attribute has

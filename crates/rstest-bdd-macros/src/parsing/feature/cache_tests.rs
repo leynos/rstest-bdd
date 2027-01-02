@@ -39,6 +39,10 @@ fn alias_paths_share_one_cached_arc() {
     let second = parse_and_load_feature(&canonical).expect("cached alias parse");
     assert!(
         std::sync::Arc::ptr_eq(&first, &second),
+        "canonical and requested aliases must share one cache entry"
+    );
+    assert!(
+        std::sync::Arc::ptr_eq(&first.feature, &second.feature),
         "canonical and requested aliases must share one AST allocation"
     );
 }
@@ -88,7 +92,7 @@ fn warm_alias_hit_survives_removing_the_feature_file() {
         "the warm alias lookup after removal must return the cached AST"
     );
     assert_eq!(
-        warm.name, "warm",
+        warm.feature.name, "warm",
         "the cached AST must retain the parsed feature name"
     );
 }
@@ -222,7 +226,7 @@ fn parse_failure_is_not_cached() {
     // the repaired file parses instead of replaying the earlier failure.
     let feature = parse_and_load_feature(&path).expect("repaired feature parses");
     assert_eq!(
-        feature.name, "repaired",
+        feature.feature.name, "repaired",
         "the repaired file must be parsed after an earlier failure"
     );
 }

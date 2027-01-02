@@ -15,6 +15,7 @@ pub(super) const TARGET_ROOT_SNAPSHOTS: &[&str] = &[
     "tests/fixtures_macros/scenario_missing_file.stderr",
     "tests/fixtures_macros/scenario_oversized.stderr",
     "tests/fixtures_macros/scenario_parse_error.stderr",
+    "tests/fixtures_macros/docstring_invalid_closing_fence.stderr",
     "tests/fixtures_macros/scenarios_autodiscovery_invalid_path.stderr",
     "tests/fixtures_macros/scenarios_missing_dir.stderr",
     "tests/fixtures_macros/scenario_unrelatable_path.stderr",

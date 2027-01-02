@@ -40,14 +40,13 @@ import typing as typ
 from pathlib import Path
 
 from cyclopts import App, Parameter
+from kernel_bridge_source import attached_attributes, comment_free_code, strip_comments
 from verus_kernel_bridge_declarations import (
     BridgeError,
     DeclarationSet,
-    attached_attributes,
     brace_depths,
     check_declaration_pair,
     parse_declarations,
-    strip_comments,
 )
 
 PROOF_ROOT = Path("verus/source_admission/main.rs")
@@ -144,10 +143,12 @@ def _first_declaration_path_attribute(attributes: list[str]) -> str | None:
 
 
 def _kernel_declaration_path(
-    active: str, declaration: re.Match[str], depths: list[int]
+    structural: str, active: str, declaration: re.Match[str], depths: list[int]
 ) -> str | None:
     """Return the `#[path]` of the proof root's kernel module declaration."""
-    attributes = attached_attributes(active[: declaration.start()])
+    attributes = attached_attributes(
+        structural[: declaration.start()], active[: declaration.start()]
+    )
     if any(
         re.match(r"#\[\s*cfg(?:_attr)?\s*\(", attribute) for attribute in attributes
     ):
@@ -185,15 +186,17 @@ def proof_module_path(root: Path) -> Path:
     """
     proof_root = root / PROOF_ROOT
     _require_proof_root(proof_root)
-    active = strip_comments(proof_root.read_text(encoding="utf-8"))
-    matcher = re.finditer(r"\bmod\s+kernel\s*;", active)
+    text = proof_root.read_text(encoding="utf-8")
+    structural = comment_free_code(text)
+    active = strip_comments(text)
+    matcher = re.finditer(r"\bmod\s+kernel\s*;", structural)
     declaration = _require_single(
         list(matcher),
         f"{PROOF_ROOT} does not import a module named kernel by #[path]",
         f"{PROOF_ROOT} has multiple kernel module declarations",
     )
-    depths = brace_depths(active)
-    declared_path = _kernel_declaration_path(active, declaration, depths)
+    depths = brace_depths(structural)
+    declared_path = _kernel_declaration_path(structural, active, declaration, depths)
     if declared_path is None:
         msg = f"{PROOF_ROOT} does not import a module named kernel by #[path]"
         raise BridgeError(msg)
@@ -211,15 +214,17 @@ def _require_imported_kernel(root: Path) -> Path:
     return imported
 
 
-def _contract_attributes(active: str, function: str) -> list[str]:
+def _contract_attributes(structural: str, active: str, function: str) -> list[str]:
     """Return attributes attached directly to the one `function` definition."""
-    matcher = re.finditer(rf"\bpub\s+fn\s+{re.escape(function)}\b", active)
+    matcher = re.finditer(rf"\bpub\s+fn\s+{re.escape(function)}\b", structural)
     definition = _require_single(
         list(matcher),
         f"{KERNEL_PATH} does not declare {function}",
         f"{KERNEL_PATH} defines {function} more than once",
     )
-    return attached_attributes(active[: definition.start()])
+    return attached_attributes(
+        structural[: definition.start()], active[: definition.start()]
+    )
 
 
 def _is_conditional_attribute(attribute: str) -> bool:
@@ -245,9 +250,9 @@ def _is_expected_contract(attribute: str, function: str) -> bool:
     )
 
 
-def _require_function_contract(active: str, function: str) -> None:
+def _require_function_contract(structural: str, active: str, function: str) -> None:
     """Require the exact verified contract on an unconditional definition."""
-    attributes = _contract_attributes(active, function)
+    attributes = _contract_attributes(structural, active, function)
     if not any(_is_expected_contract(attribute, function) for attribute in attributes):
         msg = (
             f"{KERNEL_PATH} does not attach the verified kernel contract "
@@ -276,9 +281,10 @@ def check_bridge(root: Path) -> None:
     """
     imported = _require_imported_kernel(root)
     text = imported.read_text(encoding="utf-8")
+    structural = comment_free_code(text)
     active = strip_comments(text)
     for function in EXPECTED_CONTRACTS:
-        _require_function_contract(active, function)
+        _require_function_contract(structural, active, function)
     declarations: DeclarationSet = parse_declarations(text)
     for name in DECLARATIONS:
         check_declaration_pair(declarations, name)
