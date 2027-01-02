@@ -135,12 +135,17 @@ are now rejected with a clear diagnostic.
       patterns public-API recording updated (325 added `source` items, 0
       removed). Focused `cargo-mutants` over
       `crates/rstest-bdd-patterns/src/source/*.rs` (70 mutants, in-place,
-      patterns lib tests): 48 caught, 6 initially missed (the two
+      patterns lib tests): the run was interrupted during the seventh-from-last
+      build, so 63 mutants were tested (48 caught, 6 initially missed — the two
       `MAX_RUST_RAW_BYTES` arithmetic factors and `raw_len > raw_limit` at
-      `too_large_after_decode`), 9 unviable, 0 timeout; new tests pin the
-      caps/presets and the exact-raw-limit normalized ceiling, and a recheck
-      caught all 10 affected mutants (10 caught, 0 missed). Final result: 0
-      surviving mutants in the admission module. Follow-up coverage on
+      `too_large_after_decode` — and 9 unviable) and 7 were never executed
+      (two `positive_transition` guard mutants, two `ReaderState::is_complete`
+      mutants and three `ReaderState::rejected_len` mutants); new tests pin the
+      caps/presets and the exact-raw-limit normalized ceiling, a recheck of
+      the 10 affected mutants caught all 10 (10 caught, 0 missed), and a
+      focused recheck of the 7 unexecuted kernel mutants caught all 7 (7
+      caught, 0 missed). Final result: 70/70 dispositions, 0 surviving mutants
+      in the admission module. Follow-up coverage on
       2027-01-01: macro tests add `warm_alias_hit_survives_removing_the_feature_file`,
       `parse_failure_is_not_cached`, and symlink requested-path diagnostics in
       `requested_path_tests.rs` (`parsing::feature` lib: 79 passed); server
@@ -410,11 +415,12 @@ are now rejected with a clear diagnostic.
   and before any normalized check; malformed UTF-8 is reported before a
   normalized ceiling rejection; normalized memory admission checks raw first.
 - D4. Error surfaces keep existing enums and add typed admission variants:
-  `FeatureIndexError::SourceTooLarge { len, max }` carries the first rejected
-  length/lower bound and the limit and `FeatureIndexError::Read(InvalidData)`
-  carries malformed UTF-8. `RustStepIndexError` keeps its public `Read` and
-  `Parse` variants: admission rejections (raw excess and malformed UTF-8) are
-  typed `RustSourceAdmissionError` payloads (`TooLarge { len, limit }` and
+  `FeatureIndexError::SourceTooLarge { len, max }` carries the observed length
+  (or the first rejected raw length on a disk stream that crosses the raw cap)
+  and the limit, and `FeatureIndexError::Read(InvalidData)` carries malformed
+  UTF-8. `RustStepIndexError` keeps its public `Read` and `Parse` variants:
+  admission rejections (raw excess and malformed UTF-8) are typed
+  `RustSourceAdmissionError` payloads (`TooLarge { len, limit }` and
   `InvalidUtf8 { valid_up_to }`) inside `Read(InvalidData)`, and other read
   failures stay `Read` with their original `ErrorKind`. This follows the Coding
   Plan Task 4 requirement to preserve the public variants; the `D18` variant
@@ -724,6 +730,50 @@ are now rejected with a clear diagnostic.
   net), and 8 configuration/script/tooling files (+1,218/-15, 1,203 net).
   Date/Author: 2027-01-02, implementer.
 
+- D22. Formal-review repair on `8ea9ed5ff` (2027-01-02): CodeRabbit's formal
+  review (review `6589523525`, pre-merge warning on the Out of Scope Changes
+  check) raised seven inline findings, one outside-diff finding and one minor
+  banner finding; all are valid against the current tree and are repaired
+  together. (1) `cache_tests.rs`: the six fallible-fixture tests propagate
+  setup errors with `?` instead of `expect`. (2) `source/tests.rs`: the
+  `RawOnly` reader test uses `Some(1)` as its normalized ceiling, so the input
+  `a` (normalized length 2) would be rejected if `RawOnly` applied the
+  feature-policy ceiling; the raw limit stays `usize::MAX`. (3)
+  `rust/entry.rs`: the `# Errors` sections of `index_rust_source` and
+  `index_rust_file` name the raw-cap and UTF-8 rejections as typed
+  `RustSourceAdmissionError` payloads inside
+  `RustStepIndexError::Read(InvalidData)` and state that open and other I/O
+  failures keep their `ErrorKind`. (4) `server.rs`: the intra-doc link for
+  `index_feature_source_owned` is qualified as
+  `crate::indexing::index_feature_source_owned`. (5) The developer guide
+  trybuild list uses one conjunction before its final item and separates the
+  path-only fixtures from the shared normalizer set. (6) The language-server
+  design, user and developer documentation state that `SourceTooLarge` drops
+  the retained index and its diagnostics, while a `Read` failure only logs and
+  retains the previous index. (7) The migration guide and the
+  `FeatureIndexError::SourceTooLarge` variant documentation distinguish the
+  full observed length reported for in-memory text and normalized-ceiling
+  rejections from the first rejected length (the raw cap plus one) reported by
+  a disk stream that crosses the raw cap; the `AdmissionError::TooLarge` and
+  `RustSourceAdmissionError::TooLarge` field docs, the kernel type docs, the
+  Verus spec header and the three negative-kernel copies match the same
+  wording. (8) The mutation totals in `Progress` and `Artefacts and notes` now
+  reconcile all 70 enumerated mutants: the original run was interrupted during
+  the seventh-from-last build, leaving 63 tested (48 caught, 6 missed, 9
+  unviable) and 7 unexecuted (two `positive_transition` guard mutants, two
+  `ReaderState::is_complete` mutants and three `ReaderState::rejected_len`
+  mutants); a focused recheck caught all 7 (7 caught, 0 missed, 19 min), so
+  every enumerated mutant has a disposition; the earlier 10-mutant recheck,
+  started before its log was found, caught all 10. The negative-kernel doc sync
+  shifts the pinned N1 region in the `Makefile` to `193-199` and the N2/N3
+  regions to `316`; `make verus-negative` matches all 14 controls there. The
+  Out of Scope warning concerns the `stage-published-gpui-e2e` `tar -xzmf`
+  change: `origin/main` at `c3295a4c2` already bumped the cache key to `v3`,
+  but its `Makefile` still extracts with `tar -xzf`, and the branch is the only
+  place that fixes the stale-rlib failure observed for this branch's own
+  `published-gpui` check; the change stays here for the required check to pass
+  and the PR body records the rationale. Date/Author: 2027-01-02, implementer.
+
 ## Outcomes & retrospective
 
 All milestones through EP-M5 are implemented and verified: the shared admission
@@ -750,8 +800,14 @@ the shared `kernel_bridge_source` helpers. The `D21` repair restores the planned
 `RustStepIndexError` `Read`/`Parse` shape (with typed admission payloads inside
 `Read(InvalidData)`), applies the local CodeRabbit review repairs for
 capability-scoped test I/O, injected manifest-directory lookup and the positive
-navigation precondition, and withdraws the `D20` interface escalation. EP-M6
-(draft PR, CodeRabbit review, merge) remains.
+navigation precondition, and withdraws the `D20` interface escalation. The
+`D22` formal-review repair clears the seven inline, one outside-diff and one
+banner finding on `8ea9ed5ff`: fixture error propagation, the `RawOnly`
+negative test, public `# Errors` documentation, the qualified intra-doc link,
+the developer-guide list, the `SourceTooLarge` versus `Read` stale-index
+documentation, the observed-versus-first-rejected `len` documentation, and the
+reconciled 70-mutant record with a 7-mutant focused recheck and the earlier
+10-mutant recheck. EP-M6 (draft PR, CodeRabbit review, merge) remains.
 
 ## Context and orientation
 
@@ -993,15 +1049,24 @@ No destructive actions beyond scratch build artefacts.
   Byte preservation and reader refinement remain outstanding claims (`D11`).
 - Mutation evidence: `cargo-mutants 27.1.0` in-place over
   `crates/rstest-bdd-patterns/src/source/*.rs`, tested with the patterns crate
-  lib tests (`-- --lib source::`). Initial 70 mutants: 48 caught, 6 missed, 9
-  unviable (constructions that fail to compile or conflict with the exhaustive
-  `Default::default()` replacements), 0 timeout. The six misses were
-  `MAX_RUST_RAW_BYTES = 2 * 1024 * 1024` factors (4) and `raw_len > raw_limit`
-  in `too_large_after_decode` (`==` and `>=`). Commit `07a97b768` added
-  `documented_byte_caps_pin_the_exported_limit_presets` and the exact-raw-limit
-  normalized-ceiling case; re-running the affected 10 mutants (`-F` filter over
-  the same file) caught all 10 (0 missed). No surviving mutant remains in the
-  admission module.
+  lib tests (`-- --lib source::`). The run enumerated 70 mutants but was
+  interrupted during the seventh-from-last mutant's build, so 63 mutants were
+  tested: 48 caught, 6 missed, 9 unviable (constructions that fail to compile
+  or conflict with the exhaustive `Default::default()` replacements), 0
+  timeout. The 7 unexecuted mutants were two `positive_transition` guard mutants
+  (`new_len <= raw_limit` replaced with `false`, and `<=` with `>`), two
+  `ReaderState::is_complete` mutants (`true` and `false`), and three
+  `ReaderState::rejected_len` mutants (`None`, `Some(0)`, `Some(1)`). The six
+  misses were `MAX_RUST_RAW_BYTES = 2 * 1024 * 1024` factors (4) and
+  `raw_len > raw_limit` in `too_large_after_decode` (`==` and `>=`). Commit
+  `16cdc640e` added `documented_byte_caps_pin_the_exported_limit_presets` and
+  the exact-raw-limit normalized-ceiling case; re-running the affected 10
+  mutants (`-F` filter over the same file) caught all 10 (0 missed), and a
+  focused recheck of the 7 unexecuted kernel mutants (`-F` filter over
+  `kernel.rs`, 19 min) caught all 7 (0 missed). Every one of the 70 enumerated
+  mutants therefore has a disposition (48 caught, 6 missed-then-caught on
+  recheck, 9 unviable, 7 unexecuted-then-caught on recheck), with 0 surviving
+  viable mutants in the admission module.
 - Caller mutation evidence: in-place `cargo-mutants 27.1.0` over the in-diff
   mutants of the changed caller functions in
   `crates/rstest-bdd-macros/src/parsing/feature/{io,mod}.rs` and
@@ -1319,3 +1384,12 @@ on push.
   local CodeRabbit review repairs (capability-scoped test I/O, fallible
   `cache_tests` fixture, injected manifest-directory lookup, capability file
   open in Rust indexing, and the positive navigation precondition).
+- 2027-01-02: Recorded the formal-review repair (`D22`) on `8ea9ed5ff`: the
+  `cache_tests` fixture `?` propagation, the `RawOnly` normalized-ceiling
+  negative test, the `index_rust_source`/`index_rust_file` `# Errors` sections,
+  the qualified `server.rs` intra-doc link, the developer-guide trybuild list,
+  the `SourceTooLarge` versus `Read` stale-index documentation, the
+  observed-versus-first-rejected `len` documentation and matching kernel/spec
+  docs, the reconciled 70-mutant record with the 7-mutant focused recheck (7
+  caught, 0 missed), and the shifted `Makefile` negative-control regions
+  (`193-199`, `316`).

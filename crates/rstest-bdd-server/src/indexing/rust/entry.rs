@@ -35,7 +35,9 @@ enum RustSourceAdmissionError {
     /// Raw source length exceeded the Rust cap.
     #[error("rust source is too large: {len} bytes exceeds the raw limit {limit}")]
     TooLarge {
-        /// First rejected raw length, or the observed lower bound on disk.
+        /// Observed raw length for in-memory text, or the first rejected
+        /// length (the raw cap plus one) when a disk stream exceeded the cap
+        /// during reading.
         len: usize,
         /// Inclusive raw byte cap.
         limit: usize,
@@ -82,7 +84,13 @@ fn rust_admission_error(error: AdmissionError) -> RustStepIndexError {
 ///
 /// # Errors
 ///
-/// Returns an error when the file cannot be read or parsed as Rust source.
+/// Returns [`RustStepIndexError::Read`] when the file cannot be opened or read,
+/// when its raw size exceeds the 2 MiB inclusive cap, or when its bytes are not
+/// valid UTF-8. Raw-cap and UTF-8 rejections are carried as typed
+/// `RustSourceAdmissionError` payloads with
+/// [`std::io::ErrorKind::InvalidData`], while open and other I/O failures keep
+/// their own [`std::io::ErrorKind`]. Returns [`RustStepIndexError::Parse`] when
+/// the admitted source cannot be parsed by `syn`.
 ///
 /// # Examples
 ///
@@ -139,7 +147,11 @@ fn index_rust_file_with_limits(
 ///
 /// # Errors
 ///
-/// Returns an error when the source cannot be parsed by `syn`.
+/// Returns [`RustStepIndexError::Read`] when the borrowed text exceeds the
+/// 2 MiB inclusive raw cap, carried as a typed `RustSourceAdmissionError`
+/// payload with [`std::io::ErrorKind::InvalidData`]. Returns
+/// [`RustStepIndexError::Parse`] when the admitted source cannot be parsed by
+/// `syn`.
 ///
 /// # Examples
 ///

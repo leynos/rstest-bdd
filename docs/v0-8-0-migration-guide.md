@@ -196,9 +196,11 @@ points reject sources that the index cannot represent.
 `indexing::index_feature_source` returns
 `FeatureIndexError::SourceTooLarge { len, max }` when the source exceeds the 1
 MiB inclusive raw byte cap or reaches the exclusive `u32::MAX` normalized
-`line-index` ceiling. `len` is the first rejected length in the domain named by
-the limit (or the observed lower bound when a disk stream exceeds its raw cap)
-and `max` is the inclusive raw cap or the exclusive ceiling. Exhaustive `match`
+`line-index` ceiling. `len` is the observed length in the domain named by
+`max`: the full raw or normalized length for an in-memory source or a disk
+stream rejected at the normalized ceiling, or the first rejected length (the
+raw cap plus one) when a disk stream exceeds the raw cap during reading. `max`
+is the inclusive raw cap or the exclusive ceiling. Exhaustive `match`
 expressions over `FeatureIndexError` must add an arm, or a wildcard, for this
 variant. The error is raised before parsing and before the index retains its
 source copy.

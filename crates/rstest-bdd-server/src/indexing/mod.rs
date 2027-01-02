@@ -189,8 +189,11 @@ pub enum FeatureIndexError {
     /// The feature source exceeded the raw cap or the line-index ceiling.
     #[error("feature source is too large to index: {len} bytes (maximum {max})")]
     SourceTooLarge {
-        /// First rejected length in the domain identified by `max`, or the
-        /// observed lower bound when a disk stream exceeded its raw cap.
+        /// Observed length in the domain identified by `max`: the full raw or
+        /// normalized length for an in-memory source or a disk stream rejected
+        /// at the normalized ceiling, or the first rejected length (the raw
+        /// cap plus one) when a disk stream exceeded the raw cap during
+        /// reading.
         len: usize,
         /// Inclusive raw cap or exclusive normalized line-index ceiling
         /// (`u32::MAX`).

@@ -3,8 +3,10 @@
 //! Raw lengths are mathematical naturals: the number of bytes observed from a
 //! reader. A normalized feature length adds one iff the last byte is not a
 //! line feed (or the input is empty). Raw limits are inclusive and normalized
-//! ceilings are exclusive. An `AdmissionExcess` records the first rejected
-//! length or observed lower bound and the limit that rejected it.
+//! ceilings are exclusive. An `AdmissionExcess` records the rejected length
+//! (the observed length for in-memory admission, or the saturated successor of
+//! the limit for raw excess found while reading a stream) and the limit that
+//! rejected it.
 //!
 //! The stream-fold model reasons about event counts and EOF events, not byte
 //! sequences: `ModelEvent::Positive` carries a count, not the bytes returned.

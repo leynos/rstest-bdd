@@ -1542,9 +1542,11 @@ The core `rstest-bdd` staging has five rules for a new compile-fail case.
   `<effective root>/tests/trybuild` back to `$WORKSPACE/target`, using forward
   slashes on every host. Path-only diagnostics use
   `compile_fail_with_normalized_output` with `target_path_normalizer`;
-  `scenario_missing_file`, `scenarios_autodiscovery_invalid_path`,
-  `scenarios_missing_dir`, `scenario_parse_error`, `scenario_invalid_utf8`, and
-  `scenario_oversized`, and `docstring_invalid_closing_fence` are registered in
+  `scenario_missing_file`, `scenarios_autodiscovery_invalid_path`, and
+  `scenarios_missing_dir` are registered as path-only fixtures, while
+  `scenario_parse_error`, `scenario_invalid_utf8`, and
+  `docstring_invalid_closing_fence` use the shared normalizer set, and
+  `scenario_oversized` adds `normalize_source_size_limits`, in
   `trybuild_macros/normalized.rs`. Relative paths, unrelated absolute paths,
   already-normalized output, and an ordinary external `--target-dir` keep their
   existing behaviour.
@@ -6850,9 +6852,10 @@ together.
   in-memory text before copying or reserving; stream reads require an observed
   zero-byte read while the source is stable and reject raw excess before UTF-8
   validation, with the normalized ceiling checked after decode. Excess maps to
-  `FeatureIndexError::SourceTooLarge { len, max }` (first rejected length in
-  the domain, or the observed lower bound on disk; `max` is the inclusive raw
-  cap or exclusive ceiling), malformed UTF-8 to
+  `FeatureIndexError::SourceTooLarge { len, max }` (`len` is the observed raw
+  or normalized length, except that a disk stream exceeding its raw cap reports
+  the first rejected length, the cap plus one; `max` is the inclusive raw cap
+  or exclusive ceiling), malformed UTF-8 to
   `FeatureIndexError::Read(InvalidData)`, and other read failures keep their
   `ErrorKind`. Owned save text moves into the index and a missing terminal LF
   is appended in place; the parser, span scanners, and `FeatureFileIndex`
@@ -6860,7 +6863,9 @@ together.
   builds the line index once from it. On `SourceTooLarge` the save pipeline
   calls `ServerState::remove_feature_index` and
   `clear_feature_index_diagnostics` from `handlers/text_document.rs`, dropping
-  the stale index and its diagnostics so navigation cannot resolve stale steps.
+  the stale index and its diagnostics so navigation cannot resolve stale steps;
+  a `Read` failure only logs, so the previously indexed revision stays
+  available until a later save succeeds or is rejected as too large.
 - **Fallbacks:** the source-taking adapters (`gherkin_span_to_lsp_range`,
   `lsp_position_to_byte_offset`) build a temporary index for conforming
   sources, and use a linear scan for larger sources. Both paths count UTF-16

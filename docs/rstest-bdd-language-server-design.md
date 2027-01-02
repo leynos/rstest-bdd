@@ -1014,10 +1014,14 @@ memory with the same rule before any copy, and a newline-terminated `String`
 moves into the index without a second copy. Sources that exceed the raw cap,
 reach the exclusive `u32::MAX` normalized `line-index` ceiling, are malformed
 UTF-8, or fail to read are rejected distinctly: feature indexing returns
-`FeatureIndexError::SourceTooLarge` or `FeatureIndexError::Read`, and any
-retained index for the file is dropped together with its diagnostics. The
-source-taking adapters fall back to a linear scan for out-of-bounds lengths.
-Columns are UTF-16 code units, matching the LSP `Position::character`
+`FeatureIndexError::SourceTooLarge` for the two size rejections and
+`FeatureIndexError::Read` for malformed UTF-8 or a read failure. On
+`SourceTooLarge` the save handler drops any retained index for the file
+together with its diagnostics, so navigation cannot resolve spans from a source
+that is now too large; a `Read` error is only logged, so the previous index and
+diagnostics remain available until a later save succeeds or is rejected as too
+large. The source-taking adapters fall back to a linear scan for out-of-bounds
+lengths. Columns are UTF-16 code units, matching the LSP `Position::character`
 convention. Columns past the end of a line clamp to the line's content end,
 excluding a trailing `\n` or `\r\n` terminator; positions past the end of the
 text clamp to the end of the text, and a column inside a surrogate pair snaps

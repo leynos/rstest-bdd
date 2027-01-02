@@ -125,7 +125,7 @@ pub enum AdmissionError {
     /// exclusive ceiling.
     #[error("source is too large: {len} bytes exceeds the {domain} limit {limit}")]
     TooLarge {
-        /// Observed length in `domain`, or `usize::MAX` on overflow.
+        /// Observed length in `domain`, or `limit + 1` (saturated) for raw stream excess.
         len: usize,
         /// Limit that was exceeded: inclusive for raw, exclusive for normalized.
         limit: usize,

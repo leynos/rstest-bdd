@@ -238,7 +238,7 @@ impl ServerState {
     ///
     /// The workspace-relative path validation and capability-rooted read
     /// happen at this server boundary; the indexing domain only receives the
-    /// owned source text via [`index_feature_source_owned`].
+    /// owned source text via [`crate::indexing::index_feature_source_owned`].
     pub(crate) fn index_feature_file(
         &self,
         path: &Path,

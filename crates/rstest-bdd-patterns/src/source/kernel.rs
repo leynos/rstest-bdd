@@ -45,7 +45,8 @@ impl std::fmt::Display for ByteDomain {
 #[cfg(not(verus_keep_ghost))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AdmissionExcess {
-    /// First rejected length in `domain`.
+    /// Observed length in `domain`, or the first rejected length
+    /// (`limit + 1`, saturated) for raw excess found while reading a stream.
     pub len: usize,
     /// Limit that was exceeded: inclusive for raw, exclusive for normalized.
     pub limit: usize,
@@ -86,7 +87,8 @@ pub enum ReaderState {
     },
     /// The source or stream was rejected.
     Rejected {
-        /// First rejected length in `domain`.
+        /// Rejected length in `domain`; raw excess found while reading a
+        /// stream reports the first rejected length (`limit + 1`, saturated).
         len: usize,
         /// Limit that was exceeded: inclusive for raw, exclusive for normalized.
         limit: usize,
@@ -369,7 +371,7 @@ impl ReaderState {
     #[must_use]
     pub const fn is_complete(self) -> bool { matches!(self, Self::Complete { .. }) }
 
-    /// Return the first rejected length for a rejected state, if any.
+    /// Return the rejected length for a rejected state, if any.
     #[must_use]
     pub const fn rejected_len(self) -> Option<usize> {
         match self {

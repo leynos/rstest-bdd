@@ -83,7 +83,7 @@ fn feature_fixture() -> std::io::Result<FeatureFixture> { FeatureFixture::new() 
 fn alias_paths_share_one_cached_arc(
     feature_fixture: std::io::Result<FeatureFixture>,
 ) -> std::io::Result<()> {
-    let fixture = feature_fixture.expect("create feature fixture");
+    let fixture = feature_fixture?;
     fixture.write_feature(
         "features/alias.feature",
         "Feature: alias\nScenario: demo\n  Given step\n",
@@ -113,7 +113,7 @@ fn alias_paths_share_one_cached_arc(
 fn warm_alias_hit_survives_removing_the_feature_file(
     feature_fixture: std::io::Result<FeatureFixture>,
 ) -> std::io::Result<()> {
-    let fixture = feature_fixture.expect("create feature fixture");
+    let fixture = feature_fixture?;
     fixture.write_feature(
         "features/warm.feature",
         "Feature: warm\nScenario: demo\n  Given step\n",
@@ -149,7 +149,7 @@ fn warm_alias_hit_survives_removing_the_feature_file(
 fn lookup_leaves_cache_contents_unchanged(
     feature_fixture: std::io::Result<FeatureFixture>,
 ) -> std::io::Result<()> {
-    let fixture = feature_fixture.expect("create feature fixture");
+    let fixture = feature_fixture?;
     fixture.write_feature(
         "features/lookup.feature",
         "Feature: lookup\nScenario: demo\n  Given step\n",
@@ -189,7 +189,7 @@ fn lookup_leaves_cache_contents_unchanged(
 fn canonical_load_then_alias_hit_registers_the_alias_key(
     feature_fixture: std::io::Result<FeatureFixture>,
 ) -> std::io::Result<()> {
-    let fixture = feature_fixture.expect("create feature fixture");
+    let fixture = feature_fixture?;
     fixture.write_feature(
         "features/reverse.feature",
         "Feature: reverse\nScenario: demo\n  Given step\n",
@@ -225,7 +225,7 @@ fn canonical_load_then_alias_hit_registers_the_alias_key(
 fn parse_failure_is_not_cached(
     feature_fixture: std::io::Result<FeatureFixture>,
 ) -> std::io::Result<()> {
-    let fixture = feature_fixture.expect("create feature fixture");
+    let fixture = feature_fixture?;
     let path = fixture.write_feature("features/retry.feature", "not gherkin at all\n")?;
     assert!(
         parse_and_load_feature(&path).is_err(),
@@ -271,7 +271,7 @@ fn cache_keys_dedupe_a_canonical_requested_path() {
 fn missing_terminal_lf_is_appended_to_the_retained_source(
     feature_fixture: std::io::Result<FeatureFixture>,
 ) -> std::io::Result<()> {
-    let fixture = feature_fixture.expect("create feature fixture");
+    let fixture = feature_fixture?;
     let authored = "Feature: no lf\nScenario: demo\n  Given step";
     let path = fixture.write_feature("features/no_lf.feature", authored)?;
 

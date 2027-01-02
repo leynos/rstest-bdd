@@ -269,14 +269,18 @@ fn terminal_lf_helper_reports_the_authored_length() {
 #[test]
 fn simulated_maximal_counters_do_not_allocate_or_wrap() {
     let mut reader = ScriptedReader::new(vec![Step::Data(vec![b'a'])]);
+    // The normalized length of `a` under the feature policy is 2, so a
+    // ceiling of 1 would reject it if `RawOnly` incorrectly applied the
+    // normalized check; the raw limit stays maximal to keep the overflow
+    // assertion below meaningful.
     let result = read_source_with(
         &mut reader,
-        SourceLimits::new(usize::MAX, Some(usize::MAX)),
+        SourceLimits::new(usize::MAX, Some(1)),
         LineFeedPolicy::RawOnly,
     );
     assert!(
         result.is_ok(),
-        "a raw-only reader never uses normalized ceiling"
+        "a raw-only reader never uses the normalized ceiling"
     );
     assert!(
         matches!(

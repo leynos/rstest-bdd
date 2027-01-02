@@ -4915,13 +4915,17 @@ The language server provides the following capabilities:
   in `\n`) must stay below the `line-index` ceiling of `u32::MAX` bytes. A
   source over the raw cap, at or over that ceiling, malformed UTF-8, or
   unreadable is rejected with a distinct error
-  (`FeatureIndexError::SourceTooLarge` or `FeatureIndexError::Read`); the
-  rejection is logged, no truncated prefix is parsed, and any retained index
-  and its diagnostics for that file are dropped so navigation cannot resolve
-  stale steps. Files that were previously accepted between 1 MiB and just under
-  4 GiB are now rejected and must be reduced. A non-zero column on a final
-  empty line clamps to the end of the text, and a column past a line's content
-  clamps before its `\n` or `\r\n` terminator.
+  (`FeatureIndexError::SourceTooLarge` for the size rejections,
+  `FeatureIndexError::Read` for malformed UTF-8 or a read failure); the
+  rejection is logged and no truncated prefix is parsed. A `SourceTooLarge`
+  rejection drops any retained index and its diagnostics for that file so
+  navigation cannot resolve stale steps; a `Read` failure leaves the previous
+  index in place, so navigation may still resolve steps from the file's last
+  successfully indexed revision until a later save replaces or drops it. Files
+  that were previously accepted between 1 MiB and just under 4 GiB are now
+  rejected and must be reduced. A non-zero column on a final empty line clamps
+  to the end of the text, and a column past a line's content clamps before its
+  `\n` or `\r\n` terminator.
 - **Rust step indexing (on save)**: Parses saved `.rs` files with `syn` and
   records `#[given]`, `#[when]`, and `#[then]` functions, including the step
   keyword, pattern string (including inferred patterns when the attribute has
