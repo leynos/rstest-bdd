@@ -16,10 +16,11 @@ use rstest_bdd_harness::nested_cargo::{
     PREPARATION_COMMAND_TIMEOUT,
     Preparation,
     PreparationSummary,
+    ProcessCapture,
     cargo_command,
     count_compiling,
     prepare_now_reported,
-    run_bounded_with_timeout,
+    run_bounded_capture,
 };
 
 use super::{Fixture, IDENTITY, PACKAGE};
@@ -88,29 +89,45 @@ pub(crate) fn cargo_within(
     let bound = spawn_bound(deadline, &format!("cargo {}", args.join(" ")))?;
     let mut command = fixture_command(invocation.fixture, invocation.preparation, args);
     record_attempt(invocation.step, args);
-    let attempt = run_bounded_with_timeout(&mut command, bound);
-    let (captured, attempt_error) = match attempt {
-        Ok(output) => (CapturedOutput::from(output), None),
-        Err(error) => (
-            CapturedOutput {
-                status: false,
-                stdout: String::new(),
-                stderr: error.to_string(),
-            },
-            Some(error),
-        ),
+    let attempt = run_bounded_capture(&mut command, bound, usize::MAX);
+    let captured = match &attempt {
+        Ok(capture) => captured_from_capture(capture),
+        Err(error) => CapturedOutput {
+            status: false,
+            stdout: String::new(),
+            stderr: error.to_string(),
+        },
     };
     record_command(invocation.step, args, &captured);
-    if let Some(error) = attempt_error {
-        return Err(error);
-    }
-    if captured.status {
+    let capture = attempt?;
+    if capture.child().succeeded() {
         return Ok(captured);
     }
     Err(io::Error::other(format!(
-        "cargo {} failed:\n{captured}",
-        args.join(" ")
+        "cargo {} failed:\n{}",
+        args.join(" "),
+        describe_capture(&capture)
     )))
+}
+
+/// Project one detailed capture into the report shape.
+fn captured_from_capture(capture: &ProcessCapture) -> CapturedOutput {
+    CapturedOutput {
+        status: capture.child().succeeded(),
+        stdout: String::from_utf8_lossy(capture.stdout().bytes()).into_owned(),
+        stderr: String::from_utf8_lossy(capture.stderr().bytes()).into_owned(),
+    }
+}
+
+/// Describe both retained streams and their terminal reasons for diagnostics.
+pub(crate) fn describe_capture(capture: &ProcessCapture) -> String {
+    format!(
+        "stdout ({}):\n{}\nstderr ({}):\n{}",
+        capture.stdout().terminal_description(),
+        String::from_utf8_lossy(capture.stdout().bytes()),
+        capture.stderr().terminal_description(),
+        String::from_utf8_lossy(capture.stderr().bytes()),
+    )
 }
 
 /// Prepare `preparation` and return the units its build compiled.
