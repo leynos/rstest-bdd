@@ -784,3 +784,22 @@ candidate passed `make check-fmt`, `make test-workflow-contracts` (567 passed),
 `make yamllint actionlint`, `make markdownlint` (0 errors), `make lint-python`,
 and `make check-fixture-lockfiles` (9 lockfiles up to date). The ExecPlan
 file-tolerance figures still hold against the new merge base.
+
+2027-01-02: recorded the formal review round on ready head `2dde39e64` and the
+third rebase onto `origin/main` at `2165c66b0` ("Bound feature reads and retain
+one source snapshot for parsing, indexing and spans (#1138) (#1173)"). The 15
+branch commits replayed through the text merge driver with two conflicts in the
+first commit (`docs/CHANGELOG.md`, `docs/developers-guide.md`), resolved by
+keeping `main`'s new CHANGELOG entry and the `tar -xzmf` extraction guard while
+carrying the GPUI 0.3 entries and the staged-manifest check paragraph;
+`mdtablefix` reflowed the developers-guide paragraph. The review repairs then
+landed as `829c31fe2`: non-string version rejection with array and table tests
+in `scripts/check_staged_gpui_dependency.py`, `MAKEFLAGS`/`MAKEOVERRIDES`
+clearing in the path-contract probe environment, the migration-checklist Rust
+1.88 wording, the v0.6.1 GPUI 0.2.2 variants link, the roadmap 10.2.8 follow-up
+recording `published-gpui-api` and GPUI 0.3.0, and fenced examples on the new
+no-op shim methods. Local `make check-fmt`, `make markdownlint` (0 errors),
+`make lint-python`, targeted pytest (30 passed),
+`scripts/check_users_guide_links.py`, and `scripts/check_doc_examples.py`
+passed. The third rebase keeps the same 51 non-ExecPlan file entries against
+the new target.
