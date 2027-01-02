@@ -194,15 +194,15 @@ references can choose a job's runner. Their scope and re-use policy:
 Ubicloud destroys each runner's disk at the end of the job, so there is no
 persistent volume and every cache is an archive. Each mutable path therefore
 has exactly one owner and one explainable key. Every key carries an explicit
-schema generation (`v1`, and `v2` for the compiler cache) plus the operating
-system, architecture, and `runner.environment`, so a self-hosted Ubicloud
-archive can never be restored onto a GitHub-hosted image with a different GNU C
-Library baseline. The one key that carries only `runner.os` is the
-published-GPUI fixture cache, because its job always runs on the one
-GitHub-hosted `ubuntu-24.04` image and no Ubicloud archive can reach it. The
-one recorded exception is `.sccache`, which the two compiler-cache families
-share for the reason given in the "Compiler cache" section;
-`runner_cache_test.py` names that pair and that path and nothing else.
+schema generation (the compiler cache is at `v4` on Linux, `v3` on Windows and
+`v2` for the publish dry run) plus the operating system, architecture, and
+`runner.environment`, so a self-hosted Ubicloud archive can never be restored
+onto a GitHub-hosted image with a different GNU C Library baseline. The one key
+that carries only `runner.os` is the published-GPUI fixture cache, because its
+job always runs on the one GitHub-hosted `ubuntu-24.04` image and no Ubicloud
+archive can reach it. The one recorded exception is `.sccache`, which the two
+compiler-cache families share for the reason given in the "Compiler cache"
+section; `runner_cache_test.py` names that pair and that path and nothing else.
 
 | Cache                          | Paths                                                                                                                         | Key inputs                                                                                                 |
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
@@ -560,9 +560,9 @@ build fixtures and assert no behaviour; a failed experiment is recorded, not
 raised. The no-default-features preparations are left out, because warming them
 costs more trunk minutes than it saves. The step runs on both kinds of runner.
 On GitHub's runners the archive it saves is capped at 2 GB
-(`SCCACHE_CACHE_SIZE` on that job), and the Linux key is at generation `v3`
-while Windows stays at `v2`. Judge it by the compiler-cache hit rate of a new
-pull request's first run against that of its later runs.
+(`SCCACHE_CACHE_SIZE` on that job), and the Linux key is at generation `v4` and
+the Windows key at `v3`. Judge it by the compiler-cache hit rate of a new pull
+request's first run against that of its later runs.
 
 The first run after the split measured the shape. On Ubicloud,
 `coverage-warmup` took 4 minutes and `coverage-baseline` 14 seconds, against
