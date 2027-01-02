@@ -4914,14 +4914,14 @@ The language server provides the following capabilities:
   length (raw length plus one when the source is empty or does not already end
   in `\n`) must stay below the `line-index` ceiling of `u32::MAX` bytes. A
   source over the raw cap, at or over that ceiling, malformed UTF-8, or
-  unreadable is rejected with a distinct error (`FeatureIndexError::SourceTooLarge`
-  or `FeatureIndexError::Read`); the rejection is logged, no truncated prefix
-  is parsed, and any retained index and its diagnostics for that file are
-  dropped so navigation cannot resolve stale steps. Files that were previously
-  accepted between 1 MiB and just under 4 GiB are now rejected and must be
-  reduced. A non-zero column on a final empty line clamps to the end of the
-  text, and a column past a line's content clamps before its `\n` or `\r\n`
-  terminator.
+  unreadable is rejected with a distinct error
+  (`FeatureIndexError::SourceTooLarge` or `FeatureIndexError::Read`); the
+  rejection is logged, no truncated prefix is parsed, and any retained index
+  and its diagnostics for that file are dropped so navigation cannot resolve
+  stale steps. Files that were previously accepted between 1 MiB and just under
+  4 GiB are now rejected and must be reduced. A non-zero column on a final
+  empty line clamps to the end of the text, and a column past a line's content
+  clamps before its `\n` or `\r\n` terminator.
 - **Rust step indexing (on save)**: Parses saved `.rs` files with `syn` and
   records `#[given]`, `#[when]`, and `#[then]` functions, including the step
   keyword, pattern string (including inferred patterns when the attribute has

@@ -4761,7 +4761,6 @@ ordinary features parse once. The server keeps `IndexedDocstring.value` as the
 `gherkin`-parsed value and reports the block span excluding the closing line's
 line ending.
 
-## Docstring media-type normalization: `strip_media_type_from_source`
 ## Docstring media-type normalization: `rewrite_source_if_needed`
 
 `gherkin` 0.16 keeps a media type written after the opening docstring delimiter

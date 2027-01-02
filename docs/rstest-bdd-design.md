@@ -4135,29 +4135,29 @@ usually sits at column zero, its dedent removes little or nothing (padding
 before the token changes the common prefix), so steps receive the annotation
 followed by the body with much of its source indentation.
 
-Rstest-bdd therefore reads the feature source through the shared bounded
-reader in `rstest_bdd_patterns::source` under `FEATURE_SOURCE_LIMITS` (an
-inclusive raw cap of 1 MiB, with no normalized ceiling), appends a terminal
-line feed in place with `ensure_feature_terminal_lf` when one is missing, and
-keeps the authored length for diagnostics over the original source. The reader
-reports distinct `AdmissionError` outcomes for raw excess, malformed UTF-8,
-and I/O failures and never parses a truncated prefix. The loader parses the
-prepared source once, rewrites it to remove a media-type annotation when one is
-located, and parses the rewritten text again only when a rewrite happened (see
-the loader description below). The shared `rstest_bdd_patterns::docstring`
-utility owns the source decision both adapters use: `locate(source, search)`
-accepts a half-open byte range derived from the parsed AST for the owning step
-and returns the fence family, opener/closer token ranges, raw body range,
-complete block, indentation, opening suffix and optional annotation range, all
-in original-source byte coordinates. The closing rule mirrors the pinned
-`gherkin` 0.16 parser: the first occurrence of the same fence after the opener
-closes the block, even after body text or on the opener line, provided the rest
-of its line is spaces or tabs, an optional `#` comment and a line ending (or
-the source end); a fence inside a comment or blank line is body text. The
-parser's `nl_eof()` also consumes spaces or tabs with no line ending, so a
-closing tail of only spaces or tabs at a mid-source range end is complete and
-the next step or table can start on the closing line; the block ends at that
-follower. `content` is the raw slice between the fence runs, the exact input to
+Rstest-bdd therefore reads the feature source through the shared bounded reader
+in `rstest_bdd_patterns::source` under `FEATURE_SOURCE_LIMITS` (an inclusive
+raw cap of 1 MiB, with no normalized ceiling), appends a terminal line feed in
+place with `ensure_feature_terminal_lf` when one is missing, and keeps the
+authored length for diagnostics over the original source. The reader reports
+distinct `AdmissionError` outcomes for raw excess, malformed UTF-8, and I/O
+failures and never parses a truncated prefix. The loader parses the prepared
+source once, rewrites it to remove a media-type annotation when one is located,
+and parses the rewritten text again only when a rewrite happened (see the
+loader description below). The shared `rstest_bdd_patterns::docstring` utility
+owns the source decision both adapters use: `locate(source, search)` accepts a
+half-open byte range derived from the parsed AST for the owning step and
+returns the fence family, opener/closer token ranges, raw body range, complete
+block, indentation, opening suffix and optional annotation range, all in
+original-source byte coordinates. The closing rule mirrors the pinned `gherkin`
+0.16 parser: the first occurrence of the same fence after the opener closes the
+block, even after body text or on the opener line, provided the rest of its
+line is spaces or tabs, an optional `#` comment and a line ending (or the
+source end); a fence inside a comment or blank line is body text. The parser's
+`nl_eof()` also consumes spaces or tabs with no line ending, so a closing tail
+of only spaces or tabs at a mid-source range end is complete and the next step
+or table can start on the closing line; the block ends at that follower.
+`content` is the raw slice between the fence runs, the exact input to
 `textwrap::dedent`; `block` covers the opening line through the end of the
 closing line's body, excluding its line ending. The scan never leaves the
 range, so a missing closer inside the step's parsed AST range is reported
@@ -4221,12 +4221,12 @@ AST together, so a cache hit reuses the same snapshot without parsing. Cache
 lookups take only the read lock; `parse_and_load_feature` calls the explicit
 `register_feature_aliases` command after a hit or parse to record any missing
 alias key, so alias lookups share one snapshot without a lookup writing to the
-cache. The loader tests count parser calls (1 for an ordinary feature, 2 for
-an annotated one, 0 for a cache hit). The language server indexes with the
-same locator: its DocString block span covers the opening fence line through
-the closing line's fence (including any trailing comment on that line),
-excludes the closing line ending, and is reported in UTF-16 protocol
-coordinates over the unmodified source snapshot.
+cache. The loader tests count parser calls (1 for an ordinary feature, 2 for an
+annotated one, 0 for a cache hit). The language server indexes with the same
+locator: its DocString block span covers the opening fence line through the
+closing line's fence (including any trailing comment on that line), excludes
+the closing line ending, and is reported in UTF-16 protocol coordinates over
+the unmodified source snapshot.
 
 The alternative — fixing `gherkin` upstream — is preferable, but it cannot
 correct the parser version this workspace pins. The workaround is deliberately

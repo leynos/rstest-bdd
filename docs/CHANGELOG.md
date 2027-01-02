@@ -19,9 +19,9 @@
   parsed. The language server carries one owned source buffer through parsing,
   span scanning, and its cached line index, appending the synthetic terminal
   newline in place, and supplied save text moves into that buffer without a
-  second copy. The macro loader shares one `Arc<FeatureEntry>` snapshot and
-  AST across canonical and requested path aliases, reuses its first parse when
-  no docstring media type needs rewriting, and takes only the read lock for a
+  second copy. The macro loader shares one `Arc<FeatureEntry>` snapshot and AST
+  across canonical and requested path aliases, reuses its first parse when no
+  docstring media type needs rewriting, and takes only the read lock for a
   lookup before registering any missing alias key explicitly. Feature sources
   larger than 1 MiB that previously indexed are now rejected with
   `FeatureIndexError::SourceTooLarge` in the language server, and
