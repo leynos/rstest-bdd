@@ -83,8 +83,10 @@ plan and the current release tooling are the closest precedents.
   stable floor and document any change rather than promising an unverified
   value.
 - `gpui-component` 1.0.0's default `gpui-pre` feature pulls a large graph.
-  Pin the fixture lock to 1.0.0 and keep the component feature off in the
-  default E2E test command.
+  Pin the fixture lock to 1.0.0, repin after `cargo generate-lockfile` because
+  the resolver otherwise selects 1.2.0, assert the exact 1.0.0 baseline in the
+  graph query, and keep the component feature off in the default E2E test
+  command.
 - The staged manifest check is currently a loose `sed`/`grep` assertion; make
   it reject path, Git overrides, `stacker`, missing `test-support`, and missing
   `default-features = false` without becoming brittle to normalized TOML
@@ -235,6 +237,18 @@ plan and the current release tooling are the closest precedents.
   are in place, and the draft PR carries the release-owner hand-off; the
   post-release crates.io rerun remains the maintainer's step after `v0.7.0`
   indexing.
+- [x] Pre-readiness assessment repair round on head `99592843e`: the ExecPlan
+  assessment found one regression-coverage defect and two verification gaps,
+  and the original-issue assessment repeated the Rust-floor recheck. The
+  refresh target now repins `gpui-component` to 1.0.0 after
+  `cargo generate-lockfile`, the graph query requires the exact 1.0.0 baseline
+  instead of any 1.x, two contract tests pin the repin order and the committed
+  lockfile version, the developers' guide records the baseline contract, and the
+  `gpui/stacker` negative control plus the clean staged-consumer checks at
+  Rust 1.100.0 and 1.99.0 are recorded under "Surprises & discoveries" and
+  "Gates and evidence". The issue assessment withdrew its claim that the
+  `stacker` control was a required omission; the baseline-preservation change
+  responds to the ExecPlan assessment's stronger recommendation.
 
 ## Surprises & discoveries
 
@@ -291,6 +305,16 @@ plan and the current release tooling are the closest precedents.
   `gpui-macros` reported E0658 for `trim_prefix_suffix` at
   `derive_inspector_reflection.rs:169` and Cargo exited 101; the feature probe
   reports the same rejection for 1.89-1.99.
+- Clean staged consumer recheck on the rebased candidate (staged 0.7.0
+  artefacts restaged 2027-01-02 01:34, probe `~/.cache/msrv-probe-1094` with
+  its lock regenerated offline,
+  `PKG_CONFIG_PATH=/tmp/native-dev-1094/pkgconfig RUSTFLAGS=""`): Rust 1.99.0
+  refused on the declared `rust-version` (rc=101), and with
+  `--ignore-rust-version` it failed E0658 `trim_prefix_suffix` in
+  `gpui-macros 0.3.0` (rc=101); Rust 1.100.0 passed, `Finished dev profile` in
+  12m 51s (`/tmp/msrv-probe-1094-1100-99592843-repair.out`,
+  `/tmp/msrv-probe-1094-199-99592843-repair.out`,
+  `/tmp/msrv-probe-1094-199-ignore-99592843-repair.out`).
 - The host's `whitaker-installer` is 0.4.0, while CI pins
   `WHITAKER_INSTALLER_VERSION` at 0.2.12 through the shared install action; the
   installed suite here is under `nightly-2026-05-28` (rustc 1.98) and CI
@@ -363,6 +387,32 @@ plan and the current release tooling are the closest precedents.
   Make probe stays a single shell word per path, and the graph strategies build
   a deep copy of the known-good metadata so failures isolate the generated
   dimension.
+- `cargo generate-lockfile` in `tests/fixtures/published-gpui-e2e` re-resolves
+  the opt-in optional `gpui-component` at 1.2.0 rather than the committed
+  1.0.0; the previous graph query accepted any 1.x, so a refresh could move the
+  regression off its baseline silently. `update-published-gpui-e2e-lock` now
+  runs `cargo update -p gpui-component --precise 1.0.0` after generating, and
+  `component_graph_violations` requires exactly 1.0.0.
+- The isolated `gpui/stacker` negative control (scratch manifest in
+  `~/.cache/stacker-control-1094`) resolved `stacksafe 1.0.3`,
+  `stacksafe-macro 1.0.3`, and `stacker 0.1.25` beside the single crates.io
+  `gpui 0.3.0` node. The manifest enables `test-support` and `stacker` on
+  `gpui 0.3.0` with defaults disabled. `proc-macro-error2` was absent because
+  `stacksafe-macro 1.0.3` uses `syn 3`; the forbidden-package rule and the
+  `stacker` feature check would both reject this graph.
+- The host's `rust-cleanup` timer deleted the worktree's `target/` tree at
+  2027-01-02T01:18:45+01:00 in pressure mode, explaining the missing staged
+  crates and probe build directory after the overnight interval. Cargo runs go
+  through the cargo lease shim and are protected while active; the staged
+  crates and the checks that read them were restaged and rerun after the sweep.
+- Because `rstest-bdd-harness-gpui` now declares `rust-version = "1.100"`, a
+  Cargo run on 1.99.0 refuses before compiling because
+  `rstest-bdd-harness-gpui@0.7.0` requires rustc 1.100. Repeating the clean
+  consumer check with `--ignore-rust-version` reaches the same upstream failure
+  measured before the rebase: `gpui-macros 0.3.0` fails E0658 for
+  `trim_prefix_suffix` at `derive_inspector_reflection.rs:169`. The declared
+  floor therefore reflects an upstream compiler requirement, not only the
+  adapter's own declaration.
 
 ## Gates and evidence
 
@@ -452,6 +502,16 @@ All results below were produced on the rebased head
 - Install the pinned `astral-sh/setup-uv` action in the hosted `published-gpui`
   job, matching `build-test-config-only`, rather than caching `uv` in the
   fixture cache set or relying on the runner image.
+- Require the exact `gpui-component` 1.0.0 baseline in the graph query and
+  repin it after `cargo generate-lockfile` in `update-published-gpui-e2e-lock`:
+  the manifest keeps its caret `1.0.0` requirement, while the regression lock
+  stays on the baseline the accepted plan names. This strengthens the contract
+  beyond the issue's ">= 1.0.0" wording in response to the ExecPlan assessment.
+- Record the `gpui/stacker` negative control as an isolated scratch measurement
+  rather than adding a gated fixture: the issue's acceptance criterion requires
+  only the normal consumer graph to exclude `stacker`, and a stacker fixture
+  would add registry resolution outside the committed lockfile set and its
+  prefetch path.
 
 ## Outcomes & retrospective
 
@@ -517,8 +577,12 @@ issue-1094 MSRV and release     -> EP-M3 -> MSRV checks, migration guide, publis
   enables `test-support`, and excludes the legacy `stacker`/`stacksafe`/
   `proc-macro-error2` chain. Method: offline `cargo metadata` graph walk in
   `scripts/tests/test_published_gpui_e2e_lockfile_contract.py`; failure output
-  names versions, sources, and features. A control that enables `stacker` would
-  reintroduce `stacksafe` and be rejected.
+  names versions, sources, and features. The query requires the exact
+  `gpui-component` 1.0.0 baseline, and the contract tests pin the lockfile
+  version and the refresh target's repin order. A control that enables
+  `stacker` would reintroduce `stacksafe` and be rejected; the scratch control
+  recorded under "Surprises & discoveries" confirmed it resolves
+  `stacksafe 1.0.3` and `stacksafe-macro 1.0.3`.
 - Invariant V4: the six existing GPUI suites keep their current behaviour and
   the generated attribute order remains `#[rstest::rstest]` then
   `#[gpui::test]`. Method: run those suite targets under `make test` with
@@ -673,3 +737,13 @@ installer pin, variant-admission preparation, changelog entry, and cache-table
 prose with the `published-gpui-api` rename, and the remaining commits replayed
 unchanged; the rebased candidate passed the local Markdown, YAML, Python,
 lockfile, and workspace check gates.
+
+2027-01-02: recorded the pre-readiness assessment repair round on `99592843e`.
+The `update-published-gpui-e2e-lock` target now repins `gpui-component` to the
+1.0.0 baseline after `cargo generate-lockfile`, the graph query requires that
+exact baseline, two contract tests pin the repin and the committed lockfile
+version, and the developers' guide describes the baseline contract. The
+`gpui/stacker` negative control and the clean staged-consumer recheck at Rust
+1.100.0 (pass), 1.99.0 (declared `rust-version` refusal), and 1.99.0 with
+`--ignore-rust-version` (E0658 `trim_prefix_suffix` in `gpui-macros 0.3.0`) are
+recorded in this plan; the hosted CI result for this repair follows.

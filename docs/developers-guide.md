@@ -3252,10 +3252,13 @@ libraries only in the `published-gpui` job, which installs them once for both
 published-GPUI checks.
 
 Its committed `Cargo.lock` is refreshed with
-`make update-published-gpui-e2e-lock`, which stages the artefacts first and
-then lets Cargo regenerate the lockfile. Because the fixture patches crates.io
-names onto `target/` artefacts, the discovery-based fixture gate cannot see it;
-the aggregate `make check-fixture-lockfiles` and
+`make update-published-gpui-e2e-lock`, which stages the artefacts first, lets
+Cargo regenerate the lockfile, and then repins `gpui-component` to the 1.0.0
+baseline with `cargo update -p gpui-component --precise 1.0.0`:
+`cargo generate-lockfile` upgrades opt-in optional dependencies, while the
+manifest keeps its caret `1.0.0` requirement. Because the fixture patches
+crates.io names onto `target/` artefacts, the discovery-based fixture gate
+cannot see it; the aggregate `make check-fixture-lockfiles` and
 `make update-fixture-lockfiles` targets therefore depend on the dedicated
 `check-published-gpui-e2e-lock` and `update-published-gpui-e2e-lock` targets,
 keeping the staged lockfile inside both the validation and the Dependabot
@@ -3264,19 +3267,19 @@ refresh sets. A dependency bump that stales the fixture fails
 mask it.
 
 The fixture also declares `gpui-component = "1.0.0"` as an optional normal
-dependency behind the non-default `component-compat` feature, with the lockfile
-pinned to component 1.0.0.
+dependency behind the non-default `component-compat` feature, and its lockfile
+is pinned to the 1.0.0 baseline.
 `scripts/tests/test_published_gpui_e2e_lockfile_contract.py` prepares the
 staged fixture and its committed lockfile online, then runs
 `cargo metadata --locked --offline --format-version 1 --features component-compat`
 from the fixture. `scripts/published_gpui_graph.py` walks the resolved graph
-by package ID and requires the fixture, the staged 0.7.0 harness, and
-`gpui-component >= 1.0.0` each to reach the same single crates.io `gpui 0.3.x`
-node with `test-support` enabled and `stacker` disabled. It also rejects any
-`stacksafe`, `stacksafe-macro`, `proc-macro-error2`, or
-`proc-macro-error-attr2` package. The default `make e2e-published-gpui` run
-leaves `component-compat` off, so the executable scenario keeps its smaller
-graph.
+by package ID and requires the fixture, the staged 0.7.0 harness, and the
+`gpui-component` 1.0.0 baseline each to reach the same single crates.io
+`gpui 0.3.x` node with `test-support` enabled and `stacker` disabled, and
+rejects any other resolved component version. It also rejects any `stacksafe`,
+`stacksafe-macro`, `proc-macro-error2`, or `proc-macro-error-attr2` package.
+The default `make e2e-published-gpui` run leaves `component-compat` off, so the
+executable scenario keeps its smaller graph.
 
 ## Vendored GPUI test shim (`vendor/gpui`)
 

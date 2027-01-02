@@ -21,11 +21,6 @@ FORBIDDEN_CHAIN = (
 )
 
 
-def _component_version(major: int, minor: int) -> str:
-    """Render a GPUI component version at or above the 1.0.0 floor."""
-    return f"1.{major}.{minor}"
-
-
 GPUI_03_VERSION = st.from_regex(r"0\.3\.[0-9]+", fullmatch=True)
 GPUI_OTHER_VERSION = st.sampled_from(["0.2.2", "0.4.0", "1.0.0"])
 GPUI_SOURCE = st.sampled_from([
@@ -33,12 +28,15 @@ GPUI_SOURCE = st.sampled_from([
     "git+https://example.invalid/gpui",
     None,
 ])
-COMPONENT_VERSION = st.builds(
-    _component_version,
-    st.integers(min_value=0, max_value=9),
-    st.integers(min_value=0, max_value=9),
-)
-COMPONENT_BELOW_FLOOR = st.sampled_from(["0.9.0", "0.0.1", "0.99.99"])
+COMPONENT_OTHER_VERSION = st.sampled_from([
+    "0.0.1",
+    "0.9.0",
+    "0.99.99",
+    "1.0.1",
+    "1.2.0",
+    "2.0.0",
+    "1.0.0-rc.1",
+])
 
 
 class PackageRecord(typ.TypedDict):
@@ -236,10 +234,13 @@ def _with_component_version(version: str) -> MetadataRecord:
     return metadata
 
 
-def test_component_below_version_floor_is_rejected() -> None:
-    """A pre-1.0 component version is reported."""
-    violations = component_graph_violations(_with_component_version("0.9.0"))
-    assert any("gpui-component must be >= 1.0.0" in v for v in violations), violations
+@pytest.mark.parametrize("version", ["0.9.0", "1.0.1", "1.2.0", "2.0.0"])
+def test_component_off_baseline_is_rejected(version: str) -> None:
+    """A component version other than the 1.0.0 baseline is reported."""
+    violations = component_graph_violations(_with_component_version(version))
+    assert any(
+        "gpui-component must resolve to the 1.0.0 baseline" in v for v in violations
+    ), violations
 
 
 def test_fixture_not_reaching_gpui_is_rejected() -> None:
@@ -323,24 +324,16 @@ def test_generated_non_03_gpui_versions_are_rejected(
     assert any("gpui must be 0.3.x" in v for v in violations), violations
 
 
-@given(version=COMPONENT_VERSION)
-def test_generated_component_versions_above_the_floor_are_accepted(
+@given(version=COMPONENT_OTHER_VERSION)
+def test_generated_off_baseline_component_versions_are_rejected(
     version: str,
 ) -> None:
-    """Any 1.x component version meets the 1.0.0 floor."""
+    """Any component version other than 1.0.0 fails the baseline contract."""
     violations = component_graph_violations(_with_component_version(version))
 
-    assert not violations, f"component {version} should be accepted: {violations}"
-
-
-@given(version=COMPONENT_BELOW_FLOOR)
-def test_generated_component_versions_below_the_floor_are_rejected(
-    version: str,
-) -> None:
-    """A pre-1.0 or pre-release component version fails the floor."""
-    violations = component_graph_violations(_with_component_version(version))
-
-    assert any("gpui-component must be >= 1.0.0" in v for v in violations), violations
+    assert any(
+        "gpui-component must resolve to the 1.0.0 baseline" in v for v in violations
+    ), violations
 
 
 def _chain_metadata(chain: list[str]) -> MetadataRecord:

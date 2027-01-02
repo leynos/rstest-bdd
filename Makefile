@@ -452,6 +452,10 @@ update-published-gpui-api-lock: ## Refresh the published GPUI API fixture lockfi
 
 update-published-gpui-e2e-lock: stage-published-gpui-e2e ## Refresh the published GPUI E2E fixture lockfile
 	cd $(PUBLISHED_GPUI_E2E_DIR) && $(CARGO) generate-lockfile
+	# `generate-lockfile` upgrades opt-in optional dependencies; repin the
+	# component graph contract to its 1.0.0 baseline while the manifest keeps
+	# its caret requirement.
+	cd $(PUBLISHED_GPUI_E2E_DIR) && $(CARGO) update -p gpui-component --precise 1.0.0
 
 check-published-gpui-e2e-lock: stage-published-gpui-e2e ## Validate the published GPUI E2E lockfile with cargo metadata --locked
 	# The staged manifest patches crates.io names onto target/ artefacts, so

@@ -227,6 +227,32 @@ def test_update_target_depends_on_the_staged_fixture_refresh() -> None:
     )
 
 
+def test_update_target_repins_component_baseline() -> None:
+    """The refresh target repins the component graph after regenerating."""
+    makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
+    recipe = target_text(makefile, "update-published-gpui-e2e-lock")
+    generate = recipe.index("$(CARGO) generate-lockfile")
+    repin = recipe.index("$(CARGO) update -p gpui-component --precise 1.0.0")
+    assert repin > generate, (
+        "the refresh target must repin gpui-component to the 1.0.0 baseline "
+        "after cargo generate-lockfile upgrades it"
+    )
+
+
+def test_committed_lockfile_pins_component_baseline() -> None:
+    """The committed lockfile records the component 1.0.0 baseline."""
+    lock = tomllib.loads(E2E_LOCKFILE.read_text(encoding="utf-8"))
+    versions = [
+        package["version"]
+        for package in lock["package"]
+        if package["name"] == "gpui-component"
+    ]
+    assert versions == ["1.0.0"], (
+        "the committed lockfile must pin gpui-component at the 1.0.0 baseline, "
+        f"found {versions}"
+    )
+
+
 def test_staged_fixture_gate_stages_before_locked_metadata() -> None:
     """The staged fixture gate stages first, then validates with --locked."""
     makefile = MAKEFILE_PATH.read_text(encoding="utf-8")

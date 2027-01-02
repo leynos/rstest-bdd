@@ -2,19 +2,21 @@
 """Inspect the published GPUI component consumer graph.
 
 The published end-to-end fixture resolves the staged 0.7.0 harness beside
-`gpui-component` 1.0.0 under its optional `component-compat` feature. This
-module owns the pure graph query over `cargo metadata` output: it requires a
-single crates.io GPUI 0.3.x node with `test-support` and no `stacker` feature,
-reached by the fixture, the harness, and the component, and rejects the legacy
-`stacksafe` and `proc-macro-error2` chain. It performs no I/O; the callers run
-the locked offline metadata command and pass the parsed JSON here.
+`gpui-component` 1.0.0 under its optional `component-compat` feature, with the
+fixture lockfile pinned to that 1.0.0 baseline. This module owns the pure graph
+query over `cargo metadata` output: it requires a single crates.io GPUI 0.3.x
+node with `test-support` and no `stacker` feature, reached by the fixture, the
+harness, and the component, requires the component to resolve to the 1.0.0
+baseline, and rejects the legacy `stacksafe` and `proc-macro-error2` chain. It
+performs no I/O; the callers run the locked offline metadata command and pass
+the parsed JSON here.
 """
 
 import collections.abc as cabc
-import re
 import typing as typ
 
 CRATES_IO_SOURCE = "registry+https://github.com/rust-lang/crates.io-index"
+COMPONENT_BASELINE_VERSION = "1.0.0"
 FORBIDDEN_CHAIN = (
     "stacker",
     "stacksafe",
@@ -243,11 +245,14 @@ def _harness_version_violation(harness: Package | None) -> str | None:
 def _component_version_violations(component: Package) -> list[str]:
     """Return version violations for the component package."""
     component_version = str(component.get("version", ""))
-    if re.fullmatch(r"1\.\d+\.\d+", component_version) and (
-        tuple(map(int, component_version.split("."))) >= (1, 0, 0)
-    ):
+    if component_version == COMPONENT_BASELINE_VERSION:
         return []
-    return [f"gpui-component must be >= 1.0.0, found {package_label(component)}"]
+    return [
+        (
+            "gpui-component must resolve to the 1.0.0 baseline, "
+            f"found {package_label(component)}"
+        )
+    ]
 
 
 def _component_violations(component: Package | None) -> list[str]:
