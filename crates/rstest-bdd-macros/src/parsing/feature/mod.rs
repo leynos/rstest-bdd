@@ -289,8 +289,6 @@ pub(crate) fn parse_and_load_feature(
 #[cfg(test)]
 mod tests;
 
-/// Return a step's one-based source line when the parser recorded one.
-
 impl ScenarioData {
     /// Provides the internal `filter_by_tags` operation.
     pub(crate) fn filter_by_tags(&mut self, expr: &TagExpression) -> bool {
