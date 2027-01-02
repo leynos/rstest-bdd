@@ -411,6 +411,23 @@ no-trust-weakening constraints):
   0 errors; `make verus-negative` 20/20 controls matched (6 harness-borrow, 4
   docstring-location, 4 source-admission, 6 name-allocation);
   `make verus-trust-audit` zero trusted items.
+- [x] 2027-01-02: Dispatched hosted CI on the rebased and repaired tree. The
+  lint lane on `06b778bdf` failed with `clippy::items_after_test_module` in
+  `oracle.rs`, where the 2027-01-02 regression module sat between production
+  items; commit `9e2c1c52a` moved `probe_table_tests` to the end of the file
+  with its test body unchanged. Commit `a4fe01d47` added section 2.9 to
+  `docs/rstest-bdd-design.md` recording the shared allocator, its adapters and
+  namespace separation, the typed `NameAllocationError::Exhausted` error, and
+  the separate `verus/name_allocation/` proof root, clearing the
+  `Developer Documentation` pre-merge warning; commit `08e1bc42b` restored the
+  `_{rule}` component in the Rule-owned identifier example that the earlier
+  edit had dropped, as the CodeRabbit reconciliation identified. Local
+  validation on the resulting tree: `make check-fmt` and `make markdownlint`
+  passed (exit 0, 0 markdownlint errors over 213 files), `mdtablefix --check`
+  and `markdownlint-cli2` passed on `docs/rstest-bdd-design.md`, and
+  `rustfmt --check` plus the focused `probe_table_tests` test passed on
+  `oracle.rs`. `make typecheck` and `make lint` run on the final tree, and
+  hosted CI is dispatched for the final commit.
 - [ ] Seek equilibrium (assessments, CodeRabbit review) and merge.
 - [x] 2027-01-01: Full local `make test` completed on head `5bad154b5` (exit 0;
   log `/tmp/issue1142/make-test-5bad154.log`, run detached so it outlived the
@@ -1141,3 +1158,13 @@ post results to #1134, and shepherd to merge.
   `cargo test -p rstest-bdd-macros --all-features --lib name_allocation` run
   passed 31 tests and the exhaustion-diagnostic unit test passed. Hosted CI,
   fresh assessments, and formal review on the new head remain pending.
+- 2027-01-02 (second revision): Hosted lint on `06b778bdf` reported
+  `clippy::items_after_test_module` for the new probe-table regression module in
+  `oracle.rs`; `9e2c1c52a` moved the module to the end of the file without
+  changing the test. The design document gained section 2.9 and pointers from
+  the Scenario Outline and Rule-owned naming passages (`a4fe01d47`), and the
+  Rule-owned identifier example was corrected to restore `_{rule}`
+  (`08e1bc42b`) after the CodeRabbit reconciliation. `make check-fmt` and
+  `make markdownlint` pass on this tree; local typecheck and lint plus hosted
+  CI on the final head are in progress. The previous hosted `Verus proofs`
+  check passed on `06b778bdf` with the same kernel and proof tree.
