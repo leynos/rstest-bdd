@@ -129,6 +129,8 @@ fn run_failing_macro_tests(t: &trybuild::TestCases) {
         MacroFixtureCase::from("scenario_skip_unless_not_path.rs"),
         MacroFixtureCase::from("scenario_unknown_argument.rs"),
         MacroFixtureCase::from("scenario_skip_unless_wrong_signature.rs"),
+        MacroFixtureCase::from("cancel_after_first_poll_requires_async.rs"),
+        MacroFixtureCase::from("cancel_after_first_poll_requires_unit.rs"),
     ] {
         t.compile_fail(macros_fixture(case).as_std_path());
     }

@@ -219,10 +219,12 @@ After this change:
       record construction, the duplicate `fail_on_skipped` calculation in the
       generated skip handler, and the generated pass record built from bare
       metadata fields.
-- [ ] Expanded-snapshot and trybuild fixtures updated where expansion changed
+- [x] Expanded-snapshot and trybuild fixtures updated where expansion changed
       (the four scenario assembly snapshots were updated for the five-tuple
-      step rows; the trybuild fixtures must still be re-run against the
-      changed `__macro_support::macro_plan` signature).
+      step rows; the `trybuild_macros` suite ran on the rebased head in hosted
+      CI's Linux and Windows build-test jobs; `cancel_after_first_poll` gained
+      the compile-fail fixtures `cancel_after_first_poll_requires_async` and
+      `cancel_after_first_poll_requires_unit`).
 
 ### Notes on the chosen seam
 
@@ -541,6 +543,19 @@ canonical fold used by the skip and failure handlers.
   coordinates. The precondition bridge still covers the precondition-rejected
   empty plan, and `record_from`'s `ConversionError::EmptyPlan` guard is
   unchanged, so the Kani harnesses are unaffected.
+
+- 2027-01-02: addressed the `Testing (Compile-Time / Ui)` pre-merge warning on
+  the rebased head by covering both rejection branches of the test-only
+  `rstest_bdd_test_macros::cancel_after_first_poll` attribute. The new
+  compile-fail fixtures `cancel_after_first_poll_requires_async` and
+  `cancel_after_first_poll_requires_unit` live under
+  `crates/rstest-bdd/tests/fixtures_macros/` and are queued by
+  `run_failing_macro_tests`; their `.stderr` snapshots were produced by the
+  repo-pinned trybuild 1.0.122 in a minimal stand-in crate laid out with the
+  same relative fixture paths, and match byte-for-byte. The
+  secondary DocString `docstring_diagnostic` note belongs to `main` (#1160),
+  not this diff: `parsing/feature/io.rs` and its fixtures are absent from the
+  PR's diff against main, so it needs no change here.
 
 ## Decision log
 
