@@ -434,6 +434,14 @@ inventory below and include contingency.
       (head `337b4e330`), and PR #1156 is `MERGEABLE` against the new base.
       `main` also moved to `660fd3002` (#1186), which #1187 will pick up on
       its next rebase.
+- [x] (2027-01-02) #1187 was rebased onto `main` at `2165c66b0` (including
+      #1138/#1173) and added `f3457c225`, `f66d19479`, `11740d0a0` and the
+      plan record `cbecc7950`; the only harness change is renaming
+      `Retention::admit` to `admit_read` (no API change for cargo-bdd). The 38
+      commits were replayed onto `cbecc7950` with `git rebase --onto
+      cbecc7950 a28f8904b` (clean), pushed with `--force-with-lease` bound to
+      `27aa7e7b4` (head `612ab211c`), and PR #1156 is `MERGEABLE`. #1187 is
+      still draft; its `lint` check is pending and its other checks pass.
 - [ ] M4 remaining: the pull request is still a draft stacked on #1187; it
       must be retargeted onto `main`, rebased, marked ready once #1187 merges,
       then merged under `$pr-babysitting`. The #1115 qualification re-run also
