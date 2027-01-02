@@ -125,7 +125,7 @@ pub(crate) fn resolve_fail_on_skipped() -> bool { config::fail_on_skipped() }
 impl<'ctx, 'fix> ScenarioScope<'ctx, 'fix, NoHooks> {
     /// Wrap a context for one scenario run, resolving skip policy once.
     ///
-    /// [`resolve_fail_on_skipped`] reads [`config::fail_on_skipped`] once, so
+    /// `resolve_fail_on_skipped` reads [`config::fail_on_skipped`] once, so
     /// every step of a run sees the same policy even if the global changes
     /// underneath it.
     ///
