@@ -223,9 +223,9 @@ jobs:
           # be invalidated deliberately, and `runner.environment` so a
           # self-hosted Ubicloud archive is never restored onto a
           # GitHub-hosted image with a different glibc baseline. The compiler
-          # cache is at `v2`: its writer moved to coverage-main.yml, and an
-          # existing `v1` archive is immutable, so the new writer would
-          # otherwise never replace what the old one saved.
+          # cache is at `v3`: a saved key is immutable, and what was saved
+          # under `v2` matches no compile now that the registry key's variable
+          # has left the `CARGO_` names.
           scope="${RUNNER_OS}-${RUNNER_ARCH}-${RUNNER_ENVIRONMENT_NAME}"
           tool_pins="merman${MERMAN_CLI_VERSION}"
           tool_pins="${tool_pins}-nixie${NIXIE_CLI_VERSION}"
@@ -233,14 +233,17 @@ jobs:
           tool_pins="${tool_pins}-whitaker${WHITAKER_INSTALLER_VERSION}"
           # Linux is a generation ahead: its archive holds the nested fixture
           # builds, and a key already saved without them is immutable.
-          sccache_generation=v2
+          sccache_generation=v3
           if [[ "$RUNNER_OS" == 'Linux' ]]; then
-            sccache_generation=v3
+            sccache_generation=v4
           fi
+          # The registry key's variables must not start `CARGO_`: sccache hashes
+          # every such variable into each Rust compile key, so a lockfile hash
+          # there made a changed lockfile miss on every crate.
           {
-            printf 'CARGO_CACHE_KEY=cargo-v1-%s-%s-%s\n' \
+            printf 'REGISTRY_CACHE_KEY=cargo-v1-%s-%s-%s\n' \
               "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"
-            printf 'CARGO_CACHE_RESTORE_PREFIX=cargo-v1-%s-%s-\n' \
+            printf 'REGISTRY_CACHE_RESTORE_PREFIX=cargo-v1-%s-%s-\n' \
               "$scope" "$TOOLCHAIN"
             printf 'CI_TOOLS_CACHE_KEY=ci-tools-v2-%s-%s\n' "$scope" "$tool_pins"
             printf 'WHITAKER_CACHE_KEY=whitaker-v1-%s-%s-%s\n' \
@@ -262,8 +265,8 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-          key: ${{ env.CARGO_CACHE_KEY }}
-          restore-keys: ${{ env.CARGO_CACHE_RESTORE_PREFIX }}
+          key: ${{ env.REGISTRY_CACHE_KEY }}
+          restore-keys: ${{ env.REGISTRY_CACHE_RESTORE_PREFIX }}
 
       # uv reports a tool as installed from its environment store alone, so
       # the download store, the environment store, and the shim directory
@@ -597,14 +600,17 @@ jobs:
           tool_pins="${tool_pins}-whitaker${WHITAKER_INSTALLER_VERSION}"
           # Linux is a generation ahead: its archive holds the nested fixture
           # builds, and a key already saved without them is immutable.
-          sccache_generation=v2
+          sccache_generation=v3
           if [[ "$RUNNER_OS" == 'Linux' ]]; then
-            sccache_generation=v3
+            sccache_generation=v4
           fi
+          # The registry key's variables must not start `CARGO_`: sccache hashes
+          # every such variable into each Rust compile key, so a lockfile hash
+          # there made a changed lockfile miss on every crate.
           {
-            printf 'CARGO_CACHE_KEY=cargo-v1-%s-%s-%s\n' \
+            printf 'REGISTRY_CACHE_KEY=cargo-v1-%s-%s-%s\n' \
               "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"
-            printf 'CARGO_CACHE_RESTORE_PREFIX=cargo-v1-%s-%s-\n' \
+            printf 'REGISTRY_CACHE_RESTORE_PREFIX=cargo-v1-%s-%s-\n' \
               "$scope" "$TOOLCHAIN"
             printf 'CI_TOOLS_CACHE_KEY=ci-tools-v2-%s-%s\n' "$scope" "$tool_pins"
             printf 'WHITAKER_CACHE_KEY=whitaker-v1-%s-%s-%s\n' \
@@ -622,8 +628,8 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-          key: ${{ env.CARGO_CACHE_KEY }}
-          restore-keys: ${{ env.CARGO_CACHE_RESTORE_PREFIX }}
+          key: ${{ env.REGISTRY_CACHE_KEY }}
+          restore-keys: ${{ env.REGISTRY_CACHE_RESTORE_PREFIX }}
 
       - name: Restore CI tool binaries
         id: ci-tools-linux
@@ -930,9 +936,9 @@ jobs:
           # be invalidated deliberately, and `runner.environment` so a
           # self-hosted Ubicloud archive is never restored onto a
           # GitHub-hosted image with a different glibc baseline. The compiler
-          # cache is at `v2`: its writer moved to coverage-main.yml, and an
-          # existing `v1` archive is immutable, so the new writer would
-          # otherwise never replace what the old one saved.
+          # cache is at `v3`: a saved key is immutable, and what was saved
+          # under `v2` matches no compile now that the registry key's variable
+          # has left the `CARGO_` names.
           scope="${RUNNER_OS}-${RUNNER_ARCH}-${RUNNER_ENVIRONMENT_NAME}"
           tool_pins="merman${MERMAN_CLI_VERSION}"
           tool_pins="${tool_pins}-nixie${NIXIE_CLI_VERSION}"
@@ -940,14 +946,17 @@ jobs:
           tool_pins="${tool_pins}-whitaker${WHITAKER_INSTALLER_VERSION}"
           # Linux is a generation ahead: its archive holds the nested fixture
           # builds, and a key already saved without them is immutable.
-          sccache_generation=v2
+          sccache_generation=v3
           if [[ "$RUNNER_OS" == 'Linux' ]]; then
-            sccache_generation=v3
+            sccache_generation=v4
           fi
+          # The registry key's variables must not start `CARGO_`: sccache hashes
+          # every such variable into each Rust compile key, so a lockfile hash
+          # there made a changed lockfile miss on every crate.
           {
-            printf 'CARGO_CACHE_KEY=cargo-v1-%s-%s-%s\n' \
+            printf 'REGISTRY_CACHE_KEY=cargo-v1-%s-%s-%s\n' \
               "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"
-            printf 'CARGO_CACHE_RESTORE_PREFIX=cargo-v1-%s-%s-\n' \
+            printf 'REGISTRY_CACHE_RESTORE_PREFIX=cargo-v1-%s-%s-\n' \
               "$scope" "$TOOLCHAIN"
             printf 'CI_TOOLS_CACHE_KEY=ci-tools-v2-%s-%s\n' "$scope" "$tool_pins"
             printf 'WHITAKER_CACHE_KEY=whitaker-v1-%s-%s-%s\n' \
@@ -969,8 +978,8 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-          key: ${{ env.CARGO_CACHE_KEY }}
-          restore-keys: ${{ env.CARGO_CACHE_RESTORE_PREFIX }}
+          key: ${{ env.REGISTRY_CACHE_KEY }}
+          restore-keys: ${{ env.REGISTRY_CACHE_RESTORE_PREFIX }}
 
       - name: Restore CI tool binaries
         id: ci-tools-windows
