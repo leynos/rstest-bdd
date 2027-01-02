@@ -56,10 +56,11 @@ impl PlanLabels {
 
     /// Return the first scenario label that differs from `plan`.
     ///
-    /// `allow_skipped` is deliberately absent: the outcome's skip record
-    /// already carries the policy facts and conversion validates those
-    /// separately, so a plan that differs only in skip permission still reports
-    /// a policy mismatch rather than an identity mismatch.
+    /// `allow_skipped` is deliberately absent here: it is stored beside the
+    /// shared snapshot in `source::BoundPlan` and compared by
+    /// `ScenarioIdentity::labels_mismatch` as part of the plan identity, so a
+    /// plan that differs only in skip permission is refused as an identity
+    /// mismatch on `scenario allow_skipped` rather than here.
     pub(crate) fn scenario_mismatch(&self, plan: &ScenarioPlan) -> Option<&'static str> {
         if self.name != plan.name() {
             return Some("scenario name");

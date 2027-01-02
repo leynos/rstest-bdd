@@ -7794,7 +7794,13 @@ and publishes the assembled outcome once, then folds it through
 generated scenario with no steps publishes exactly one failed record and then
 panics with the empty-plan diagnostic naming the feature and scenario, under
 both the blocking and awaited drivers; `tests/empty_scenario_failure.rs` covers
-both.
+both. `tests/generated_failure_publication.rs` drives generated scenarios whose
+steps fail (a panic and a fallible `Err`) or skip, and asserts the drained
+record's failure kind, scenario identity, terminal source line and single
+publication, so the `macro_plan` step-row line and the `MacroStepBridge`
+terminal handling are checked through the generated path; the direct unit tests
+for `macro_plan` and `MacroStepBridge` live in
+`src/context/tests/outcome_publisher.rs`.
 
 Each reporter owns serialization only. `reporting::junit::counts` is the single
 count mapping for the suite header and its tests; the JSON and registry dump
