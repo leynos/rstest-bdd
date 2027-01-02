@@ -412,6 +412,13 @@ inventory below and include contingency.
       `cargo test --offline -p cargo-bdd --bin cargo-bdd` passed 91 tests
       (`/tmp/1146-rebase667d-test.out`) and `cs delta 667d5c407 HEAD` was
       empty.
+- [x] (2027-01-02) The wait fired again when #1145 added `3b89a8822` (an
+      ExecPlan-only commit recording its split no-default-features leg). The
+      35 commits were replayed onto `3b89a8822` with `git rebase --onto
+      3b89a8822 667d5c407`, pushed with `--force-with-lease` bound to
+      `cffe3e001`, and PR #1156 is `MERGEABLE` (head `b410702f5`, base
+      `3b89a8822`). The only source change between the two #1145 heads is
+      the #1145 ExecPlan; the `cargo-bdd` delta is unchanged.
 - [ ] M4 remaining: the pull request is still a draft stacked on the unopened
       #1145 prerequisite; it must be retargeted and marked ready once #1145
       merges, then merged under `$pr-babysitting`. The #1115 qualification
