@@ -235,8 +235,9 @@ reported through `FeatureIndexError::Read` with their `ErrorKind` preserved
 (`InvalidData` for malformed UTF-8). The checks run before parsing and before
 an oversized source is copied, so a source that the bounds or `line-index`
 0.1.2 cannot represent is never indexed. Rust step indexing similarly rejects
-sources above 2 MiB raw bytes and malformed UTF-8 as
-`RustStepIndexError::Read(InvalidData)` with a typed payload.
+sources above 2 MiB raw bytes as `RustStepIndexError::SourceTooLarge` and
+malformed UTF-8 as `RustStepIndexError::InvalidUtf8`, leaving other read
+failures on `RustStepIndexError::Read`.
 
 The macro loaders behind `#[scenario]` and `scenarios!` apply the same
 inclusive 1 MiB raw byte cap before parsing, so an oversized `.feature` file
@@ -367,11 +368,11 @@ reject `attributes = []`.
   limits: a feature source above 1 MiB raw bytes or whose normalized text
   reaches `u32::MAX` bytes is rejected with `FeatureIndexError::SourceTooLarge`
   by the language server, and `#[scenario]`/`scenarios!` reject the same 1 MiB
-  raw cap at compile time, a Rust step source above 2 MiB raw bytes or
-  malformed UTF-8 is rejected as a `RustStepIndexError::Read`, and oversized
-  sources must be reduced or split before indexing or compilation (see step
-  4.4). The clamping changes affect only embedders that convert LSP positions
-  or spans directly.
+  raw cap at compile time, a Rust step source above 2 MiB raw bytes is rejected
+  as `RustStepIndexError::SourceTooLarge` and malformed UTF-8 as
+  `RustStepIndexError::InvalidUtf8`, and oversized sources must be reduced or
+  split before indexing or compilation (see step 4.4). The clamping changes
+  affect only embedders that convert LSP positions or spans directly.
 - The four `cargo-bdd` boolean flags keep their names, help text, and
   precedence.
 - A relative or drive-less rooted `HOME` or `USERPROFILE` is still resolved

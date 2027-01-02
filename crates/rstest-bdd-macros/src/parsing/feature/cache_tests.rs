@@ -1,6 +1,9 @@
 //! Cache sharing tests for the macro feature loader.
 
-use super::*;
+use super::{
+    super::cache::{cache_keys, lookup_cached_feature, register_feature_aliases},
+    *,
+};
 
 #[test]
 fn alias_paths_share_one_cached_arc() {
@@ -65,7 +68,13 @@ fn warm_alias_hit_survives_removing_the_feature_file() {
         .join("features")
         .join("warm.feature");
     let canonical = std::fs::canonicalize(&alias).expect("canonical path");
-    let first = parse_and_load_feature(&alias).expect("first parse");
+    let first = parse_and_load_feature(&canonical).expect("first parse");
+    let keys = cache_keys(&alias, Some(&canonical));
+    let registration = register_feature_aliases(&keys, &first);
+    assert_eq!(
+        registration.inserted, 1,
+        "explicit alias registration must insert the missing alias key"
+    );
 
     capability
         .remove_file("features/warm.feature")
@@ -73,7 +82,7 @@ fn warm_alias_hit_survives_removing_the_feature_file() {
     // A warm alias hit must answer from the cache even after removal: the
     // file is gone, so any disk access would fail instead of returning the
     // previously parsed AST.
-    let warm = parse_and_load_feature(&canonical).expect("warm alias hit");
+    let warm = parse_and_load_feature(&alias).expect("warm alias hit");
     assert!(
         std::sync::Arc::ptr_eq(&first, &warm),
         "the warm alias lookup after removal must return the cached AST"
@@ -81,6 +90,58 @@ fn warm_alias_hit_survives_removing_the_feature_file() {
     assert_eq!(
         warm.name, "warm",
         "the cached AST must retain the parsed feature name"
+    );
+}
+
+#[test]
+fn lookup_leaves_cache_contents_unchanged() {
+    use camino::Utf8Path;
+    use cap_std::{ambient_authority, fs_utf8::Dir};
+
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let root = Utf8Path::from_path(dir.path()).expect("temporary directory is UTF-8");
+    let capability = Dir::open_ambient_dir(root, ambient_authority()).expect("open temp dir");
+    capability
+        .create_dir("features")
+        .expect("create features directory");
+    capability
+        .write(
+            "features/lookup.feature",
+            "Feature: lookup\nScenario: demo\n  Given step\n",
+        )
+        .expect("write feature");
+
+    let alias = dir
+        .path()
+        .join("features")
+        .join("..")
+        .join("features")
+        .join("lookup.feature");
+    let canonical = std::fs::canonicalize(&alias).expect("canonical path");
+    assert_ne!(
+        alias, canonical,
+        "the alias path must differ from its canonical form so the test exercises two cache keys"
+    );
+
+    let first = parse_and_load_feature(&canonical).expect("canonical parse");
+    let keys = cache_keys(&alias, Some(&canonical));
+    let before = lookup_cached_feature(std::slice::from_ref(&canonical))
+        .expect("canonical entry must be cached after parsing");
+    let hit =
+        lookup_cached_feature(&keys).expect("lookup through the alias key list finds canonical");
+    assert!(
+        std::sync::Arc::ptr_eq(&first, &hit),
+        "the lookup must return the cached AST without cloning it"
+    );
+    assert!(
+        lookup_cached_feature(std::slice::from_ref(&alias)).is_none(),
+        "the lookup must not register the missing alias key"
+    );
+    let after = lookup_cached_feature(std::slice::from_ref(&canonical))
+        .expect("canonical entry must remain cached after the lookup");
+    assert!(
+        std::sync::Arc::ptr_eq(&before, &after),
+        "the lookup must not replace the existing canonical entry"
     );
 }
 

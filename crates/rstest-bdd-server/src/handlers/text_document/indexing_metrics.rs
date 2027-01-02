@@ -31,7 +31,8 @@ pub(super) fn feature_indexing_outcome(error: &FeatureIndexError) -> &'static st
 /// Convert a Rust indexing error to its fixed metric outcome.
 pub(super) fn rust_indexing_outcome(error: &RustStepIndexError) -> &'static str {
     match error {
-        RustStepIndexError::Read(_) => "read-failure",
+        RustStepIndexError::Read(_) | RustStepIndexError::InvalidUtf8 { .. } => "read-failure",
+        RustStepIndexError::SourceTooLarge { .. } => "source-too-large",
         RustStepIndexError::Parse(_) => "parse-failure",
     }
 }

@@ -5,7 +5,32 @@ use std::path::Path;
 use proc_macro2::Span;
 
 use super::*;
-use crate::indexing::{IndexedScenarioBinding, RustStepIndexError, ScenarioBindingTarget};
+use crate::{
+    handlers::text_document::indexing_metrics::rust_indexing_outcome,
+    indexing::{IndexedScenarioBinding, RustStepIndexError, ScenarioBindingTarget},
+};
+
+#[test]
+fn maps_rust_admission_errors_to_bounded_outcomes() {
+    assert_eq!(
+        rust_indexing_outcome(&RustStepIndexError::SourceTooLarge { len: 5, max: 4 }),
+        "source-too-large",
+        "oversized Rust source must use the source-too-large outcome"
+    );
+    assert_eq!(
+        rust_indexing_outcome(&RustStepIndexError::InvalidUtf8 { valid_up_to: 3 }),
+        "read-failure",
+        "malformed UTF-8 must use the read-failure outcome"
+    );
+    assert_eq!(
+        rust_indexing_outcome(&RustStepIndexError::Parse(syn::Error::new(
+            Span::call_site(),
+            "invalid Rust source",
+        ))),
+        "parse-failure",
+        "parse errors must use the parse-failure outcome"
+    );
+}
 
 #[test]
 fn records_indexing_outcomes_with_bounded_labels() {

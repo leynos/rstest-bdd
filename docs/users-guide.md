@@ -4904,11 +4904,12 @@ The language server provides the following capabilities:
   recoverable per-function diagnostics. Invalid functions are reported without
   discarding valid neighbouring step definitions. Rust sources are admitted
   before parsing under an inclusive raw cap of 2 MiB (2,097,152 bytes) with no
-  newline normalization; excess is reported as `RustStepIndexError::Read` with
-  `InvalidData` carrying a typed payload, and malformed UTF-8 or file-read
-  failures remain distinct read errors. A failed save removes the file's stale
-  step index and scenario bindings. Both Rust indexing entry points return this
-  result after a successful read and whole-source parse; file-read and parse
+  newline normalization; excess is reported as
+  `RustStepIndexError::SourceTooLarge`, malformed UTF-8 as
+  `RustStepIndexError::InvalidUtf8`, and other file-read failures as
+  `RustStepIndexError::Read`. A failed save removes the file's stale step index
+  and scenario bindings. Both Rust indexing entry points return this result
+  after a successful read and whole-source parse; read, admission, and parse
   failures remain `RustStepIndexError` values. Disk-backed feature saves read
   through the validated workspace root using a root-relative path, while saves
   that supply source text use the owned input buffer without rereading the file

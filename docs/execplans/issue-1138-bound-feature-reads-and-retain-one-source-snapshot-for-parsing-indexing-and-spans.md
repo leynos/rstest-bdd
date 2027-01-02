@@ -63,11 +63,12 @@ are now rejected with a clear diagnostic.
 ## Tolerances (exception triggers)
 
 - Files: more than 30 non-ExecPlan files changed -> stop and escalate. The
-  measured count after rebasing onto `origin/main` at `413032454` is 64
-  non-ExecPlan files, +7,078/-476 (6,602 net, 7,554 gross) against that merge
-  base (35 code, 13 proof, 6 documentation, 10 configuration/script/tooling
-  files; this ExecPlan is excluded from the count); the breach and its
-  disposition are recorded in `D10`, not waived silently.
+  measured count on the pre-merge repair tree after rebasing onto `origin/main`
+  at `413032454` is 69 non-ExecPlan files, +7,356/-496 (6,860 net, 7,852 gross)
+  against that merge base (40 code, 13 proof, 6 documentation, 10
+  configuration/script/tooling files; this ExecPlan is excluded from the
+  count); the breach and its disposition are recorded in `D10`, not waived
+  silently.
 - Code: net lines over the whole workstream are bounded by reviewable
   milestones; no fixed numeric cap is set because the proof tree and tests are
   substantial. Stop at any unreviewable growth.
@@ -354,12 +355,15 @@ are now rejected with a clear diagnostic.
 - D3. Precedence: raw excess is enforced while reading, before UTF-8 decoding
   and before any normalized check; malformed UTF-8 is reported before a
   normalized ceiling rejection; normalized memory admission checks raw first.
-- D4. Error surfaces keep existing enums:
+- D4. Error surfaces keep existing enums and add typed admission variants:
   `FeatureIndexError::SourceTooLarge { len, max }` carries the first rejected
   length/lower bound and the limit; `FeatureIndexError::Read(InvalidData)`
-  carries malformed UTF-8; Rust indexing wraps distinct typed
-  `RustSourceAdmissionError::{TooLarge, InvalidUtf8}` inside
-  `RustStepIndexError::Read(InvalidData)` and preserves other `ErrorKind`s.
+  carries malformed UTF-8; `RustStepIndexError::SourceTooLarge { len, max }`
+  mirrors the feature variant,
+  `RustStepIndexError::InvalidUtf8 { valid_up_to }` reports malformed disk
+  UTF-8, and other read failures stay `RustStepIndexError::Read`. The earlier
+  downcast-only `RustSourceAdmissionError` payload in `Read(InvalidData)` was
+  replaced during the pre-merge repair (`D18`).
 - D5. One owned buffer: the server admits before copying, appends a synthetic
   LF in place for owned text, parses and scans by borrowing that buffer, and
   moves it into `FeatureFileIndex::new`; supplied save text moves without a
@@ -406,17 +410,24 @@ are now rejected with a clear diagnostic.
   `413032454` the same 64 files measure +7,078/-476 (6,602 net, 7,554 gross),
   with the same per-category file counts (35 code +3,687/-343, 13 proof +1,889,
   6 documentation +289/-121, 10 configuration +1,213/-12); the documentation
-  lines rose by four added and four deleted lines from the conflict rewrap.
-  Options: (a) split the proof tree or the server migration into stacked PRs;
-  (b) trim verification or coverage to the nominal cap; (c) continue as one PR
-  and record the deviation. (a) would break the single-source-snapshot change
-  across two reviewable units and require a second stacked PR for a proof that
-  imports the same kernel; (b) would drop required coverage or the
-  bridge/negative-control contract; (c) is chosen because the overshoot is
-  structural (the 400-line gate split kernel and tests into modules, the issue
-  requires the proof and measurements, and the verification tree is a single
-  root) and every commit remains a coherent plateau. Escalated here for review
-  per the tolerance's "stop and escalate". Date/Author: 2027-01-01, implementer.
+  lines rose by four added and four deleted lines from the conflict rewrap. The
+  pre-merge assessment repair (`D18`) added five code files (the new
+  `parsing/feature/cache.rs` module, the `indexing_metrics.rs` and its metrics
+  test, and the trybuild `wrappers.rs`/`gherkin_tokens.rs` edits), bringing the
+  count to 69 non-ExecPlan files, +7,356/-496 (6,860 net, 7,852 gross): 40 code
+  files (+3,938/-356, 3,582 net), 13 verification files (+1,889 net), 6
+  documentation files (+316/-128, 188 net), and 10 configuration/script/
+  tooling files (+1,213/-12, 1,201 net). Options: (a) split the proof tree or
+  the server migration into stacked PRs; (b) trim verification or coverage to
+  the nominal cap; (c) continue as one PR and record the deviation. (a) would
+  break the single-source-snapshot change across two reviewable units and
+  require a second stacked PR for a proof that imports the same kernel; (b)
+  would drop required coverage or the bridge/negative-control contract; (c) is
+  chosen because the overshoot is structural (the 400-line gate split kernel
+  and tests into modules, the issue requires the proof and measurements, and
+  the verification tree is a single root) and every commit remains a coherent
+  plateau. Escalated here for review per the tolerance's "stop and escalate".
+  Date/Author: 2027-01-01, implementer.
 - D11. Proof scope and outstanding claim: the Verus root proves the pure
   kernel contracts (`admit_feature_len`, `admit_normalized_len`,
   `read_transition`, transitions, arithmetic) and a count-and-EOF stream-fold
@@ -524,6 +535,30 @@ are now rejected with a clear diagnostic.
   after the reapplication. The scope figures in `D10` were re-measured against
   the new merge base and are recorded there. Date/Author: 2027-01-01,
   implementer.
+- D18. Pre-merge assessment repair on `58422a394`: move the parsed-feature
+  cache into `parsing/feature/cache.rs` so `lookup_cached_feature` takes only
+  the read lock and never registers aliases, while the explicit
+  `register_feature_aliases` command returns an
+  `AliasRegistration { inserted }` count. A new
+  `lookup_leaves_cache_contents_unchanged` test proves a lookup does not add
+  the missing alias key, and
+  `warm_alias_hit_survives_removing_the_feature_file` calls the explicit
+  registration step. `parse_and_load_feature` now orchestrates named units
+  (`ResolvedFeaturePath::resolve`, `validate_feature_file_exists`,
+  `read_feature_source_for`, `parse_feature_source`, and alias registration).
+  Replace the downcast-only `RustSourceAdmissionError` inside
+  `RustStepIndexError::Read(InvalidData)` with typed
+  `RustStepIndexError::SourceTooLarge { len, max }` and
+  `RustStepIndexError::InvalidUtf8 { valid_up_to }` variants matching
+  `FeatureIndexError::SourceTooLarge`; `rust_indexing_outcome` maps malformed
+  UTF-8 to `read-failure` and excess to `source-too-large`. Add
+  `normalize_source_size_limits` so the `scenario_oversized.stderr` snapshot
+  records `<len>` and `<limit>` placeholders instead of hard-coded byte counts,
+  keeping the exact values pinned by the macro unit tests; the optional macro
+  I/O read-failure trybuild snapshot suggested by the assessment is not added
+  because the existing requested-path read-diagnostic unit test already pins
+  the message and path without a platform-specific staging fixture.
+  Date/Author: 2027-01-01, implementer.
 
 ## Outcomes & retrospective
 
@@ -539,8 +574,12 @@ allocation measurements (`D12`), the tolerance escalation record (`D10`), and
 the tracker evidence disposition (`D13`). Pre-merge findings on `0d1bd44b8`
 were repaired (`D16`): production-cap and diagnostic tests, the three expanded
 module docs, the user, migration, changelog, and design documentation updates,
-and the staged oversized trybuild fixture. EP-M6 (draft PR, CodeRabbit review,
-merge) remains.
+and the staged oversized trybuild fixture. The pre-merge assessment on
+`58422a394` was repaired (`D18`): the read-only cache lookup and explicit alias
+registration with a lookup non-mutation test, named loader units, typed
+`RustStepIndexError` admission variants replacing the downcast payload, and the
+size-limit normalizer for the `scenario_oversized` snapshot. EP-M6 (draft PR,
+CodeRabbit review, merge) remains.
 
 ## Context and orientation
 
@@ -879,11 +918,13 @@ head:
   symlink text.
 - Testing (Compile-Time / Ui): `scenario_oversized.rs`/`.stderr` is a
   normalized compile-fail fixture (the normalized path folds caret-run width
-  and target roots), staged `oversized.feature` is generated at
-  `MAX_FEATURE_RAW_BYTES + 1` bytes in `staging/fixtures.rs`, the snapshot is
-  listed in `TARGET_ROOT_SNAPSHOTS`, and the fixture is registered in
-  `normalized::run_macro_diagnostics`. The exact-cap boundary is pinned by the
-  macro unit tests; the trybuild case pins the one-byte-over rejection.
+  and target roots, and `normalize_source_size_limits` replaces the concrete
+  `source is too large` byte counts with `<len>` and `<limit>` placeholders),
+  staged `oversized.feature` is generated at `MAX_FEATURE_RAW_BYTES + 1` bytes
+  in `staging/fixtures.rs`, the snapshot is listed in `TARGET_ROOT_SNAPSHOTS`,
+  and the fixture is registered in `normalized::run_macro_diagnostics`. The
+  exact-cap and exact-count boundaries are pinned by the macro unit tests; the
+  trybuild case pins the one-byte-over rejection shape.
 
 Gate evidence on the repair tree: `make check-fmt`; `make markdownlint` (207
 files, 0 errors); clippy `-D warnings` on macros and server; `make verus` (43 +
@@ -916,6 +957,31 @@ compiled with 132 tests listed. Hosted `Proofs` run `53195206730` passed on
 `make test`/`make lint` or the nested-preparation filtered trybuild run locally
 (the preparation stamp hashes `crates/`, so the rebased tree needs a fresh
 nested preparation, which the hosted CI `build-test` lanes exercise).
+
+On the pre-merge repair tree (`D18`, uncommitted on `58422a394`), the following
+gates ran and passed: `make check-fmt` (269 files formatted; mdtablefix 212
+files unchanged); `make markdownlint` (211 files, 0 errors); `make verus` (43 +
+28 verified, 0 errors); `make verus-negative` (10 controls matched);
+`make verus-trust-audit` (0 trusted items); the ten `make lint` script checks;
+clippy `-D warnings` on macros and server with `--all-targets --all-features`
+and on the `trybuild_macros` target; rustdoc `-D warnings` for macros and
+server; `make lint-whitaker` (rc 0); `cs review` 10.0/10 on all ten changed
+Rust files; macros `parsing::feature` 82 passed including the new
+`lookup_leaves_cache_contents_unchanged` and the explicit-registration
+`warm_alias_hit_survives_removing_the_feature_file`; server `indexing::` 81
+passed and `handlers::text_document` 3 passed (including the new
+`maps_rust_admission_errors_to_bounded_outcomes`); trybuild helper tests
+`helper_tests::gherkin_tokens` 11 passed including the two source-size
+normalizer cases and its idempotence property. `make prepare-nested-fixtures`
+prepared seven of eight families and passed the trybuild family
+(`rstest-bdd::trybuild_macros preparation::nested_fixture_preparation`, 925.333
+s); the background wrapper stopped the run after seven passes before the eighth
+family reported, and the prepared stamps were reused by the filtered
+`runner::step_macros_compile` run over `trybuild=scenario_oversized` and
+`trybuild=scenario_feature_tracking`, which passed (1 passed, 134 filtered out,
+830.62 s) with the normalized oversized snapshot matching the committed
+`<len>`/`<limit>` placeholder text. Hosted CI run `53197328300` and Proofs run
+`53197328360` passed on `58422a394` before this repair.
 
 ## Revision note
 
@@ -958,3 +1024,9 @@ nested preparation, which the hosted CI `build-test` lanes exercise).
   resolved the `normalized.rs` and `developers-guide.md` conflicts, re-measured
   the tolerance figures against the new merge base (`D10`), and recorded the
   rebased-tree gate evidence after the force-push to `e385bdcae`.
+- 2027-01-01: Recorded the pre-merge assessment repair (`D18`) on the rebased
+  `58422a394` head: the read-only cache lookup and explicit alias registration
+  in `parsing/feature/cache.rs`, the named loader units, the typed
+  `RustStepIndexError::{SourceTooLarge, InvalidUtf8}` variants replacing the
+  downcast payload, the metrics and documentation updates, and the
+  `normalize_source_size_limits` snapshot redaction for `scenario_oversized`.

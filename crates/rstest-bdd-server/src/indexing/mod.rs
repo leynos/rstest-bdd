@@ -343,6 +343,20 @@ pub enum RustStepIndexError {
     /// Failed to read the Rust source file.
     #[error("failed to read rust source file: {0}")]
     Read(#[from] std::io::Error),
+    /// The Rust source exceeded the raw admission cap.
+    #[error("rust source is too large to index: {len} bytes (maximum {max})")]
+    SourceTooLarge {
+        /// First rejected raw length, or the observed lower bound on disk.
+        len: usize,
+        /// Inclusive raw byte cap.
+        max: usize,
+    },
+    /// Disk Rust source bytes were not valid UTF-8.
+    #[error("rust source is not valid UTF-8 at byte {valid_up_to}")]
+    InvalidUtf8 {
+        /// Offset of the first invalid byte sequence.
+        valid_up_to: usize,
+    },
     /// Failed to parse the Rust source into a syntax tree.
     #[error("failed to parse rust source: {0}")]
     Parse(#[from] syn::Error),

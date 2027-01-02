@@ -1,10 +1,14 @@
-//! Tests and property checks for the Gherkin expected-token and caret normalizers.
+//! Tests and property checks for the Gherkin, caret, and size normalizers.
 
 use proptest::prelude::*;
 
 use crate::{
     NormalizerInput,
-    wrappers::{normalize_caret_underline, normalize_gherkin_expected_tokens},
+    wrappers::{
+        normalize_caret_underline,
+        normalize_gherkin_expected_tokens,
+        normalize_source_size_limits,
+    },
 };
 
 #[test]
@@ -63,6 +67,39 @@ fn keeps_a_lone_caret_and_non_caret_text() {
     );
 }
 
+#[test]
+fn redacts_source_size_diagnostic_counts() {
+    let input = concat!(
+        "error: failed to parse feature file f.feature: ",
+        "source is too large: 1048577 bytes exceeds the raw limit 1048576\n",
+        " --> tests/fixtures_macros/scenario_oversized.rs:7:1\n",
+    );
+    let expected = concat!(
+        "error: failed to parse feature file f.feature: ",
+        "source is too large: <len> bytes exceeds the raw limit <limit>\n",
+        " --> tests/fixtures_macros/scenario_oversized.rs:7:1\n",
+    );
+    assert_eq!(
+        normalize_source_size_limits(NormalizerInput::from(input)),
+        expected,
+        "source-size byte counts must be replaced by placeholders"
+    );
+}
+
+#[test]
+fn leaves_non_numeric_source_size_text_unchanged() {
+    let input = concat!(
+        "source is too large: many bytes exceeds the raw limit 10\n",
+        "source is too large: 10 bytes exceeds the raw limit\n",
+        "unrelated diagnostic\n",
+    );
+    assert_eq!(
+        normalize_source_size_limits(NormalizerInput::from(input)),
+        input,
+        "lines that do not carry both numeric sizes must be unchanged"
+    );
+}
+
 proptest! {
     #[test]
     fn never_leaves_adjacent_carets(input in any::<String>()) {
@@ -96,6 +133,17 @@ proptest! {
             twice,
             once,
             "applying the normalizer twice must equal applying it once"
+        );
+    }
+
+    #[test]
+    fn source_size_normalizer_is_idempotent(input in any::<String>()) {
+        let once = normalize_source_size_limits(NormalizerInput::from(input.as_str()));
+        let twice = normalize_source_size_limits(NormalizerInput::from(once.as_str()));
+        prop_assert_eq!(
+            twice,
+            once,
+            "applying the source-size normalizer twice must equal applying it once"
         );
     }
 }

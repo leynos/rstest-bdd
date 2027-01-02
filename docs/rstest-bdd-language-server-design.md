@@ -421,6 +421,8 @@ classDiagram
     class RustStepIndexError {
         <<enum>>
         +Read(std_io_Error)
+        +SourceTooLarge_usize_usize
+        +InvalidUtf8_usize
         +Parse(syn_Error)
     }
 
@@ -499,8 +501,9 @@ one syntax-tree traversal. `index_rust_file` and `index_rust_source` project
 the step result for their public API, while the server's save pipeline uses the
 internal combined result to update both indexes. `RustStepIndexResult` owns the
 complete `RustStepFileIndex` and every recoverable per-function
-`RustStepIndexDiagnostic`; only file-read and whole-source parse failures remain
-`RustStepIndexError` values. Callers must persist or replace the owned `index`
+`RustStepIndexDiagnostic`; only read, source-admission, and whole-source parse
+failures remain `RustStepIndexError` values (`Read`, `SourceTooLarge`,
+`InvalidUtf8`, and `Parse`). Callers must persist or replace the owned `index`
 independently of diagnostics, so one invalid function never removes valid
 neighbouring definitions. `IndexedScenarioBinding` retains the exact closed
 library list and its `ScenarioBindingTarget`. `ScenarioScopeRegistry`

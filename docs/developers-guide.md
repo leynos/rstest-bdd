@@ -1516,7 +1516,12 @@ The core `rstest-bdd` staging has five rules for a new compile-fail case.
   `gherkin::ParseError` renders a `HashSet`, so the raw token order varies
   between calls. Loader diagnostics that underline a whole macro invocation
   also use that normalized path, whose `normalize_caret_underline` folds
-  platform-dependent underline widths.
+  platform-dependent underline widths. The `scenario_oversized` snapshot
+  additionally passes `normalize_source_size_limits`, which replaces the
+  concrete `source is too large: <len> bytes exceeds the raw limit <limit>`
+  byte counts with `<len>` and `<limit>` placeholders so a change to
+  `MAX_FEATURE_RAW_BYTES` does not break the snapshot; the exact counts stay
+  pinned by macro unit tests.
 - A fixture whose diagnostic names the trybuild target root can move with a
   wrapper's target redirection: `mbx` and similar wrappers leave `target` as a
   symlink to a cache directory, so the nested compiler reports the physical
@@ -4744,10 +4749,15 @@ authored source (before the synthetic terminal line feed) when
 The loader no longer calls `Feature::parse_path`. It appends the synthetic
 terminal `\n` in place when absent before the first `Feature::parse`, so the
 parser never allocates a newline copy, and it keeps the authored length so
-diagnostics and Examples validation observe the original text. Parsed features
-are cached as `Arc<Feature>` under the canonical and requested paths; both
-aliases share one AST allocation, and the write lock is held only for insertion
-after reading and parsing.
+diagnostics and Examples validation observe the original text. `cache.rs` owns
+the shared `Arc<Feature>` cache. `lookup_cached_feature` takes only the read
+lock and never mutates the cache; `parse_and_load_feature` calls the explicit
+`register_feature_aliases` command after a hit or a parse, which inserts any
+missing canonical and requested keys and reports the inserted count. Both
+aliases therefore share one AST allocation without a lookup writing to the
+cache. `parse_and_load_feature` orchestrates `ResolvedFeaturePath::resolve`,
+`validate_feature_file_exists`, `read_feature_source_for`,
+`parse_feature_source`, and alias registration as named units.
 
 ## Staged `#[scenario]` expansion
 
@@ -7236,10 +7246,12 @@ result also records one `recoverable-diagnostic` outcome per diagnostic.
 Feature failures use `workspace-root-unavailable`, `workspace-boundary-failure`,
 `non-utf8-path`, `read-failure`, `parse-failure`, `docstring-span-failure`, or
 `source-too-large` (mapped from `FeatureIndexError::SourceTooLarge`). Rust
-failures use `read-failure` or `parse-failure`. Keep new outcomes in the
-corresponding exhaustive mapping and preserve the two-label shape.
-Recorder-backed tests in `handlers/text_document.rs` pin the metric name,
-labels, and representative outcomes.
+failures use `read-failure` (including `RustStepIndexError::InvalidUtf8`),
+`source-too-large` (mapped from `RustStepIndexError::SourceTooLarge`), or
+`parse-failure`. Keep new outcomes in the corresponding exhaustive mapping and
+preserve the two-label shape. Recorder-backed tests in
+`handlers/text_document.rs` pin the metric name, labels, and representative
+outcomes.
 
 Workspace preparation and deferred-save lifecycle events use
 `rstest_bdd_server_workspace_preparation_total`, with fixed `operation` and

@@ -1,4 +1,4 @@
-error: failed to parse feature file $WORKSPACE/target/tests/trybuild/rstest-bdd/oversized.feature: source is too large: 1048577 bytes exceeds the raw limit 1048576
+error: failed to parse feature file $WORKSPACE/target/tests/trybuild/rstest-bdd/oversized.feature: source is too large: <len> bytes exceeds the raw limit <limit>
  --> tests/fixtures_macros/scenario_oversized.rs:7:1
   |
 7 | #[scenario(path = "oversized.feature")]

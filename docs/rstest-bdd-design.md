@@ -4178,8 +4178,11 @@ file's parent as a `cap_std::fs_utf8::Dir` capability, so a symlink whose
 target lies outside the link's own directory remains readable; diagnostics keep
 the requested path. `Feature::parse_path` is no longer used: the rewritten
 source is parsed with `Feature::parse`. Parsed features are cached as
-`Arc<Feature>` under both the canonical and requested paths, so alias lookups
-share one parsed AST.
+`Arc<Feature>` under both the canonical and requested paths. Cache lookups take
+only the read lock; `parse_and_load_feature` calls the explicit
+`register_feature_aliases` command after a hit or parse to record any missing
+alias key, so alias lookups share one parsed AST without a lookup writing to
+the cache.
 
 The alternative — fixing `gherkin` upstream — is preferable, but it cannot
 correct the parser version this workspace pins. The workaround is deliberately
