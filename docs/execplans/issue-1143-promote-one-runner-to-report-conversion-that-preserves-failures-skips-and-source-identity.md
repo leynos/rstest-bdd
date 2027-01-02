@@ -7,7 +7,7 @@ and `Outstanding claims` must be kept up to date as work proceeds.
 
 Status: IN PROGRESS. Branch
 `issue-1143-promote-one-runner-to-report-conversion-that-preserves-failures-skips-and-source-identity`,
-rebased onto `b70efb1a5` (main owns ADRs 0042 and 0043, so this change's ADR
+rebased onto `c3295a4c2` (main owns ADRs 0042 and 0043, so this change's ADR
 is ADR-0044). Approved by the user implicitly through the issue prompt; the
 issue's acceptance and verification criteria are the working specification.
 
@@ -552,10 +552,20 @@ canonical fold used by the skip and failure handlers.
   `crates/rstest-bdd/tests/fixtures_macros/` and are queued by
   `run_failing_macro_tests`; their `.stderr` snapshots were produced by the
   repo-pinned trybuild 1.0.122 in a minimal stand-in crate laid out with the
-  same relative fixture paths, and match byte-for-byte. The
-  secondary DocString `docstring_diagnostic` note belongs to `main` (#1160),
-  not this diff: `parsing/feature/io.rs` and its fixtures are absent from the
-  PR's diff against main, so it needs no change here.
+  same relative fixture paths, and match byte-for-byte. The secondary DocString
+  `docstring_diagnostic` note belongs to `main` (#1160), not this diff:
+  `parsing/feature/io.rs` and its fixtures are absent from the PR's diff
+  against main, so it needs no change here.
+
+- 2027-01-02: addressed the refreshed `User-Facing Documentation` pre-merge
+  warning that the v0.8.0 migration guide did not signpost the empty-scenario
+  behaviour change. Section 8 gains the subsection "Empty generated scenarios
+  now fail", stating that a generated `#[scenario]` whose feature declaration
+  contains no steps now publishes an `EmptyPlan` failure and fails its test
+  where `v0.7.0` passed it, with the action to add at least one step or remove
+  the scenario; the "Who should read this" list, "Impact at a glance" table and
+  "Migration checklist" each gain a matching entry. The change is documentation
+  only; `docs/users-guide.md` already carried the behaviour.
 
 ## Decision log
 
