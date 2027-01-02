@@ -21,7 +21,11 @@ fn a_fresh_retention_is_empty_and_incomplete() {
 #[test]
 fn an_exact_cap_followed_by_eof_is_complete() {
     let mut retention = Retention::new(4);
-    assert_eq!(retention.admit(4), 4, "the exact cap is retained in full");
+    assert_eq!(
+        retention.admit_read(4),
+        4,
+        "the exact cap is retained in full"
+    );
     assert!(
         !retention.discarded_excess(),
         "filling the cap discards nothing"
@@ -38,7 +42,7 @@ fn an_exact_cap_followed_by_eof_is_complete() {
 #[test]
 fn zero_cap_marks_every_byte_as_discarded() {
     let mut retention = Retention::new(0);
-    assert_eq!(retention.admit(1), 0, "a zero cap retains nothing");
+    assert_eq!(retention.admit_read(1), 0, "a zero cap retains nothing");
     assert!(
         retention.discarded_excess(),
         "the zero cap discards every byte"
@@ -54,7 +58,7 @@ fn zero_cap_marks_every_byte_as_discarded() {
 fn max_limit_keeps_everything() {
     let mut retention = Retention::new(usize::MAX);
     assert_eq!(
-        retention.admit(usize::MAX),
+        retention.admit_read(usize::MAX),
         usize::MAX,
         "the maximum limit admits the maximum read"
     );
@@ -74,8 +78,8 @@ fn max_limit_keeps_everything() {
 #[test]
 fn one_byte_over_the_cap_is_incomplete() {
     let mut retention = Retention::new(4);
-    assert_eq!(retention.admit(4), 4, "the first read fills the cap");
-    assert_eq!(retention.admit(1), 0, "the fifth byte is discarded");
+    assert_eq!(retention.admit_read(4), 4, "the first read fills the cap");
+    assert_eq!(retention.admit_read(1), 0, "the fifth byte is discarded");
     assert!(retention.discarded_excess(), "the excess is recorded");
     retention.finish_eof(true);
     assert!(
@@ -92,7 +96,11 @@ fn one_byte_over_the_cap_is_incomplete() {
 #[test]
 fn a_retained_zero_capacity_stream_is_incomplete() {
     let mut retention = Retention::new(4);
-    assert_eq!(retention.admit(0), 0, "a zero-byte read retains nothing");
+    assert_eq!(
+        retention.admit_read(0),
+        0,
+        "a zero-byte read retains nothing"
+    );
     retention.finish_deadline();
     assert!(!retention.is_complete(), "a deadline is never complete");
 }
@@ -138,7 +146,7 @@ fn finishing_on_a_deadline_or_read_error_records_that_terminal() {
 #[test]
 fn a_late_eof_is_recorded_as_a_deadline() {
     let mut retention = Retention::new(4);
-    retention.admit(2);
+    retention.admit_read(2);
     retention.finish_eof(false);
     assert_eq!(
         retention.terminal(),
@@ -191,7 +199,7 @@ proptest! {
             if length > accepted {
                 discarded = true;
             }
-            let admitted = retention.admit(length);
+            let admitted = retention.admit_read(length);
             prop_assert_eq!(
                 admitted,
                 accepted,

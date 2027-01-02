@@ -53,7 +53,7 @@ impl Retention {
     }
 
     /// Admit one non-empty read of `read_len` bytes and return how many to retain.
-    pub(crate) fn admit(&mut self, read_len: usize) -> usize {
+    pub(crate) fn admit_read(&mut self, read_len: usize) -> usize {
         let step = retain(*self, self.limit, read_len);
         *self = step.state;
         step.accepted

@@ -468,6 +468,22 @@ Timestamps are dates where the exact time was not recorded at write time.
       contract attributes on both kernel functions and declaration-pair parity;
       its repository check passes and the Python contract/bridge tests pass
       (20 tests).
+- [x] (2027-01-02) Ran the pinned `make verus-pipe-capture`,
+      `make verus-pipe-capture-negative`, and `make verus-pipe-capture-trust-audit`
+      targets through the pinned `prover-tools` runner after installing the
+      pinned Z3 4.16.0 with `prover-tools z3 install` (the earlier caveat about
+      the shared `prover-tools` 0.1.0 binary not accepting `--z3 pinned` applied
+      only to that stale local binary). The trust audit first reported
+      `crates/rstest-bdd-harness/src/nested_cargo/pipe_capture.rs:56:19: admit`
+      — the audit treats any identifier named `admit` as a Verus trust
+      request — for six roots. Renamed the private `Retention::admit` method
+      and its callers to `admit_read` (D12); the proof then verified 15
+      functions with 0 errors (`/tmp/verus-pipe-make-1145c.out`), every N0-N4
+      control matched its expected region (`/tmp/verus-pipe-make-neg-1145b.out`),
+      and the trust audit reported 0 trusted items for all six roots
+      (`/tmp/verus-pipe-make-trust-1145c.out`, JSON `items: []`). Focused
+      `nested_cargo::pipe_capture` tests still pass 12/12
+      (`/tmp/test-1145-admit-rename.out`).
 
 ## Surprises & discoveries
 
@@ -522,6 +538,12 @@ implementation; they are not implementation surprises.
   binary verified 15 functions and rejected N0-N4. Impact: the Makefile targets
   remain pinned for CI and are covered by the contract tests, while the proof
   evidence records the direct binary invocation and the compatibility caveat.
+  Resolved 2027-01-02: the pinned runner fetched from `PROVER_TOOLS_SOURCE` (the
+  `tools/rust-prover-tools/REF` pin) reaches `--z3 pinned` once
+  `prover-tools z3 install` has populated `.cache/z3/4.16.0`; the stale
+  standalone 0.1.0 binary was the only source of the failure. The pinned
+  targets then ran green locally (`/tmp/verus-pipe-make-1145c.out`,
+  `/tmp/verus-pipe-make-neg-1145b.out`, `/tmp/verus-pipe-make-trust-1145c.out`).
 - Observation (implementation): the added pipe-capture Makefile contract tests
   pushed `scripts/tests/test_verus_makefile_contract.py` past the 400-line
   module limit. Impact: the new tests live in
@@ -627,6 +649,18 @@ implementation; they are not implementation surprises.
   run is the pre-merge evidence this change needs. Rejected alternative: rely
   on the scheduled lane, which would leave the change unmutated until its next
   run. Date/Author: 2026-12-31, issue 1145 design review.
+- D12. Decision: rename the private `Retention::admit` method and its callers
+  to `admit_read`. Rationale: the pinned `prover-tools audit trust` treats any
+  identifier spelled `admit` in a file that imports from `vstd` as a Verus
+  trust request (vocabulary rule 3), and the production kernel imports from
+  `vstd` under `cfg(verus_keep_ghost)`. The method never calls
+  `verus_builtin::admit`; the audit reports it as a false positive and the
+  `make verus-pipe-capture-trust-audit` gate fails on it. Renaming the method
+  removes the false positive without a suppression and keeps the audit at zero
+  trusted items; the kernel is private (`pub(crate)`), so no public API or
+  recorded surface changes. Rejected alternative: suppress the audit or accept
+  a non-zero trusted count, both of which would weaken the gate. Date/Author:
+  2027-01-02, issue 1145 verification.
 
 ## Outcomes & retrospective
 
@@ -648,9 +682,12 @@ noted).
   (`/tmp/verus-1145-rebased.out`) and rejected all five negative controls N0-N4
   at `n0_probe.rs:7`, `n1_kernel.rs:5`, `n2_kernel.rs:6`, `n3_kernel.rs:6`, and
   `n4_kernel.rs:5` (`/tmp/verus-neg-1145.out`). The pinned `prover-tools`
-  runner is exercised in CI; the local 0.1.0 binary could not run
-  `--z3 pinned`, so the Makefile targets are covered by contract tests and the
-  direct Verus binary supplied the local evidence.
+  targets were then run locally after installing the pinned Z3 4.16.0 with
+  `prover-tools z3 install`: `make verus-pipe-capture` reported 15 verified, 0
+  errors (`/tmp/verus-pipe-make-1145c.out`), `make verus-pipe-capture-negative`
+  matched all five expected regions (`/tmp/verus-pipe-make-neg-1145b.out`), and
+  `make verus-pipe-capture-trust-audit` reported 0 trusted items after renaming
+  `Retention::admit` to `admit_read` (`/tmp/verus-pipe-make-trust-1145c.out`).
 - Tests: workspace suite 4400 passed, 0 failed, 23 ignored
   (`/tmp/test-1145-cargo-test3.out`); the four trybuild tests the split run
   skipped passed 4/4 at `a5b114771` (`/tmp/test-1145-trybuild-skipped.out`);
@@ -1514,9 +1551,10 @@ EP-M1 the direct local Verus binary
 (`~/verus-sandbox/release/verus-x86-linux/verus`) verified 15 functions with 0
 errors and rejected negative controls N0-N4 at `n0_probe.rs:7`,
 `n1_kernel.rs:5`, `n2_kernel.rs:6`, `n3_kernel.rs:6`, and `n4_kernel.rs:5`. The
-repository's pinned `prover-tools` 0.1.0 binary from the shared environment
-does not accept `--z3 pinned`, so the Makefile proof targets are validated by
-contract tests and direct Verus runs; CI installs the pinned runner.
+repository's pinned `prover-tools` targets were also run locally through
+`uv tool run` with `--z3 pinned` after `prover-tools z3 install`; the earlier
+standalone 0.1.0 binary in the shared environment rejected `--z3 pinned` and is
+not the pinned runner.
 
 - Line counts: `binary_test_support.rs` 394, `macrotest_support/snapshots.rs`
   380, `feature_rebuild_invalidation/harness.rs` 325, `row_tag_child_matrix.rs`
@@ -1563,9 +1601,11 @@ EP-M1 green:    cargo test --locked -p rstest-bdd-harness --all-features --lib
                 (/tmp/test-1145-env2.out); GPUI dependency_graph 4/4
                 (/tmp/test-1145-gpui2.out).
 EP-M1 proof:    make verus-pipe-capture -> 15 verified, 0 errors (direct Verus
-                binary; pinned prover-tools caveat recorded above; log
-                /tmp/verus-1145-rebased.out, rerun after the second rebase on
-                the unchanged kernel).
+                binary first (/tmp/verus-1145-rebased.out), then the pinned
+                prover-tools runner (/tmp/verus-pipe-make-1145c.out)); trust
+                audit 0 trusted items via pinned prover-tools after renaming
+                Retention::admit to admit_read
+                (/tmp/verus-pipe-make-trust-1145c.out).
 EP-M1 negative: N0-N4 -> rejected at n0_probe.rs:7, n1_kernel.rs:5,
                 n2_kernel.rs:6, n3_kernel.rs:6, n4_kernel.rs:5
                 (/tmp/verus-neg-1145.out: each of the five controls reports
@@ -1731,7 +1771,7 @@ pub(crate) enum Terminal {
 
 impl Retention {
     pub(crate) fn new(limit: usize) -> Self;
-    pub(crate) fn admit(&mut self, read_len: usize) -> usize;
+    pub(crate) fn admit_read(&mut self, read_len: usize) -> usize;
     pub(crate) fn finish_eof(&mut self, observed_before_cutoff: bool);
     pub(crate) fn finish_read_error(&mut self);
     pub(crate) fn finish_deadline(&mut self);
@@ -1741,14 +1781,14 @@ impl Retention {
 }
 ```
 
-`admit` returns the accepted count and mutates the length and the sticky flag;
-it must never be called with a value that would break `retained_len <= limit`,
-because it computes `limit - retained_len` itself. The collector performs the
-`read`, then calls `admit` outside the lock only for the arithmetic-free part
-of its work — in practice it takes the lock for the commit, so the ordering is:
-`read` unlocked, then `admit` and the prefix commit under the lock. The kernel
-takes no `io::Error`; the collector keeps the original error beside the
-terminal so the public type can report it.
+`admit_read` returns the accepted count and mutates the length and the sticky
+flag; it must never be called with a value that would break
+`retained_len <= limit`, because it computes `limit - retained_len` itself. The
+collector performs the `read`, then calls `admit_read` outside the lock only
+for the arithmetic-free part of its work — in practice it takes the lock for
+the commit, so the ordering is: `read` unlocked, then `admit_read` and the
+prefix commit under the lock. The kernel takes no `io::Error`; the collector
+keeps the original error beside the terminal so the public type can report it.
 
 In `crates/rstest-bdd-harness/src/nested_cargo/bounded.rs`, add:
 
@@ -1832,3 +1872,14 @@ does not alter it; Verus and Z3 are pinned by `tools/verus/VERSION`,
   its 120-minute trybuild period behind the shared compile queue. The
   ExecPlan's Progress, Outcomes, and Artefacts entries were updated to replace
   the pending head rerun with these results.
+
+- 2027-01-02: The pinned Verus runner and trust audit ran locally after
+  installing the pinned Z3 4.16.0 with `prover-tools z3 install`. The trust
+  audit flagged the private `Retention::admit` method as a Verus `admit` trust
+  request in `pipe_capture.rs`; renamed it and its callers to `admit_read`
+  (D12) so the audit reports zero trusted items. Re-ran
+  `make verus-pipe-capture` (15 verified, 0 errors),
+  `make verus-pipe-capture-negative` (all five controls matched), and
+  `make verus-pipe-capture-trust-audit` (0 trusted items). Updated the
+  Progress, Surprises, Decision log, Outcomes, and Artefacts sections to
+  replace the earlier local-runner caveat with these results.

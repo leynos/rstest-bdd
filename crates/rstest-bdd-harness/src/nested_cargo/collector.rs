@@ -260,7 +260,7 @@ fn publish(shared: &Arc<Shared>, kind: StreamKind, event: ReadEvent<'_>) {
             if cutoff.is_some_and(|deadline| now >= deadline) {
                 return;
             }
-            let accepted = state.retention.admit(chunk.len());
+            let accepted = state.retention.admit_read(chunk.len());
             if let Some(prefix) = chunk.get(..accepted) {
                 state.bytes.extend_from_slice(prefix);
             }
