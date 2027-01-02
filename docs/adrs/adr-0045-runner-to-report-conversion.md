@@ -1,4 +1,4 @@
-# Architectural decision record (ADR) 0044: one runner-to-report conversion and a failure status
+# Architectural decision record (ADR) 0045: one runner-to-report conversion and a failure status
 
 ## Status
 

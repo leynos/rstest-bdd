@@ -1523,7 +1523,7 @@ baseline that a non-Gherkin frontend must match.
 
   - Progress (issue #1143): the reporting prerequisite is delivered. The
     one-way conversion is promoted out of `#[cfg(test)]` as
-    `reporting::conversion::record_from` (see ADR-0044);
+    `reporting::conversion::record_from` (see ADR-0045);
     `reporting::ScenarioStatus` gains a failure case with failure kind and
     terminal coordinates; a rejected `skip_unless` is a runner-issued
     precondition skip; an empty plan is a structured `EmptyPlan` failure; and

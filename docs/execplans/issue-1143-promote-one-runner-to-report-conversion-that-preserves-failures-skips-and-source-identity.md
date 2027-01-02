@@ -7,8 +7,8 @@ and `Outstanding claims` must be kept up to date as work proceeds.
 
 Status: IN PROGRESS. Branch
 `issue-1143-promote-one-runner-to-report-conversion-that-preserves-failures-skips-and-source-identity`,
-rebased onto `2165c66b0` (main owns ADRs 0042 and 0043, so this change's ADR
-is ADR-0044). Approved by the user implicitly through the issue prompt; the
+rebased onto `70d46eeae` (main owns ADRs 0042, 0043 and 0044, so this change's
+ADR is ADR-0045). Approved by the user implicitly through the issue prompt; the
 issue's acceptance and verification criteria are the working specification.
 
 ## Purpose
@@ -271,10 +271,11 @@ canonical fold used by the skip and failure handlers.
       across 35 changed production files; the reduction of that run's
       `conversion/decision.rs` slice is recorded in Progress and the remainder
       is covered by the alternative in Outstanding claims.
-- [x] Docs: design §2.6.5 reporting, ADR-0044 (renumbered from ADR-0042 after
-      the rebase; the documentation-examples ADR on main keeps 0042),
-      developers' guide, users' guide, v0.8.0 migration guide, crate
-      changelog, `make update-public-api` recording.
+- [x] Docs: design §2.6.5 reporting, ADR-0045 (renumbered from ADR-0042 after
+      the rebase; the documentation-examples ADR on main keeps 0042 and the
+      GPUI shims ADR on main keeps 0044), developers' guide, users' guide,
+      v0.8.0 migration guide, crate changelog, `make update-public-api`
+      recording.
 - [x] Post evidence to #1134; `make check-fmt`, `make markdownlint` and the
       hosted CI and Proofs runs are green on the code-identical `ab640e8bf`
       (CI run 53266729381: lint, both MSRV jobs, published-gpui, all three
@@ -361,7 +362,7 @@ canonical fold used by the skip and failure handlers.
   `cfg(kani)`, with `tools/kani/VERSION`, Makefile targets, contract tests and
   the `kani-smoke`/`kani-nightly` jobs.
 - 2026-12-31: rebased onto `4ba7d0610` (main claimed ADR-0042, so the
-  conversion ADR is ADR-0044 and is referenced as such from the design,
+  conversion ADR is ADR-0045 and is referenced as such from the design,
   changelog, users' guide and contents). The rebase pulled in the workspace
   `missing_errors_doc` deny and the `check_doc_examples.py` lint step; the
   branch was brought into line with those and the other new clippy/Whitaker
@@ -422,9 +423,9 @@ canonical fold used by the skip and failure handlers.
   `context/__macro_support.rs` rename.
 - 2026-01-01: rebased again onto `b70efb1a5` (main added ADR 0043 for the
   capability-scoped preparation filesystem access, so this branch's ADR is
-  renumbered to ADR-0044 across the design, changelog, contents and ExecPlan).
+  renumbered to ADR-0045 across the design, changelog, contents and ExecPlan).
   The `docs/contents.md` conflict kept both ADR entries under distinct keys
-  (`adr-0043` for main's, `adr-0044` for this branch).
+  (`adr-0043` for main's, `adr-0045` for this branch).
 - 2026-01-01: no `pull_request` CI run had been dispatched for the earlier
   heads because the pull request was in a merge conflict with `main`
   (`mergeable: CONFLICTING`), which stops GitHub creating the test merge ref.
@@ -521,7 +522,7 @@ canonical fold used by the skip and failure handlers.
   CBMC lowers symbolic-length `memcmp` unboundedly. Kani 0.67.0 / CBMC 6.8.0:
   `conversion_decision_is_total` 78 s, `an_empty_pass_is_not_converted` 8.2 s,
   `junit_counts_are_total` 1.7 s, 3/3 successful. #1180 opened for the
-  extraction-proof gap, and the developers' guide, ADR-0044, design, users'
+  extraction-proof gap, and the developers' guide, ADR-0045, design, users'
   guide, migration guide and changelog are updated; the recorded public API
   surface gains `FailureKind::EmptyPlan`.
 
@@ -790,6 +791,18 @@ canonical fold used by the skip and failure handlers.
     and fails-on-skip skips plus the suite counts. `docs/developers-guide.md`
     names `runner::scope::resolve_fail_on_skipped` and the `pub(crate)`
     `runner::SkipPolicy` in the publication-seam passage.
+
+- 2027-01-02: rebased onto `70d46eeae` (main's GPUI 0.3.0 release change
+  claimed ADR-0044 for the vendored shim decision), replaying 71 commits from
+  the exclusive base `2165c66b0` with the Weave merge driver bypassed through a
+  command-scoped `git merge-file --zdiff3` override, as the managed user-wide
+  enrolment is not repository consent for an unattended replay.
+  `docs/contents.md` conflicted twice (`06c5ea04b` adds the branch's ADR entry
+  next to main's new entry; `1257c7120` renumbers it); both resolutions kept
+  main's ADR-0044 GPUI entry and `[adr-0044]` link and renumbered this branch's
+  ADR to ADR-0045. The follow-up commit renames the ADR file to
+  `adr-0045-runner-to-report-conversion.md`, retitles it, and updates the
+  CHANGELOG, design, roadmap and ExecPlan references.
 
 ## Decision log
 

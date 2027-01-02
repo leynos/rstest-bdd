@@ -26,7 +26,7 @@
   than claiming `fail_on_skipped`. A scenario declared on an `async fn` without
   a harness records a pass only after its body completes, so a cancelled future
   publishes nothing. See
-  [ADR-0044](../../docs/adrs/adr-0044-runner-to-report-conversion.md).
+  [ADR-0045](../../docs/adrs/adr-0045-runner-to-report-conversion.md).
 - Added the `Harness<'a, T>` and `HarnessMut<'a, T>` harness-context views.
   `Harness` is a `Copy` shared view over `&'a T`; `HarnessMut` is an exclusive
   view over `&'a mut T`. Both are re-exported from the crate root, and

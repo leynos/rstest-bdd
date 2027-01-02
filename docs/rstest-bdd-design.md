@@ -1705,7 +1705,7 @@ field.
 
 #### 2.6.5 Runner-to-report conversion and failure status
 
-ADR 0044 records the one-way projection from a runner outcome to a reporting
+ADR 0045 records the one-way projection from a runner outcome to a reporting
 record. `reporting::conversion::record_from(plan, outcome)` is the single
 production conversion: the plan supplies the scenario's name, path, optional
 line, tags, step-library scope and its own `allow_skipped` permission, while
@@ -1738,7 +1738,7 @@ plan's own `allow_skipped` permission, and each step's docstring and table)
 with the plan it is handed, so a same-location plan cannot relabel a run. The
 compatibility boundary and the skip-permission rule (the record carries the
 plan's `@allow_skipped` decision, not the ambient effective permission) are
-recorded in ADR 0044 and the v0.8.0 migration guide.
+recorded in ADR 0045 and the v0.8.0 migration guide.
 
 Generated tests build a `ScenarioPlan` once, route each step result through the
 runner's `absorb` and `step_outcome` in the macro support bridge, assemble with
