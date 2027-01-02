@@ -158,15 +158,15 @@ the 2-second drain grace, and the 5-second reap bound stay; the
   production code, and no `unwrap` or `expect` in production code.
 - Platform policy. Keep both the plain and the tree backend. Preserve the
   opt-in `nested-cargo-process-tree` dependency graph; `process-wrap` is at the
-  workspace manifest requirement `10.0.2` (Cargo.lock resolves `10.0.2`),
-  which `main` carries after PR #1047 merged. Poll the direct leader beneath the
+  workspace manifest requirement `10.0.2` (Cargo.lock resolves `10.0.2`), which
+  `main` carries after PR #1047 merged. Poll the direct leader beneath the
   wrapper and leave Windows job-notification draining to
-  `Spawned::drain_job_notifications`. Terminate the tree on an
-  invocation timeout or a wait failure; do not terminate the tree on a normal
-  leader exit merely because collection expired. Preserve the 5-minute default
-  bound, the 5-second reap bound, and the 2-second drain grace. Leave
-  preparation deadlines and the Nextest policy with their existing owners,
-  including the no-spawn behaviour for an already expired experiment deadline.
+  `Spawned::drain_job_notifications`. Terminate the tree on an invocation
+  timeout or a wait failure; do not terminate the tree on a normal leader exit
+  merely because collection expired. Preserve the 5-minute default bound, the
+  5-second reap bound, and the 2-second drain grace. Leave preparation
+  deadlines and the Nextest policy with their existing owners, including the
+  no-spawn behaviour for an already expired experiment deadline.
 - File size. No source file may exceed 400 lines. At the branch base,
   `crates/rstest-bdd-harness/src/binary_test_support.rs` is 394 lines and
   `crates/rstest-bdd-harness/src/macrotest_support/snapshots.rs` is 380 lines,
@@ -444,10 +444,20 @@ Timestamps are dates where the exact time was not recorded at write time.
       --skip trybuild --skip step_macros_compile` run exit 0 with 4400 passed,
       0 failed, 23 ignored (`/tmp/test-1145-cargo-test3.out`), the
       variant-admission integration test 31/31 passed
-      (`/tmp/test-1145-variant-assert.out`), and the doctest, no-default-features,
-      fixture-lockfile and pytest legs as listed in `Artefacts and notes`. The
-      four trybuild tests skipped in the workspace run last passed 4/4 at the
-      pre-rebase revision `a5b114771` (`/tmp/test-1145-trybuild-skipped.out`).
+      (`/tmp/test-1145-variant-assert.out`), the doctest leg (218 passed), the
+      fixture-lockfile check, pytest (1228 passed), and the `--no-default-features`
+      leg: its first nextest attempt hit the 120-minute `trybuild_macros`
+      period on `runner::step_macros_compile` while nested trybuild fixtures
+      queued behind the shared compile-admission queue (1274 passed, 11
+      skipped, 1 timed out; `/tmp/test-1145-nodefault-head.out`), so it was
+      split like the workspace suite: nextest over the rest passed 1309 with
+      12 skipped (`/tmp/test-1145-nodefault-head-a.out`), and the single
+      compile test via `cargo test --test trybuild_macros -- runner::step_macros_compile
+      --exact` passed 1 with 138 filtered out in 5654.93 s
+      (`/tmp/test-1145-nodefault-head-b.out`). The four trybuild tests skipped
+      in the workspace run last passed 4/4 at the pre-rebase revision
+      `a5b114771` (`/tmp/test-1145-trybuild-skipped.out`); the same test is
+      the one just passed at head in the no-default-features leg.
       Direct Verus after the second rebase verified 15 functions with 0 errors
       (`/tmp/verus-1145-rebased.out`) and rejected N0-N4 (`/tmp/verus-neg-1145.out`).
       Recording the programme evidence on issue 1134, posting the multi-root
@@ -498,9 +508,9 @@ implementation; they are not implementation surprises.
   9.0.1. After the second rebase onto `main` both are `10.0.2`, carried by PR
   #1047, and the observation is superseded.
 - Observation (implementation, second rebase): `main` advanced with #1129's
-  variant-admission rewrite, Whitaker 0.4.1, #1139's docstring work, and #1185's
-  CI changes; the rebase conflicted in `Makefile`, `proofs.yml`, and the
-  variant-admission support files. `variant_admission/support/cargo.rs` was
+  variant-admission rewrite, Whitaker 0.4.1, #1139's docstring work, and
+  #1185's CI changes; the rebase conflicted in `Makefile`, `proofs.yml`, and
+  the variant-admission support files. `variant_admission/support/cargo.rs` was
   re-migrated to `run_bounded_capture` against `main`'s shape, and `Makefile`
   and `proofs.yml` were resolved by keeping both sides' Verus entries (the
   harness-borrow and docstring-location roots from `main` together with this
@@ -627,9 +637,9 @@ flag, and a `CollectionTerminal` (`Eof`, `ReadError`, or `CollectionDeadline`),
 and `complete_bytes()` returns the bytes only for a timely EOF with nothing
 discarded. The legacy helpers project the same capture unchanged in signature,
 so diagnostics-only callers keep working. Every parse boundary migrated in
-`EP-M2` and `EP-M3` gates on `complete_bytes()` or on a complete stream, and the
-builders' and probes' failure labels now distinguish a truncated stream from
-one that never finished.
+`EP-M2` and `EP-M3` gates on `complete_bytes()` or on a complete stream, and
+the builders' and probes' failure labels now distinguish a truncated stream
+from one that never finished.
 
 Measured results at evidence revision `cc961edd7` (pre-rebase `a5b114771` where
 noted).
@@ -637,16 +647,21 @@ noted).
 - Proof: direct Verus verified 15 functions with 0 errors
   (`/tmp/verus-1145-rebased.out`) and rejected all five negative controls N0-N4
   at `n0_probe.rs:7`, `n1_kernel.rs:5`, `n2_kernel.rs:6`, `n3_kernel.rs:6`, and
-  `n4_kernel.rs:5` (`/tmp/verus-neg-1145.out`). The pinned `prover-tools` runner
-  is exercised in CI; the local 0.1.0 binary could not run `--z3 pinned`, so
-  the Makefile targets are covered by contract tests and the direct Verus
-  binary supplied the local evidence.
+  `n4_kernel.rs:5` (`/tmp/verus-neg-1145.out`). The pinned `prover-tools`
+  runner is exercised in CI; the local 0.1.0 binary could not run
+  `--z3 pinned`, so the Makefile targets are covered by contract tests and the
+  direct Verus binary supplied the local evidence.
 - Tests: workspace suite 4400 passed, 0 failed, 23 ignored
   (`/tmp/test-1145-cargo-test3.out`); the four trybuild tests the split run
   skipped passed 4/4 at `a5b114771` (`/tmp/test-1145-trybuild-skipped.out`);
-  doctests, the `rstest-bdd --no-default-features` leg (1307 passed, 11
-  ignored), fixture lockfiles, and `pytest scripts/tests` (1154 passed) are
-  recorded in `Artefacts and notes`.
+  doctests 218 passed, 0 failed, 87 ignored (`/tmp/test-1145-doc-head.out`); the
+  `rstest-bdd --no-default-features` leg at head passed as a split pair
+  (nextest 1309 passed, 12 skipped in `/tmp/test-1145-nodefault-head-a.out`;
+  `runner::step_macros_compile` 1 passed in 5654.93 s in
+  `/tmp/test-1145-nodefault-head-b.out`, after a one-shot nextest run hit its
+  120-minute trybuild period on that test behind the shared compile queue);
+  fixture lockfiles up to date and `pytest scripts/tests` 1228 passed
+  (`/tmp/test-1145-lockfiles-head.out`, `/tmp/test-1145-pytest-head.out`).
 - Lint, typecheck, format, public API: all exit 0 at `cc961edd7`
   (`/tmp/lint-1145-f.out`, `/tmp/typecheck-1145d.out`,
   `/tmp/check-fmt-1145j.out`, `/tmp/public-api-1145e.out`).
@@ -670,10 +685,10 @@ Retrospective. The pure kernel split paid off twice: the Verus contract
 pinpointed the equivalent `>` / `>=` mutant without further analysis, and the
 rebase that replaced `drain.rs`'s polling assumptions kept the kernel and
 collector unchanged. Explicit completeness gating also exposed the earlier
-probe test's wrong assumption (a promptly closing failed probe is a timely EOF);
-the test was corrected rather than the gate relaxed. The mutation runs were the
-highest-value step: the first run's 23 misses mapped directly to tests that now
-lock in the accessor, projection, and cutoff behaviour.
+probe test's wrong assumption (a promptly closing failed probe is a timely
+EOF); the test was corrected rather than the gate relaxed. The mutation runs
+were the highest-value step: the first run's 23 misses mapped directly to tests
+that now lock in the accessor, projection, and cutoff behaviour.
 
 Reconciliation with the conformance basis. The only upstream assumption that
 changed during implementation is the `process-wrap` version (D9): `main` now
@@ -1612,16 +1627,27 @@ EP-M4 gates:    `make check-fmt` -> exit 0 at cc961edd7
                 (/tmp/test-1145-doc-head.out).
                 -p rstest-bdd --all-targets --no-default-features -> pre-rebase
                 STATUS:0 at a5b114771, 1307 passed, 11 ignored, including 132
-                trybuild UI-macro cases (/tmp/test-1145-nodefault2.out); the
-                head rerun is recorded in /tmp/test-1145-nodefault-head.out.
+                trybuild UI-macro cases (/tmp/test-1145-nodefault2.out). At head
+                the one-shot nextest run hit its 120-minute trybuild period on
+                runner::step_macros_compile while nested trybuild fixtures
+                queued behind the shared compile-admission queue (1274 passed,
+                11 skipped, 1 timed out; /tmp/test-1145-nodefault-head.out);
+                split like the workspace suite, nextest over the rest passed
+                1309 with 12 skipped (/tmp/test-1145-nodefault-head-a.out) and
+                `cargo test --offline -p rstest-bdd --all-targets
+                --no-default-features --test trybuild_macros --
+                runner::step_macros_compile --exact` passed 1 with 138 filtered
+                out in 5654.93 s (/tmp/test-1145-nodefault-head-b.out).
                 make check-fixture-lockfiles -> STATUS:0 at cc961edd7, 9 fixture
                 lockfile(s) up to date (/tmp/test-1145-lockfiles-head.out).
                 uv run pytest scripts/tests -> STATUS:0 at cc961edd7, 1228 passed
                 (/tmp/test-1145-pytest-head.out).
-                The four trybuild tests and the no-default-features leg last ran
-                in full at a5b114771; since then the branch changes
+                The four trybuild tests the workspace run skipped last ran in
+                full at a5b114771 (4/4 passed, /tmp/test-1145-trybuild-skipped.out);
+                the same compile test passed at head inside the
+                no-default-features leg above. The branch changes
                 variant_admission's support file (31/31 passed at cc961edd7,
-                /tmp/test-1145-variant-assert.out), the plan, and the rebase
+                /tmp/test-1145-variant-assert.out) and the plan; the rebase
                 brings `main`'s docstring/trybuild test changes.
 ```
 
@@ -1786,13 +1812,23 @@ does not alter it; Verus and Z3 are pinned by `tools/verus/VERSION`,
   `variant_admission/support/cargo.rs` to `run_bounded_capture` against
   `main`'s rewritten helper and updating the ExecPlan's evidence revision and
   branch base. `EP-M4` evidence recorded: three focused mutation runs with the
-  equivalent `retain` `>` / `>=` survivor and the detected `publish -> ()`
-  hang; `make check-fmt`, `make lint`, `make typecheck`, and `make public-api`
-  green at `cc961edd7`; the workspace split legs (main test run, doctests,
-  fixture lockfiles, pytest) green at `cc961edd7`, with the four skipped
-  trybuild tests and the `--no-default-features` leg last run in full at
-  `a5b114771` (the head rerun of the latter is recorded in `/tmp`). Direct
-  Verus reverified 15 functions with 0 errors and rejected N0-N4 after the
-  rebase. D9 was marked superseded because `main` now carries `process-wrap`
-  10.0.2. Remaining work: commit this evidence, push, post the programme and
-  handoff comments, open the draft PR, and shepherd it to merge.
+  equivalent `retain` `>` / `>=` survivor and the detected `publish -> ()` hang;
+  `make check-fmt`, `make lint`, `make typecheck`, and `make public-api` green
+  at `cc961edd7`; the workspace split legs (main test run, doctests, fixture
+  lockfiles, pytest) and the split `--no-default-features` leg (nextest over
+  the rest plus `runner::step_macros_compile` via `cargo test`) green at head,
+  with the four workspace-skipped trybuild tests last run in full at
+  `a5b114771`. Direct Verus reverified 15 functions with 0 errors and rejected
+  N0-N4 after the rebase. D9 was marked superseded because `main` now carries
+  `process-wrap` 10.0.2. The evidence commit and push landed on `main`'s
+  `c3295a4c2` base as `667d5c407`; remaining work is the programme and handoff
+  comments, the draft PR, and shepherding it to merge.
+
+- 2027-01-02: The split `--no-default-features` leg finished at head:
+  nextest over the rest passed 1309 with 12 skipped
+  (`/tmp/test-1145-nodefault-head-a.out`), and `runner::step_macros_compile`
+  passed 1 in 5654.93 s via `cargo test`
+  (`/tmp/test-1145-nodefault-head-b.out`) after the one-shot nextest run hit
+  its 120-minute trybuild period behind the shared compile queue. The
+  ExecPlan's Progress, Outcomes, and Artefacts entries were updated to replace
+  the pending head rerun with these results.
