@@ -291,7 +291,7 @@ no-trust-weakening constraints):
   contract (`scripts/verus_kernel_bridges.py`) requires bounds, invariant and
   allocation contract; all name-allocation negative controls A1–A5 reject
   through the original contract postcondition alone at
-  `a1_kernel.rs`–`a5_kernel.rs` line 203 (fault-specific proof assertions
+  `a1_kernel.rs`–`a5_kernel.rs` line 206 (fault-specific proof assertions
   removed), and CodeScene's working tree delta is clear after refactoring the
   scenario oracle into `name_allocation_expectation.rs` and the mixed
   measurements into `mixed_measurements.rs`; the production reservation pass is
@@ -341,7 +341,7 @@ no-trust-weakening constraints):
   (the skip fault from the cursor-update and used-set fields, which removes
   both the least-free name and cursor violations together) from a focused ad
   hoc check that exercises the least-free name clause alone: replacing
-  `allocate_contract` with a name-only clause made A5 fail at line 203 (23
+  `allocate_contract` with a name-only clause made A5 fail at line 206 (23
   verified, 1 error) while the production allocator body verified (24 verified,
   0 errors). A static-`libstd` build of the measurement target
   (`RUSTFLAGS="-D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold -C prefer-dynamic=no"`,
@@ -369,7 +369,7 @@ no-trust-weakening constraints):
   `crates/rstest-bdd-macros/src/utils/name_allocation/tests.rs`, corrected the
   negative-control module headers in
   `verus/name_allocation/negative/a1_kernel.rs`–`a5_kernel.rs` without moving
-  line 203, and updated the developers' guide (proof layout and
+  line 206, and updated the developers' guide (proof layout and
   `VERUS_PROOF_FILES`/`VERUS_EXTRA_PROOF_FILES`), `docs/repository-layout.md`,
   and `docs/testing-strategy.md`. Local validation: full macros library suite
   1,014 passed; `make check-fmt`, `make markdownlint`, and `make lint` passed;
@@ -388,6 +388,28 @@ no-trust-weakening constraints):
   invariants, the allocator test comment, and the `witness_exhaustion` doc
   comment, and the pinned `make verus` re-run reported 43 + 31 verified, 0
   errors.
+- [x] 2027-01-02: Rebased the branch onto live `origin/main`
+  `2165c66b02c7898c9a96a38bf3d465555a72575f` (old base `5327f0192...`, old head
+  `f7607f3d7...`, new head `e3af92d8e`), keeping the upstream
+  docstring-location and source-admission proof roots, the literal-aware
+  `scripts/check_verus_kernel_bridge.py`, and the upstream Makefile negative
+  controls alongside the name-allocation root and its six controls. Applied the
+  six CodeRabbit review findings plus the Codex assertion-message finding: the
+  test-only `ProbeTable` now indexes candidates by the requested suffix and has
+  a restart regression (suffixes 1, 2, 1); `AllocationReport::parse` returns a
+  parsing error unless the report has exactly three valid numeric fields, with
+  valid and malformed report tests; the exhaustion diagnostic uses `concat!()`
+  with explicit format arguments and the lint reason is one literal; doc example
+  and setup assertions in `kernel.rs`, `mod.rs`, `terminal_exhaustion_tests.rs`,
+  and `tests.rs` carry custom diagnostic messages. The `concat!()` diagnostic
+  moved `allocate_contract` in the kernel and its negative copies from line 203
+  to line 206, so `VERUS_NEGATIVE_CONTROLS` A1–A5, the developers' guide, and
+  this plan now cite line 206. Local validation of the repairs: `rustfmt
+  --check` on every edited Rust file; pinned `make verus` 43 (harness-borrow) +
+  19 (docstring-location) + 28 (source-admission) + 31 (name-allocation)
+  verified, 0 errors; `make verus-negative` 20/20 controls matched (6
+  harness-borrow, 4 docstring-location, 4 source-admission, 6 name-allocation);
+  `make verus-trust-audit` zero trusted items.
 - [ ] Seek equilibrium (assessments, CodeRabbit review) and merge.
 - [x] 2027-01-01: Full local `make test` completed on head `5bad154b5` (exit 0;
   log `/tmp/issue1142/make-test-5bad154.log`, run detached so it outlived the
@@ -427,7 +449,7 @@ no-trust-weakening constraints):
   `Some(suffix)`, so it violates the least-free name clause and the cursor
   clause together; disabling the skip removes both. A focused ad hoc probe that
   replaced the contract postcondition with a name-only clause confirmed the
-  least-free name clause alone rejects A5 at the same line 203 (23 verified, 1
+  least-free name clause alone rejects A5 at the same line 206 (23 verified, 1
   error) and accepts the production body (24 verified, 0 errors).
 - The counting global allocator is observable for test workloads, but the
   default test binary links `libstd` dynamically (Cargo passes
@@ -571,7 +593,7 @@ no-trust-weakening constraints):
   standard library bypass the executable's `GlobalAlloc`.
 - Decision: qualify the A5 attribution and add a focused Verus probe rather
   than claiming the skip-disabled run isolates the least-free name clause. An
-  ad hoc name-only contract probe (not committed; A5's copy fails at line 203
+  ad hoc name-only contract probe (not committed; A5's copy fails at line 206
   and the production body verifies) shows the least-free name clause rejects
   the skip fault independently, and the developers' guide records both the
   combined-violation explanation and the probe result.
@@ -603,6 +625,21 @@ no-trust-weakening constraints):
   extra file is recorded in the tolerance escalation record (61 files against
   the revised 62-file budget, with code/tests 3,477 of 3,600 net lines and
   documentation 132 of 140 net lines).
+- Decision: fix the 2027-01-01 CodeRabbit findings on `f7607f3d7` rather than
+  rebut them, including the test-only probe model, measurement report parsing,
+  string-continuation style, and assertion diagnostics. Rationale: the
+  `ProbeTable` restart bug is real for any restarted suffix search; silently
+  defaulting malformed report fields to zero could let a broken child protocol
+  read as matching evidence; and the repository's coding guidelines require
+  `concat!()` and assertion messages. The `concat!()` diagnostic is
+  behaviour-preserving in ordinary builds but shifts the copied negative-control
+  kernels' `allocate_contract` postcondition from line 203 to line 206, so the
+  Makefile regions, developers' guide, and this plan were updated together;
+  after the change every control is still rejected and located at its
+  postcondition. The rebase onto `2165c66b0` resolves conflicts by keeping the
+  upstream docstring-location and source-admission proof roots and the
+  literal-aware bridge checker with the name-allocation root. Hosted CI,
+  assessments, and formal review on the new head remain pending.
 
 ## Outcomes & retrospective
 
@@ -874,10 +911,10 @@ Actual evidence recorded on 2026-12-31 (local sandbox Verus
   `preserve.rs` lemmas, and the sequence/repeat witnesses).
 - `make verus-negative`: all 12 controls rejected and located at their named
   regions (six harness-borrow N0–N5; six name-allocation A0–A5), including A5's
-  contract-only skip-least-free rejection at `a5_kernel.rs:203`. The
+  contract-only skip-least-free rejection at `a5_kernel.rs:206`. The
   attribution is qualified: A5 also records `Some(suffix)` on the skip path, so
   its rejection covers name and cursor clauses together; an ad hoc name-only
-  contract probe (2027-01-01) rejected A5 at line 203 (23 verified, 1 error)
+  contract probe (2027-01-01) rejected A5 at line 206 (23 verified, 1 error)
   and verified the production body (24 verified, 0 errors).
 - `make verus-trust-audit`: zero trusted items for both roots and every
   control root.
@@ -909,7 +946,7 @@ gap: it completed green on head `5bad154b5` (2027-01-01). The A5 skip-fault
 attribution is qualified in the developers' guide: the skip-disabled run
 isolates the skip fault from the cursor-update and used-set fields (removing
 both name and cursor violations together), while an ad hoc name-only Verus
-clause probe showed the least-free name clause alone rejects A5 at line 203 and
+clause probe showed the least-free name clause alone rejects A5 at line 206 and
 accepts the production body.
 
 ## Plan of work
@@ -1017,7 +1054,7 @@ post results to #1134, and shepherd to merge.
   the oracle before the all-filtered branch and rejects an all-filtered
   expansion whose oracle expects cases; A5 records the normal cursor update on
   the no-skip path and its temporary skip-disabled isolation copy verified 24
-  functions while A5 itself still fails only at `allocate_contract` line 203;
+  functions while A5 itself still fails only at `allocate_contract` line 206;
   the developers' guide states ordinary builds use `std` collections and the
   bridge does not prove equivalence; isolated allocation workloads now cover
   both policies at 1,000/10,000 identical names plus 462-request mixed and
@@ -1035,7 +1072,7 @@ post results to #1134, and shepherd to merge.
   `5327f0192` fixture with the distinct-step scenarios passed 34 tests.
 - 2026-12-31: Verification update: `make verus` re-verified 43 + 31 functions
   with 0 errors; `make verus-negative` matched all 12 regions, with A1–A5 each
-  failing only at the `allocate_contract` postcondition (line 203) and no
+  failing only at the `allocate_contract` postcondition (line 206) and no
   fault-specific assertion; `make verus-trust-audit` reported zero trusted
   items; `scripts/check_verus_kernel_bridge.py` exited 0; `make check-fmt`,
   `make spelling`, and `make markdownlint` passed;
@@ -1045,7 +1082,7 @@ post results to #1134, and shepherd to merge.
 - 2027-01-01: Reassessment qualification: the developers' guide and plan now
   state that A5's skip branch violates the least-free name and cursor clauses
   together, so the skip-disabled isolation does not isolate the name clause; an
-  ad hoc name-only Verus clause probe rejected A5 at line 203 (23 verified, 1
+  ad hoc name-only Verus clause probe rejected A5 at line 206 (23 verified, 1
   error) and verified the production body (24 verified, 0 errors). Complete
   static-`libstd` allocation totals (with `-C prefer-dynamic=no` in
   `RUSTFLAGS`) were reproduced in two runs and recorded; follow-up issue #1176
@@ -1058,8 +1095,8 @@ post results to #1134, and shepherd to merge.
   suffix through `#[scenario]` and `scenarios!`, and added the unit test for
   `NameAllocationError::Exhausted` diagnostic tokens because exhaustion is not
   fixture-reachable. Removed the unused proptest input, corrected the
-  negative-control module headers without moving line 203, and documented the
-  second proof tree in `docs/repository-layout.md` and
+  negative-control module headers without moving the contract line, and
+  documented the second proof tree in `docs/repository-layout.md` and
   `docs/testing-strategy.md`. Local validation: full macros library suite 1,014
   passed; `make check-fmt`, `make markdownlint`, and `make lint` passed; the
   fixture passed a direct trybuild compile-pass run (1 passed) and a temporary
@@ -1088,3 +1125,18 @@ post results to #1134, and shepherd to merge.
   are unchanged: the full mutation re-run, Kani wiring, the static-`libstd`
   measurement target (#1176), and the Verus bridge's collection-equivalence
   boundary.
+- 2027-01-02: Rebased onto `2165c66b0` and applied the 2027-01-01 CodeRabbit
+  and Codex review repairs. The upstream docstring-location and source-admission
+  proof roots, the literal-aware kernel bridge checker, and the upstream
+  negative controls are preserved alongside the name-allocation proof root. The
+  probe model now indexes by suffix with a restart regression; measurement
+  report parsing rejects malformed fields; the diagnostic uses `concat!()` and
+  the lint reason is one literal; all doc-example and setup assertions carry
+  messages. The `concat!()` edit shifts the copied kernels'
+  `allocate_contract` postcondition from line 203 to line 206, and the Makefile
+  regions, developers' guide, and this plan cite line 206. Local validation:
+  `make verus` 43 + 19 + 28 + 31 verified, 0 errors; `make verus-negative`
+  20/20 matched; `make verus-trust-audit` zero trusted items. The focused
+  `cargo test -p rstest-bdd-macros --all-features --lib name_allocation` run
+  passed 31 tests and the exhaustion-diagnostic unit test passed. Hosted CI,
+  fresh assessments, and formal review on the new head remain pending.
