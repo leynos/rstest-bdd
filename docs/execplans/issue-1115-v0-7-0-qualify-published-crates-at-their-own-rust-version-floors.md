@@ -350,6 +350,14 @@ Obligations:
       maps into the publish envelope; scratch-directory arguments are
       quoted. Rehearsed resolver-only on the rebased revision `95927cd42`
       with all ten cases passing at their floors.
+- [x] (2027-01-01) Review rounds: fixed the `ty` annotation on the
+      declaration helper, made the release fixture tests portable to Windows
+      (hash the bytes on disk; `cargo check` for the seeded lockfile; `cmd /c`
+      for the exit-status test), and rebased onto `origin/main` `2165c66b0`.
+- [x] (2027-01-02) CodeScene decomposition: split every flagged release and
+      test helper into cohesive functions (no suppressions), clearing the
+      hosted CodeScene gate on head `2bf96cc01`; rebased onto `origin/main`
+      `349632d84`.
 
 ## Surprises & discoveries
 
@@ -412,13 +420,13 @@ Obligations:
   400-line Python module limit; the module boundaries follow the adapter
   boundary (archive reading and dependency normalization; publication policy
   and registry transport).
-- D-10: ExecPlan tolerance exceeded: the change is 59 files (58 excluding
-  this ExecPlan) and 8,914 net lines (8,936 added, 22 deleted) against
-  `origin/main` at 2026-12-31, above the 40-file / 3,500-code-line tolerance.
-  The user's request requires the full case matrix, admission, publisher,
-  verifier and tests, and the issue explicitly asks for the complete release
-  gate; no scope reduction preserves the required contract. The exceedance is
-  reported to the user rather than treated as an approved increase.
+- D-10: ExecPlan tolerance exceeded: the change is 60 files (59 excluding
+  this ExecPlan) and 9,772 added lines / 22 deleted lines against `origin/main`
+  `349632d84` on 2027-01-02, above the 40-file / 3,500-code-line tolerance. The
+  user's request requires the full case matrix, admission, publisher, verifier
+  and tests, and the issue explicitly asks for the complete release gate; no
+  scope reduction preserves the required contract. The exceedance is reported
+  to the user rather than treated as an approved increase.
 
 ## Conformance basis
 
@@ -476,6 +484,10 @@ Verification evidence (2026-12-31, revision `00fc5ecdd`):
   upload; it has not been run on this host and must be run on an Ubuntu 24.04
   machine with the GPUI native packages installed (neither this host nor the
   current `published-gpui` job runs it).
+- On 2027-01-02 the branch was rebased onto `origin/main` `349632d84`; the
+  CodeScene decomposition of the release and test helpers followed, with no
+  behaviour change and all release tests, workflow contracts, `ty`, Ruff and
+  DF12 Pylint passing locally.
 
 Tolerance note: the change exceeds the 40-file / 3,500-code-line tolerance; see
 D-10.
