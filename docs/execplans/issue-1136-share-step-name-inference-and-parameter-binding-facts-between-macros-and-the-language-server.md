@@ -375,7 +375,13 @@ and normalization" section.
       placeholders are now a `Placeholders` newtype with `contains`, `find`,
       `names` and `push_distinct`, restoring CodeScene 10.0 on the file.
 - [ ] Milestone M4 remaining: draft PR readiness and merge after the #1135
-      base lands.
+      base lands. PR #1165 (base #1135) is owned by its own session, is ready
+      but DIRTY against `origin/main`, and its formal CodeRabbit review
+      request is queued at comenq `46481815` (about 30 hours ETA). Head
+      `3ea59322d` has CodeScene green; a Lody automation wait
+      (`026cb4be-ff4b-4d64-80e8-92d6aaba5b42`, key `wait-1135-base-pr1165`)
+      resumes this session when PR #1165 merges or changes head, so this is a
+      bounded external dependency rather than an impasse in #1136.
 
 ### Milestone M1 detail
 
