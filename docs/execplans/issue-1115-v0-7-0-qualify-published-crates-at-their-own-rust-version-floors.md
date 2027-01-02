@@ -135,7 +135,7 @@ inspected. On the original base, normalized manifests declared
 `rust-version = "1.88"` for the seven library/adapter crates and `1.89` for
 `cargo-bdd`. Main's GPUI 0.3 adoption (PR #1179, issue #1094) then raised
 `rstest-bdd-harness-gpui` to `rust-version = "1.100"` with `gpui = "0.3.0"`;
-after the 2027-01-02 rebase onto `70d46eeae`, normalized manifests declare
+after the 2027-01-02 rebase onto `6ac63ae8f`, normalized manifests declare
 `1.88` for the six non-GPUI library/adapter crates, `1.89` for `cargo-bdd`, and
 `1.100` for `rstest-bdd-harness-gpui`.
 
@@ -414,7 +414,8 @@ Obligations:
     graph (packages, nodes, features, edges with kinds and active flags) for
     each verdict and control.
 - [x] (2027-01-02) GPUI 0.3 rebase adaptation: rebased onto `origin/main`
-      `70d46eeae` (GPUI 0.3 adoption, PR #1179, issue #1094). The release gate
+      `6ac63ae8f` (GPUI 0.3 adoption at `70d46eeae`, PR #1179, issue #1094,
+      plus the walkdir and shared-actions bumps). The release gate
       now expects `rstest-bdd-harness-gpui` at its declared 1.100 floor and pins
       the GPUI consumer to `gpui = "=0.3.0"`. The `uuid` never-active bound and
       its golden lock entries were retired because the adapter's 1.100 floor
@@ -516,15 +517,17 @@ Obligations:
   400-line Python module limit; the module boundaries follow the adapter
   boundary (archive reading and dependency normalization; publication policy
   and registry transport).
-- D-10: ExecPlan tolerance exceeded: the change is 60 files (59 excluding
-  this ExecPlan) and 9,772 added lines / 22 deleted lines against `origin/main`
-  `349632d84` on 2027-01-02, above the 40-file / 3,500-code-line tolerance. The
-  user's request requires the full case matrix, admission, publisher, verifier
-  and tests, and the issue explicitly asks for the complete release gate; no
-  scope reduction preserves the required contract. The exceedance is reported
-  to the user rather than treated as an approved increase. The hosted
-  assessment noted that the plan records the exceedance without an approved
-  increase; the user has not yet decided whether to accept it.
+- D-10: ExecPlan tolerance exceeded: the change is 64 files (excluding this
+  ExecPlan) with 10,559 added lines and 14 deleted lines across code (44 files,
+  10,189 net lines), configuration (15 files, 163 net lines) and documentation
+  (5 files, 193 net lines) against `origin/main` `6ac63ae8f` on 2027-01-02,
+  above the 40-file / 3,500-code-line tolerance. The user's request requires
+  the full case matrix, admission, publisher, verifier and tests, and the issue
+  explicitly asks for the complete release gate; no scope reduction preserves
+  the required contract. The exceedance is reported to the user rather than
+  treated as an approved increase. The hosted assessment noted that the plan
+  records the exceedance without an approved increase; the user has not yet
+  decided whether to accept it.
 - D-11: Extract the graph verdict into `scripts/release_verdict.py`
   (`judge_graph`, `judge_cli_graph`) so the runners and the negative-control
   tests share one decision path; the library and CLI runners call it before
@@ -541,7 +544,7 @@ Obligations:
   resolved graph for every verdict and control; admission checks the Cargo
   versions, and the graph is kept for diagnosis rather than re-judged.
 - D-15: Adopt main's three declared floors (1.88 non-GPUI library/adapter,
-  1.89 CLI, 1.100 GPUI adapter) after rebasing onto `70d46eeae`, pin the GPUI
+  1.89 CLI, 1.100 GPUI adapter) after rebasing onto `6ac63ae8f`, pin the GPUI
   consumer to `gpui = "=0.3.0"`, retire the `uuid` never-active bound, and
   remove the GPUI 0.2.2 native prerequisite check. Rationale: main's issue
   #1094 raised `rstest-bdd-harness-gpui` to 1.100 because GPUI 0.3.0 requires
@@ -619,11 +622,11 @@ Verification evidence (2026-12-31, revision `00fc5ecdd`):
   CodeScene decomposition of the release and test helpers followed, with no
   behaviour change and all release tests, workflow contracts, `ty`, Ruff and
   DF12 Pylint passing locally.
-- On 2027-01-02 the branch was rebased onto `origin/main` `70d46eeae` (GPUI 0.3
-  adoption). The release gate now qualifies the GPUI adapter at its declared
-  1.100 floor against `gpui = "=0.3.0"`, retires the `uuid` bound, and no
-  longer refuses a GPUI host for missing desktop headers because the 0.3.0
-  `test-support` consumer activates no native-probing crate. The
+- On 2027-01-02 the branch was rebased onto `origin/main` `6ac63ae8f` (GPUI
+  0.3 adoption at `70d46eeae`). The release gate now qualifies the GPUI adapter
+  at its declared 1.100 floor against `gpui = "=0.3.0"`, retires the `uuid`
+  bound, and no longer refuses a GPUI host for missing desktop headers because
+  the 0.3.0 `test-support` consumer activates no native-probing crate. The
   `published-gpui-api` and `published-gpui-e2e` fixture lockfiles were
   refreshed for the retained `cargo-platform` never-active bound.
 
@@ -649,11 +652,12 @@ D-10.
   records, and the two negative controls. The compiling qualification still
   must run on an Ubuntu 24.04 host with GPUI prerequisites, and the tolerance
   exceedance in D-10 still needs a user decision.
-- 2027-01-02: Rebased onto `origin/main` `70d46eeae` (GPUI 0.3 adoption,
-  PR #1179, issue #1094). The plan now records the three declared floors
-  (1.88/1.89/1.100), the retired `uuid` never-active bound, the
+- 2027-01-02: Rebased onto `origin/main` `70d46eeae` and then onto its
+  successor `6ac63ae8f` (GPUI 0.3 adoption, PR #1179, issue #1094, followed by
+  the walkdir and shared-actions bumps). The plan now records the three
+  declared floors (1.88/1.89/1.100), the retired `uuid` never-active bound, the
   `gpui = "=0.3.0"` consumer pin, and the removal of the GPUI 0.2.2 native
   prerequisite check. The GPUI qualification case still needs a compiling run
   before upload; on this host the 1.100 toolchain is installed and the graph
   asserts no active native-probing crate. D-10 scope figures were re-measured
-  against `70d46eeae`.
+  against `6ac63ae8f`.
