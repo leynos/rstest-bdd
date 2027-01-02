@@ -167,8 +167,8 @@ controls.
   four seeded controls N0–N3 (`n0_probe.rs`, `n1_kernel.rs`, `n2_kernel.rs`, and
   `n3_kernel.rs`).
 - [verus/name_allocation/](../verus/name_allocation/) is the shared first-free
-  name allocator's Verus proof tree, used by `scenarios!` and
-  Scenario Outline row labels. `main.rs` imports the production allocator kernel
+  name allocator's Verus proof tree, used by `scenarios!` and Scenario Outline
+  row labels. `main.rs` imports the production allocator kernel
   (`crates/rstest-bdd-macros/src/utils/name_allocation/kernel.rs`) with
   `#[path]`; `spec.rs`, `preserve.rs`, and `witnesses.rs` hold the allocator
   invariant, the allocation contract, the invariant-preservation lemmas, and

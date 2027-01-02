@@ -399,16 +399,17 @@ no-trust-weakening constraints):
   a restart regression (suffixes 1, 2, 1); `AllocationReport::parse` returns a
   parsing error unless the report has exactly three valid numeric fields, with
   valid and malformed report tests; the exhaustion diagnostic uses `concat!()`
-  with explicit format arguments and the lint reason is one literal; doc example
-  and setup assertions in `kernel.rs`, `mod.rs`, `terminal_exhaustion_tests.rs`,
-  and `tests.rs` carry custom diagnostic messages. The `concat!()` diagnostic
-  moved `allocate_contract` in the kernel and its negative copies from line 203
-  to line 206, so `VERUS_NEGATIVE_CONTROLS` A1–A5, the developers' guide, and
-  this plan now cite line 206. Local validation of the repairs: `rustfmt
-  --check` on every edited Rust file; pinned `make verus` 43 (harness-borrow) +
-  19 (docstring-location) + 28 (source-admission) + 31 (name-allocation)
-  verified, 0 errors; `make verus-negative` 20/20 controls matched (6
-  harness-borrow, 4 docstring-location, 4 source-admission, 6 name-allocation);
+  with explicit format arguments and the lint reason is one literal; doc
+  example and setup assertions in `kernel.rs`, `mod.rs`,
+  `terminal_exhaustion_tests.rs`, and `tests.rs` carry custom diagnostic
+  messages. The `concat!()` diagnostic moved `allocate_contract` in the kernel
+  and its negative copies from line 203 to line 206, so
+  `VERUS_NEGATIVE_CONTROLS` A1–A5, the developers' guide, and this plan now
+  cite line 206. Local validation of the repairs: `rustfmt --check` on every
+  edited Rust file; pinned `make verus` 43 (harness-borrow) + 19
+  (docstring-location) + 28 (source-admission) + 31 (name-allocation) verified,
+  0 errors; `make verus-negative` 20/20 controls matched (6 harness-borrow, 4
+  docstring-location, 4 source-admission, 6 name-allocation);
   `make verus-trust-audit` zero trusted items.
 - [ ] Seek equilibrium (assessments, CodeRabbit review) and merge.
 - [x] 2027-01-01: Full local `make test` completed on head `5bad154b5` (exit 0;
@@ -632,14 +633,14 @@ no-trust-weakening constraints):
   defaulting malformed report fields to zero could let a broken child protocol
   read as matching evidence; and the repository's coding guidelines require
   `concat!()` and assertion messages. The `concat!()` diagnostic is
-  behaviour-preserving in ordinary builds but shifts the copied negative-control
-  kernels' `allocate_contract` postcondition from line 203 to line 206, so the
-  Makefile regions, developers' guide, and this plan were updated together;
-  after the change every control is still rejected and located at its
-  postcondition. The rebase onto `2165c66b0` resolves conflicts by keeping the
-  upstream docstring-location and source-admission proof roots and the
-  literal-aware bridge checker with the name-allocation root. Hosted CI,
-  assessments, and formal review on the new head remain pending.
+  behaviour-preserving in ordinary builds but shifts the copied
+  negative-control kernels' `allocate_contract` postcondition from line 203 to
+  line 206, so the Makefile regions, developers' guide, and this plan were
+  updated together; after the change every control is still rejected and
+  located at its postcondition. The rebase onto `2165c66b0` resolves conflicts
+  by keeping the upstream docstring-location and source-admission proof roots
+  and the literal-aware bridge checker with the name-allocation root. Hosted
+  CI, assessments, and formal review on the new head remain pending.
 
 ## Outcomes & retrospective
 
@@ -1126,13 +1127,13 @@ post results to #1134, and shepherd to merge.
   measurement target (#1176), and the Verus bridge's collection-equivalence
   boundary.
 - 2027-01-02: Rebased onto `2165c66b0` and applied the 2027-01-01 CodeRabbit
-  and Codex review repairs. The upstream docstring-location and source-admission
-  proof roots, the literal-aware kernel bridge checker, and the upstream
-  negative controls are preserved alongside the name-allocation proof root. The
-  probe model now indexes by suffix with a restart regression; measurement
-  report parsing rejects malformed fields; the diagnostic uses `concat!()` and
-  the lint reason is one literal; all doc-example and setup assertions carry
-  messages. The `concat!()` edit shifts the copied kernels'
+  and Codex review repairs. The upstream docstring-location and
+  source-admission proof roots, the literal-aware kernel bridge checker, and
+  the upstream negative controls are preserved alongside the name-allocation
+  proof root. The probe model now indexes by suffix with a restart regression;
+  measurement report parsing rejects malformed fields; the diagnostic uses
+  `concat!()` and the lint reason is one literal; all doc-example and setup
+  assertions carry messages. The `concat!()` edit shifts the copied kernels'
   `allocate_contract` postcondition from line 203 to line 206, and the Makefile
   regions, developers' guide, and this plan cite line 206. Local validation:
   `make verus` 43 + 19 + 28 + 31 verified, 0 errors; `make verus-negative`

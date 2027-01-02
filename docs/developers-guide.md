@@ -5176,10 +5176,9 @@ roots are named by `VERUS_PROOF_FILE` (`verus/harness_borrow/main.rs`),
 `VERUS_DOCSTRING_PROOF_FILE` (`verus/docstring_location/main.rs`), and
 `VERUS_EXTRA_PROOF_FILES` (`verus/source_admission/main.rs`,
 `verus/name_allocation/main.rs`), which `VERUS_PROOF_FILES` combines for
-`make verus` and `make verus-trust-audit`.
-`VERUS_NEGATIVE_CONTROLS` lists every seeded control root and its named
-diagnostic region, and `VERUS_TRUST_ROOTS` is `VERUS_PROOF_FILES` plus each
-control root.
+`make verus` and `make verus-trust-audit`. `VERUS_NEGATIVE_CONTROLS` lists
+every seeded control root and its named diagnostic region, and
+`VERUS_TRUST_ROOTS` is `VERUS_PROOF_FILES` plus each control root.
 
 ### Harness-borrow proof root
 
