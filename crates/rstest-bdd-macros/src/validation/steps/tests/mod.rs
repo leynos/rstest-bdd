@@ -8,6 +8,7 @@ use super::{crate_id::normalize_crate_id, *};
 mod cases;
 mod identities;
 mod raw_exact;
+mod registry_hints;
 mod shared_corpus;
 mod support;
 use self::{
@@ -238,9 +239,9 @@ fn scoped_validation_reports_equal_candidates_without_precedence() {
         "error must report the selected libraries in input order: {error}"
     );
     assert!(
-        error.contains("  - accounts: 'the domain is empty'")
-            && error.contains("  - filesystem: 'the domain is empty'"),
-        "tied candidates must be listed in canonical library order: {error}"
+        error.contains("  - accounts: 'the domain is empty' (line 1, column 0)\n")
+            && error.ends_with("  - filesystem: 'the domain is empty' (line 1, column 0)"),
+        "tied candidates must render canonical entries with call-site locations: {error}"
     );
     let (Some(accounts_entry), Some(filesystem_entry)) = (
         error.find("\n  - accounts: 'the domain is empty'"),

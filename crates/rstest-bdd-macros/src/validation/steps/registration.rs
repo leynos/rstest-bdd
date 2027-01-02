@@ -245,11 +245,16 @@ pub(super) fn resolve_pattern_matches<T>(
     resolve_candidates(&ranks)
 }
 
+/// Render source coordinates, treating an unset coordinate pair as absent.
+pub(super) fn format_location(line: usize, column: usize) -> String {
+    match (line, column) {
+        (0, 0) => String::new(),
+        _ => format!("line {line}, column {column}"),
+    }
+}
+
 /// Render the source coordinates available from the proc-macro span.
 fn format_span_location(span: proc_macro2::Span) -> String {
     let location = span.start();
-    match (location.line, location.column) {
-        (0, 0) => String::new(),
-        _ => format!("line {}, column {}", location.line, location.column),
-    }
+    format_location(location.line, location.column)
 }
