@@ -567,6 +567,22 @@ canonical fold used by the skip and failure handlers.
   "Migration checklist" each gain a matching entry. The change is documentation
   only; `docs/users-guide.md` already carried the behaviour.
 
+- 2027-01-02: the CodeRabbit reconciliation reply on `991cf0d84` (comment
+  8296840236) found two defects in that entry, both confirmed against
+  `iter_parsed_steps_with_background` in
+  `crates/rstest-bdd-macros/src/parsing/feature/mod.rs`, which chains feature
+  and rule background steps ahead of the scenario's own: the entry said a
+  scenario declaration with no steps fails, but the generated plan includes
+  applicable `Background` steps, so only a plan with no steps at all is empty;
+  and "What does not need to change" claimed `.feature` files need no changes
+  except the source-size limit, contradicting the new action. The entry now
+  describes an empty generated plan, notes that a `Background` scenario is
+  unaffected, uses the imperative heading "Fail empty generated plans", and the
+  audience list, impact table, section 8, "What does not need to change" and
+  migration checklist agree. The users' guide wording is aligned with the same
+  plan definition (no steps including none from an applicable `Background`),
+  and the crate changelog sentence remains accurate.
+
 ## Decision log
 
 - D1–D6 above were fixed before implementation; see the issue body for the
