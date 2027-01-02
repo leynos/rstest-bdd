@@ -443,6 +443,25 @@ The ExecPlan for the prerequisite block-local work is
       has a passing local result; the only non-zero outcomes were the two
       compile-queue timeouts at nextest's local 120-minute compile-test budget,
       each of which passed when re-run outside that contention window.
+- [x] (2027-01-02) Second rebase onto `origin/main` `2165c66b0` (the three
+      commits #1173 source admission, #1186 sccache key, #1185 fixture warm),
+      which had made the PR conflict again. The branch now has 38 commits over
+      `2165c66b0`. Conflicts resolved: `parsing/feature/mod.rs` (main's
+      `parse_feature_source` regained the DocString rewrite body; the raw
+      Examples span validation now runs inside it for both the unchanged and
+      rewritten branches), `proofs.yml` (main's `source/kernel.rs` paths plus
+      the outline `parsing/outline_substitution*` paths), `Makefile`
+      (`VERUS_OUTLINE_PROOF_FILE` folded into `VERUS_EXTRA_PROOF_FILES` beside
+      `source_admission`; four roots in `VERUS_PROOF_FILES`; 16 negative
+      controls), `tools/verus/README.md` and `docs/developers-guide.md`
+      (four-root wording and layout), and `scripts/tests/test_verus_makefile_contract.py`
+      + `verus_makefile_fixtures.py` (four roots in `PROOF_ROOT_FILES`). Post-
+      second-rebase local checks: `cargo check -p rstest-bdd-macros
+      --all-targets --all-features` passed; `parsing::feature` 110 passed /
+      1 ignored; `outline_substitution` 22 passed; the three bridge checkers
+      exit 0; the seven bridge/Makefile-contract pytest files give 70 passed;
+      `make verus` 43 + 19 + 28 + 32 verified, 0 errors; `make verus-negative`
+      16 controls; `make verus-trust-audit` 0 trusted items.
 - [ ] Push, assessments, review, merge.
 
 ## Surprises & discoveries
@@ -625,14 +644,17 @@ Verification evidence (all on this branch):
   1 passed.
 - `cargo test -p rstest-bdd-macros --lib large_outline_expands`: passed; the
   40x6 and 400x12 expansions together ran in 0.20 s in the reported test time.
-- `make verus` (43 + 19 + 32 verified, 0 errors; the middle count is the
-  DocString proof root merged from main in the rebase), `make verus-negative`
-  (12 controls matched), `make verus-trust-audit` (0 trusted items in every
-  audited root).
+- `make verus` (after the second rebase onto `2165c66b0`: 43 + 19 + 28 + 32
+  verified across the `harness_borrow`, `docstring_location`,
+  `source_admission` and `outline_substitution` roots, 0 errors),
+  `make verus-negative` (16 controls matched), `make verus-trust-audit` (0
+  trusted items in every audited root). Before the second rebase the counts
+  were 43 + 19 + 32 with 12 controls.
 - Python bridge/contract tests: 37 passed at the earlier head; the outline
   bridge file now holds 7 tests, all passing. After the 2027-01-01 rebase the
-  bridge, literal-shielding, DocString-bridge, and Makefile-contract files
-  together hold 62 tests, all passing.
+  bridge, literal-shielding, DocString-bridge, source-admission-bridge, and
+  Makefile-contract files together hold 70 tests after the second rebase, all
+  passing.
 - `cargo-mutants` (27.1.0) over
   `parsing/outline_substitution.rs`, `outline_substitution/kernel.rs`, and
   `outline_substitution/kernel/fill.rs`, `--lib outline_substitution`: 35
@@ -1145,3 +1167,12 @@ the CI `cargo test` command (4767.6 s), fixture lockfiles and pytest passed.
 The full-run non-zero outcomes were only the two nextest 7200 s compile-test
 timeouts under host compile-queue contention. Reporting these to the two
 verification-incomplete assessments is the remaining step before readiness.
+
+2027-01-02: recorded the second rebase onto `origin/main` `2165c66b0` (#1173,
+#1186, #1185), which added the `source_admission` proof root and the
+`VERUS_EXTRA_PROOF_FILES` variable, and the conflict resolutions in the feature
+loader, proof wiring, and proof documentation. The outline proof remains the
+fourth root; `make verus` verifies 43 + 19 + 28 + 32 across the four roots with
+16 controls, and the bridge/Makefile-contract pytest set is 70 passed.
+Remaining: run the full gates on this tree, force-push, renew the three
+assessments, verify hosted CI, and merge.

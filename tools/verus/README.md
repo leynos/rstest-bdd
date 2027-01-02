@@ -67,8 +67,8 @@ verus/outline_substitution/negative/       missing-cell and double-substitution 
 The production kernels live at
 `crates/rstest-bdd-macros/src/codegen/wrapper/args/harness_borrow/kernel.rs`,
 `crates/rstest-bdd-patterns/src/source/kernel.rs`, and
-`crates/rstest-bdd-macros/src/parsing/outline_substitution/kernel.rs`
-(with its child module `kernel/fill.rs`). Each proof root is registered in
+`crates/rstest-bdd-macros/src/parsing/outline_substitution/kernel.rs` (with its
+child module `kernel/fill.rs`). Each proof root is registered in
 `VERUS_PROOF_FILES`; `make verus` passes each as a repeated `--proof-file`.
 `scripts/check_verus_kernel_bridge.py` and
 `scripts/check_source_admission_bridge.py` (run by `make lint`) check that each

@@ -5287,7 +5287,7 @@ failure in the named file and line region. The mapping lives in
 fails the target.
 
 The trust audit is `make verus-trust-audit`. It runs `prover-tools audit trust`
-over `VERUS_TRUST_ROOTS` (both proof roots and every control root) and requires
+over `VERUS_TRUST_ROOTS` (every proof root and every control root) and requires
 zero trusted items. It refuses wildcard imports, so the proof imports each
 `vstd` name explicitly, and the kernel declares `HarnessAccess` and
 `BorrowConflict` once per configuration branch rather than using
@@ -5298,9 +5298,9 @@ scripts check the two branches and the docstring contracts mechanically.
 
 The single Scenario Outline substitution kernel in
 `crates/rstest-bdd-macros/src/parsing/outline_substitution/kernel.rs` and its
-child `kernel/fill.rs` is verified by the third registered proof root,
+child `kernel/fill.rs` is verified by the fourth registered proof root,
 `verus/outline_substitution/main.rs`, which imports the kernel with `#[path]`.
-`VERUS_PROOF_FILES` in the Makefile lists all three roots, and `make verus`
+`VERUS_PROOF_FILES` in the Makefile lists all four roots, and `make verus`
 passes each to `prover-tools verus run` as a repeated `--proof-file`.
 
 - `verus/outline_substitution/spec.rs` defines the ordered-splice model:
@@ -5348,7 +5348,7 @@ The other targets are `make install-verus`, which installs the pinned Verus
 release and Z3, and `make verus`, which runs every proof file in
 `VERUS_PROOF_FILES`. The pins live in `tools/verus/VERSION`,
 `tools/verus/SHA256SUMS`, and `tools/rust-prover-tools/REF`. CI runs the same
-three proof targets in `.github/workflows/proofs.yml`; that workflow is not a
+proof targets in `.github/workflows/proofs.yml`; that workflow is not a
 required check, because a path-filtered workflow that does not run reports no
 status.
 
