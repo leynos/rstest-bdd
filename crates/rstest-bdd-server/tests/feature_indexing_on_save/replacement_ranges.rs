@@ -7,17 +7,19 @@
 use rstest::rstest;
 use rstest_bdd_server::{
     handlers::{
+        handle_did_save_text_document,
         handle_implementation,
         util::{position_to_byte_offset, span_to_lsp_range},
     },
     indexing::{FeatureFileIndex, IndexedStep},
     lsp::{
+        DidSaveTextDocumentParams,
         PartialResultParams,
         Position,
         Range,
         TextDocumentPositionParams,
         WorkDoneProgressParams,
-        request::GotoImplementationParams,
+        request::{GotoImplementationParams, GotoImplementationResponse},
     },
 };
 
@@ -190,11 +192,62 @@ fn save_path_replacement_positions_resolve_against_replacement_revision(
     );
 }
 
+/// Register a Rust step implementation matching the feature step.
+fn register_message_step(state: &mut ServerState, workspace_root: &TempDir) {
+    let step_path = workspace_root.path().join("steps.rs");
+    if let Err(error) = write_capability_file(
+        &step_path,
+        concat!(
+            "use rstest_bdd_macros::given;\n",
+            "\n",
+            "#[given(\"a message\")]\n",
+            "fn a_message() {}\n",
+        )
+        .as_bytes(),
+    ) {
+        panic!("write rust step fixture: {error}");
+    }
+    let Ok(uri) = Url::from_file_path(&step_path) else {
+        panic!("step path must convert to URI: {}", step_path.display());
+    };
+    handle_did_save_text_document(
+        state,
+        DidSaveTextDocumentParams {
+            text_document: TextDocumentIdentifier { uri },
+            text: None,
+        },
+    );
+}
+
+/// Build a goto-implementation request at `position` in `path`.
+fn implementation_params(path: &Path, position: Position) -> GotoImplementationParams {
+    let Ok(uri) = Url::from_file_path(path) else {
+        panic!("feature path must convert to URI: {}", path.display());
+    };
+    GotoImplementationParams {
+        text_document_position_params: TextDocumentPositionParams {
+            text_document: TextDocumentIdentifier { uri },
+            position,
+        },
+        work_done_progress_params: WorkDoneProgressParams::default(),
+        partial_result_params: PartialResultParams::default(),
+    }
+}
+
+/// Return whether a navigation response carries at least one location.
+fn has_navigation_target(response: Option<&GotoImplementationResponse>) -> bool {
+    matches!(
+        response,
+        Some(GotoImplementationResponse::Array(locations)) if !locations.is_empty()
+    )
+}
+
 #[rstest]
 fn oversized_replacement_cannot_navigate_via_old_spans(
     workspace_root: TempDir,
     #[with(workspace_root.path())] mut state_for_workspace: ServerState,
 ) {
+    register_message_step(&mut state_for_workspace, &workspace_root);
     let path = workspace_root.path().join("navigate.feature");
     let original = concat!(
         "Feature: navigate\n",
@@ -204,6 +257,16 @@ fn oversized_replacement_cannot_navigate_via_old_spans(
     save_supplied_text(&mut state_for_workspace, &path, original);
     let first = cached_index(&state_for_workspace, &path);
     let old_range = first_step_range(&first);
+    let before = handle_implementation(
+        &state_for_workspace,
+        &implementation_params(&path, old_range.start),
+    )
+    .expect("implementation navigation must not error");
+    assert!(
+        has_navigation_target(before.as_ref()),
+        "navigation at the step span must resolve before the oversized save: {before:?}"
+    );
+
     let oversized = format!("Feature: large\n{}", "x".repeat(1024 * 1024 + 1));
     save_supplied_text(&mut state_for_workspace, &path, &oversized);
 
@@ -211,17 +274,11 @@ fn oversized_replacement_cannot_navigate_via_old_spans(
         state_for_workspace.feature_index(&path).is_none(),
         "an oversized replacement must drop the stale feature index"
     );
-    let uri = Url::from_file_path(&path).expect("feature URI");
-    let params = GotoImplementationParams {
-        text_document_position_params: TextDocumentPositionParams {
-            text_document: TextDocumentIdentifier { uri },
-            position: old_range.start,
-        },
-        work_done_progress_params: WorkDoneProgressParams::default(),
-        partial_result_params: PartialResultParams::default(),
-    };
-    let response = handle_implementation(&state_for_workspace, &params)
-        .expect("implementation navigation must not error");
+    let response = handle_implementation(
+        &state_for_workspace,
+        &implementation_params(&path, old_range.start),
+    )
+    .expect("implementation navigation must not error");
     assert!(
         response.is_none(),
         "navigation at the old span must fail after an oversized replacement: {response:?}"

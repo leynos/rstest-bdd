@@ -350,12 +350,16 @@ mod tests {
     #[test]
     fn rejects_non_utf8_relative_path() {
         let workspace = tempfile::tempdir().expect("temp dir");
-        std::fs::create_dir_all(workspace.path().join("dir")).expect("create subdir");
-        let bad = workspace
-            .path()
-            .join("dir")
-            .join(OsString::from_vec(vec![0xff, 0xfe]));
-        std::fs::write(&bad, b"Feature: x\n").expect("write feature file");
+        // The relative name carries non-UTF-8 bytes, so the byte-path
+        // capability (not the `fs_utf8` wrapper) is the right writer here.
+        let directory = cap_std::fs::Dir::open_ambient_dir(workspace.path(), ambient_authority())
+            .expect("open workspace capability");
+        directory.create_dir("dir").expect("create subdir");
+        let bad_relative = PathBuf::from("dir").join(OsString::from_vec(vec![0xff, 0xfe]));
+        directory
+            .write(&bad_relative, b"Feature: x\n")
+            .expect("write feature file");
+        let bad = workspace.path().join(&bad_relative);
         let root = WorkspaceRoot::open(workspace.path()).expect("open workspace root");
 
         let error = root

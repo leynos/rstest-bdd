@@ -421,8 +421,6 @@ classDiagram
     class RustStepIndexError {
         <<enum>>
         +Read(std_io_Error)
-        +SourceTooLarge_usize_usize
-        +InvalidUtf8_usize
         +Parse(syn_Error)
     }
 
@@ -501,16 +499,18 @@ one syntax-tree traversal. `index_rust_file` and `index_rust_source` project
 the step result for their public API, while the server's save pipeline uses the
 internal combined result to update both indexes. `RustStepIndexResult` owns the
 complete `RustStepFileIndex` and every recoverable per-function
-`RustStepIndexDiagnostic`; only read, source-admission, and whole-source parse
-failures remain `RustStepIndexError` values (`Read`, `SourceTooLarge`,
-`InvalidUtf8`, and `Parse`). Callers must persist or replace the owned `index`
-independently of diagnostics, so one invalid function never removes valid
-neighbouring definitions. `IndexedScenarioBinding` retains the exact closed
-library list and its `ScenarioBindingTarget`. `ScenarioScopeRegistry`
-normalizes order-equivalent lists, but returns `ScenarioScopeConflict` for
-distinct scopes targeting one feature. Handlers use no candidates rather than
-merging the scopes or applying precedence, and the conflict is announced once
-at the index mutation by `ScopeAlerts` in `server/scope_alerts.rs`.
+`RustStepIndexDiagnostic`; only file-read, admission, and whole-source parse
+failures are returned as `RustStepIndexError` values. Admission rejections (raw
+excess and malformed UTF-8) are typed payloads inside
+`RustStepIndexError::Read(InvalidData)`, so the enum keeps its original two
+variants. Callers must persist or replace the owned `index` independently of
+diagnostics, so one invalid function never removes valid neighbouring
+definitions. `IndexedScenarioBinding` retains the exact closed library list and
+its `ScenarioBindingTarget`. `ScenarioScopeRegistry` normalizes
+order-equivalent lists, but returns `ScenarioScopeConflict` for distinct scopes
+targeting one feature. Handlers use no candidates rather than merging the
+scopes or applying precedence, and the conflict is announced once at the index
+mutation by `ScopeAlerts` in `server/scope_alerts.rs`.
 
 **Workspace filesystem boundary:** After selecting the workspace root,
 including the fallback used when Cargo discovery fails, `ServerState` owns the

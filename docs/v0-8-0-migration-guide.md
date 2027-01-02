@@ -17,21 +17,20 @@ Read this guide when you upgrade from `v0.7.0` to `v0.8.0`.
 
 ## Impact at a glance
 
-| Priority                                                            | Area                                       | What to do                                                                                                                                                                  |
-| ------------------------------------------------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Required                                                            | `cargo-bdd` configuration                  | Remove a `__`-nested key under a boolean field or remove the scalar.                                                                                                        |
-| Required if called                                                  | `ServerState` task access                  | Replace `replace_workspace_task` and `take_workspace_task` with the lifecycle accessors.                                                                                    |
-| Required if called                                                  | `ServerState` folder access                | Replace `workspace_folders` with `workspace_lifecycle().folders()`.                                                                                                         |
-| Required if called                                                  | `ServerState` folder setter                | Supply startup folders through `handle_initialise`, or drop the call.                                                                                                       |
-| Required if the step reads doc strings with a media-type annotation | Doc string media types                     | Remove manual annotation stripping; the step now receives only the doc string body.                                                                                         |
-| Optional                                                            | New lifecycle surface                      | Use `workspace_lifecycle()` and `workspace_lifecycle_mut()` directly.                                                                                                       |
-| Optional                                                            | Tag filters                                | Name tags containing `:` or `.` (for example `@stage:draft`, `@v1.2`) in `tags = "..."`.                                                                                    |
-| Optional                                                            | Non-unwinding skips                        | Use `skip_unless` or `rstest_bdd::skipped` where `skip!` cannot unwind.                                                                                                     |
-| Required if matched exhaustively                                    | `rstest-bdd-server` feature-index errors   | Add a wildcard arm for `FeatureIndexError::SourceTooLarge { len, max }`.                                                                                                    |
-| Required if matched exhaustively                                    | `rstest-bdd-server` Rust step-index errors | Add arms or a wildcard for `RustStepIndexError::SourceTooLarge { len, max }` and `RustStepIndexError::InvalidUtf8 { valid_up_to }`.                                         |
-| Required if constructed                                             | `rstest-bdd-server` feature indices        | Build `FeatureFileIndex` through `indexing::index_feature_source`, not struct-literal syntax.                                                                               |
-| Optional                                                            | New index helpers                          | Use `handlers::util::span_to_lsp_range`, `handlers::util::position_to_byte_offset`, `util::MAX_LINE_INDEX_SOURCE_LEN`, or `ServerState::remove_feature_index` where useful. |
-| Optional                                                            | `#[scenario]` callable emission            | Add `attributes = []` only to a `#[scenario]` you want exported as a plain callable function for doctests.                                                                  |
+| Priority                                                            | Area                                     | What to do                                                                                                                                                                  |
+| ------------------------------------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Required                                                            | `cargo-bdd` configuration                | Remove a `__`-nested key under a boolean field or remove the scalar.                                                                                                        |
+| Required if called                                                  | `ServerState` task access                | Replace `replace_workspace_task` and `take_workspace_task` with the lifecycle accessors.                                                                                    |
+| Required if called                                                  | `ServerState` folder access              | Replace `workspace_folders` with `workspace_lifecycle().folders()`.                                                                                                         |
+| Required if called                                                  | `ServerState` folder setter              | Supply startup folders through `handle_initialise`, or drop the call.                                                                                                       |
+| Required if the step reads doc strings with a media-type annotation | Doc string media types                   | Remove manual annotation stripping; the step now receives only the doc string body.                                                                                         |
+| Optional                                                            | New lifecycle surface                    | Use `workspace_lifecycle()` and `workspace_lifecycle_mut()` directly.                                                                                                       |
+| Optional                                                            | Tag filters                              | Name tags containing `:` or `.` (for example `@stage:draft`, `@v1.2`) in `tags = "..."`.                                                                                    |
+| Optional                                                            | Non-unwinding skips                      | Use `skip_unless` or `rstest_bdd::skipped` where `skip!` cannot unwind.                                                                                                     |
+| Required if matched exhaustively                                    | `rstest-bdd-server` feature-index errors | Add a wildcard arm for `FeatureIndexError::SourceTooLarge { len, max }`.                                                                                                    |
+| Required if constructed                                             | `rstest-bdd-server` feature indices      | Build `FeatureFileIndex` through `indexing::index_feature_source`, not struct-literal syntax.                                                                               |
+| Optional                                                            | New index helpers                        | Use `handlers::util::span_to_lsp_range`, `handlers::util::position_to_byte_offset`, `util::MAX_LINE_INDEX_SOURCE_LEN`, or `ServerState::remove_feature_index` where useful. |
+| Optional                                                            | `#[scenario]` callable emission          | Add `attributes = []` only to a `#[scenario]` you want exported as a plain callable function for doctests.                                                                  |
 
 _Table 1: Obligations when moving from v0.7.0 to v0.8.0._
 
@@ -204,13 +203,6 @@ expressions over `FeatureIndexError` must add an arm, or a wildcard, for this
 variant. The error is raised before parsing and before the index retains its
 source copy.
 
-`RustStepIndexError` gains two exhaustive-match variants for the same reason:
-`SourceTooLarge { len, max }` when disk Rust source exceeds the inclusive 2 MiB
-raw cap, and `InvalidUtf8 { valid_up_to }` when the bytes are not valid UTF-8.
-Other read failures stay on `RustStepIndexError::Read`. Exhaustive `match`
-expressions over `RustStepIndexError` must add arms, or a wildcard, for the new
-variants.
-
 ### 4.2 Stop constructing or destructuring `FeatureFileIndex` directly
 
 `FeatureFileIndex` now keeps its source text and its derived `line_index`
@@ -243,11 +235,10 @@ reported through `FeatureIndexError::Read` with their `ErrorKind` preserved
 (`InvalidData` for malformed UTF-8). The checks run before parsing and before
 an oversized source is copied, so a source that the bounds or `line-index`
 0.1.2 cannot represent is never indexed. Rust step indexing similarly rejects
-sources above 2 MiB raw bytes as `RustStepIndexError::SourceTooLarge` and
-malformed UTF-8 as `RustStepIndexError::InvalidUtf8`, leaving other read
-failures on `RustStepIndexError::Read`; both new variants are exhaustive-match
-additions to `RustStepIndexError` (see step 4.1 for the required wildcard or
-arms).
+sources above 2 MiB raw bytes and malformed UTF-8 as
+`RustStepIndexError::Read(InvalidData)` with a typed payload; the
+`RustStepIndexError` enum keeps its `Read` and `Parse` variants, so existing
+exhaustive matches stay valid.
 
 The macro loaders behind `#[scenario]` and `scenarios!` apply the same
 inclusive 1 MiB raw byte cap before parsing, so an oversized `.feature` file
@@ -378,11 +369,11 @@ reject `attributes = []`.
   limits: a feature source above 1 MiB raw bytes or whose normalized text
   reaches `u32::MAX` bytes is rejected with `FeatureIndexError::SourceTooLarge`
   by the language server, and `#[scenario]`/`scenarios!` reject the same 1 MiB
-  raw cap at compile time, a Rust step source above 2 MiB raw bytes is rejected
-  as `RustStepIndexError::SourceTooLarge` and malformed UTF-8 as
-  `RustStepIndexError::InvalidUtf8`, and oversized sources must be reduced or
-  split before indexing or compilation (see step 4.4). The clamping changes
-  affect only embedders that convert LSP positions or spans directly.
+  raw cap at compile time, a Rust step source above 2 MiB raw bytes or
+  malformed UTF-8 is rejected as a `RustStepIndexError::Read` carrying a typed
+  `InvalidData` payload, and oversized sources must be reduced or split before
+  indexing or compilation (see step 4.4). The clamping changes affect only
+  embedders that convert LSP positions or spans directly.
 - The four `cargo-bdd` boolean flags keep their names, help text, and
   precedence.
 - A relative or drive-less rooted `HOME` or `USERPROFILE` is still resolved
@@ -431,10 +422,6 @@ reject `attributes = []`.
 - **Error:** `non-exhaustive patterns: FeatureIndexError::SourceTooLarge { .. }
   not covered`
   - **Fix:** Add the missing arm or a wildcard as described in step 4.1.
-- **Error:**
-  `non-exhaustive patterns: RustStepIndexError::SourceTooLarge { .. } not covered`
-  or `RustStepIndexError::InvalidUtf8 { .. } not covered`
-  - **Fix:** Add the missing arms or a wildcard as described in step 4.1.
 - **Error:** `server already initialised`
   - **Fix:** Call `handlers::handle_initialise` once during startup. If startup
     folders change, restart the server instead of calling it again.

@@ -6,6 +6,26 @@
 
 use super::*;
 
+/// Write `content` as `name` in `directory` through a directory capability.
+fn write_fixture(
+    directory: &std::path::Path,
+    name: &str,
+    content: &[u8],
+) -> std::io::Result<std::path::PathBuf> {
+    use camino::Utf8Path;
+    use cap_std::{ambient_authority, fs_utf8::Dir};
+
+    let root = Utf8Path::from_path(directory).ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "temporary directory path must be UTF-8",
+        )
+    })?;
+    let capability = Dir::open_ambient_dir(root, ambient_authority())?;
+    capability.write(name, content)?;
+    Ok(directory.join(name))
+}
+
 /// Create a symlink `alias_name` in `features/` pointing at a target file
 /// holding `target_content`, and return the alias path with its temp dir.
 fn symlinked_feature(
@@ -59,8 +79,8 @@ fn oversized_read_error_names_the_requested_path_and_limit() -> std::io::Result<
     use rstest_bdd_patterns::source::MAX_FEATURE_RAW_BYTES;
 
     let dir = tempfile::tempdir()?;
-    let oversized = dir.path().join("oversized.feature");
-    std::fs::write(&oversized, vec![b'a'; MAX_FEATURE_RAW_BYTES + 1])?;
+    let oversized_source = vec![b'a'; MAX_FEATURE_RAW_BYTES + 1];
+    let oversized = write_fixture(dir.path(), "oversized.feature", &oversized_source)?;
     let Err(err) = parse_and_load_feature(&oversized) else {
         panic!("a feature over the raw cap must fail to load");
     };
@@ -92,7 +112,6 @@ fn exact_cap_feature_is_admitted() -> std::io::Result<()> {
     use rstest_bdd_patterns::source::MAX_FEATURE_RAW_BYTES;
 
     let dir = tempfile::tempdir()?;
-    let exact = dir.path().join("exact.feature");
     let header = "Feature: exact\n  Scenario: s\n    Given a step\n";
     let mut source = String::from(header);
     source.push('#');
@@ -104,7 +123,7 @@ fn exact_cap_feature_is_admitted() -> std::io::Result<()> {
         MAX_FEATURE_RAW_BYTES,
         "the padded feature must sit exactly at the inclusive raw cap"
     );
-    std::fs::write(&exact, source)?;
+    let exact = write_fixture(dir.path(), "exact.feature", source.as_bytes())?;
     match parse_and_load_feature(&exact) {
         Ok(entry) => assert_eq!(
             entry.feature.scenarios.len(),

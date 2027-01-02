@@ -63,19 +63,20 @@ are now rejected with a clear diagnostic.
 ## Tolerances (exception triggers)
 
 - Files: more than 30 non-ExecPlan files changed -> stop and escalate. The
-  measured count on the merged tree against `origin/main` at `c3295a4c2` is 65
-  non-ExecPlan files, +7,394/-507 (6,887 net, 7,901 gross) on the branch-only
-  diff `git diff c3295a4c2...HEAD` (38 code, 13 proof, 6 documentation, 8
+  measured count on the final tree against `origin/main` at `c3295a4c2` is 64
+  non-ExecPlan files, +7,522/-504 (7,018 net, 8,026 gross) on the branch-only
+  diff `git diff c3295a4c2...HEAD` (37 code, 13 proof, 6 documentation, 8
   configuration/script/tooling files; this ExecPlan is excluded from the
-  count); the breach and its disposition are recorded in `D10` and `D19`, not
-  waived silently.
+  count); the breach and its disposition are recorded in `D10`, `D19` and
+  `D21`, not waived silently.
 - Code: net lines over the whole workstream are bounded by reviewable
   milestones; no fixed numeric cap is set because the proof tree and tests are
   substantial. Stop at any unreviewable growth.
 - Interface: any public API change beyond the source admission module in
   `rstest-bdd-patterns` and its recorded surface requires escalation. The
-  `RustStepIndexError` variant additions are escalated and dispositioned in
-  `D20`.
+  `RustStepIndexError` variant additions that `D18` introduced were reverted in
+  `D21` to the planned `Read`/`Parse` shape, so the `D20` escalation is
+  withdrawn and no public interface change remains.
 - Dependencies: any new dependency requires escalation.
 - Proof: any Verus `admit()` or trusted item fails the trust audit and is
   escalated as an obstacle, not silenced.
@@ -105,11 +106,12 @@ are now rejected with a clear diagnostic.
       boundaries in `kernel_tests.rs`).
 - [x] (2026-12-31) `EP-M2` Server migration: `WorkspaceRoot` bounded read with
       capability-scoped open, owned buffer into `FeatureFileIndex`, Rust
-      indexing bounded admission with typed admission errors, owned save text
-      moved through immediate and deferred saves. The focused tests and compile
-      checks passed; later revision notes record the completed verification,
-      and the typed variants were refined to `SourceTooLarge`/`InvalidUtf8` in
-      `D18`.
+      indexing bounded admission with typed admission payloads inside
+      `RustStepIndexError::Read(InvalidData)`, owned save text moved through
+      immediate and deferred saves. The focused tests and compile checks
+      passed; later revision notes record the completed verification. The
+      intermediate `D18` variant addition was reverted in `D21` to preserve the
+      planned `Read`/`Parse` shape.
 - [x] (2026-12-31) `EP-M3` Macro migration: capability bounded read, terminal
       LF appended in place before first parse with authored length retained,
       first-parse reuse when no media-type rewrite, and the snapshot cache
@@ -409,13 +411,14 @@ are now rejected with a clear diagnostic.
   normalized ceiling rejection; normalized memory admission checks raw first.
 - D4. Error surfaces keep existing enums and add typed admission variants:
   `FeatureIndexError::SourceTooLarge { len, max }` carries the first rejected
-  length/lower bound and the limit; `FeatureIndexError::Read(InvalidData)`
-  carries malformed UTF-8; `RustStepIndexError::SourceTooLarge { len, max }`
-  mirrors the feature variant,
-  `RustStepIndexError::InvalidUtf8 { valid_up_to }` reports malformed disk
-  UTF-8, and other read failures stay `RustStepIndexError::Read`. The earlier
-  downcast-only `RustSourceAdmissionError` payload in `Read(InvalidData)` was
-  replaced during the pre-merge repair (`D18`).
+  length/lower bound and the limit and `FeatureIndexError::Read(InvalidData)`
+  carries malformed UTF-8. `RustStepIndexError` keeps its public `Read` and
+  `Parse` variants: admission rejections (raw excess and malformed UTF-8) are
+  typed `RustSourceAdmissionError` payloads (`TooLarge { len, limit }` and
+  `InvalidUtf8 { valid_up_to }`) inside `Read(InvalidData)`, and other read
+  failures stay `Read` with their original `ErrorKind`. This follows the Coding
+  Plan Task 4 requirement to preserve the public variants; the `D18` variant
+  addition was reverted in `D21`.
 - D5. One owned buffer: the server admits before copying, appends a synthetic
   LF in place for owned text, parses and scans by borrowing that buffer, and
   moves it into `FeatureFileIndex::new`; supplied save text moves without a
@@ -479,7 +482,12 @@ are now rejected with a clear diagnostic.
   and tests into modules, the issue requires the proof and measurements, and
   the verification tree is a single root) and every commit remains a coherent
   plateau. Escalated here for review per the tolerance's "stop and escalate".
-  Date/Author: 2027-01-01, implementer.
+  After the `D21` interface restore, `indexing_metrics.rs` matches the base
+  again and the branch-only diff measures 64 files, +7,522/-504 (7,018 net,
+  8,026 gross): 37 code files (+4,117/-376, 3,741 net), 13 verification files
+  (+1,887 net), 6 documentation files (+300/-113, 187 net), and 8
+  configuration/script/tooling files (+1,218/-15, 1,203 net). Date/Author:
+  2027-01-01, implementer.
 - D11. Proof scope and outstanding claim: the Verus root proves the pure
   kernel contracts (`admit_feature_len`, `admit_normalized_len`,
   `read_transition`, transitions, arithmetic) and a count-and-EOF stream-fold
@@ -603,14 +611,16 @@ are now rejected with a clear diagnostic.
   `RustStepIndexError::SourceTooLarge { len, max }` and
   `RustStepIndexError::InvalidUtf8 { valid_up_to }` variants matching
   `FeatureIndexError::SourceTooLarge`; `rust_indexing_outcome` maps malformed
-  UTF-8 to `read-failure` and excess to `source-too-large`. Add
-  `normalize_source_size_limits` so the `scenario_oversized.stderr` snapshot
-  records `<len>` and `<limit>` placeholders instead of hard-coded byte counts,
-  keeping the exact values pinned by the macro unit tests; the optional macro
-  I/O read-failure trybuild snapshot suggested by the assessment is not added
-  because the existing requested-path read-diagnostic unit test already pins
-  the message and path without a platform-specific staging fixture.
-  Date/Author: 2027-01-01, implementer.
+  UTF-8 to `read-failure` and excess to `source-too-large`. (That variant
+  replacement is superseded by `D21`, which restores the planned `Read`/`Parse`
+  enum shape and the two-label map.) Add `normalize_source_size_limits` so the
+  `scenario_oversized.stderr` snapshot records `<len>` and `<limit>`
+  placeholders instead of hard-coded byte counts, keeping the exact values
+  pinned by the macro unit tests; the optional macro I/O read-failure trybuild
+  snapshot suggested by the assessment is not added because the existing
+  requested-path read-diagnostic unit test already pins the message and path
+  without a platform-specific staging fixture. Date/Author: 2027-01-01,
+  implementer.
 - D19. Merge integration onto `origin/main` at `c3295a4c2` (#1160, #1183):
   keep the branch's bounded feature reads, terminal-LF snapshot, owned-buffer
   server indexing, read-only cache lookup, explicit alias registration,
@@ -626,7 +636,9 @@ are now rejected with a clear diagnostic.
   `D10` are re-measured on the branch-only diff against `c3295a4c2` (65 files,
   +7,394/-507; 6,887 net, 7,901 gross; 38 code +3,959/-365, 13 proof +1,887, 6
   documentation +330/-127, 8 configuration/script/tooling +1,218/-15) because
-  main's files are not branch changes. Date/Author: 2027-01-02, implementer.
+  main's files are not branch changes; `D21` re-measures the final tree at 64
+  files, +7,522/-504 (7,018 net, 8,026 gross). Date/Author: 2027-01-02,
+  implementer.
 - D20. Interface-tolerance escalation and post-merge assessment repairs
   (2027-01-02): the reassessments on `512e25abf` raised no new runtime defect
   and asked for three records. (1) Public API compatibility:
@@ -645,8 +657,10 @@ are now rejected with a clear diagnostic.
   `FeatureIndexError::SourceTooLarge`, the crate is unpublished, and the v0.8.0
   migration guide now records the required arms or wildcard in its table, §4.1,
   §4.4 and the troubleshooting entry. The escalation is carried in PR #1173 for
-  maintainer review before merge. (2) Negative control N1: the
-  `VERUS_NEGATIVE_CONTROLS` entry previously named the whole `n1_kernel.rs`
+  maintainer review before merge. Note: the interface deviation is withdrawn in
+  `D21`, which reverts the variants and keeps the planned `Read`/`Parse` shape,
+  so no maintainer interface decision is outstanding. (2) Negative control N1:
+  the `VERUS_NEGATIVE_CONTROLS` entry previously named the whole `n1_kernel.rs`
   file, so any diagnostic there would match; it now pins the postcondition
   region `187-193`, the expected `admit_feature_contract` `ensures` block,
   which the analyser reports as
@@ -675,6 +689,40 @@ are now rejected with a clear diagnostic.
   `owned_exact_raw_fit_is_admitted_before_parsing`, and `measure_tests.rs` now
   documents its assertions as deterministic characterization of the current
   scratch and allocator growth. Date/Author: 2027-01-02, implementer.
+- D21. Interface restore and review repairs (2027-01-02): after the
+  reassessments on `e768208a8`, re-reading the incorporated Coding Plan (issue
+  comment `8237047298`, Phase 2 Task 4) showed that `D18`'s replacement of the
+  downcast payload with new public variants contradicts the approved
+  requirement to preserve `RustStepIndexError`'s public variants and map size
+  and UTF-8 errors to distinct typed payloads inside `Read(InvalidData)`,
+  retaining I/O kinds. The public variants are reverted, the
+  `RustSourceAdmissionError::{TooLarge, InvalidUtf8}` payload returns inside
+  `Read(InvalidData)`, `rust_indexing_outcome` maps `Read(_)` to `read-failure`
+  and `Parse(_)` to `parse-failure`, and the design, user, developer and
+  migration documents drop the variant additions. The `D20` interface-tolerance
+  escalation is therefore withdrawn: no public interface change remains, and
+  the pre-merge suggestion that prompted `D18` (CodeRabbit comment
+  `8274191165`, error-resolution item 4) is superseded by the plan requirement.
+  The cache, named-loader-unit, snapshot-normalizer and terminal-LF repairs from
+  `D18`/`D20` stay. Also repaired from the local CodeRabbit review of
+  `e768208a8` (8 minor findings): capability writes for the macro loader and
+  requested-path tests, a fallible `rstest` fixture with capability
+  canonicalization for `cache_tests.rs`, the manifest-directory lookup injected
+  into `ResolvedFeaturePath::resolve` (canonicalization stays with `std::fs`
+  there because capability canonicalization rejects a symlink target outside
+  the parent directory, which the loader's cross-directory symlink test
+  requires), `cap_std::fs::File::open_ambient` in
+  `index_rust_file_with_limits`, capability writes for the
+  `feature_indexing_on_save` fixtures, and a registered Rust step with a
+  positive navigation assertion before the oversized replacement in
+  `replacement_ranges.rs`; the earlier local review's remaining capability
+  findings in `workspace.rs` and `rust_step_indexing_on_save/cases.rs` were
+  repaired in the same pass. With `indexing_metrics.rs` matching base again,
+  the branch-only diff against `c3295a4c2` measures 64 non-ExecPlan files,
+  +7,522/-504 (7,018 net, 8,026 gross): 37 code files (+4,117/-376, 3,741 net),
+  13 verification files (+1,887 net), 6 documentation files (+300/-113, 187
+  net), and 8 configuration/script/tooling files (+1,218/-15, 1,203 net).
+  Date/Author: 2027-01-02, implementer.
 
 ## Outcomes & retrospective
 
@@ -698,8 +746,12 @@ size-limit normalizer for the `scenario_oversized` snapshot. On 2027-01-02 the
 branch merged `origin/main` at `c3295a4c2` (`D19`), integrating #1160's shared
 DocString locator and `FeatureEntry` cache with the branch's bounded reader,
 owned-buffer indexing and read-only lookup, and adapting the bridge checker to
-the shared `kernel_bridge_source` helpers. EP-M6 (draft PR, CodeRabbit review,
-merge) remains.
+the shared `kernel_bridge_source` helpers. The `D21` repair restores the planned
+`RustStepIndexError` `Read`/`Parse` shape (with typed admission payloads inside
+`Read(InvalidData)`), applies the local CodeRabbit review repairs for
+capability-scoped test I/O, injected manifest-directory lookup and the positive
+navigation precondition, and withdraws the `D20` interface escalation. EP-M6
+(draft PR, CodeRabbit review, merge) remains.
 
 ## Context and orientation
 
@@ -1150,11 +1202,52 @@ passes on `6593f9faa`. Hosted CI run `53230601054` on the earlier merge head
 `6593f9faa`; the empty dispatch commit `5746b0d3d` starts CI run `53234630192`
 and Proofs run `53234630222` on the repaired tree. The scope figures are
 re-measured in `D10`/`D19` against `c3295a4c2` (65 files, +7,394/-507; 6,887
-net, 7,901 gross). After the `512e25abf` reassessments the N1 negative-control
-region is pinned to `n1_kernel.rs:187-193` in the `Makefile`, the migration
-guide records the required `RustStepIndexError` arms, the developer guide
-explains the published-GPUI `tar -xzmf` mtime rationale, and the
-`EP-M2`/`EP-M3` bullets are reworded (`D20`).
+net, 7,901 gross), and re-measured again in `D10`/`D21` after the interface
+restore (64 files, +7,522/-504; 7,018 net, 8,026 gross). After the `512e25abf`
+reassessments the N1 negative-control region is pinned to
+`n1_kernel.rs:187-193` in the `Makefile`, the migration guide records the
+required `RustStepIndexError` arms, the developer guide explains the
+published-GPUI `tar -xzmf` mtime rationale, and the `EP-M2`/`EP-M3` bullets are
+reworded (`D20`).
+
+## Interface restore and review repairs (`D21`)
+
+On 2027-01-02, after the reassessments on `e768208a8`, the incorporated Coding
+Plan (issue comment `8237047298`, Phase 2 Task 4) was re-read and showed that
+`D18`'s public `SourceTooLarge`/`InvalidUtf8` variants contradicted the
+approved requirement to preserve `RustStepIndexError`'s public variants. `D21`
+reverts `RustStepIndexError` to `Read`/`Parse`, returns the typed
+`RustSourceAdmissionError` payloads inside `Read(InvalidData)`, restores the
+two-label `rust_indexing_outcome` map, and withdraws the `D20` interface
+escalation. The same revision applies the eight local CodeRabbit findings:
+capability writes in the macro `io.rs` and `requested_path_tests.rs` tests and
+the `feature_indexing_on_save` fixtures, a fallible `rstest` fixture with
+capability canonicalization in `cache_tests.rs`, the injected
+manifest-directory lookup in `ResolvedFeaturePath::resolve`,
+`cap_std::fs::File::open_ambient` in `index_rust_file_with_limits`, and the
+registered Rust step plus positive navigation assertion in
+`replacement_ranges.rs`. The earlier local review's remaining capability
+findings in `workspace.rs` (`rejects_non_utf8_relative_path`) and
+`rust_step_indexing_on_save/cases.rs` were also repaired with capability
+writes. Focused tests on this revision: macros `parsing::feature` 101 passed (1
+ignored), server `indexing::rust::entry` 2 passed, `indexing::workspace` 7
+passed, `handlers::text_document` 3 passed, `feature_indexing_on_save` 12
+passed and `rust_step_indexing_on_save` 6 passed;
+`cargo check -p rstest-bdd-macros -p rstest-bdd-server --all-targets
+--all-features`,
+`cargo +nightly-2026-08-07 fmt --all -- --check`, and
+`RUSTFLAGS="-D warnings" cargo clippy -p rstest-bdd-macros -p
+rstest-bdd-server --all-targets --all-features`
+pass;
+`RUSTDOCFLAGS="--cfg
+docsrs -D warnings" cargo doc -p rstest-bdd-server --no-deps`
+passes; `make markdownlint` reports 0 errors and `make -B spelling` passes;
+the eleven `make lint` script checks and three Verus bridge checks pass;
+`make lint-whitaker` passes (47m52s); local `cs review` scores every changed
+Rust file 10.0/10. The repository-wide `make test` was not re-run for this
+documentation-and-review repair; the focused targets above cover every changed
+production and test file, and the hosted CI lanes exercise the workspace suite
+on push.
 
 ## Revision note
 
@@ -1219,3 +1312,10 @@ explains the published-GPUI `tar -xzmf` mtime rationale, and the
   pinned at `191-197`), added the loader terminal-LF test and its mutation
   control, renamed the exact-fit admission test, and documented
   `measure_tests.rs` as characterization.
+- 2027-01-02: Recorded `D21`: reverted the `RustStepIndexError` public variant
+  additions to the planned `Read`/`Parse` shape with typed admission payloads
+  inside `Read(InvalidData)`, withdrew the `D20` interface escalation, updated
+  the design, user, developer and migration documents, and applied the eight
+  local CodeRabbit review repairs (capability-scoped test I/O, fallible
+  `cache_tests` fixture, injected manifest-directory lookup, capability file
+  open in Rust indexing, and the positive navigation precondition).

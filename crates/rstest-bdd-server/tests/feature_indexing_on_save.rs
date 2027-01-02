@@ -18,22 +18,37 @@ use tempfile::TempDir;
 #[path = "feature_indexing_on_save/replacement_ranges.rs"]
 mod replacement_ranges;
 
-/// Write `content` into `dir` through a capability rooted at the temp directory.
-fn write_capability_file(dir: &TempDir, name: &str, content: &[u8]) -> std::io::Result<()> {
-    let root = Utf8Path::from_path(dir.path()).ok_or_else(|| {
+/// Write `content` to `path` through a capability rooted at its parent directory.
+fn write_capability_file(path: &Path, content: &[u8]) -> std::io::Result<()> {
+    let parent = path.parent().ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "feature fixture path must have a parent directory",
+        )
+    })?;
+    let root = Utf8Path::from_path(parent).ok_or_else(|| {
         std::io::Error::new(
             std::io::ErrorKind::InvalidData,
-            "temporary directory path must be UTF-8",
+            "feature fixture directory must be UTF-8",
         )
     })?;
     let capability = Dir::open_ambient_dir(root, ambient_authority())?;
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "feature fixture file name must be UTF-8",
+            )
+        })?;
     capability.write(name, content)
 }
 
 /// Save `path` after optionally writing `disk` bytes and supplying `text`.
 fn save_feature(state: &mut ServerState, path: &Path, disk: Option<&[u8]>, text: Option<String>) {
     if let Some(content) = disk
-        && let Err(error) = std::fs::write(path, content)
+        && let Err(error) = write_capability_file(path, content)
     {
         panic!("write feature file: {error}");
     }
@@ -130,12 +145,7 @@ fn did_save_prefers_provided_text_over_filesystem_contents(
         "  Scenario: s\n",
         "    Given supplied step\n",
     );
-    write_capability_file(
-        &workspace_root,
-        "precedence.feature",
-        disk_source.as_bytes(),
-    )
-    .expect("write disk feature");
+    write_capability_file(&path, disk_source.as_bytes()).expect("write disk feature");
     save_feature(
         &mut state_for_workspace,
         &path,
@@ -232,7 +242,7 @@ fn did_save_replacement_invalidates_spans_and_utf16_offsets_use_retained_revisio
         "    Given café \u{1f9ea} step\r\n",
         "      | a |\r\n",
     );
-    let first = index_revision(&mut state_for_workspace, &workspace_root, &path, original);
+    let first = index_revision(&mut state_for_workspace, &path, original);
     let original_range = first_step_range(&first);
     assert_eq!(
         original_range.start,
@@ -268,16 +278,8 @@ fn did_save_replacement_invalidates_spans_and_utf16_offsets_use_retained_revisio
 }
 
 /// Write a disk feature, save it, and return the indexed revision.
-fn index_revision(
-    state: &mut ServerState,
-    workspace_root: &TempDir,
-    path: &Path,
-    source: &str,
-) -> FeatureFileIndex {
-    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-        panic!("feature file name");
-    };
-    if let Err(error) = write_capability_file(workspace_root, name, source.as_bytes()) {
+fn index_revision(state: &mut ServerState, path: &Path, source: &str) -> FeatureFileIndex {
+    if let Err(error) = write_capability_file(path, source.as_bytes()) {
         panic!("write feature: {error}");
     }
     save_feature(state, path, None, None);
@@ -353,8 +355,7 @@ fn did_save_oversized_disk_feature_drops_stale_index(
 ) {
     let path = workspace_root.path().join("large-disk.feature");
     write_capability_file(
-        &workspace_root,
-        "large-disk.feature",
+        &path,
         b"Feature: small\n  Scenario: s\n    Given a message\n",
     )
     .expect("write small disk feature");
@@ -365,8 +366,7 @@ fn did_save_oversized_disk_feature_drops_stale_index(
     );
 
     let oversized = format!("Feature: large\n{}", "x".repeat(1024 * 1024 + 1));
-    write_capability_file(&workspace_root, "large-disk.feature", oversized.as_bytes())
-        .expect("write oversized disk feature");
+    write_capability_file(&path, oversized.as_bytes()).expect("write oversized disk feature");
     save_feature(&mut state_for_workspace, &path, None, None);
 
     assert!(
@@ -381,8 +381,7 @@ fn did_save_malformed_utf8_disk_feature_is_not_cached(
     #[with(workspace_root.path())] mut state_for_workspace: ServerState,
 ) {
     let path = workspace_root.path().join("malformed.feature");
-    write_capability_file(&workspace_root, "malformed.feature", b"Feature: bad\n\xff")
-        .expect("write malformed feature");
+    write_capability_file(&path, b"Feature: bad\n\xff").expect("write malformed feature");
     save_feature(&mut state_for_workspace, &path, None, None);
     assert!(
         state_for_workspace.feature_index(&path).is_none(),

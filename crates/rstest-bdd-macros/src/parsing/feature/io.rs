@@ -134,17 +134,33 @@ pub(super) fn parse_diagnostic(
 mod tests {
     //! Bounded-reader boundary tests for the macro feature loader.
 
-    use std::io::ErrorKind;
+    use std::{io::ErrorKind, path::PathBuf};
 
+    use camino::Utf8Path;
+    use cap_std::{ambient_authority, fs_utf8::Dir};
     use rstest_bdd_patterns::source::{ByteDomain, MAX_FEATURE_RAW_BYTES};
 
     use super::*;
 
+    /// Write `content` as `name` in `directory` through a directory capability.
+    fn write_fixture(directory: &Path, name: &str, content: &[u8]) -> std::io::Result<PathBuf> {
+        let root = Utf8Path::from_path(directory).ok_or_else(|| {
+            std::io::Error::new(
+                ErrorKind::InvalidData,
+                "temporary directory path must be UTF-8",
+            )
+        })?;
+        let capability = Dir::open_ambient_dir(root, ambient_authority())?;
+        capability.write(name, content)?;
+        Ok(directory.join(name))
+    }
+
     #[test]
     fn production_cap_admits_exact_fit_and_rejects_one_byte_over() {
         let dir = tempfile::tempdir().expect("temp dir");
-        let exact = dir.path().join("exact.feature");
-        std::fs::write(&exact, vec![b'a'; MAX_FEATURE_RAW_BYTES]).expect("write exact-fit feature");
+        let exact_source = vec![b'a'; MAX_FEATURE_RAW_BYTES];
+        let exact = write_fixture(dir.path(), "exact.feature", &exact_source)
+            .expect("write exact-fit feature");
         let source = read_feature_source(&exact).expect("the production cap is inclusive");
         assert_eq!(
             source.len(),
@@ -152,8 +168,8 @@ mod tests {
             "the exact-fit source must be returned at its full length"
         );
 
-        let oversized = dir.path().join("oversized.feature");
-        std::fs::write(&oversized, vec![b'a'; MAX_FEATURE_RAW_BYTES + 1])
+        let oversized_source = vec![b'a'; MAX_FEATURE_RAW_BYTES + 1];
+        let oversized = write_fixture(dir.path(), "oversized.feature", &oversized_source)
             .expect("write oversized feature");
         let error =
             read_feature_source(&oversized).expect_err("one byte over the cap must be rejected");
@@ -173,8 +189,7 @@ mod tests {
     #[test]
     fn bounded_reader_admits_exact_fit_and_rejects_excess() {
         let dir = tempfile::tempdir().expect("temp dir");
-        let path = dir.path().join("demo.feature");
-        std::fs::write(&path, "abcdef").expect("write feature");
+        let path = write_fixture(dir.path(), "demo.feature", b"abcdef").expect("write feature");
         let limits = SourceLimits::new(6, None);
         let source =
             read_feature_source_with_limits(&path, limits).expect("exact fit must be admitted");
@@ -198,8 +213,8 @@ mod tests {
     #[test]
     fn invalid_utf8_and_missing_files_are_distinct() {
         let dir = tempfile::tempdir().expect("temp dir");
-        let malformed = dir.path().join("malformed.feature");
-        std::fs::write(&malformed, b"Feature: x\n\xff").expect("write malformed feature");
+        let malformed = write_fixture(dir.path(), "malformed.feature", b"Feature: x\n\xff")
+            .expect("write malformed feature");
         let error = read_feature_source(&malformed).expect_err("invalid UTF-8 must fail");
         assert!(
             matches!(error, AdmissionError::InvalidUtf8 { valid_up_to: 11 }),

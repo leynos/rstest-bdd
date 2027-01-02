@@ -184,12 +184,12 @@ struct ResolvedFeaturePath {
 }
 
 impl ResolvedFeaturePath {
-    /// Resolve `path` against `CARGO_MANIFEST_DIR` and derive its cache keys.
-    fn resolve(path: &Path) -> Self {
-        let requested_path = std::env::var("CARGO_MANIFEST_DIR")
-            .map_or_else(|_| PathBuf::from(path), |dir| PathBuf::from(dir).join(path));
-        // Canonicalize for stable cache keys; missing files fall back to the
-        // requested path. Diagnostics keep naming the requested path.
+    /// Resolve `path` against the caller-supplied manifest directory lookup.
+    fn resolve(path: &Path, manifest_dir: Option<&Path>) -> Self {
+        let requested_path = manifest_dir.map_or_else(|| PathBuf::from(path), |dir| dir.join(path));
+        // std::fs::canonicalize stays here because a symlink target outside
+        // the parent directory must still resolve, while capability
+        // canonicalization rejects that escape. Diagnostics keep the request.
         let canonical = std::fs::canonicalize(&requested_path).ok();
         let keys = cache_keys(&requested_path, canonical.as_deref());
         Self {
@@ -254,7 +254,8 @@ fn parse_feature_source(
 pub(crate) fn parse_and_load_feature(
     path: &Path,
 ) -> Result<Arc<FeatureEntry>, proc_macro2::TokenStream> {
-    let resolved = ResolvedFeaturePath::resolve(path);
+    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").ok().map(PathBuf::from);
+    let resolved = ResolvedFeaturePath::resolve(path, manifest_dir.as_deref());
     if let Some(entry) = lookup_cached_feature(&resolved.keys) {
         // A hit under one alias registers the other keys explicitly, so a later
         // lookup after the file is removed still finds the shared snapshot.

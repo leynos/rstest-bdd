@@ -7431,12 +7431,10 @@ result also records one `recoverable-diagnostic` outcome per diagnostic.
 Feature failures use `workspace-root-unavailable`, `workspace-boundary-failure`,
 `non-utf8-path`, `read-failure`, `parse-failure`, `docstring-span-failure`, or
 `source-too-large` (mapped from `FeatureIndexError::SourceTooLarge`). Rust
-failures use `read-failure` (including `RustStepIndexError::InvalidUtf8`),
-`source-too-large` (mapped from `RustStepIndexError::SourceTooLarge`), or
-`parse-failure`. Keep new outcomes in the corresponding exhaustive mapping and
-preserve the two-label shape. Recorder-backed tests in
-`handlers/text_document.rs` pin the metric name, labels, and representative
-outcomes.
+failures use `read-failure` or `parse-failure`. Keep new outcomes in the
+corresponding exhaustive mapping and preserve the two-label shape.
+Recorder-backed tests in `handlers/text_document.rs` pin the metric name,
+labels, and representative outcomes.
 
 Workspace preparation and deferred-save lifecycle events use
 `rstest_bdd_server_workspace_preparation_total`, with fixed `operation` and

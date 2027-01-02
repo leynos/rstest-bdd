@@ -1,35 +1,96 @@
 //! Cache sharing tests for the macro feature loader.
 
+use std::path::PathBuf;
+
+use camino::{Utf8Path, Utf8PathBuf};
+use cap_std::{ambient_authority, fs_utf8::Dir};
+use rstest::{fixture, rstest};
+use tempfile::TempDir;
+
 use super::{
     super::cache::{cache_keys, lookup_cached_feature, register_feature_aliases},
     *,
 };
 
-#[test]
-fn alias_paths_share_one_cached_arc() {
-    use camino::Utf8Path;
-    use cap_std::{ambient_authority, fs_utf8::Dir};
+/// A temporary feature directory and a capability rooted at it.
+struct FeatureFixture {
+    /// Keeps the temporary directory alive until the fixture is dropped.
+    _temp: TempDir,
+    /// Absolute UTF-8 path of the temporary directory.
+    root: Utf8PathBuf,
+    /// Directory capability rooted at `root`.
+    capability: Dir,
+}
 
-    let dir = tempfile::tempdir().expect("create temp dir");
-    let root = Utf8Path::from_path(dir.path()).expect("temporary directory is UTF-8");
-    let capability = Dir::open_ambient_dir(root, ambient_authority()).expect("open temp dir");
-    capability
-        .create_dir("features")
-        .expect("create features directory");
-    capability
-        .write(
-            "features/alias.feature",
-            "Feature: alias\nScenario: demo\n  Given step\n",
-        )
-        .expect("write feature");
+impl FeatureFixture {
+    /// Create a fresh temporary directory and open a capability to it.
+    fn new() -> std::io::Result<Self> {
+        let temp = tempfile::tempdir()?;
+        let root = Utf8PathBuf::from_path_buf(temp.path().to_path_buf()).map_err(|path| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!(
+                    "temporary directory path is not valid UTF-8: {}",
+                    path.display()
+                ),
+            )
+        })?;
+        let capability = Dir::open_ambient_dir(&root, ambient_authority())?;
+        capability.create_dir("features")?;
+        Ok(Self {
+            _temp: temp,
+            root,
+            capability,
+        })
+    }
 
-    let alias = dir
-        .path()
-        .join("features")
-        .join("..")
-        .join("features")
-        .join("alias.feature");
-    let canonical = std::fs::canonicalize(&alias).expect("canonical path");
+    /// Write `content` to `relative` through the directory capability and
+    /// return its absolute path.
+    fn write_feature(&self, relative: &str, content: &str) -> std::io::Result<PathBuf> {
+        self.capability.write(relative, content)?;
+        Ok(self.root.join(relative).into_std_path_buf())
+    }
+
+    /// Remove `relative` through the directory capability.
+    fn remove_feature(&self, relative: &str) -> std::io::Result<()> {
+        self.capability.remove_file(relative)
+    }
+
+    /// Return an alias path that reaches `name` through `features/..`.
+    fn alias_path(&self, name: &str) -> PathBuf {
+        self.root
+            .join("features")
+            .join("..")
+            .join("features")
+            .join(name)
+            .into_std_path_buf()
+    }
+
+    /// Canonicalize `name` inside `features/` through the capability.
+    fn canonical_path(&self, name: &str) -> std::io::Result<PathBuf> {
+        let relative = self
+            .capability
+            .canonicalize(Utf8Path::new("features").join(name))?;
+        Ok(self.root.join(relative).into_std_path_buf())
+    }
+}
+
+#[rstest_bdd_test_macros::allow_fixture_expansion_lints]
+#[fixture]
+fn feature_fixture() -> std::io::Result<FeatureFixture> { FeatureFixture::new() }
+
+#[rstest]
+fn alias_paths_share_one_cached_arc(
+    feature_fixture: std::io::Result<FeatureFixture>,
+) -> std::io::Result<()> {
+    let fixture = feature_fixture.expect("create feature fixture");
+    fixture.write_feature(
+        "features/alias.feature",
+        "Feature: alias\nScenario: demo\n  Given step\n",
+    )?;
+
+    let alias = fixture.alias_path("alias.feature");
+    let canonical = fixture.canonical_path("alias.feature")?;
     assert_ne!(
         alias, canonical,
         "the alias path must differ from its canonical form so the test exercises two cache keys"
@@ -45,33 +106,21 @@ fn alias_paths_share_one_cached_arc() {
         std::sync::Arc::ptr_eq(&first.feature, &second.feature),
         "canonical and requested aliases must share one AST allocation"
     );
+    Ok(())
 }
 
-#[test]
-fn warm_alias_hit_survives_removing_the_feature_file() {
-    use camino::Utf8Path;
-    use cap_std::{ambient_authority, fs_utf8::Dir};
+#[rstest]
+fn warm_alias_hit_survives_removing_the_feature_file(
+    feature_fixture: std::io::Result<FeatureFixture>,
+) -> std::io::Result<()> {
+    let fixture = feature_fixture.expect("create feature fixture");
+    fixture.write_feature(
+        "features/warm.feature",
+        "Feature: warm\nScenario: demo\n  Given step\n",
+    )?;
 
-    let dir = tempfile::tempdir().expect("create temp dir");
-    let root = Utf8Path::from_path(dir.path()).expect("temporary directory is UTF-8");
-    let capability = Dir::open_ambient_dir(root, ambient_authority()).expect("open temp dir");
-    capability
-        .create_dir("features")
-        .expect("create features directory");
-    capability
-        .write(
-            "features/warm.feature",
-            "Feature: warm\nScenario: demo\n  Given step\n",
-        )
-        .expect("write feature");
-
-    let alias = dir
-        .path()
-        .join("features")
-        .join("..")
-        .join("features")
-        .join("warm.feature");
-    let canonical = std::fs::canonicalize(&alias).expect("canonical path");
+    let alias = fixture.alias_path("warm.feature");
+    let canonical = fixture.canonical_path("warm.feature")?;
     let first = parse_and_load_feature(&canonical).expect("first parse");
     let keys = cache_keys(&alias, Some(&canonical));
     let registration = register_feature_aliases(&keys, &first);
@@ -80,9 +129,7 @@ fn warm_alias_hit_survives_removing_the_feature_file() {
         "explicit alias registration must insert the missing alias key"
     );
 
-    capability
-        .remove_file("features/warm.feature")
-        .expect("remove feature file");
+    fixture.remove_feature("features/warm.feature")?;
     // A warm alias hit must answer from the cache even after removal: the
     // file is gone, so any disk access would fail instead of returning the
     // previously parsed AST.
@@ -95,33 +142,21 @@ fn warm_alias_hit_survives_removing_the_feature_file() {
         warm.feature.name, "warm",
         "the cached AST must retain the parsed feature name"
     );
+    Ok(())
 }
 
-#[test]
-fn lookup_leaves_cache_contents_unchanged() {
-    use camino::Utf8Path;
-    use cap_std::{ambient_authority, fs_utf8::Dir};
+#[rstest]
+fn lookup_leaves_cache_contents_unchanged(
+    feature_fixture: std::io::Result<FeatureFixture>,
+) -> std::io::Result<()> {
+    let fixture = feature_fixture.expect("create feature fixture");
+    fixture.write_feature(
+        "features/lookup.feature",
+        "Feature: lookup\nScenario: demo\n  Given step\n",
+    )?;
 
-    let dir = tempfile::tempdir().expect("create temp dir");
-    let root = Utf8Path::from_path(dir.path()).expect("temporary directory is UTF-8");
-    let capability = Dir::open_ambient_dir(root, ambient_authority()).expect("open temp dir");
-    capability
-        .create_dir("features")
-        .expect("create features directory");
-    capability
-        .write(
-            "features/lookup.feature",
-            "Feature: lookup\nScenario: demo\n  Given step\n",
-        )
-        .expect("write feature");
-
-    let alias = dir
-        .path()
-        .join("features")
-        .join("..")
-        .join("features")
-        .join("lookup.feature");
-    let canonical = std::fs::canonicalize(&alias).expect("canonical path");
+    let alias = fixture.alias_path("lookup.feature");
+    let canonical = fixture.canonical_path("lookup.feature")?;
     assert_ne!(
         alias, canonical,
         "the alias path must differ from its canonical form so the test exercises two cache keys"
@@ -147,33 +182,21 @@ fn lookup_leaves_cache_contents_unchanged() {
         std::sync::Arc::ptr_eq(&before, &after),
         "the lookup must not replace the existing canonical entry"
     );
+    Ok(())
 }
 
-#[test]
-fn canonical_load_then_alias_hit_registers_the_alias_key() {
-    use camino::Utf8Path;
-    use cap_std::{ambient_authority, fs_utf8::Dir};
+#[rstest]
+fn canonical_load_then_alias_hit_registers_the_alias_key(
+    feature_fixture: std::io::Result<FeatureFixture>,
+) -> std::io::Result<()> {
+    let fixture = feature_fixture.expect("create feature fixture");
+    fixture.write_feature(
+        "features/reverse.feature",
+        "Feature: reverse\nScenario: demo\n  Given step\n",
+    )?;
 
-    let dir = tempfile::tempdir().expect("create temp dir");
-    let root = Utf8Path::from_path(dir.path()).expect("temporary directory is UTF-8");
-    let capability = Dir::open_ambient_dir(root, ambient_authority()).expect("open temp dir");
-    capability
-        .create_dir("features")
-        .expect("create features directory");
-    capability
-        .write(
-            "features/reverse.feature",
-            "Feature: reverse\nScenario: demo\n  Given step\n",
-        )
-        .expect("write feature");
-
-    let alias = dir
-        .path()
-        .join("features")
-        .join("..")
-        .join("features")
-        .join("reverse.feature");
-    let canonical = std::fs::canonicalize(&alias).expect("canonical path");
+    let alias = fixture.alias_path("reverse.feature");
+    let canonical = fixture.canonical_path("reverse.feature")?;
     assert_ne!(
         alias, canonical,
         "the alias path must differ from its canonical form so the test exercises two cache keys"
@@ -188,40 +211,31 @@ fn canonical_load_then_alias_hit_registers_the_alias_key() {
         "the alias lookup must return the cached AST"
     );
 
-    capability
-        .remove_file("features/reverse.feature")
-        .expect("remove feature file");
+    fixture.remove_feature("features/reverse.feature")?;
     let after_removal =
         parse_and_load_feature(&alias).expect("alias key registered on the earlier cache hit");
     assert!(
         std::sync::Arc::ptr_eq(&first, &after_removal),
         "the alias key must serve the cached AST after the file is removed"
     );
+    Ok(())
 }
 
-#[test]
-fn parse_failure_is_not_cached() {
-    use camino::Utf8Path;
-    use cap_std::{ambient_authority, fs_utf8::Dir};
-
-    let dir = tempfile::tempdir().expect("create temp dir");
-    let root = Utf8Path::from_path(dir.path()).expect("temporary directory is UTF-8");
-    let capability = Dir::open_ambient_dir(root, ambient_authority()).expect("open temp dir");
-    let path = dir.path().join("retry.feature");
-    capability
-        .write("retry.feature", "not gherkin at all\n")
-        .expect("write invalid feature");
+#[rstest]
+fn parse_failure_is_not_cached(
+    feature_fixture: std::io::Result<FeatureFixture>,
+) -> std::io::Result<()> {
+    let fixture = feature_fixture.expect("create feature fixture");
+    let path = fixture.write_feature("features/retry.feature", "not gherkin at all\n")?;
     assert!(
         parse_and_load_feature(&path).is_err(),
         "the invalid fixture must fail to parse"
     );
 
-    capability
-        .write(
-            "retry.feature",
-            "Feature: repaired\nScenario: demo\n  Given step\n",
-        )
-        .expect("write repaired feature");
+    fixture.write_feature(
+        "features/retry.feature",
+        "Feature: repaired\nScenario: demo\n  Given step\n",
+    )?;
     // A failed load must not leave an entry under the path's cache keys, so
     // the repaired file parses instead of replaying the earlier failure.
     let feature = parse_and_load_feature(&path).expect("repaired feature parses");
@@ -229,6 +243,7 @@ fn parse_failure_is_not_cached() {
         feature.feature.name, "repaired",
         "the repaired file must be parsed after an earlier failure"
     );
+    Ok(())
 }
 
 #[test]
@@ -252,19 +267,13 @@ fn cache_keys_dedupe_a_canonical_requested_path() {
     );
 }
 
-#[test]
-fn missing_terminal_lf_is_appended_to_the_retained_source() {
-    use camino::Utf8Path;
-    use cap_std::{ambient_authority, fs_utf8::Dir};
-
-    let dir = tempfile::tempdir().expect("create temp dir");
-    let root = Utf8Path::from_path(dir.path()).expect("temporary directory is UTF-8");
-    let capability = Dir::open_ambient_dir(root, ambient_authority()).expect("open temp dir");
+#[rstest]
+fn missing_terminal_lf_is_appended_to_the_retained_source(
+    feature_fixture: std::io::Result<FeatureFixture>,
+) -> std::io::Result<()> {
+    let fixture = feature_fixture.expect("create feature fixture");
     let authored = "Feature: no lf\nScenario: demo\n  Given step";
-    capability
-        .write("no_lf.feature", authored)
-        .expect("write feature without a final LF");
-    let path = dir.path().join("no_lf.feature");
+    let path = fixture.write_feature("features/no_lf.feature", authored)?;
 
     let entry = parse_and_load_feature(&path).expect("feature without a final LF loads");
     assert_eq!(
@@ -295,4 +304,5 @@ fn missing_terminal_lf_is_appended_to_the_retained_source() {
         "the retained snapshot must keep the authored step text: {:?}",
         entry.source()
     );
+    Ok(())
 }

@@ -13,14 +13,12 @@ use crate::{
 #[test]
 fn maps_rust_admission_errors_to_bounded_outcomes() {
     assert_eq!(
-        rust_indexing_outcome(&RustStepIndexError::SourceTooLarge { len: 5, max: 4 }),
-        "source-too-large",
-        "oversized Rust source must use the source-too-large outcome"
-    );
-    assert_eq!(
-        rust_indexing_outcome(&RustStepIndexError::InvalidUtf8 { valid_up_to: 3 }),
+        rust_indexing_outcome(&RustStepIndexError::Read(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "rust source is too large",
+        ))),
         "read-failure",
-        "malformed UTF-8 must use the read-failure outcome"
+        "an oversized Rust source is reported as a read failure"
     );
     assert_eq!(
         rust_indexing_outcome(&RustStepIndexError::Parse(syn::Error::new(

@@ -21,8 +21,9 @@ fn write_capability_file(dir: &TempDir, name: &str, content: &[u8]) -> std::io::
 fn did_save_indexes_rust_step_files_and_caches_result() {
     let dir = TempDir::new().expect("temp dir");
     let path = dir.path().join("steps.rs");
-    std::fs::write(
-        &path,
+    write_capability_file(
+        &dir,
+        "steps.rs",
         concat!(
             "use rstest_bdd_macros::{given, when};\n",
             "\n",
@@ -31,7 +32,8 @@ fn did_save_indexes_rust_step_files_and_caches_result() {
             "\n",
             "#[when]\n",
             "fn I_do_the_thing() {}\n",
-        ),
+        )
+        .as_bytes(),
     )
     .expect("write rust source file");
 
@@ -61,14 +63,16 @@ fn did_save_indexes_rust_step_files_and_caches_result() {
 fn did_save_prefers_provided_text_over_filesystem_contents() {
     let dir = TempDir::new().expect("temp dir");
     let path = dir.path().join("steps.rs");
-    std::fs::write(
-        &path,
+    write_capability_file(
+        &dir,
+        "steps.rs",
         concat!(
             "use rstest_bdd_macros::given;\n",
             "\n",
             "#[given(\"disk pattern\")]\n",
             "fn a_message() {}\n",
-        ),
+        )
+        .as_bytes(),
     )
     .expect("write rust source file");
 
