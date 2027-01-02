@@ -56,10 +56,12 @@ impl ScenarioNameAllocator {
     /// assert_eq!(
     ///     names.allocate("billing_pay").expect("first name is free"),
     ///     "billing_pay",
+    ///     "the first scenario keeps the sanitized base unchanged",
     /// );
     /// assert_eq!(
     ///     names.allocate("billing_pay").expect("suffix is free"),
     ///     "billing_pay_1",
+    ///     "the scenario collision starts the numeric suffix at _1",
     /// );
     /// ```
     pub(crate) fn new() -> Self { Self::with_max_suffix(usize::MAX) }
@@ -154,10 +156,12 @@ impl OutlineRowNameAllocator {
     /// assert_eq!(
     ///     names.allocate("same").expect("first label is free"),
     ///     "same",
+    ///     "the first row keeps the label unchanged",
     /// );
     /// assert_eq!(
     ///     names.allocate("same").expect("suffix is free"),
     ///     "same_2",
+    ///     "the outline collision starts the numeric suffix at _2",
     /// );
     /// ```
     #[cfg(test)]

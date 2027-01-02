@@ -12,9 +12,21 @@ use super::{
 #[test]
 fn terminal_exhaustion_after_claiming_the_maximum_probes_no_candidate_again() {
     let mut allocator = scenario_with_ceiling(2);
-    assert_eq!(allocator.allocate("same"), Ok("same".to_owned()));
-    assert_eq!(allocator.allocate("same"), Ok("same_1".to_owned()));
-    assert_eq!(allocator.allocate("same"), Ok("same_2".to_owned()));
+    assert_eq!(
+        allocator.allocate("same"),
+        Ok("same".to_owned()),
+        "the claimed-maximum setup must first claim the fresh raw base",
+    );
+    assert_eq!(
+        allocator.allocate("same"),
+        Ok("same_1".to_owned()),
+        "the claimed-maximum setup must mint the first collision suffix",
+    );
+    assert_eq!(
+        allocator.allocate("same"),
+        Ok("same_2".to_owned()),
+        "the claimed-maximum setup must claim the maximum suffix",
+    );
     let probes_before_error = allocator.probe_count();
     let base_before_error = allocator.base_probe_count();
     let expected = NameAllocationError::Exhausted {
@@ -55,9 +67,21 @@ fn terminal_exhaustion_after_claiming_the_maximum_probes_no_candidate_again() {
 #[test]
 fn terminal_exhaustion_with_an_occupied_maximum_probes_no_candidate_again() {
     let mut allocator = scenario_with_ceiling(2);
-    assert_eq!(allocator.allocate("same"), Ok("same".to_owned()));
-    assert_eq!(allocator.allocate("same_1"), Ok("same_1".to_owned()));
-    assert_eq!(allocator.allocate("same_2"), Ok("same_2".to_owned()));
+    assert_eq!(
+        allocator.allocate("same"),
+        Ok("same".to_owned()),
+        "the occupied-maximum setup must claim the fresh raw base",
+    );
+    assert_eq!(
+        allocator.allocate("same_1"),
+        Ok("same_1".to_owned()),
+        "the occupied-maximum setup must occupy the first collision suffix",
+    );
+    assert_eq!(
+        allocator.allocate("same_2"),
+        Ok("same_2".to_owned()),
+        "the occupied-maximum setup must occupy the maximum suffix",
+    );
     let probes_before_error = allocator.probe_count();
     let expected = NameAllocationError::Exhausted {
         stem: "same".to_owned(),
@@ -92,8 +116,16 @@ fn terminal_exhaustion_with_an_occupied_maximum_probes_no_candidate_again() {
 #[test]
 fn exhausted_stem_still_claims_a_fresh_raw_base() {
     let mut allocator = outline_with_ceiling(2);
-    assert_eq!(allocator.allocate("type_"), Ok("type_".to_owned()));
-    assert_eq!(allocator.allocate("type_"), Ok("type_2".to_owned()));
+    assert_eq!(
+        allocator.allocate("type_"),
+        Ok("type_".to_owned()),
+        "the shared-stem setup must first claim the keyword base",
+    );
+    assert_eq!(
+        allocator.allocate("type_"),
+        Ok("type_2".to_owned()),
+        "the shared-stem setup must exhaust the outline suffix range",
+    );
     assert_eq!(
         allocator.allocate("type"),
         Ok("type".to_owned()),

@@ -34,8 +34,11 @@ impl fmt::Display for NameAllocationError {
         match self {
             Self::Exhausted { stem, last_suffix } => write!(
                 formatter,
-                "name allocation exhausted for stem `{stem}` at suffix {last_suffix}; \
-                 no free name remains in the eligible suffix range"
+                concat!(
+                    "name allocation exhausted for stem `{}` at suffix {}; ",
+                    "no free name remains in the eligible suffix range"
+                ),
+                stem, last_suffix
             ),
         }
     }
@@ -301,10 +304,25 @@ fn next_cursor(suffix: usize, max_suffix: usize) -> Option<usize> {
 ///
 /// ```rust,ignore
 /// let mut names = new_allocator(2, 3);
-/// assert_eq!(names.allocate("row", "row"), Ok("row".to_owned()));
-/// assert_eq!(names.allocate("row", "row"), Ok("row_2".to_owned()));
-/// assert_eq!(names.allocate("row", "row"), Ok("row_3".to_owned()));
-/// assert!(names.allocate("row", "row").is_err());
+/// assert_eq!(
+///     names.allocate("row", "row"),
+///     Ok("row".to_owned()),
+///     "the fresh base is claimed unchanged",
+/// );
+/// assert_eq!(
+///     names.allocate("row", "row"),
+///     Ok("row_2".to_owned()),
+///     "the first collision takes the initial suffix",
+/// );
+/// assert_eq!(
+///     names.allocate("row", "row"),
+///     Ok("row_3".to_owned()),
+///     "the next collision takes the following suffix",
+/// );
+/// assert!(
+///     names.allocate("row", "row").is_err(),
+///     "the exhausted ceiling reports an error",
+/// );
 /// ```
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
     requires
@@ -359,8 +377,7 @@ fn candidate_name(stem: &str, suffix: usize) -> String {
     clippy::cast_possible_truncation,
     clippy::integer_division,
     clippy::integer_division_remainder_used,
-    reason = "base-10 digit extraction needs division, remainder and a bounded \
-              digit cast; the helper is short, total, and verified for every usize"
+    reason = "base-10 digit extraction needs division, remainder and a bounded digit cast; the helper is short, total, and verified for every usize"
 )]
 fn push_decimal(out: &mut String, value: usize) {
     if value < 10 {

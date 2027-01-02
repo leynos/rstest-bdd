@@ -5354,7 +5354,7 @@ status.
   next suffix is free while recording `Some(suffix)` as the cursor). Each must
   be rejected at its named region. A1–A5 carry no fault-specific proof
   assertion; each fault is exposed at the original `allocate_contract`
-  postcondition (line 203 of the copied kernel). A5's non-skip branch is
+  postcondition (line 206 of the copied kernel). A5's non-skip branch is
   identical to the shipped allocator: `minted` equals `suffix`, `cursor` is
   `next_cursor(suffix, max_suffix)`, and both the used-set and cursor updates
   run exactly as the production code does. On the skip path A5 emits
@@ -5367,7 +5367,7 @@ status.
   not the least-free name clause from the cursor clause. A second ad hoc check
   on 2027-01-01 replaced the `allocate_contract` postcondition with a focused
   clause requiring only the least-free name for a successful allocation: A5's
-  copy failed at the same line 203 (23 verified, 1 error) and the production
+  copy failed at the same line 206 (23 verified, 1 error) and the production
   allocator body verified (24 verified, 0 errors), so the least-free name
   clause rejects the skip fault independently. The production kernel proof (31
   verified functions) and the A1/A3 controls cover the untouched paths.

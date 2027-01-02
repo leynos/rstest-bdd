@@ -65,8 +65,16 @@ fn exhaustion_is_explicit_at_the_bounded_ceiling() {
 #[test]
 fn exhaustion_leaves_other_stems_allocatable() {
     let mut allocator = scenario_with_ceiling(1);
-    assert_eq!(allocator.allocate("same"), Ok("same".to_owned()));
-    assert_eq!(allocator.allocate("same"), Ok("same_1".to_owned()));
+    assert_eq!(
+        allocator.allocate("same"),
+        Ok("same".to_owned()),
+        "the fresh base `same` must be allocated before exhaustion",
+    );
+    assert_eq!(
+        allocator.allocate("same"),
+        Ok("same_1".to_owned()),
+        "the only eligible suffix `same_1` must be allocated before exhaustion",
+    );
     assert!(
         allocator.allocate("same").is_err(),
         "the exhausted stem must report an error",
@@ -94,10 +102,26 @@ fn exhaustion_message_names_the_stem_and_last_suffix() {
 #[test]
 fn exhausted_stem_resumes_from_the_stored_cursor() {
     let mut allocator = scenario_with_ceiling(3);
-    assert_eq!(allocator.allocate("same"), Ok("same".to_owned()));
-    assert_eq!(allocator.allocate("same"), Ok("same_1".to_owned()));
-    assert_eq!(allocator.allocate("same"), Ok("same_2".to_owned()));
-    assert_eq!(allocator.allocate("same"), Ok("same_3".to_owned()));
+    assert_eq!(
+        allocator.allocate("same"),
+        Ok("same".to_owned()),
+        "the cursor-resume setup must claim the raw base `same`",
+    );
+    assert_eq!(
+        allocator.allocate("same"),
+        Ok("same_1".to_owned()),
+        "the cursor-resume setup must mint suffix `same_1`",
+    );
+    assert_eq!(
+        allocator.allocate("same"),
+        Ok("same_2".to_owned()),
+        "the cursor-resume setup must mint suffix `same_2`",
+    );
+    assert_eq!(
+        allocator.allocate("same"),
+        Ok("same_3".to_owned()),
+        "the cursor-resume setup must mint the ceiling suffix `same_3`",
+    );
     assert!(
         allocator.allocate("same").is_err(),
         "every suffix through the ceiling is used",
@@ -117,8 +141,16 @@ fn exhausted_stem_resumes_from_the_stored_cursor() {
 #[test]
 fn exhausted_stem_at_the_initial_suffix_does_not_wrap() {
     let mut allocator = outline_with_ceiling(2);
-    assert_eq!(allocator.allocate("row"), Ok("row".to_owned()));
-    assert_eq!(allocator.allocate("row"), Ok("row_2".to_owned()));
+    assert_eq!(
+        allocator.allocate("row"),
+        Ok("row".to_owned()),
+        "the single-suffix ceiling setup must claim the raw base `row`",
+    );
+    assert_eq!(
+        allocator.allocate("row"),
+        Ok("row_2".to_owned()),
+        "the single-suffix ceiling setup must mint the initial suffix `row_2`",
+    );
     assert_eq!(
         allocator.allocate("row"),
         Err(NameAllocationError::Exhausted {

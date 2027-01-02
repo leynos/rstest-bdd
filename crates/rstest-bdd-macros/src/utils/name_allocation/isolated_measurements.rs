@@ -45,31 +45,41 @@ pub(super) struct AllocationReport {
     pub(super) checksum: u64,
 }
 
+/// Failure to parse a rendered `count,bytes,checksum` report token.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct AllocationReportParseError;
+
 impl AllocationReport {
     /// Render the report as a stable `count,bytes,checksum` token.
     fn render(self) -> String { format!("{},{},{}\n", self.count, self.bytes, self.checksum) }
 
-    /// Parse a rendered report token.
-    fn parse(text: &str) -> Self {
+    /// Parse a rendered report token, rejecting malformed fields and extra
+    /// fields so a broken reporting protocol cannot pass as evidence.
+    fn parse(text: &str) -> Result<Self, AllocationReportParseError> {
         let mut fields = text.trim().split(',');
-        let count = fields
-            .next()
-            .and_then(|value| value.parse().ok())
-            .unwrap_or_default();
-        let bytes = fields
-            .next()
-            .and_then(|value| value.parse().ok())
-            .unwrap_or_default();
-        let checksum = fields
-            .next()
-            .and_then(|value| value.parse().ok())
-            .unwrap_or_default();
-        Self {
+        let count = parse_report_number(fields.next())?;
+        let bytes = parse_report_number(fields.next())?;
+        let checksum = parse_report_number(fields.next())?;
+        if fields.next().is_some() {
+            return Err(AllocationReportParseError);
+        }
+        Ok(Self {
             count,
             bytes,
             checksum,
-        }
+        })
     }
+}
+
+/// Parse one numeric report field, rejecting absent or malformed values.
+fn parse_report_number<T>(field: Option<&str>) -> Result<T, AllocationReportParseError>
+where
+    T: std::str::FromStr,
+{
+    field
+        .ok_or(AllocationReportParseError)?
+        .parse()
+        .map_err(|_| AllocationReportParseError)
 }
 
 /// The four allocator implementations an isolated workload can drive.
@@ -319,5 +329,39 @@ pub(super) fn measure_in_child(workload: ChildWorkload) -> AllocationReport {
     let Ok(report) = std::fs::read_to_string(&report_path) else {
         panic!("child must write its allocation report");
     };
-    AllocationReport::parse(&report)
+    AllocationReport::parse(&report).expect("child must write a well-formed report")
+}
+
+#[cfg(test)]
+mod report_parsing_tests {
+    //! Parsing tests for the isolated measurement report token.
+
+    use super::{AllocationReport, AllocationReportParseError};
+
+    #[test]
+    fn valid_report_round_trips() {
+        let report = AllocationReport {
+            count: 12,
+            bytes: 3456,
+            checksum: 78,
+        };
+        let parsed = AllocationReport::parse(&report.render());
+        assert_eq!(
+            parsed,
+            Ok(report),
+            "a rendered report must parse back to the same values",
+        );
+    }
+
+    #[test]
+    fn malformed_reports_are_rejected() {
+        let cases = ["1,2,invalid", "1,2", "1,2,3,4", "", "1,x,3", "a,2,3"];
+        for text in cases {
+            assert_eq!(
+                AllocationReport::parse(text),
+                Err(AllocationReportParseError),
+                "malformed report `{text}` must be rejected",
+            );
+        }
+    }
 }
