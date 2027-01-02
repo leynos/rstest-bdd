@@ -418,6 +418,31 @@ The ExecPlan for the prerequisite block-local work is
       `MSRV (1.88.0)`, `MSRV (1.89.0)`, `Verus proofs`, `changes`, and
       `CodeScene Code Health Review (main)`. The PR is `MERGEABLE`/`CLEAN`.
       `cs delta c3295a4c2 b4bbea0e2 --error-on-warnings` exits 0 locally.
+- [x] (2027-01-02) Staged completion of the remaining `make test` legs on the
+      rebased tree after the full run's single compile-queue timeout:
+      - `step_macros_compile` in isolation (`profile.local`, default features):
+        passed at 6997.695 s (`/tmp/issue1141/gate-test-rebased-stage2.out`,
+        `REV_START b4bbea0e2`); the remaining 437 tests of the
+        `cargo-spawning` group (preparations, helper tests, CLI/prelude/etc.)
+        passed 437/437.
+      - Workspace doctests: `cargo test --doc --offline --workspace
+        --all-features` passed (`DOCTEST_EXIT=0`).
+      - `-p rstest-bdd --no-default-features`: preparation 3/3 passed; the
+        timed pass ran 1286/1321 before `step_macros_compile` timed out again
+        at the 7200 s `profile.local` budget under host contention
+        (`NEXTEST_NO_DEFAULT_EXIT=100`); the remaining 1320 no-default tests
+        all passed 1320/1320 (`NODEFAULT_REST_EXIT=0`); and
+        `step_macros_compile` run with the CI command `cargo test --offline
+        -p rstest-bdd --all-targets --no-default-features --test trybuild_macros
+        -- --exact runner::step_macros_compile` passed in 4767.6 s
+        (`EXIT=0`, `/tmp/issue1141/gate-nodflt-stepmacros-cargo-test.out`).
+      - `make check-fixture-lockfiles` passed; `uv run pytest scripts/tests`
+        passed (`PYTEST_EXIT=0`).
+      The hosted Linux `build-test` lane on `b4bbea0e2` also ran "Test without
+      default features (Linux)" successfully. Every `make test` leg therefore
+      has a passing local result; the only non-zero outcomes were the two
+      compile-queue timeouts at nextest's local 120-minute compile-test budget,
+      each of which passed when re-run outside that contention window.
 - [ ] Push, assessments, review, merge.
 
 ## Surprises & discoveries
@@ -1111,3 +1136,12 @@ exit 0, the full `make test` result on the rebased tree (4368 passed, one
 contention, 105 not run behind it), and the isolated re-run of that test.
 Remaining: report the isolated re-run and hosted CI to the three assessments,
 then readiness, formal review, and merge.
+
+2027-01-02: recorded the staged completion of every `make test` leg on the
+rebased tree: isolated `step_macros_compile` passed (6997.7 s), the remaining
+437 cargo-spawning tests passed, workspace doctests passed, the no-default
+remaining 1320 tests passed, the no-default `step_macros_compile` passed under
+the CI `cargo test` command (4767.6 s), fixture lockfiles and pytest passed.
+The full-run non-zero outcomes were only the two nextest 7200 s compile-test
+timeouts under host compile-queue contention. Reporting these to the two
+verification-incomplete assessments is the remaining step before readiness.
