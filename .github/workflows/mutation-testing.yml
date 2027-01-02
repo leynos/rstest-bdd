@@ -44,7 +44,12 @@ jobs:
       # workspace's suites (macro/policy crates are covered by
       # dependent crates' trybuild/integration tests, which
       # cargo-mutants' per-package default would miss).
-      extra-args: "--all-features --test-workspace=true"
+      # The two skipped cases read a record that only the test preparation pass
+      # writes, and that a mutated source would leave stale.
+      extra-args: >-
+        --all-features --test-workspace=true -- --
+        --skip two_feature_variants_in_one_profile_admit_only_the_recorded_request
+        --skip an_unchanged_request_reproduces_its_recorded_paths
       # The nested cargo-spawning harnesses build their fixture crates with
       # `--locked --offline`, and this lane runs no outer workspace build
       # that would already have resolved those lockfiles, so warm the

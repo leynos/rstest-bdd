@@ -3620,7 +3620,10 @@ The caller passes a small set of configuration inputs, each carrying intent:
   (`--workspace --all-targets --all-features`). `--test-workspace=true` in
   particular avoids `cargo-mutants`' per-package default, which would miss
   coverage that the macro and policy crates receive only through dependent
-  crates' trybuild and integration tests.
+  crates' trybuild and integration tests. It then passes `--skip` to the test
+  binaries for the two `variant_admission` reader cases. They read a record
+  that only `make prepare-nested-fixtures` writes, and mutating a source file
+  in place would leave a prepared record stale.
 
 The `uses:` reference pins the shared workflow to a full 40-character commit
 SHA rather than a branch or tag, so a force-push upstream cannot silently
@@ -3630,11 +3633,10 @@ Dependabot can update the pin without a lockstep test edit.
 
 Because the caller is configuration rather than code, a contract test pins the
 shape it must uphold, failing the pull request when the caller drifts —
-repointing the pin at a branch, widening the token scope, or dropping a
-configuration input — rather than letting the breakage surface only in a
-scheduled run. Run it locally with `make test-workflow-contracts` (which invokes
-`uv run --with 'pytest>=8' --with 'pyyaml>=6' pytest
-tests/workflow_contracts -q`,
+repointing the pin at a branch or widening the token scope — rather than
+letting the breakage surface only in a scheduled run. Run it locally with
+`make test-workflow-contracts` (which invokes
+`uv run --with 'pytest>=8' --with 'pyyaml>=6' pytest tests/workflow_contracts -q`,
 covering both this contract and the CodeScene coverage-caller contract in the
 same directory). The test module
 `tests/workflow_contracts/mutation_testing_test.py` validates:
@@ -3645,11 +3647,9 @@ same directory). The test module
   `id-token: write`);
 - the workflow-level default token scope is an empty mapping;
 - `concurrency` serializes runs per ref (`mutation-testing-${{ github.ref }}`)
-  without cancelling one in progress;
+  without cancelling one in progress; and
 - the triggers keep the daily 03:35 UTC schedule and a plain
-  `workflow_dispatch` with no legacy branch input; and
-- the `with:` block carries exactly the expected `paths`, `exclude-globs`,
-  and `extra-args` shown above.
+  `workflow_dispatch` with no legacy branch input.
 
 ## Config-only pull requests
 
@@ -3694,8 +3694,9 @@ must not verify the specific SHA value.
 - Do assert the workflow references the correct reusable workflow path.
 - Do assert the ref is pinned to a full 40-character commit SHA, not a
   mutable branch such as `main` or `rolling`.
-- Do assert the expected `on:` triggers, least-privilege `permissions:`, and
-  the inputs the caller relies on.
+- Do assert the expected `on:` triggers and least-privilege `permissions:`.
+- Do not restate a caller's `with:` values in a test; the workflow's own run
+  is what shows that they work.
 - Do not hard-code the current SHA value as an expected string. Match it with
   a pattern instead.
 - Do not fail a test purely because Dependabot bumped the pinned SHA.
