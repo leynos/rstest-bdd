@@ -758,6 +758,14 @@ canonical fold used by the skip and failure handlers.
     the bypassed steps dumped must record them itself. `JUnit` in the
     publication-boundary module docs is backticked for
     `clippy::doc_markdown` (`436c0e4cf`).
+  - **Advisory cleanups from the `436c0e4cf` pre-merge summary.** CodeRabbit's
+    pre-merge summary (10 passed, 0 failed) left three non-blocking notes,
+    all cleared here: the uncalled `failure_context_line` helper introduced by
+    this branch is deleted from `context/__macro_support.rs`;
+    `docs/repository-layout.md` now lists `verus/reporting/` alongside the
+    other proof trees; and roadmap 13.2.1 carries a progress note recording
+    that the reporting prerequisite (issue #1143) is delivered while replacing
+    the generated step loop with the runtime runner remains open for #1144.
 
 ## Decision log
 

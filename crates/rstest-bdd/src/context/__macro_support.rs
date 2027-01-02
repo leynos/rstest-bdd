@@ -81,18 +81,3 @@ pub fn record_precondition_bypassed(plan: &crate::runner::ScenarioPlan, message:
 /// `resolve_fail_on_skipped` helper used by `ScenarioScope::new`.
 #[must_use]
 pub fn scenario_fail_on_skipped() -> bool { crate::runner::resolve_fail_on_skipped() }
-
-/// Convert one line of the step-failure context from generated code.
-///
-/// The generated failure-context builder pushes each localized line through
-/// the shared Fluent catalogue. This helper keeps that construction out of the
-/// public runtime surface while sharing one renderer between every scenario
-/// shape.
-#[must_use]
-pub fn failure_context_line(id: &str, args: &[(&str, &str)]) -> String {
-    crate::localization::message_with_args(id, |fluent| {
-        for (key, value) in args {
-            fluent.set((*key).to_owned(), (*value).to_owned());
-        }
-    })
-}
