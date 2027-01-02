@@ -243,7 +243,7 @@ the actual callers.
   eligibility from the existing entry points without duplicating the lexer or
   score calculator (decision D14).
 - [x] (2027-01-02) Re-run `cargo-mutants` over
-  `crates/rstest-bdd-patterns/src/{resolution,score}.rs` at head `46f0f40d8`
+  `crates/rstest-bdd-patterns/src/{resolution,score}.rs` at head `704be2e64`
   (scratch worktree, in-place, warm target, `-p rstest-bdd-patterns --lib`,
   `--all-features`): 43 mutants, 33 caught, 9 unviable, 1 timeout, 0 missed.
   The timeout is `resolution.rs:255:18` (`+=` mutated to `*=` in
@@ -252,7 +252,7 @@ the actual callers.
   `Default::default()` replacements that do not compile. No survivor required a
   new test; the earlier fold run's three missed `cmp_score` boundary mutants
   are now all caught by the property tests.
-- [x] (2027-01-02) Adapter `cargo-mutants` campaign at head `46f0f40d8`
+- [x] (2027-01-02) Adapter `cargo-mutants` campaign at head `704be2e64`
   (changed adapter logic, 95 in-diff mutants across 12 files) in the detached
   scratch worktree with a warm target:
   - macros (`-p rstest-bdd-macros --lib`, 44 mutants): 25 caught, 13 unviable,
@@ -261,20 +261,20 @@ the actual callers.
     `matching_unselected`), `registration.rs:105` (`== -> !=` on the raw-exact
     comparison), and three `format_span_location` survivors (`String::new()`,
     `"xyzzy".into()`, and deleting the `(0, 0)` arm). `format_location` split
-    and the `registry_hints.rs` regressions in commit `700ec672d` cover those
+    and the `registry_hints.rs` regressions in commit `eeb6f91e6` cover those
     paths; filtered re-run confirms the six are now caught (see the re-run
     item below).
   - server (`-p rstest-bdd-server --lib`, 35 mutants): 29 caught, 6 unviable,
     0 missed.
   - runtime (`-p rstest-bdd --lib` plus the seven resolution integration test
     targets, 16 mutants): 11 caught, 5 unviable, 0 missed.
-- [x] (2027-01-02) Filtered macro re-run at head `700ec672d` for the six
-  survivors of the `46f0f40d8` macros chunk. The macro adapter now has 30
+- [x] (2027-01-02) Filtered macro re-run at head `eeb6f91e6` for the six
+  survivors of the `704be2e64` macros chunk. The macro adapter now has 30
   mutants in `registration.rs` (the `format_location` split adds four: two for
   `format_location`, two for `format_span_location`); the re-run filtered to the
   `is_empty`, `matching_unselected` keyword and raw-exact conditions, and the
   `format_location`/`format_span_location` mutants: 8 mutants, 8 caught, 0
-  missed. Every `46f0f40d8` macro survivor is killed by the `700ec672d`
+  missed. Every `704be2e64` macro survivor is killed by the `eeb6f91e6`
   regressions, and no survivor remains to disposition.
 
 ## Surprises & discoveries
@@ -488,7 +488,7 @@ prerequisite #1135 (PR #1165) is dispositioned as additive (D14); its single-lex
 complete: fold 43 mutants (33 caught, 9 unviable, 1 timeout, 0 missed), macros
 44 (25 caught, 13 unviable, 6 missed), server 35 (29 caught, 6 unviable, 0
 missed), runtime 16 (11 caught, 5 unviable, 0 missed). The six macro survivors
-were specification gaps covered by commit `700ec672d`; the filtered re-run at
+were specification gaps covered by commit `eeb6f91e6`; the filtered re-run at
 that head caught all eight selected mutants (0 missed), leaving no survivor to
 disposition.
 
@@ -544,11 +544,11 @@ Obligations:
    controls and trust audit (paired with #1147 multi-root support where
    available), and run repository formatting, lint, typecheck, test and
    documentation gates. Status: the fold campaign is complete at head
-   `46f0f40d8` (43 mutants: 33 caught, 9 unviable, 1 timeout, 0 missed) and the
+   `704be2e64` (43 mutants: 33 caught, 9 unviable, 1 timeout, 0 missed) and the
    adapter campaigns are complete at the same head (macros 44: 25 caught, 13
    unviable, 6 missed; server 35: 29 caught, 6 unviable, 0 missed; runtime 16:
    11 caught, 5 unviable, 0 missed). The six macro survivors were real
-   specification gaps; commit `700ec672d` adds the regressions and a filtered
+   specification gaps; commit `eeb6f91e6` adds the regressions and a filtered
    re-run at that head catches all eight selected mutants (0 missed).
 
 Expected evidence: focused crate tests and proptest output, cross-layer test
@@ -603,17 +603,32 @@ moved unchanged to the sibling `resolution_rank_props.rs`, leaving
 `resolution_props.rs` at 301 lines; committed as `bf693d680`. The plan revision
 changed only to record this repair.
 
-2027-01-02: Added the shared cross-layer corpus (commit `0a3a03c81`,
+2027-01-02: Added the shared cross-layer corpus (commit `72e4f30b1`,
 superseding D12 with D13) and recorded the #1135 disposition as D14: PR #1165
 is open, non-draft, head `c2c28243a` and conflicting; its single-lex
 `CompiledPattern` remains its own scope and #1137 stays additive. The detached
 mutation worktree's warm `target/` was removed by the host `rust-cleanup`
 pressure sweep at 01:18, so the fold and adapter mutation campaigns were re-run
-from a fresh warm build at head `46f0f40d8`. Fold: 43 mutants, 33 caught, 9
+from a fresh warm build at head `704be2e64`. Fold: 43 mutants, 33 caught, 9
 unviable, 1 timeout, 0 missed. Macros: 44 mutants, 25 caught, 13 unviable, 6
 missed. Server: 35 mutants, 29 caught, 6 unviable, 0 missed. Runtime: 16
 mutants, 11 caught, 5 unviable, 0 missed. The six macro survivors exposed real
 gaps in registry skip, unselected-hint filtering and span-location rendering;
-commit `700ec672d` adds `registry_hints.rs` and splits `format_location`; a
+commit `eeb6f91e6` adds `registry_hints.rs` and splits `format_location`; a
 filtered re-run of those mutants at that head caught all eight selected mutants
 (0 missed).
+
+2027-01-02: Rebased again onto `origin/main` at `2165c66b0` (after #1186 and
+#1173/#1138). Overlapping main changes were reconciled: the Makefile,
+workflow filters, Verus README, developers' guide, and public-API recording now
+carry both the `source_admission` root and the `step_resolution` root, with
+`VERUS_EXTRA_PROOF_FILES` and `VERUS_STEP_RESOLUTION_PROOF_FILE` both included
+in `VERUS_PROOF_FILES`; the `source` module's public items were added to the
+`rstest-bdd-patterns` API recording in generator order. The duplicate
+`find ... -exec touch` staging stamp from the earlier repair was removed because
+main's `tar -xzmf` already stamps mtimes and the second touch defeated the
+negative control in `scripts/tests/test_published_gpui_staging_mtime.py`.
+Commit hashes cited in this plan were remapped to the replayed history:
+`72e4f30b1` (shared corpus), `704be2e64` (mutation campaign head) and
+`eeb6f91e6` (registry-hints repair). Earlier hashes in older revision notes
+refer to superseded pre-rebase history.
