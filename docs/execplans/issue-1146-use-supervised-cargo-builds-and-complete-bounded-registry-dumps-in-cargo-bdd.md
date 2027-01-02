@@ -402,16 +402,21 @@ inventory below and include contingency.
       description now names the new base. The full workspace gates will be
       re-run after the final retarget onto `main`, since #1145 owns those
       files and is still moving.
+- [x] (2027-01-02) The Lody wait fired when the #1145 branch moved to
+      `667d5c407` (rebased onto `main` through `c3295a4c2`, including #1139
+      and #1185). The 34 commits were replayed with `git rebase --onto
+      667d5c407 8768d64f1` without conflict (the core harness capture files
+      are unchanged between the two #1145 heads), pushed with
+      `--force-with-lease` bound to `a2074cc41`, and PR #1156 is again
+      `MERGEABLE` (head `be543bfad`, base `667d5c407`). On the new base,
+      `cargo test --offline -p cargo-bdd --bin cargo-bdd` passed 91 tests
+      (`/tmp/1146-rebase667d-test.out`) and `cs delta 667d5c407 HEAD` was
+      empty.
 - [ ] M4 remaining: the pull request is still a draft stacked on the unopened
       #1145 prerequisite; it must be retargeted and marked ready once #1145
       merges, then merged under `$pr-babysitting`. The #1115 qualification
-      re-run also waits on #1115 landing. A Lody automation wait
-      (`issue-1146-wait-1145-pr`, id `84fd9ecc-fd88-461f-b140-a0bc65bab4c7`)
-      is registered to resume this session when the #1145 branch moves past
-      `8768d64f1` or a pull request mentioning #1145 appears.
-      #1145 prerequisite; it must be retargeted and marked ready once #1145
-      merges, then merged under `$pr-babysitting`. The #1115 qualification
-      re-run also waits on #1115 landing.
+      re-run also waits on #1115 landing. A fresh Lody automation wait is
+      registered for the next #1145 head move or PR.
 
 ## Deliverable inventory
 
