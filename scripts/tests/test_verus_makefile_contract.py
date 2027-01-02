@@ -247,10 +247,7 @@ def test_verus_negative_runs_and_locates_every_control(tmp_path: Path) -> None:
 
 def test_verus_negative_fails_when_a_control_verifies(tmp_path: Path) -> None:
     """A control that passes verification fails the target."""
-    fake = write_executable(
-        tmp_path / "prover-tools-ok",
-        FAKE,
-    )
+    fake = write_executable(tmp_path / "prover-tools-ok", FAKE)
     # Rewrite every proof-file branch to succeed, simulating a missed fault.
     fake.write_text(
         FAKE.replace(
