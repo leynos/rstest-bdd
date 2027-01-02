@@ -59,7 +59,12 @@ and the generated attribute order stays `#[rstest::rstest]` then
 
 The comparison base is `1bf8d5eab` (`origin/main` at the start of work). Counts
 are net lines by category, measured with `git diff --numstat <base>` plus new
-untracked files. ExecPlan files are excluded from all counts.
+untracked files. ExecPlan files are excluded from all counts. After the rebase
+onto `c3295a4c2`, the pull request's accepted base and merge base is
+`c3295a4c2`; counts quoted against that base exclude the files that changed
+only on `main` between the two bases. File counts use Git's default rename
+detection (`git diff --name-status -M`), so a detected rename is one changed
+file.
 
 The initial survey covers the root and shim manifests, the two published
 fixtures, their lockfile tooling and workflow contracts, and the live docs that
@@ -478,6 +483,19 @@ All results below were produced on the rebased head
   both validators and their regression tests, so the work continues under the
   accepted scope; if the maintainer prefers a different split, the checker and
   validator can be condensed without changing their contract.
+- Files tolerance: measured against the accepted base `c3295a4c2` at
+  `838cd996b`, `git diff --name-status -M c3295a4c2 838cd996b` lists 51
+  non-ExecPlan files (10 added, 1 deleted, 38 modified, 2 renamed; the
+  `published-gpui-0-2-2` to `published-gpui-api` lockfile move is the sole
+  delete-and-add pair because the lockfile is not matched as a rename). That
+  exceeds the 50-file trigger by one file, and the rebaseline replaces the
+  original `1bf8d5eab` count of 287 entries, which includes files changed only
+  on `main` before the rebase. The accepted plan explicitly requires the staged
+  manifest validator, graph checker, their focused Python tests, the trybuild
+  fixtures for the rewritten `#[gpui::test]` expansion, ADR-0044, and the
+  migration guide updates, so the work continues under accepted scope; the
+  trybuild fixtures and the graph regression are the new files that tip the
+  count over the trigger.
 - Raise only `rstest-bdd-harness-gpui` to `rust-version = "1.100"`; keep the
   non-GPUI library baseline at 1.88 and `cargo-bdd` at 1.89, since those own
   checks still pass. The 1.88 MSRV leg excludes the GPUI adapter, and a 1.100.0
@@ -746,4 +764,10 @@ version, and the developers' guide describes the baseline contract. The
 `gpui/stacker` negative control and the clean staged-consumer recheck at Rust
 1.100.0 (pass), 1.99.0 (declared `rust-version` refusal), and 1.99.0 with
 `--ignore-rust-version` (E0658 `trim_prefix_suffix` in `gpui-macros 0.3.0`) are
-recorded in this plan; the hosted CI result for this repair follows.
+recorded in this plan. The ExecPlan assessment follow-up on `838cd996b` found
+no confirmed implementation defect and raised one plan-governance exception:
+the file tolerance's comparison base and rename treatment. The Tolerances
+section and Decision log now rebaseline the file count on the accepted base
+`c3295a4c2` with Git's default rename detection (51 non-ExecPlan files against
+the 50-file trigger, including the `published-gpui-api` lockfile delete-and-add
+pair), and the hosted CI result on `838cd996b` was all green.
