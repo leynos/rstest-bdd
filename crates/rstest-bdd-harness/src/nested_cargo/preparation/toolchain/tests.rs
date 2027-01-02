@@ -350,6 +350,8 @@ mod hand_off {
 #[cfg(unix)]
 mod environment;
 mod identity;
+#[cfg(unix)]
+mod incomplete_stdout;
 mod paths;
 #[cfg(unix)]
 mod selection;

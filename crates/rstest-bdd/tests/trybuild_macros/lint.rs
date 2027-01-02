@@ -57,17 +57,22 @@ fn run_lint_ui_case(bin: &str, lint_args: &[&str]) -> io::Result<()> {
     // bounded like the preparation so a stalled Clippy cannot hang the suite.
     let mut command = preparation::ui_clippy_command(bin)?;
     command.arg("--").args(lint_args);
-    let output = nested_cargo::run_bounded_with_timeout(
+    let capture = nested_cargo::run_bounded_capture(
         &mut command,
         nested_cargo::PREPARATION_COMMAND_TIMEOUT,
+        usize::MAX,
     )?;
 
-    if !output.status.success() {
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let stderr = String::from_utf8_lossy(&output.stderr);
+    if !capture.child().succeeded() {
+        let stdout = String::from_utf8_lossy(capture.stdout().bytes());
+        let stderr = String::from_utf8_lossy(capture.stderr().bytes());
         panic!(
-            "cargo clippy failed for {bin}\nstatus: {}\nstdout:\n{}\nstderr:\n{}",
-            output.status, stdout, stderr
+            "cargo clippy failed for {bin}\nchild: {}\nstdout ({}):\n{}\nstderr ({}):\n{}",
+            capture.child(),
+            capture.stdout().terminal_description(),
+            stdout,
+            capture.stderr().terminal_description(),
+            stderr,
         );
     }
 
@@ -91,17 +96,24 @@ fn run_lint_ui_case_expecting(
 ) -> io::Result<()> {
     let mut command = preparation::ui_clippy_command(bin)?;
     command.arg("--").args(lint_args);
-    let output = nested_cargo::run_bounded_with_timeout(
+    let capture = nested_cargo::run_bounded_capture(
         &mut command,
         nested_cargo::PREPARATION_COMMAND_TIMEOUT,
+        usize::MAX,
     )?;
 
-    if output.status.success() {
+    if capture.child().succeeded() {
         return Err(io::Error::other(format!(
             "cargo clippy passed for {bin}, but the case must fail for {expected_lint}"
         )));
     }
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    let Some(stderr_bytes) = capture.stderr().complete_bytes() else {
+        return Err(io::Error::other(format!(
+            "cargo clippy failed for {bin} with incomplete stderr ({}) without naming {expected_lint}",
+            capture.stderr().terminal_description(),
+        )));
+    };
+    let stderr = String::from_utf8_lossy(stderr_bytes);
     if !stderr.contains(expected_lint) {
         return Err(io::Error::other(format!(
             "cargo clippy failed for {bin} without naming {expected_lint}\nstderr:\n{stderr}"

@@ -192,14 +192,22 @@ fn print_cfg(
     for (key, value) in environment.iter() {
         command.env(key, value);
     }
-    let output = nested_cargo::run_bounded_with_timeout(&mut command, bound)
+    let capture = nested_cargo::run_bounded_capture(&mut command, bound, usize::MAX)
         .wrap_err("running `rustc --print cfg`")?;
-    if !output.status.success() {
+    if !capture.child().succeeded() {
         return Err(eyre::eyre!(
-            "`rustc --print cfg` failed; the target's configuration cannot be identified"
+            "`rustc --print cfg` failed; the target's configuration cannot be identified ({})",
+            stream_diagnostics(&capture)
         ));
     }
-    Ok(String::from_utf8_lossy(&output.stdout)
+    let Some(stdout) = capture.stdout().complete_bytes() else {
+        return Err(eyre::eyre!(
+            "`rustc --print cfg` stdout was incomplete ({}); {}",
+            capture.stdout().terminal_description(),
+            stream_diagnostics(&capture)
+        ));
+    };
+    Ok(String::from_utf8_lossy(stdout)
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty())
@@ -261,14 +269,22 @@ fn probe_within(
     for (key, value) in environment.iter() {
         command.env(key, value);
     }
-    let output = nested_cargo::run_bounded_with_timeout(&mut command, timeout)
+    let capture = nested_cargo::run_bounded_capture(&mut command, timeout, usize::MAX)
         .wrap_err_with(|| format!("running `{label} -vV` at {}", executable.display()))?;
-    if !output.status.success() {
+    if !capture.child().succeeded() {
         return Err(eyre::eyre!(
-            "`{label} -vV` failed; the toolchain cannot be identified"
+            "`{label} -vV` failed; the toolchain cannot be identified ({})",
+            stream_diagnostics(&capture)
         ));
     }
-    let text = String::from_utf8_lossy(&output.stdout);
+    let Some(stdout) = capture.stdout().complete_bytes() else {
+        return Err(eyre::eyre!(
+            "`{label} -vV` stdout was incomplete ({}); {}",
+            capture.stdout().terminal_description(),
+            stream_diagnostics(&capture)
+        ));
+    };
+    let text = String::from_utf8_lossy(stdout);
     let kept: Vec<&str> = text
         .lines()
         .filter(|line| {
@@ -298,6 +314,17 @@ fn probe_within(
 /// # Errors
 ///
 /// Returns the configuration discovery, read or parse error.
+/// Describe both retained streams and their terminal reasons for diagnostics.
+fn stream_diagnostics(capture: &nested_cargo::ProcessCapture) -> String {
+    format!(
+        "stdout ({}):\n{}\nstderr ({}):\n{}",
+        capture.stdout().terminal_description(),
+        String::from_utf8_lossy(capture.stdout().bytes()),
+        capture.stderr().terminal_description(),
+        String::from_utf8_lossy(capture.stderr().bytes()),
+    )
+}
+
 fn compiler_program(environment: &nested_cargo::NestedCargoEnv) -> Result<PathBuf> {
     if let Some(configured) = environment.get(RUSTC_KEY) {
         return Ok(resolve_compiler_path(configured, &fixture_dir()));

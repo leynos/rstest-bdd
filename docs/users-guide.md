@@ -3728,10 +3728,13 @@ itself spawns nested builds.
 `run_bounded_with_timeout_and_output_limit(cmd, timeout, output_limit)` is an
 additive variant that also caps what is retained. The cap applies per stream
 and is opt-in: excess bytes are read and discarded, and the retained prefix is
-returned, including in an `io::ErrorKind::TimedOut` error. `run_bounded` and
-`run_bounded_with_timeout` keep whole streams. Use the capped variant only when
-the output is read as a report, not when it is structured data the caller must
-parse.
+returned, including in an `io::ErrorKind::TimedOut` error.
+`run_bounded_capture` returns the detailed `ProcessCapture`: each
+`StreamCapture::complete_bytes()` is `Some` only for a timely EOF with no
+discarded excess, so a caller parsing structured data must check it rather than
+treating `bytes()` as the whole stream. The legacy helpers project the same
+capture into `Output`; use the capped variant only when the retained bytes are
+read as a report.
 
 The successful-exit path uses the same bounded collection, and that has a
 consequence worth knowing before relying on the captured text. A drain that
@@ -3745,9 +3748,12 @@ waited for, and whatever it would have written is absent from `stdout` and
 
 The same deadline can also fall while the direct child's own output is still
 being drained. The captured text is therefore bounded by *time*, not by the
-child's exit, and may end mid-stream — even mid-line. Do not require a complete
-final line or a trailing terminator when parsing it. The exit status is
-unaffected. When the complete output matters, for example because a build
+child's exit, and may end mid-stream — even mid-line — so an `Output`
+projection cannot tell you whether it is the whole stream. The exit status is
+unaffected. Check `StreamCapture::complete_bytes()` on a `run_bounded_capture`
+result before parsing; an incomplete capture names `CollectionDeadline`,
+`ReadError`, or discarded excess and still carries both prefixes for
+diagnostics. When the complete output matters, for example because a build
 delegates its diagnostics to a long-lived helper, wrap the invocation in a
 supervisor that waits for the whole process tree.
 

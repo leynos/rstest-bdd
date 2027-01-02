@@ -381,7 +381,7 @@ units it vouches for stay in step when the target directory moves.
 
 ### A bounded run's captured output stops at a deadline
 
-`run_bounded` and `run_bounded_with_timeout` cap output collection a short
+`run_bounded` and `run_bounded_with_timeout` stop output collection a short
 grace period after the direct child exits. Without the cap, a successful child
 that leaves a descendant holding the inherited pipe write ends would block the
 call for that descendant's whole lifetime; with it, the call returns promptly.
@@ -399,11 +399,14 @@ is unaffected.
 If a nested build hands its diagnostics to a helper that outlives it, or the
 captured text is truncated, do not rely on waiting longer: the cap applies to
 the drainers' *own* reading, so the direct child's text can still be cut short
-after the child exits. Where complete output is required — a parser that needs
-the final line, an exit summary, a `.stderr` comparison — capture with a
-mechanism that drains the pipes to completion instead, such as reading them to
-EOF on threads you join, or letting the child inherit the parent's streams and
-collecting them outside this helper.
+after the child exits. `run_bounded_capture` reports each stream's terminal
+reason and whether excess was discarded; check
+`StreamCapture::complete_bytes()` before parsing, because it is `Some` only for
+a timely EOF with no discarded excess. Where complete output is required — a
+parser that needs the final line, an exit summary, a `.stderr` comparison — use
+that check, or a mechanism that drains the pipes to completion instead, such as
+reading them to EOF on threads you join, or letting the child inherit the
+parent's streams and collecting them outside this helper.
 
 ## Test-support binary lookup
 

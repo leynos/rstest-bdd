@@ -4509,10 +4509,15 @@ full rationale, including why each layer is insufficient alone.
 The test-support helper `run_bounded_with_timeout_and_output_limit` is additive
 and opt-in. It caps what the drain retains per stream while it keeps reading
 and discarding excess bytes; `run_bounded` and `run_bounded_with_timeout` keep
-whole streams, because a caller that parses structured output cannot recover a
-discarded record. An abandoned capped reader stops at its next read through a
-drop flag, so a surviving descendant cannot keep it draining. The change alters
-no existing public behaviour; the ExecPlan records the decision as D10.
+their legacy `Output` projections, but only `run_bounded_capture` and
+`StreamCapture::complete_bytes()` report whether a stream is complete (a timely
+EOF with no discarded excess). A caller that parses structured output cannot
+recover a discarded record and must gate on that predicate. An abandoned capped
+reader stops when its read returns through a stop flag, so a surviving
+descendant cannot keep it draining indefinitely; a reader blocked in `read`
+stays parked until the write end closes or writes. Both streams share one
+absolute collection cutoff. The change alters no existing public helper
+behaviour; the ExecPlan records the decisions.
 
 ### 3.14 Canonical poison-recovery lock helpers
 

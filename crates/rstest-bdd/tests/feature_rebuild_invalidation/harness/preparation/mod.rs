@@ -358,10 +358,11 @@ fn prepare_addition(env: &process::ChildEnv) -> std::io::Result<nested_cargo::Pr
         cmd.args(["metadata", "--locked", "--offline", "--format-version", "1"]);
         process::run_preparation_bounded(&mut cmd)?
     };
-    if !preflight.status.success() {
+    if !preflight.child().succeeded() {
         return Err(std::io::Error::other(format!(
-            "manifest-lockfile consistency preflight failed for the prepared addition fixture:\n{}",
-            String::from_utf8_lossy(&preflight.stderr)
+            "manifest-lockfile consistency preflight failed for the prepared addition fixture:\nstderr ({}):\n{}",
+            preflight.stderr().terminal_description(),
+            String::from_utf8_lossy(preflight.stderr().bytes())
         )));
     }
     run_prepared(env, &fixtures::scratch_addition_dir())
@@ -375,16 +376,18 @@ fn run_prepared(
     let mut cmd = process::cargo_command(env, cwd);
     cmd.args(PREPARE_ARGS);
     let output = process::run_preparation_bounded(&mut cmd)?;
-    if !output.status.success() {
+    if !output.child().succeeded() {
         return Err(std::io::Error::other(format!(
-            "preparation compile failed in {}:\nstdout:\n{}\nstderr:\n{}",
+            "preparation compile failed in {}:\nstdout ({}):\n{}\nstderr ({}):\n{}",
             cwd.display(),
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr),
+            output.stdout().terminal_description(),
+            String::from_utf8_lossy(output.stdout().bytes()),
+            output.stderr().terminal_description(),
+            String::from_utf8_lossy(output.stderr().bytes()),
         )));
     }
     Ok(nested_cargo::PreparationSummary {
-        compiled_units: nested_cargo::count_compiling(&output.stderr),
+        compiled_units: nested_cargo::count_compiling(output.stderr().bytes()),
     })
 }
 

@@ -2127,30 +2127,35 @@ nested `rustc` went on writing for another five minutes, and the test runner
 killed the whole test at its own limit with no timeout error in the log — so
 the diagnostic that motivated the bound was never produced.
 
-`nested_cargo::drain::Drain` therefore collects through a channel and stops at
-EOF **or** at a fixed post-kill grace period. Captured output is a *possibly
-truncated prefix*, on both the success and the timeout path — including when
-the direct child exits, because a descendant may still hold the pipe. Only EOF
-promises complete output. That is why the grace period costs nothing on the
-normal path while still capping the path that used to hang, and why a caller
-must not read the captured text as the whole of what the child wrote. Any
-future bounded spawner over a process that forks needs the same treatment; the
-shared helper is the only implementation so the rule is applied once rather
-than rediscovered per suite.
+`nested_cargo::collector::Collector` therefore collects through a shared mutex
+and condition variable and stops at EOF **or** at a fixed post-kill grace
+period. Captured output is a *possibly truncated prefix*, on both the success
+and the timeout path — including when the direct child exits, because a
+descendant may still hold the pipe. Only a timely EOF with no discarded excess
+promises complete output, reported by `StreamCapture::complete_bytes()`. That
+is why the grace period costs nothing on the normal path while still capping
+the path that used to hang, and why a caller must not read the captured text as
+the whole of what the child wrote. Any future bounded spawner over a process
+that forks needs the same treatment; the shared helper is the only
+implementation so the rule is applied once rather than rediscovered per suite.
 
 `run_bounded_with_timeout_and_output_limit` additionally caps what the reader
-retains per stream. `Drain::spawn_with_limit` reads and drains the pipe past
-the cap but sends nothing further, so a noisy child never blocks on a full
-pipe. The cap is opt-in: `run_bounded` and `run_bounded_with_timeout` keep
-whole streams, because a caller that parses structured output cannot recover a
-record that was discarded. Cap only a capture that is read as a report.
+retains per stream. `Collector` reads and drains the pipe past the cap but
+retains only the prefix, so a noisy child never blocks on a full pipe. The cap
+is opt-in: `run_bounded` and `run_bounded_with_timeout` keep whole streams in
+their projections, but their `Output` still cannot distinguish a complete
+stream from a prefix. Use `run_bounded_capture` and
+`StreamCapture::complete_bytes` when the bytes are parsed: it returns `Some`
+only for a timely EOF with no discarded excess. Cap only a capture that is read
+as a report; parse boundaries must gate on `complete_bytes()` and keep both
+prefixes in diagnostics.
 
-A capped reader also has to be stoppable. Once it stops sending, the channel
-can no longer report that the receiver was dropped, so a surviving descendant
-that keeps writing would keep it draining forever. Dropping `Drain` sets a
-shared flag that ends the reader at its next read. A reader already blocked in
-`read` still cannot observe the flag until the next byte arrives; that
-limitation predates the cap and is recorded in the ExecPlans that rely on it.
+A capped reader also has to be stoppable. Each reader checks a shared stop flag
+when its read returns. A reader already blocked in `read` cannot observe the
+flag until the next byte arrives or the pipe closes; that limitation predates
+the cap and is recorded in the ExecPlans that rely on it. Both streams share
+one absolute collection cutoff, and a terminal published after that cutoff is
+recorded as `CollectionDeadline`, never as a timely EOF.
 
 ## Rust documentation policy and gates
 
@@ -3808,8 +3813,23 @@ stays opt-in so fixture crates that depend on this crate do not compile
 
 Callers that treat a child's output only as a report may opt into a per-stream
 cap with `run_bounded_with_timeout_and_output_limit`. The default helpers keep
-the whole stream, because callers such as the feature-rebuild harness parse
-Cargo JSON to locate a test executable and cannot recover a discarded record.
+the whole retained stream in their `Output` projections, but only
+`run_bounded_capture` exposes `StreamCapture::complete_bytes()`, which a caller
+parsing Cargo JSON or other structured output must check because a prefix
+cannot recover a discarded record or prove a timely EOF.
+
+Every parse boundary in this repository that reads structured child output —
+the feature-rebuild artefact scan, the GPUI dependency graph metadata and tree,
+the toolchain `-vV` probe, the row-tag transcript, the `build_binary` build
+path, the `cargo expand --version` probe, the `cargo-bdd` fixture graph-cache
+probes (`cargo metadata`, `cargo tree`, `rustc --print cfg`, and `-vV`), the
+prelude-fixture diagnostics and missing-rstest checks, the outline case-name
+libtest probe, the rule-skip control, the Clippy diagnostics, the localization
+poison child report, and the macro-compile and variant-admission builds — uses
+`run_bounded_capture` with an explicit completeness gate. The three legacy
+helpers remain as projections for callers that only print a capture, and the
+library's own tests exercise the projections directly. `cargo-bdd`'s production
+build and registry lookups are deliberately separated into issue #1146.
 
 #### Completion and tree termination are separate guarantees
 
@@ -3827,11 +3847,10 @@ empties. Three mechanisms keep those facts apart.
   process group or terminates the Windows job object, and the adapter polls the
   leader for at most `REAP_BOUND`.
 - Output collection has a separate bound, `DRAIN_GRACE`.
-  [Drain bound](#a-bound-must-bound-its-own-bookkeeping) describes it. The
-  grace applies to each stream independently: stdout and stderr are collected
-  one after the other. A descendant that keeps one pipe write end open can
-  therefore delay the call by up to two grace periods (about four seconds), not
-  one, and no longer.
+  [Drain bound](#a-bound-must-bound-its-own-bookkeeping) describes it. Both
+  streams share one absolute collection cutoff, set when the child stops, so a
+  descendant that keeps one pipe write end open delays the call by at most one
+  grace period (about two seconds), not one per stream.
 
 Completion never depends on the Windows job-notification drain.
 `Spawned::drain_job_notifications` exists only on Windows, and `wait_bounded`
@@ -4553,10 +4572,10 @@ The per-row tag tests run their generated cases in child processes so the
 libtest outcome, not only the token helpers, proves each case binds the
 intended Examples row. `crates/rstest-bdd/tests/common/row_tag_child_matrix.rs`
 owns the shared runner: it sets `RSTEST_BDD_ROW_TAG_MATRIX`, runs one filtered
-child at a time through `run_bounded_with_timeout_and_output_limit` with a 32
-KiB per-stream cap, and asserts the status, the full result lines, and the
-selected case count. Each test binary supplies its own filters and full case
-names.
+child at a time through `run_bounded_capture` with a 32 KiB per-stream cap,
+requires both streams to be complete before parsing, and asserts the status,
+the full result lines, and the selected case count. Each test binary supplies
+its own filters and full case names.
 
 `RSTEST_BDD_ROW_TAG_MATRIX` is set only in those children. Ordinary discovery
 must see it unset and keep skipping steps inert, so an ambient
@@ -5287,6 +5306,17 @@ release and Z3, and `make verus`, which runs every proof file in
 three proof targets in `.github/workflows/proofs.yml`; that workflow is not a
 required check, because a path-filtered workflow that does not run reports no
 status.
+
+The nested-Cargo retention and completion kernel has its own proof tree at
+`verus/pipe_capture/main.rs`, imported with `#[path]` from
+`crates/rstest-bdd-harness/src/nested_cargo/pipe_capture.rs`. Its `retain` and
+`is_complete` contracts state the exact-prefix, sticky-discard, exact-cap, and
+timely-EOF properties. `scripts/check_verus_pipe_capture_bridge.py` (run by
+`make lint`) checks the bridge and declaration pairs. Until issue 1147 adds
+shared multi-root registration, `make verus-pipe-capture`,
+`make verus-pipe-capture-negative`, and `make verus-pipe-capture-trust-audit`
+are explicit second invocations; the existing harness-borrow targets remain
+unchanged.
 
 ## Shared policy crate (`rstest-bdd-policy`)
 

@@ -169,22 +169,37 @@ pub(super) fn fixture_dependency_closure(
     // itself instead of hanging the test. `--offline` stays: the fixture
     // commits its lockfile, so resolution needs no registry, and a probe that
     // reached one would turn a registry hiccup into a broken-graph report.
-    let output = nested_cargo::run_bounded_with_timeout(&mut command, timeout)
+    let capture = nested_cargo::run_bounded_capture(&mut command, timeout, usize::MAX)
         .wrap_err_with(|| format!("resolving the fixture graph in {}", fixture.display()))?;
     let combined = || {
         format!(
-            "stdout:\n{}\nstderr:\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
+            "stdout ({}):\n{}\nstderr ({}):\n{}",
+            capture.stdout().terminal_description(),
+            String::from_utf8_lossy(capture.stdout().bytes()),
+            capture.stderr().terminal_description(),
+            String::from_utf8_lossy(capture.stderr().bytes())
         )
     };
-    if !output.status.success() {
+    let Some(status) = capture.child().exit_status() else {
+        return Err(eyre::eyre!(
+            "`cargo tree` did not exit for the CLI fixture:\n{}\n{COLD_CACHE_REMEDY}",
+            combined()
+        ));
+    };
+    if !status.success() {
         return Err(eyre::eyre!(
             "`cargo tree` failed for the CLI fixture:\n{}\n{COLD_CACHE_REMEDY}",
             combined()
         ));
     }
-    let text = String::from_utf8_lossy(&output.stdout);
+    let Some(stdout) = capture.stdout().complete_bytes() else {
+        return Err(eyre::eyre!(
+            "`cargo tree` for the CLI fixture produced incomplete stdout ({}):\n{}\n{COLD_CACHE_REMEDY}",
+            capture.stdout().terminal_description(),
+            combined()
+        ));
+    };
+    let text = String::from_utf8_lossy(stdout);
     let mut names: Vec<String> = text
         .lines()
         // `cargo tree --prefix none` prints one package per line as

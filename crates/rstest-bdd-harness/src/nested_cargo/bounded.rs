@@ -8,7 +8,8 @@
 //! Draining to EOF is the natural terminator and is wrong on the timeout path:
 //! killing the direct child does not reap its grandchildren, they inherit the
 //! pipe write ends, and a join waits for *them* rather than for the bound.
-//! `Drain::collect_until` therefore caps the post-kill collection instead.
+//! `Collector` therefore caps the post-kill collection at a shared grace
+//! deadline instead.
 
 use std::{
     io,
@@ -17,7 +18,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::drain::Drain;
+use super::{
+    capture::{ChildOutcome, ProcessCapture, StreamCapture},
+    collector::{Collector, StreamKind},
+};
 
 // The spawned child, and how a timeout ends it. With the
 // `nested-cargo-process-tree` feature (which the test crates enable) the whole
@@ -72,10 +76,15 @@ pub fn run_bounded(cmd: &mut Command) -> io::Result<Output> {
 /// [`run_bounded`] with an explicit timeout, for callers that size their own
 /// bound.
 ///
-/// Capture is not capped, so callers that parse the child's structured output
-/// still see the whole stream. Use
-/// [`run_bounded_with_timeout_and_output_limit`] when the output is only
-/// reported and the caller wants a memory bound instead.
+/// The returned [`Output`] is a compatibility projection of
+/// [`run_bounded_capture`]: its streams are the exact retained prefixes, which
+/// may be incomplete if a pipe did not reach EOF before the collection
+/// deadline or if a descendant kept a write end open. Use
+/// [`run_bounded_capture`] and [`ProcessCapture::stdout`] /
+/// [`super::capture::StreamCapture::complete_bytes`] when the bytes must be
+/// parsed as a whole stream. Use
+/// [`run_bounded_with_timeout_and_output_limit`] when only a bounded
+/// diagnostic report is needed.
 ///
 /// # Errors
 ///
@@ -87,10 +96,11 @@ pub fn run_bounded_with_timeout(cmd: &mut Command, timeout: Duration) -> io::Res
 /// [`run_bounded_with_timeout`] with an explicit per-stream output cap.
 ///
 /// The cap bounds retained output while the child runs; bytes beyond it are
-/// read and discarded. The returned [`Output`] never exceeds `output_limit`
-/// bytes per stream, including the output attached to a timeout error. The cap
-/// is opt-in because a caller that parses the child's output cannot recover a
-/// record that was discarded.
+/// read and discarded without killing or signalling the child. The returned
+/// [`Output`] never exceeds `output_limit` bytes per stream, including the
+/// output attached to a timeout error. The cap is opt-in because a caller that
+/// parses the child's output cannot recover a record that was discarded; use
+/// [`run_bounded_capture`] to inspect that completeness fact directly.
 ///
 /// # Errors
 ///
@@ -100,40 +110,78 @@ pub fn run_bounded_with_timeout_and_output_limit(
     timeout: Duration,
     output_limit: usize,
 ) -> io::Result<Output> {
+    let capture = run_bounded_capture(cmd, timeout, output_limit)?;
+    capture
+        .into_legacy_output()
+        .ok_or_else(|| io::Error::other("the bounded capture did not end in a normal child exit"))
+}
+
+/// Run a child process under the wall-clock bound and report detailed capture
+/// completeness for both streams.
+///
+/// The child is killed when `timeout` expires and its descendants are ended
+/// with it when the `nested-cargo-process-tree` feature is enabled. A normal
+/// exit starts one shared collection grace period for both streams; collection
+/// stops at that absolute deadline even if an inherited descendant still holds
+/// a pipe write end.
+///
+/// # Errors
+///
+/// Returns the spawn or wait error when the child cannot be spawned or waited
+/// on, and a [`std::io::ErrorKind::TimedOut`] error carrying the retained
+/// prefixes and their labels when the bound is exceeded. A wait error also
+/// carries both retained prefixes in its message.
+pub fn run_bounded_capture(
+    cmd: &mut Command,
+    timeout: Duration,
+    output_limit: usize,
+) -> io::Result<ProcessCapture> {
     let mut child = Spawned::spawn(cmd)?;
     let Some(stdout_pipe) = child.take_stdout() else {
+        child.terminate();
         return Err(broken_pipe("stdout"));
     };
     let Some(stderr_pipe) = child.take_stderr() else {
+        drop(stdout_pipe);
+        child.terminate();
         return Err(broken_pipe("stderr"));
     };
-    let mut stdout = Drain::spawn_with_limit(stdout_pipe, output_limit);
-    let mut stderr = Drain::spawn_with_limit(stderr_pipe, output_limit);
+    let collector = Collector::spawn(stdout_pipe, stderr_pipe, output_limit);
 
     match wait_bounded(&mut child, timeout) {
-        Outcome::Exited(status) => Ok(Output {
-            status,
-            // Measured from the exit, not from the spawn: the child may have
-            // used the whole bound, and its output is already buffered in the
-            // drainers by then.
-            stdout: stdout.collect_until(Instant::now() + DRAIN_GRACE),
-            stderr: stderr.collect_until(Instant::now() + DRAIN_GRACE),
-        }),
+        Outcome::Exited(status) => {
+            let (stdout, stderr) = collect_after_stop(&collector);
+            Ok(ProcessCapture::new(
+                ChildOutcome::Exited(status),
+                stdout,
+                stderr,
+            ))
+        }
         Outcome::TimedOut => {
             child.terminate();
-            Err(timeout_error(
-                timeout,
-                &stdout.collect_until(Instant::now() + DRAIN_GRACE),
-                &stderr.collect_until(Instant::now() + DRAIN_GRACE),
-            ))
+            let (stdout, stderr) = collect_after_stop(&collector);
+            Err(ProcessCapture::timeout_error_from(timeout, stdout, stderr))
         }
         Outcome::Failed(err) => {
             child.terminate();
-            let _ = stdout.collect_until(Instant::now() + DRAIN_GRACE);
-            let _ = stderr.collect_until(Instant::now() + DRAIN_GRACE);
-            Err(err)
+            let (stdout, stderr) = collect_after_stop(&collector);
+            Err(ProcessCapture::wait_error_from(&err, &stdout, &stderr))
         }
     }
+}
+
+/// Freeze both streams at the shared post-termination collection deadline.
+///
+/// The deadline is measured from now, not from the spawn: the child may have
+/// used the whole bound, and output already buffered in the pipes must still
+/// be collected. A zero grace would stamp a deadline that has already passed,
+/// discarding buffered output and any timely EOF that arrives with it.
+fn collect_after_stop(collector: &Collector) -> (StreamCapture, StreamCapture) {
+    collector.set_cutoff(Instant::now() + DRAIN_GRACE);
+    (
+        collector.collect(StreamKind::Stdout),
+        collector.collect(StreamKind::Stderr),
+    )
 }
 
 /// Result of the bounded wait.
@@ -258,22 +306,10 @@ fn broken_pipe(stream: &str) -> io::Error {
     )
 }
 
-/// Build the timeout error with the command context and captured output.
-fn timeout_error(timeout: Duration, stdout: &[u8], stderr: &[u8]) -> io::Error {
-    io::Error::new(
-        io::ErrorKind::TimedOut,
-        format!(
-            concat!(
-                "nested cargo exceeded its {} s wall-clock bound; the child was killed;\n",
-                "stdout so far:\n{}\nstderr so far:\n{}"
-            ),
-            timeout.as_secs(),
-            String::from_utf8_lossy(stdout),
-            String::from_utf8_lossy(stderr)
-        ),
-    )
-}
-
 #[cfg(test)]
 #[path = "bounded/drain_tests.rs"]
 mod drain_tests;
+
+#[cfg(test)]
+#[path = "bounded/tests.rs"]
+mod tests;

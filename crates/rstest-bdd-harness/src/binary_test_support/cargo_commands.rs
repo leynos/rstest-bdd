@@ -5,9 +5,20 @@
 //! dependencies, or a build that reaches the network, would make a test run
 //! depend on state the prefetch step does not guarantee.
 
-use std::{path::Path, process::Command};
+use std::{
+    path::Path,
+    process::{Command, Stdio},
+    time::Duration,
+};
 
 use super::BinaryName;
+use crate::nested_cargo::{self, ProcessCapture};
+
+/// Wall-clock bound for one `cargo build --bin` invocation.
+pub(super) const BUILD_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// Per-stream retention cap for a build's diagnostic capture.
+pub(super) const BUILD_OUTPUT_LIMIT: usize = 1024 * 1024;
 
 /// Build the `cargo metadata` query that resolves the workspace target root.
 ///
@@ -34,6 +45,7 @@ pub(super) fn build_command(workspace_root: &Path, binary_name: BinaryName<'_>) 
     command
         .current_dir(workspace_root)
         .env("CARGO_NET_OFFLINE", "true")
+        .stdin(Stdio::null())
         .args([
             "build",
             "--locked",
@@ -42,6 +54,17 @@ pub(super) fn build_command(workspace_root: &Path, binary_name: BinaryName<'_>) 
             binary_name.as_str(),
         ]);
     command
+}
+
+/// Run `cargo build --bin` through the bounded supervisor, returning the
+/// detailed capture for callers that need to distinguish truncation from a
+/// build failure.
+pub(super) fn build_binary_capture(
+    workspace_root: &Path,
+    binary_name: BinaryName<'_>,
+) -> std::io::Result<ProcessCapture> {
+    let mut command = build_command(workspace_root, binary_name);
+    nested_cargo::run_bounded_capture(&mut command, BUILD_TIMEOUT, BUILD_OUTPUT_LIMIT)
 }
 
 #[cfg(test)]

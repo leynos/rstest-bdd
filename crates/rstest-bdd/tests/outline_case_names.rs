@@ -20,7 +20,7 @@ use std::{
     ffi::OsStr,
     fmt::Display,
     path::PathBuf,
-    process::{Command, Output},
+    process::Command,
     time::Duration,
 };
 
@@ -163,27 +163,47 @@ fn test_binary() -> PathBuf {
 const CHILD_RUN_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Run this test binary with the supplied libtest arguments.
-fn run_libtest(arguments: &[&str], failure_label: Option<&'static str>) -> Output {
+fn run_libtest(
+    arguments: &[&str],
+    failure_label: Option<&'static str>,
+) -> nested_cargo::ProcessCapture {
     let mut command = Command::new(test_binary());
     command.args(arguments);
     if let Some(label) = failure_label {
         command.env(FAILURE_MARKER, label);
     }
-    let Ok(output) = nested_cargo::run_bounded_with_timeout(&mut command, CHILD_RUN_TIMEOUT) else {
-        panic!("the test binary should start and finish within {CHILD_RUN_TIMEOUT:?}");
-    };
-    output
+    let capture =
+        match nested_cargo::run_bounded_capture(&mut command, CHILD_RUN_TIMEOUT, usize::MAX) {
+            Ok(capture) => capture,
+            Err(error) => panic!(
+                "the test binary should start and finish within {CHILD_RUN_TIMEOUT:?}: {error}"
+            ),
+        };
+    let child = capture.child();
+    assert!(
+        child.exit_status().is_some(),
+        "the libtest child must exit before its capture is read; child: {child}; {}",
+        child_output(&capture),
+    );
+    capture
 }
 
 /// The test names libtest reports for this binary.
 fn listed_tests() -> Vec<String> {
-    let output = run_libtest(&["--list"], None);
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    let capture = run_libtest(&["--list"], None);
     assert!(
-        output.status.success(),
-        "`--list` should succeed; stderr: {stderr}",
+        capture.child().succeeded(),
+        "`--list` should succeed; {}",
+        child_output(&capture),
     );
-    String::from_utf8_lossy(&output.stdout)
+    let Some(stdout) = capture.stdout().complete_bytes() else {
+        panic!(
+            "`--list` stdout was incomplete ({}); {}",
+            capture.stdout().terminal_description(),
+            child_output(&capture),
+        );
+    };
+    String::from_utf8_lossy(stdout)
         .lines()
         .filter_map(|line| line.strip_suffix(": test"))
         .map(str::to_owned)
@@ -193,18 +213,29 @@ fn listed_tests() -> Vec<String> {
 /// Whether libtest lists `case`.
 fn is_listed(names: &[String], case: TestName) -> bool { names.iter().any(|name| name == case.0) }
 
-/// The combined stdout and stderr of a finished child.
-fn child_output(output: &Output) -> String {
-    let mut combined = String::from_utf8_lossy(&output.stdout).into_owned();
-    combined.push_str(&String::from_utf8_lossy(&output.stderr));
-    combined
+/// The combined stdout and stderr of a finished child, with completeness labels.
+fn child_output(capture: &nested_cargo::ProcessCapture) -> String {
+    format!(
+        "stdout ({}):\n{}\nstderr ({}):\n{}",
+        capture.stdout().terminal_description(),
+        String::from_utf8_lossy(capture.stdout().bytes()),
+        capture.stderr().terminal_description(),
+        String::from_utf8_lossy(capture.stderr().bytes()),
+    )
 }
 
 /// Run one case through `ChildRun` and assert its libtest verdict.
 fn assert_child_run(run: ChildRun) {
     let name = run.case.as_libtest_filter();
-    let output = run_libtest(&["--exact", name, "--nocapture"], run.failure_label);
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    let capture = run_libtest(&["--exact", name, "--nocapture"], run.failure_label);
+    let Some(stdout) = capture.stdout().complete_bytes() else {
+        panic!(
+            "child stdout was incomplete ({}); {}",
+            capture.stdout().terminal_description(),
+            child_output(&capture),
+        );
+    };
+    let stdout = String::from_utf8_lossy(stdout);
     let marker = match run.verdict {
         Verdict::Passed => "ok",
         Verdict::Failed => "FAILED",
@@ -222,7 +253,7 @@ fn assert_child_run(run: ChildRun) {
         "libtest should report `{summary}`; stdout: {stdout}",
     );
     assert_eq!(
-        output.status.success(),
+        capture.child().succeeded(),
         run.verdict == Verdict::Passed,
         "the child exit status should agree with the libtest verdict; stdout: {stdout}",
     );
@@ -295,20 +326,27 @@ fn scenarios_macro_runs_the_case_after_an_empty_row() {
 /// its sibling `sibling` still passes under the same marker.
 fn assert_failure_and_sibling(case: TestName, sibling: TestName) {
     let failing = ChildRun::with_marker(case, Verdict::Failed, "broken");
-    let output = run_libtest(
+    let capture = run_libtest(
         &["--exact", failing.case.as_libtest_filter(), "--nocapture"],
         failing.failure_label,
     );
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    let Some(stdout) = capture.stdout().complete_bytes() else {
+        panic!(
+            "failing child stdout was incomplete ({}); {}",
+            capture.stdout().terminal_description(),
+            child_output(&capture),
+        );
+    };
+    let stdout = String::from_utf8_lossy(stdout);
     assert!(
         stdout.contains(&format!("test {} ... FAILED", failing.case)),
         "libtest should report the failing case; stdout: {stdout}",
     );
     assert!(
-        !output.status.success(),
+        !capture.child().succeeded(),
         "the failing case should exit non-zero; stdout: {stdout}",
     );
-    let combined = child_output(&output);
+    let combined = child_output(&capture);
     assert!(
         combined.contains("intentional failure for row `broken`"),
         "the failing row's message should reach the child output; output: {combined}",

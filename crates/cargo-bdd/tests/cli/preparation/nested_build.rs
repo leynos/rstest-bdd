@@ -76,17 +76,31 @@ const REPORT_PATH: &str = "RSTEST_BDD_NESTED_BUILD_REPORT";
 /// The child gets the filtered environment and an unfiltered inherited one for
 /// `cargo`'s own diagnostics, matching how the timed tests spawn it except
 /// that the output is bounded and captured.
+/// Describe both retained streams and their terminal reasons for diagnostics.
+fn describe_capture(capture: &nested_cargo::ProcessCapture) -> String {
+    format!(
+        "stdout ({}):\n{}\nstderr ({}):\n{}",
+        capture.stdout().terminal_description(),
+        String::from_utf8_lossy(capture.stdout().bytes()),
+        capture.stderr().terminal_description(),
+        String::from_utf8_lossy(capture.stderr().bytes()),
+    )
+}
+
 fn capture_cargo_bdd_steps(
     child_env: &nested_cargo::NestedCargoEnv,
-) -> Result<nested_cargo::CapturedOutput> {
+) -> Result<nested_cargo::ProcessCapture> {
     let fixture_dir = fixture_dir();
     let program = cargo_bdd_program();
     let mut cmd = nested_cargo::filtered_command(program, child_env, &fixture_dir);
     cmd.arg("steps");
-    let output =
-        nested_cargo::run_bounded_with_timeout(&mut cmd, nested_cargo::PREPARATION_COMMAND_TIMEOUT)
-            .wrap_err("running `cargo bdd steps` for fixture preparation")?;
-    Ok(output.into())
+    let capture = nested_cargo::run_bounded_capture(
+        &mut cmd,
+        nested_cargo::PREPARATION_COMMAND_TIMEOUT,
+        usize::MAX,
+    )
+    .wrap_err("running `cargo bdd steps` for fixture preparation")?;
+    Ok(capture)
 }
 
 /// Capture the preparation summary, failing on a non-zero child status.
@@ -95,10 +109,10 @@ pub(super) fn capture_preparation(
 ) -> std::io::Result<nested_cargo::PreparationSummary> {
     let captured = capture_cargo_bdd_steps(child_env)
         .map_err(|error| std::io::Error::other(format!("{error:#}")))?;
-    if !captured.status {
+    if !captured.child().succeeded() {
         return Err(std::io::Error::other(format!(
             "`cargo bdd steps` failed during fixture preparation:\n{}",
-            captured.combined()
+            describe_capture(&captured)
         )));
     }
     Ok(record_built(&captured))
@@ -129,9 +143,9 @@ pub(super) fn record_reuse() { record(ReportSource::Gate, 0); }
 pub(super) fn record_timed(compiling: usize) { record(ReportSource::Timed, compiling); }
 
 /// Record the nested build this preparation paid for.
-fn record_built(captured: &nested_cargo::CapturedOutput) -> nested_cargo::PreparationSummary {
-    let compiled_units = nested_cargo::count_compiling(captured.stderr.as_bytes())
-        + nested_cargo::count_compiling(captured.stdout.as_bytes());
+fn record_built(captured: &nested_cargo::ProcessCapture) -> nested_cargo::PreparationSummary {
+    let compiled_units = nested_cargo::count_compiling(captured.stderr().bytes())
+        + nested_cargo::count_compiling(captured.stdout().bytes());
     record(ReportSource::Preparation, compiled_units);
     nested_cargo::PreparationSummary { compiled_units }
 }

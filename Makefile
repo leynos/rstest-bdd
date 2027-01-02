@@ -262,6 +262,7 @@ lint: yamllint actionlint ## Run Clippy and the Whitaker Dylint suite with warni
 	$(PROJECT_PYTHON) scripts/check_verus_kernel_bridge.py --repo-root .
 	$(PROJECT_PYTHON) scripts/check_docstring_kernel_bridge.py --repo-root .
 	$(PROJECT_PYTHON) scripts/check_source_admission_bridge.py --repo-root .
+	$(PROJECT_PYTHON) scripts/check_verus_pipe_capture_bridge.py --repo-root .
 	$(PROJECT_PYTHON) scripts/check_serial_nextest_matrix.py
 	$(PROJECT_PYTHON) scripts/check_doc_examples.py
 
@@ -664,13 +665,25 @@ VERUS_NEGATIVE_CONTROLS ?= \
 	verus/source_admission/negative/main_n3.rs:verus/source_admission/negative/n3_kernel.rs:316-316
 VERUS_TRUST_ROOTS ?= $(VERUS_PROOF_FILES) $(foreach control,$(VERUS_NEGATIVE_CONTROLS),$(firstword $(subst :, ,$(control))))
 
+# The pipe-capture proof is a second explicit Verus invocation. Issue 1147 owns
+# shared multi-root registration; keeping its variables and targets separate
+# leaves the harness-borrow invocation and its contract tests unchanged.
+PIPE_CAPTURE_PROOF_FILE ?= verus/pipe_capture/main.rs
+PIPE_CAPTURE_NEGATIVE_CONTROLS ?= \
+	verus/pipe_capture/negative/main_n0.rs:verus/pipe_capture/negative/n0_probe.rs:5-9 \
+	verus/pipe_capture/negative/main_n1.rs:verus/pipe_capture/negative/n1_kernel.rs:5-9 \
+	verus/pipe_capture/negative/main_n2.rs:verus/pipe_capture/negative/n2_kernel.rs:6-20 \
+	verus/pipe_capture/negative/main_n3.rs:verus/pipe_capture/negative/n3_kernel.rs:6-20 \
+	verus/pipe_capture/negative/main_n4.rs:verus/pipe_capture/negative/n4_kernel.rs:5-9
+PIPE_CAPTURE_TRUST_ROOTS ?= $(PIPE_CAPTURE_PROOF_FILE) $(foreach control,$(PIPE_CAPTURE_NEGATIVE_CONTROLS),$(firstword $(subst :, ,$(control))))
+
 # The prover-tools runner accepts `VERUS_BIN`/`INPUT_VERUS_BIN` as an override
 # of the verifier it runs. An ambient value would let a proof target verify
 # with a binary other than the pinned release, so clear both before any recipe
 # runs (the completeness assessment's reproducibility finding).
 unexport VERUS_BIN INPUT_VERUS_BIN
 
-.PHONY: install-verus verus verus-negative verus-trust-audit
+.PHONY: install-verus verus verus-negative verus-trust-audit verus-pipe-capture verus-pipe-capture-negative verus-pipe-capture-trust-audit
 
 install-verus: ## Install the pinned Verus release and Z3
 	$(PROVER_TOOLS) verus install --repo-root . $(VERUS_INSTALL_FLAGS)
@@ -722,3 +735,38 @@ yamllint: ## Lint every tracked YAML file strictly
 
 actionlint: ## Lint the GitHub Actions workflows, including their shell scripts
 	$(ACTIONLINT)
+
+verus-pipe-capture: ## Run the pinned Verus proof root for pipe capture
+	$(PROVER_TOOLS) verus run --repo-root . --z3 pinned --proof-file "$(PIPE_CAPTURE_PROOF_FILE)" $(VERUS_FLAGS)
+
+verus-pipe-capture-negative: ## Reject every seeded pipe-capture negative control
+	@set -e; for entry in $(PIPE_CAPTURE_NEGATIVE_CONTROLS); do \
+		root=$${entry%%:*}; region=$${entry#*:}; \
+		log=$$(mktemp "$${TMPDIR:-/tmp}/verus-pipe-negative-XXXXXX.log"); \
+		if $(PROVER_TOOLS) verus run --repo-root . --z3 pinned --proof-file "$$root" >"$$log" 2>&1; then \
+			printf 'verus-pipe-capture-negative: %s unexpectedly verified\n' "$$root" >&2; \
+			rm -f "$$log"; \
+			exit 1; \
+		fi; \
+		status=0; \
+		$(PROVER_TOOLS) verus analyse-log --log "$$log" --repo-root . --expect-failure "$$region" || status=$$?; \
+		rm -f "$$log"; \
+		if [ "$$status" -ne 0 ]; then exit "$$status"; fi; \
+	done
+
+verus-pipe-capture-trust-audit: ## Fail when the pipe-capture proof tree has a trusted item
+	@set -e; total=0; \
+	for root in $(PIPE_CAPTURE_TRUST_ROOTS); do \
+		out=$$($(PROVER_TOOLS) audit trust --repo-root . "$$root"); \
+		printf '%s\n' "$$out"; \
+		count=$$(printf '%s\n' "$$out" | sed -nE 's/.*audited [0-9]+ files?, ([0-9]+) trusted items?.*/\1/p' | tail -1); \
+		if [ -z "$$count" ]; then \
+			printf 'verus-pipe-capture-trust-audit: %s produced no summary line\n' "$$root" >&2; \
+			exit 2; \
+		fi; \
+		total=$$((total + count)); \
+	done; \
+	if [ "$$total" -ne 0 ]; then \
+		printf 'verus-pipe-capture-trust-audit: %s trusted items in the proof tree\n' "$$total" >&2; \
+		exit 1; \
+	fi

@@ -17,10 +17,11 @@ use camino::Utf8PathBuf;
 use cap_std::fs_utf8::Dir;
 use cargo_metadata::{Dependency, DependencyKind, Metadata, MetadataCommand};
 use rstest_bdd_harness::nested_cargo::{
+    ProcessCapture,
     ProfileDestination,
     build_child_env,
     cargo_command,
-    run_bounded_with_timeout,
+    run_bounded_capture,
 };
 
 /// Wall-clock bound for the manifest probe.
@@ -31,6 +32,24 @@ use rstest_bdd_harness::nested_cargo::{
 /// that exceeds this bound fails with the captured stderr instead of a generic
 /// runner timeout.
 const METADATA_TIMEOUT: Duration = Duration::from_secs(50);
+
+/// Explain an incomplete stdout capture with both retained prefixes.
+fn incomplete_stdout(context: &str, capture: &ProcessCapture) -> String {
+    let stdout = capture.stdout();
+    format!(
+        concat!(
+            "{} stdout was incomplete ({}; {} bytes retained; ",
+            "excess discarded: {}); stdout:\n{}\nstderr ({}):\n{}"
+        ),
+        context,
+        stdout.terminal_description(),
+        stdout.bytes().len(),
+        stdout.discarded_excess(),
+        String::from_utf8_lossy(stdout.bytes()),
+        capture.stderr().terminal_description(),
+        String::from_utf8_lossy(capture.stderr().bytes()),
+    )
+}
 
 /// The `cargo metadata` command for this crate's manifest, before the caller
 /// applies its time bound.
@@ -49,16 +68,20 @@ fn metadata_command() -> Command {
 /// timeout.
 fn adapter_dependencies() -> Result<Vec<Dependency>, Box<dyn std::error::Error>> {
     let mut command = metadata_command();
-    let output = run_bounded_with_timeout(&mut command, METADATA_TIMEOUT)?;
-    if !output.status.success() {
+    let capture = run_bounded_capture(&mut command, METADATA_TIMEOUT, usize::MAX)?;
+    if !capture.child().succeeded() {
         return Err(format!(
-            "cargo metadata must read the adapter manifest; status {:?}; stderr:\n{}",
-            output.status,
-            String::from_utf8_lossy(&output.stderr),
+            "cargo metadata must read the adapter manifest; child {}; stderr ({}):\n{}",
+            capture.child(),
+            capture.stderr().terminal_description(),
+            String::from_utf8_lossy(capture.stderr().bytes()),
         )
         .into());
     }
-    let metadata: Metadata = serde_json::from_slice(&output.stdout)?;
+    let Some(stdout) = capture.stdout().complete_bytes() else {
+        return Err(incomplete_stdout("cargo metadata adapter query", &capture).into());
+    };
+    let metadata: Metadata = serde_json::from_slice(stdout)?;
     let package = metadata
         .packages
         .iter()
@@ -130,15 +153,19 @@ fn workspace_metadata() -> Result<Metadata, Box<dyn std::error::Error>> {
         .manifest_path(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"))
         .no_deps()
         .cargo_command();
-    let output = run_bounded_with_timeout(&mut command, METADATA_TIMEOUT)?;
+    let capture = run_bounded_capture(&mut command, METADATA_TIMEOUT, usize::MAX)?;
     assert!(
-        output.status.success(),
-        "cargo metadata must read the workspace manifests; status {:?}; stderr:\n{}",
-        output.status,
-        String::from_utf8_lossy(&output.stderr),
+        capture.child().succeeded(),
+        "cargo metadata must read the workspace manifests; child {}; stderr ({}):\n{}",
+        capture.child(),
+        capture.stderr().terminal_description(),
+        String::from_utf8_lossy(capture.stderr().bytes()),
     );
+    let Some(stdout) = capture.stdout().complete_bytes() else {
+        return Err(incomplete_stdout("cargo metadata workspace query", &capture).into());
+    };
 
-    Ok(serde_json::from_slice(&output.stdout)?)
+    Ok(serde_json::from_slice(stdout)?)
 }
 
 /// Workspace packages reachable from this crate over normal and build edges.
@@ -281,14 +308,18 @@ fn standalone_consumer_graph_excludes_the_runtime() -> Result<(), Box<dyn std::e
         "none",
         "--offline",
     ]);
-    let output = run_bounded_with_timeout(&mut command, METADATA_TIMEOUT)?;
+    let capture = run_bounded_capture(&mut command, METADATA_TIMEOUT, usize::MAX)?;
     assert!(
-        output.status.success(),
-        "cargo tree must read the standalone consumer graph; status {:?}; stderr:\n{}",
-        output.status,
-        String::from_utf8_lossy(&output.stderr),
+        capture.child().succeeded(),
+        "cargo tree must read the standalone consumer graph; child {}; stderr ({}):\n{}",
+        capture.child(),
+        capture.stderr().terminal_description(),
+        String::from_utf8_lossy(capture.stderr().bytes()),
     );
-    let tree = String::from_utf8(output.stdout)?;
+    let Some(stdout) = capture.stdout().complete_bytes() else {
+        return Err(incomplete_stdout("cargo tree standalone consumer query", &capture).into());
+    };
+    let tree = String::from_utf8(stdout.to_vec())?;
 
     assert!(
         tree.lines()

@@ -18,12 +18,9 @@
 //! the expected panic. The parent requires that marker for each expected
 //! failure, which is what distinguishes a verified case from a broken harness.
 
-use std::{
-    process::{Command, Output},
-    time::Duration,
-};
+use std::{process::Command, time::Duration};
 
-use rstest_bdd_harness::nested_cargo::run_bounded_with_timeout_and_output_limit;
+use rstest_bdd_harness::nested_cargo::{ProcessCapture, run_bounded_capture};
 
 /// Environment marker set only in a matrix child process.
 pub(crate) const CHILD_MARKER: &str = "RSTEST_BDD_ROW_TAG_MATRIX";
@@ -71,8 +68,9 @@ pub(crate) fn run_matrix(cases: &[ChildCase]) {
 
 /// Run one child invocation and assert its status, selected cases, and output.
 fn assert_child_case(case: &ChildCase) {
-    let output = run_child(case.filter, case.fail_on_skipped);
-    check_child_outcome(case, output.status.success(), &child_output(&output));
+    let capture = run_child(case.filter, case.fail_on_skipped);
+    assert_complete_child_capture(case.filter, &capture);
+    check_child_outcome(case, capture.child().succeeded(), &child_output(&capture));
 }
 
 /// Assert one child's status, selected cases, markers, and output.
@@ -143,7 +141,7 @@ fn check_child_outcome(case: &ChildCase, succeeded: bool, text: &str) {
 }
 
 /// Run the generated tests in a bounded child test process under a skip policy.
-fn run_child(filter: &str, fail_on_skipped: bool) -> Output {
+fn run_child(filter: &str, fail_on_skipped: bool) -> ProcessCapture {
     let Ok(exe) = std::env::current_exe() else {
         panic!("test binary path should resolve");
     };
@@ -155,30 +153,30 @@ fn run_child(filter: &str, fail_on_skipped: bool) -> Output {
             if fail_on_skipped { "1" } else { "0" },
         )
         .env(CHILD_MARKER, "1");
-    let output = match run_bounded_with_timeout_and_output_limit(
-        &mut command,
-        CHILD_TIMEOUT,
-        STREAM_LIMIT,
-    ) {
-        Ok(output) => output,
+    match run_bounded_capture(&mut command, CHILD_TIMEOUT, STREAM_LIMIT) {
+        Ok(capture) => capture,
         Err(error) => panic!("child test process for {filter:?} should run: {error}"),
-    };
-    // The cap truncates only at the limit, so equality means a stream may have
-    // been cut. The libtest summary required by `check_child_outcome` then
-    // proves the transcript reached its end.
-    assert!(
-        output.stdout.len() < STREAM_LIMIT && output.stderr.len() < STREAM_LIMIT,
-        "child output for {filter:?} reached the {STREAM_LIMIT}-byte per-stream cap and may be truncated",
-    );
-    output
+    }
+}
+
+/// Require both child streams to have reached EOF without discarded excess.
+fn assert_complete_child_capture(filter: &str, capture: &ProcessCapture) {
+    for (name, stream) in [("stdout", capture.stdout()), ("stderr", capture.stderr())] {
+        assert!(
+            stream.complete_bytes().is_some(),
+            "child {name} for {filter:?} was incomplete ({}); bytes:\n{}",
+            stream.terminal_description(),
+            String::from_utf8_lossy(stream.bytes()),
+        );
+    }
 }
 
 /// Combine a child's standard streams for assertion diagnostics.
-fn child_output(output: &Output) -> String {
+fn child_output(capture: &ProcessCapture) -> String {
     format!(
         "{}\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr),
+        String::from_utf8_lossy(capture.stdout().bytes()),
+        String::from_utf8_lossy(capture.stderr().bytes()),
     )
 }
 

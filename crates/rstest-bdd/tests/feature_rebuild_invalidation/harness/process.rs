@@ -24,7 +24,7 @@ use std::{
     ffi::{OsStr, OsString},
     io,
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::Command,
     time::Instant,
 };
 
@@ -32,6 +32,7 @@ use rstest_bdd_harness::nested_cargo::{
     self,
     NestedCargoEnv,
     PREPARATION_COMMAND_TIMEOUT,
+    ProcessCapture,
     ProfileDestination,
 };
 use serde_json::Value;
@@ -142,34 +143,85 @@ pub(crate) fn cargo_command(env: &ChildEnv, cwd: &Path) -> Command {
 /// The resolved child environment, for inclusion in failure messages.
 pub(crate) fn describe_env(env: &ChildEnv) -> String { nested_cargo::describe_env(&env.env) }
 
-/// Combined output of one nested invocation.
+/// Combined diagnostic view of one nested invocation.
 pub(crate) struct Captured {
     /// Whether the child exited successfully.
     pub(crate) status: bool,
     /// Combined stdout and stderr, decoded lossily.
     pub(crate) stdout: String,
+    /// The complete detailed capture, when a parse boundary needs it.
+    pub(crate) complete_stdout: Option<String>,
+    /// A labelled description of any incomplete stream.
+    pub(crate) stream_diagnostics: String,
 }
 
-impl From<Output> for Captured {
-    fn from(output: Output) -> Self {
+impl Captured {
+    pub(crate) fn from_capture(capture: &ProcessCapture) -> Self {
         let stdout = format!(
             "{}\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
+            String::from_utf8_lossy(capture.stdout().bytes()),
+            String::from_utf8_lossy(capture.stderr().bytes())
         );
+        let stream_diagnostics = format!(
+            "stdout ({}); stderr ({})",
+            stream_status(capture.stdout()),
+            stream_status(capture.stderr()),
+        );
+        let complete_stdout = capture
+            .stdout()
+            .complete_bytes()
+            .map(|bytes| String::from_utf8_lossy(bytes).into_owned());
         Self {
-            status: output.status.success(),
+            status: capture.child().succeeded(),
             stdout,
+            complete_stdout,
+            stream_diagnostics,
         }
     }
 }
 
-/// Run a child process to completion, killing it with a clear message if it
-/// exceeds [`PREPARATION_COMMAND_TIMEOUT`], and return its output.
+/// The complete `--message-format=json` stdout when it may be parsed.
 ///
-/// Used only by fixture preparation, which compiles the dependency graph.
-pub(crate) fn run_preparation_bounded(cmd: &mut Command) -> io::Result<Output> {
-    nested_cargo::run_bounded_with_timeout(cmd, PREPARATION_COMMAND_TIMEOUT)
+/// A failed exit or an incomplete stdout returns the abandonment reason
+/// naming which case applies and both stream labels. Only a successful exit
+/// with a complete stdout yields the stream to scan.
+pub(crate) fn parseable_artefact_stdout(captured: &Captured) -> Result<&str, String> {
+    if !captured.status {
+        return Err(format!(
+            "cargo test --no-run --message-format=json exited unsuccessfully; child output:\n{}\nstream status: {}",
+            captured.stdout, captured.stream_diagnostics,
+        ));
+    }
+    captured.complete_stdout.as_deref().ok_or_else(|| {
+        format!(
+            "cargo test --no-run --message-format=json stdout was incomplete ({}); child output:\n{}",
+            captured.stream_diagnostics, captured.stdout,
+        )
+    })
+}
+
+/// Describe one stream's completeness for an abandoned capture.
+fn stream_status(stream: &rstest_bdd_harness::nested_cargo::StreamCapture) -> String {
+    if stream.is_complete() {
+        format!("complete; {} bytes", stream.bytes().len())
+    } else if stream.discarded_excess() {
+        format!(
+            "incomplete; {} bytes retained and excess discarded; {}",
+            stream.bytes().len(),
+            stream.terminal_description(),
+        )
+    } else {
+        format!(
+            "incomplete; {} bytes retained; {}",
+            stream.bytes().len(),
+            stream.terminal_description(),
+        )
+    }
+}
+
+/// Run a child process to completion under the preparation bound.
+pub(crate) fn run_preparation_bounded(cmd: &mut Command) -> io::Result<ProcessCapture> {
+    nested_cargo::run_bounded_capture(cmd, PREPARATION_COMMAND_TIMEOUT, usize::MAX)
 }
 
 /// Run one experiment command, bounded by the preparation command bound and by
@@ -179,7 +231,10 @@ pub(crate) fn run_preparation_bounded(cmd: &mut Command) -> io::Result<Output> {
 /// compile queue the host has. They run while `nested_fixture_preparation`
 /// records them (see `preparation::record`), never inside a timed assertion,
 /// and the shared deadline keeps their sum inside that test's own period.
-pub(crate) fn run_experiment_bounded(cmd: &mut Command, deadline: Instant) -> io::Result<Output> {
+pub(crate) fn run_experiment_bounded(
+    cmd: &mut Command,
+    deadline: Instant,
+) -> io::Result<ProcessCapture> {
     let remaining = deadline.saturating_duration_since(Instant::now());
     if remaining.is_zero() {
         // The bounded runner spawns before it first looks at the clock.
@@ -188,7 +243,7 @@ pub(crate) fn run_experiment_bounded(cmd: &mut Command, deadline: Instant) -> io
             "the experiments' deadline passed before this command started",
         ));
     }
-    nested_cargo::run_bounded_with_timeout(cmd, remaining.min(PREPARATION_COMMAND_TIMEOUT))
+    nested_cargo::run_bounded_capture(cmd, remaining.min(PREPARATION_COMMAND_TIMEOUT), usize::MAX)
 }
 
 /// Describe why a command produced no result, keeping a timeout distinct from
@@ -274,6 +329,51 @@ mod tests {
             env.env.iter().any(|(key, value)| {
                 key == "RSTEST_BDD_NESTED_CARGO_SENTINEL" && value == "kept"
             })
+        );
+    }
+    #[test]
+    fn parseable_artefact_stdout_names_status_before_incomplete_stdout() {
+        let failed = Captured {
+            status: false,
+            stdout: "out".to_owned(),
+            complete_stdout: None,
+            stream_diagnostics: "stdout (reached EOF); stderr (reached EOF)".to_owned(),
+        };
+        let reason = parseable_artefact_stdout(&failed).expect_err("failed child must refuse");
+        assert!(
+            reason.contains("exited unsuccessfully"),
+            "a failed status must be reported before stream completeness: {reason}"
+        );
+
+        let incomplete = Captured {
+            status: true,
+            stdout: "prefix".to_owned(),
+            complete_stdout: None,
+            stream_diagnostics: "stdout (stopped at collection deadline); stderr (reached EOF)"
+                .to_owned(),
+        };
+        let reason =
+            parseable_artefact_stdout(&incomplete).expect_err("incomplete stdout must refuse");
+        assert!(
+            reason.contains("stdout was incomplete"),
+            "incomplete stdout must be named: {reason}"
+        );
+        assert!(
+            reason.contains("collection deadline"),
+            "the terminal reason must reach the diagnostic: {reason}"
+        );
+
+        let complete = Captured {
+            status: true,
+            stdout: "{}".to_owned(),
+            complete_stdout: Some("{}".to_owned()),
+            stream_diagnostics: "stdout (complete); stderr (complete)".to_owned(),
+        };
+        assert_eq!(
+            parseable_artefact_stdout(&complete)
+                .expect("a successful complete capture is parseable"),
+            "{}",
+            "the complete stdout must be returned unchanged"
         );
     }
 }
