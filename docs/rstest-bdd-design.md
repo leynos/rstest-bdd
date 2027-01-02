@@ -1703,6 +1703,59 @@ runtime error types are unchanged, and `execution/error/shape_tests.rs` is a
 compile-time tripwire that stops the build if any of them gains a variant or
 field.
 
+#### 2.6.5 Runner-to-report conversion and failure status
+
+ADR 0045 records the one-way projection from a runner outcome to a reporting
+record. `reporting::conversion::record_from(plan, outcome)` is the single
+production conversion: the plan supplies the scenario's name, path, optional
+line, tags, step-library scope and its own `allow_skipped` permission, while
+the outcome supplies the status, the forced-failure consequence, the failure
+kind and the terminal invocation's coordinates. The pair is validated before a
+record is built — including the scenario name, tags, scope and skip permission
+from the outcome's private bound-plan snapshot, each recorded step's index,
+keyword, text and source, and each step's docstring and data table against the
+planned invocation at that position — so a contradictory or mismatched pair is
+a typed `ConversionError` rather than a false record, and reporting depends on
+the runner without the runner depending on reporting or a frontend. The status
+and skip-policy decision lives in a heap-free `Copy` kernel,
+`reporting::conversion::decision`, which the public conversion calls after
+extracting its inputs in `reporting::conversion::validate`; Kani explores that
+kernel symbolically.
+
+`reporting::ScenarioStatus` gains a non-exhaustive `Failed(FailedScenario)`
+variant; `FailedScenario` is opaque and carries the failure kind plus optional
+scenario and terminal coordinates. `ScenarioRecord::line()` is `Option<u32>`
+and serializes as `null` when the frontend omitted the line. JSON, JUnit and
+the diagnostics registry dump emit the failure kind and terminal coordinates;
+an empty plan is classified as `FailureKind::EmptyPlan` (wire label
+`empty_plan`) so it is distinct from an `Other` step failure without terminal
+coordinates, and the *task* counts in JUnit follow one mapping — pass
+`(1, 0, 0)`, ordinary skip `(1, 1, 0)`, forced skip `(1, 1, 1)` (including a
+precondition skip forced by policy), failure or empty plan `(1, 0, 1)` —
+exposed as `reporting::junit::counts`. Conversion compares the outcome's
+private bound-plan snapshot (scenario name, tags, step-library scope, the
+plan's own `allow_skipped` permission, and each step's docstring and table)
+with the plan it is handed, so a same-location plan cannot relabel a run. The
+compatibility boundary and the skip-permission rule (the record carries the
+plan's `@allow_skipped` decision, not the ambient effective permission) are
+recorded in ADR 0045 and the v0.8.0 migration guide.
+
+Generated tests build a `ScenarioPlan` once, route each step result through the
+runner's `absorb` and `step_outcome` in the macro support bridge, assemble with
+the runner's `assemble`, and publish once through `record_from`; the
+`skip_unless` rejection goes through `runner::precondition_skip`. A pass is
+recorded only at the completion boundary, and the guard's `recorded` flag
+prevents a second record after a failure or skip. For an awaited scenario
+without a harness, the generated body passes its outcome to the guard before
+the guard can drop, so a future cancelled at a suspension point in a step or in
+the user body publishes nothing. `assemble` treats an empty plan as an
+`EmptyPlan` failure before it interprets any terminal, including a precondition
+rejection; the precondition bridge panics with the empty-plan diagnostic rather
+than claiming `fail_on_skipped`. The completion boundary likewise publishes
+through `publish_completion`, which folds the assembled outcome after
+publishing, so an empty generated scenario publishes one failed record and
+fails the harness instead of returning a green test.
+
 ### 2.7 Harness adapters and attribute policy plugins (ADR-0027, ADR-0007)
 
 Framework-specific test harnesses (Tokio, GPUI, Bevy, and others) should not

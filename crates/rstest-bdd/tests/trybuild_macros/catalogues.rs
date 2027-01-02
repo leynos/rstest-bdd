@@ -68,6 +68,8 @@ pub(super) fn run_passing_macro_tests(t: &trybuild::TestCases) {
 pub(super) fn run_failing_ui_tests(t: &trybuild::TestCases) -> io::Result<()> {
     for case in [
         UiFixtureCase::from("runtime_error_shape_missing_field.rs"),
+        UiFixtureCase::from("scenario_status_exhaustive.rs"),
+        UiFixtureCase::from("scenario_record_line_not_u32.rs"),
         UiFixtureCase::from("datatable_wrong_type.rs"),
         UiFixtureCase::from("datatable_duplicate.rs"),
         UiFixtureCase::from("datatable_duplicate_attr.rs"),

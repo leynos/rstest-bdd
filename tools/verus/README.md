@@ -1,7 +1,7 @@
 # Pinned Verus release
 
-The repository verifies the harness-borrow compatibility kernel with Verus.
-Three pins make the proof reproducible:
+The repository verifies the harness-borrow compatibility kernel and the
+reporting count lemmas with Verus. Three pins make the proof reproducible:
 
 - `tools/verus/VERSION` names the Verus release, `0.2026.11.02.8bf68ee`.
 - `tools/verus/SHA256SUMS` carries the SHA-256 digest of
@@ -19,7 +19,7 @@ installs it with `rustup` on first use.
 
 ```bash
 make install-verus      # download and verify the release and Z3
-make verus              # verify the registered proof root
+make verus              # verify every registered proof root
 make verus-negative     # run every seeded control and locate its failure
 make verus-trust-audit  # fail when the proof tree contains a trusted item
 ```
@@ -57,6 +57,10 @@ verus/source_admission/kernel_lemmas.rs    arithmetic and transitions
 verus/source_admission/model_lemmas.rs     count-and-EOF stream-fold theorem
 verus/source_admission/witnesses.rs        witnesses and boundaries
 verus/source_admission/negative/           four seeded negative controls
+verus/reporting/main.rs                    reporting proof root (count lemmas)
+verus/reporting/spec.rs                    status classification and sequence totals
+verus/reporting/witnesses.rs               concrete witness suites
+verus/reporting/negative/                  two seeded negative controls (N6, N7)
 ```
 
 The first production kernel lives at

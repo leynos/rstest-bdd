@@ -1494,12 +1494,14 @@ baseline that a non-Gherkin frontend must match.
     step location while treating the plan as the canonical scenario identity.
 
   Carried in from 13.1.1, because 13.1.1 wrote the conversion and could not
-    finish it. `runner` is the canonical outcome model and does not depend on
+    finish it. Issue #1143 has since resolved the obligations below and
+    promoted the conversion; they are kept here as the 13.1.1 handover
+    record. `runner` is the canonical outcome model and does not depend on
     `reporting`; the one-way conversion lives in
     `crates/rstest-bdd/src/reporting/conversion.rs` behind `#[cfg(test)]`,
     which an integration test cannot reach, so it is a
-    signature-level assertion rather than a gate. Three obligations follow, and
-    the first is a blocker:
+    signature-level assertion rather than a gate. Three obligations followed,
+    and the first was a blocker:
 
   - `reporting::ScenarioStatus` cannot express failure at all, which is why the
     conversion routes a runner failure to a `Gap::Failure` error rather than to
@@ -1518,6 +1520,17 @@ baseline that a non-Gherkin frontend must match.
     inside them, so a frontend type nested in a field would still coerce. That
     is the same hole `runner/tests/surface.rs` documents for its token scan, and
     closing it needs a compiler pass over the crate's public API.
+
+  - Progress (issue #1143): the reporting prerequisite is delivered. The
+    one-way conversion is promoted out of `#[cfg(test)]` as
+    `reporting::conversion::record_from` (see ADR-0045);
+    `reporting::ScenarioStatus` gains a failure case with failure kind and
+    terminal coordinates; a rejected `skip_unless` is a runner-issued
+    precondition skip; an empty plan is a structured `EmptyPlan` failure; and
+    generated tests publish returned failures and skips once through the
+    conversion. Replacing the generated step loop with the runtime runner and
+    calling it from both macro frontends remains open under this step
+    ([#1144](https://github.com/leynos/rstest-bdd/issues/1144)).
 
 ### 13.3. Prove the external-frontend boundary end to end
 

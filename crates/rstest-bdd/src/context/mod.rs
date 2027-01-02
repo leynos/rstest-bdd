@@ -27,12 +27,17 @@ use std::{
     collections::HashMap,
 };
 
+pub mod __macro_support;
 mod entry;
 mod error;
 mod extractors;
 mod guards;
 mod harness;
 mod insert_outcome;
+mod outcome_presentation;
+mod outcome_publisher;
+mod precondition_bypassed;
+mod step_bridge;
 mod step_return;
 #[cfg(test)]
 mod tests;
@@ -40,7 +45,7 @@ mod warnings;
 
 use entry::FixtureEntry;
 pub use error::FixtureBorrowError;
-pub use extractors::{__macro_support, Harness, HarnessMut};
+pub use extractors::{Harness, HarnessMut};
 pub use guards::{FixtureRef, FixtureRefMut};
 pub use insert_outcome::InsertOutcome;
 

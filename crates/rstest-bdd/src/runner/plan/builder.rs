@@ -4,6 +4,7 @@ use std::borrow::Cow;
 
 use crate::{
     StepKeyword,
+    StepScope,
     runner::{
         plan::{ScenarioPlan, StepInvocation},
         source::{SourceLocation, SourcePath},
@@ -44,6 +45,8 @@ pub struct ScenarioPlanBuilder {
     allow_skipped: bool,
     /// Step invocations accumulated so far.
     steps: Vec<StepInvocation>,
+    /// Closed library vocabulary the run resolves steps in.
+    scope: StepScope,
 }
 
 impl ScenarioPlanBuilder {
@@ -66,6 +69,7 @@ impl ScenarioPlanBuilder {
             tags: Vec::new(),
             allow_skipped: false,
             steps: Vec::new(),
+            scope: StepScope::global(),
         }
     }
 
@@ -135,6 +139,25 @@ impl ScenarioPlanBuilder {
     #[must_use]
     pub fn allow_skipped(mut self, allow: bool) -> Self {
         self.allow_skipped = allow;
+        self
+    }
+
+    /// Select the closed step-library vocabulary for this scenario.
+    ///
+    /// A plan built without this call resolves against [`StepScope::global`],
+    /// which is RFC 0001's rule for a scenario that names no `libraries`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rstest_bdd::{StepScope, runner::ScenarioPlanBuilder};
+    ///
+    /// let plan = ScenarioPlanBuilder::new("demo", "notes/demo.md").build();
+    /// assert_eq!(plan.scope(), StepScope::global());
+    /// ```
+    #[must_use]
+    pub const fn scope(mut self, scope: StepScope) -> Self {
+        self.scope = scope;
         self
     }
 
@@ -235,6 +258,7 @@ impl ScenarioPlanBuilder {
             source_line: self.source_line,
             steps: self.steps,
             allow_skipped: self.allow_skipped,
+            scope: self.scope,
         }
     }
 }

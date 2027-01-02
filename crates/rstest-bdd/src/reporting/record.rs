@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::StepScope;
+use crate::{StepScope, reporting::ScenarioStatus};
 
 /// Tags applied to a scenario.
 pub type ScenarioTags = Arc<[String]>;
@@ -19,8 +19,9 @@ pub struct ScenarioMetadata {
     pub feature_path: String,
     /// Human-readable scenario name.
     pub scenario_name: String,
-    /// Line number where the scenario is declared.
-    pub line: u32,
+    /// Line number where the scenario is declared, when the frontend supplied
+    /// one. Converted records carry `None` when the plan omits the line.
+    pub line: Option<u32>,
     /// Tags applied to the scenario.
     pub tags: ScenarioTags,
     /// Closed library vocabulary selected by the scenario.
@@ -40,7 +41,7 @@ impl ScenarioMetadata {
     ///     3,
     ///     vec!["@allow_skipped".into()],
     /// );
-    /// assert_eq!(metadata.line, 3);
+    /// assert_eq!(metadata.line, Some(3));
     /// ```
     #[must_use]
     pub fn new(
@@ -52,7 +53,7 @@ impl ScenarioMetadata {
         Self {
             feature_path: feature_path.into(),
             scenario_name: scenario_name.into(),
-            line,
+            line: Some(line),
             tags: tags.into(),
             scope: StepScope::global(),
         }
@@ -64,6 +65,24 @@ impl ScenarioMetadata {
         self.scope = scope;
         self
     }
+
+    /// Record that the scenario's declared line is unknown.
+    ///
+    /// A frontend is free to omit the scenario line, so a converted record
+    /// carries `None` rather than inventing a coordinate.
+    ///
+    /// # Examples
+    /// ```
+    /// use rstest_bdd::reporting::ScenarioMetadata;
+    ///
+    /// let metadata = ScenarioMetadata::new("spec/cases.toml", "adds", 1, Vec::new()).without_line();
+    /// assert_eq!(metadata.line, None);
+    /// ```
+    #[must_use]
+    pub const fn without_line(mut self) -> Self {
+        self.line = None;
+        self
+    }
 }
 
 /// Outcome recorded for a single scenario execution.
@@ -73,8 +92,8 @@ pub struct ScenarioRecord {
     feature_path: String,
     /// Human-readable scenario name.
     scenario_name: String,
-    /// Source line where the scenario is declared.
-    line: u32,
+    /// Source line where the scenario is declared, when known.
+    line: Option<u32>,
     /// Tags attached to the scenario.
     tags: ScenarioTags,
     /// Closed library vocabulary selected by the scenario.
@@ -135,7 +154,8 @@ impl ScenarioRecord {
     #[must_use]
     pub fn scenario_name(&self) -> &str { &self.scenario_name }
 
-    /// Access the recorded scenario line number.
+    /// Access the recorded scenario line number, when the frontend supplied
+    /// one.
     ///
     /// # Examples
     /// ```
@@ -143,10 +163,16 @@ impl ScenarioRecord {
     ///
     /// let metadata = ScenarioMetadata::new("feature", "scenario", 42, Vec::new());
     /// let record = ScenarioRecord::from_metadata(metadata, ScenarioStatus::Passed);
-    /// assert_eq!(record.line(), 42);
+    /// assert_eq!(record.line(), Some(42));
+    ///
+    /// let line_unknown = ScenarioRecord::from_metadata(
+    ///     ScenarioMetadata::new("feature", "scenario", 1, Vec::new()).without_line(),
+    ///     ScenarioStatus::Passed,
+    /// );
+    /// assert_eq!(line_unknown.line(), None);
     /// ```
     #[must_use]
-    pub fn line(&self) -> u32 { self.line }
+    pub const fn line(&self) -> Option<u32> { self.line }
 
     /// Access the recorded scenario tags.
     ///
@@ -177,141 +203,4 @@ impl ScenarioRecord {
     /// ```
     #[must_use]
     pub fn status(&self) -> &ScenarioStatus { &self.status }
-}
-
-/// Status of a scenario execution recorded by the collector.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ScenarioStatus {
-    /// Scenario executed every step and reached the body without errors.
-    Passed,
-    /// Scenario requested to skip at runtime.
-    Skipped(SkippedScenario),
-}
-
-impl ScenarioStatus {
-    /// Retrieve the lowercase label for the stored status.
-    ///
-    /// # Examples
-    /// ```
-    /// use rstest_bdd::reporting::{ScenarioMetadata, ScenarioRecord, ScenarioStatus};
-    ///
-    /// let metadata = ScenarioMetadata::new("feature", "scenario", 1, Vec::new());
-    /// let passed = ScenarioRecord::from_metadata(metadata, ScenarioStatus::Passed);
-    /// assert_eq!(passed.status().label(), "passed");
-    /// ```
-    #[must_use]
-    pub fn label(&self) -> &'static str {
-        match self {
-            Self::Passed => "passed",
-            Self::Skipped(_) => "skipped",
-        }
-    }
-}
-
-/// Details captured when a scenario skips.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SkippedScenario {
-    /// Optional message supplied by the skipping step.
-    message: Option<String>,
-    /// Whether the scenario explicitly permits skipping.
-    allow_skipped: bool,
-    /// Whether global policy converts the skip into a failure.
-    forced_failure: bool,
-    /// One-based line of the step that requested the skip, when known.
-    terminal_line: Option<u32>,
-}
-
-impl SkippedScenario {
-    /// Create a new skip record with the supplied metadata.
-    ///
-    /// # Examples
-    /// ```
-    /// use rstest_bdd::reporting::{ScenarioMetadata, ScenarioStatus, SkippedScenario, ScenarioRecord};
-    ///
-    /// let skipped = SkippedScenario::new(Some("pending".into()), true, false);
-    /// let metadata = ScenarioMetadata::new("feature", "scenario", 1, Vec::new());
-    /// let record = ScenarioRecord::from_metadata(
-    ///     metadata,
-    ///     ScenarioStatus::Skipped(skipped.clone()),
-    /// );
-    /// assert!(matches!(
-    ///     record.status(),
-    ///     ScenarioStatus::Skipped(data) if data.message() == Some("pending")
-    /// ));
-    /// ```
-    #[must_use]
-    pub fn new(message: Option<String>, allow_skipped: bool, forced_failure: bool) -> Self {
-        Self {
-            message,
-            allow_skipped,
-            forced_failure,
-            terminal_line: None,
-        }
-    }
-
-    /// Attach the one-based line of the step that requested the skip.
-    ///
-    /// The generated Gherkin loop supplies the line when the parser recorded
-    /// one. A frontend that has no step location leaves it unset.
-    ///
-    /// # Examples
-    /// ```
-    /// use rstest_bdd::reporting::SkippedScenario;
-    ///
-    /// let skipped = SkippedScenario::new(None, true, false).with_terminal_line(Some(12));
-    /// assert_eq!(skipped.terminal_line(), Some(12));
-    /// ```
-    #[must_use]
-    pub const fn with_terminal_line(mut self, line: Option<u32>) -> Self {
-        self.terminal_line = line;
-        self
-    }
-
-    /// Return the one-based line of the skipping step, when known.
-    ///
-    /// # Examples
-    /// ```
-    /// use rstest_bdd::reporting::SkippedScenario;
-    ///
-    /// let skipped = SkippedScenario::new(None, true, false);
-    /// assert_eq!(skipped.terminal_line(), None);
-    /// ```
-    #[must_use]
-    pub const fn terminal_line(&self) -> Option<u32> { self.terminal_line }
-
-    /// Retrieve the message provided by the skipping step, if any.
-    ///
-    /// # Examples
-    /// ```
-    /// use rstest_bdd::reporting::SkippedScenario;
-    ///
-    /// let skipped = SkippedScenario::new(Some("not implemented".into()), true, false);
-    /// assert_eq!(skipped.message(), Some("not implemented"));
-    /// ```
-    #[must_use]
-    pub fn message(&self) -> Option<&str> { self.message.as_deref() }
-
-    /// Whether the scenario allowed skipping without failing the run.
-    ///
-    /// # Examples
-    /// ```
-    /// use rstest_bdd::reporting::SkippedScenario;
-    ///
-    /// let skipped = SkippedScenario::new(None, true, false);
-    /// assert!(skipped.allow_skipped());
-    /// ```
-    #[must_use]
-    pub fn allow_skipped(&self) -> bool { self.allow_skipped }
-
-    /// Whether a skip forced the suite to fail due to the global configuration.
-    ///
-    /// # Examples
-    /// ```
-    /// use rstest_bdd::reporting::SkippedScenario;
-    ///
-    /// let skipped = SkippedScenario::new(None, false, true);
-    /// assert!(skipped.forced_failure());
-    /// ```
-    #[must_use]
-    pub fn forced_failure(&self) -> bool { self.forced_failure }
 }

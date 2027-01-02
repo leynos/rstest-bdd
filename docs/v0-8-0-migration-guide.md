@@ -13,6 +13,12 @@ Read this guide when you upgrade from `v0.7.0` to `v0.8.0`.
   API additions.
 - Steps that read doc strings carrying a media-type annotation on the
   opening delimiter line must drop any manual stripping of that annotation.
+- Projects whose generated `#[scenario]` builds a plan containing no steps are
+  affected: in `v0.7.0` the scenario passed, and it now fails its test with the
+  empty-plan diagnostic. The plan is the steps in any applicable feature
+  `Background`, then the owning rule's `Background`, then the scenario's own
+  steps, so a scenario with no steps of its own is unaffected when an applicable
+  `Background` supplies at least one step; an empty `Background` adds no steps.
 - Users of the `rstest-bdd-lsp` binary need no code changes.
 
 ## Impact at a glance
@@ -27,8 +33,11 @@ Read this guide when you upgrade from `v0.7.0` to `v0.8.0`.
 | Optional                                                            | New lifecycle surface                    | Use `workspace_lifecycle()` and `workspace_lifecycle_mut()` directly.                                                                                                       |
 | Optional                                                            | Tag filters                              | Name tags containing `:` or `.` (for example `@stage:draft`, `@v1.2`) in `tags = "..."`.                                                                                    |
 | Optional                                                            | Non-unwinding skips                      | Use `skip_unless` or `rstest_bdd::skipped` where `skip!` cannot unwind.                                                                                                     |
+| Required if matched exhaustively                                    | `reporting::ScenarioStatus` matches      | Add a wildcard arm for the new `ScenarioStatus::Failed(FailedScenario)` variant.                                                                                            |
 | Required if matched exhaustively                                    | `rstest-bdd-server` feature-index errors | Add a wildcard arm for `FeatureIndexError::SourceTooLarge { len, max }`.                                                                                                    |
 | Required if constructed                                             | `rstest-bdd-server` feature indices      | Build `FeatureFileIndex` through `indexing::index_feature_source`, not struct-literal syntax.                                                                               |
+| Required if consuming dumps or records                              | `ScenarioRecord` and dump readers        | Read `line()` as `Option<u32>`; upgrade `cargo-bdd` and the library together so a `failed` status or `null` line is understood.                                             |
+| Required if a generated plan has no steps                           | Empty generated plans                    | Add at least one step, including in an applicable `Background`, or remove the scenario; a plan with no steps now fails instead of passing.                                  |
 | Optional                                                            | New index helpers                        | Use `handlers::util::span_to_lsp_range`, `handlers::util::position_to_byte_offset`, `util::MAX_LINE_INDEX_SOURCE_LEN`, or `ServerState::remove_feature_index` where useful. |
 | Optional                                                            | `#[scenario]` callable emission          | Add `attributes = []` only to a `#[scenario]` you want exported as a plain callable function for doctests.                                                                  |
 
@@ -361,6 +370,83 @@ emission still runs through the normal step executor, reporting guard, and
 harness adapter; only the test wrapper is omitted. `scenarios!` continues to
 reject `attributes = []`.
 
+## 8. Handle the reporting failure status and the upgraded conversion
+
+`v0.8.0` makes the runner outcome the canonical source for reports.
+`reporting::ScenarioStatus` gains a `Failed(FailedScenario)` variant and becomes
+`#[non_exhaustive]`, `ScenarioRecord::line()` returns `Option<u32>`, and
+`reporting::conversion::record_from` is the one production projection from a
+plan and its outcome to a record. JSON, JUnit and the diagnostics registry dump
+emit the failure kind and terminal coordinates; a `null` line means the
+frontend supplied no scenario line.
+
+### Before: exhaustive `ScenarioStatus` matches and a `u32` line
+
+```rust,ignore
+match record.status() {
+    ScenarioStatus::Passed => {}
+    ScenarioStatus::Skipped(details) => {
+        let line: u32 = record.line();
+        let _ = (details, line);
+    }
+}
+```
+
+### After: a wildcard arm and an optional line
+
+```rust,ignore
+match record.status() {
+    ScenarioStatus::Passed => {}
+    ScenarioStatus::Skipped(details) => {
+        let line: Option<u32> = record.line();
+        let _ = (details, line);
+    }
+    ScenarioStatus::Failed(details) => {
+        let _ = details.kind();
+    }
+    _ => {}
+}
+```
+
+Upgrade `cargo-bdd` and the library together within a workspace: an older
+`cargo-bdd` cannot read a dump whose scenario carries the new `failed` status
+or a `null` line, and a newer `cargo-bdd` reads both old dumps (a missing line
+is absent) and the new fields. The record's `allow_skipped` is the scenario's
+own `@allow_skipped` decision, not the ambient `fail_on_skipped` setting;
+`forced_failure` still reports whether the policy forced a failure.
+`FailureKind` gains an `EmptyPlan` variant with wire label `empty_plan`, so an
+empty-plan failure is distinguishable from an `Other` step failure without
+terminal coordinates; the enum stays `#[non_exhaustive]`, so a wildcard arm is
+unaffected. `record_from` now also rejects a plan paired with an outcome from a
+different executed plan at the same location when the scenario name, tags,
+step-library scope, or a step's docstring or data table differs.
+
+### Fail empty generated plans
+
+A generated `#[scenario]` whose plan contains no steps now publishes an
+`EmptyPlan` failure and fails its test. The plan contains the steps in any
+applicable feature `Background`, then the owning rule's `Background`, then the
+scenario's own steps. A scenario with no steps of its own therefore has a
+non-empty plan when an applicable `Background` supplies at least one step, and
+only the steps actually present count: an empty `Background` adds none. Because
+the rule is about the plan, a scenario whose `skip_unless` precondition rejects
+it can execute no steps while its non-empty plan still produces a precondition
+skip rather than an `EmptyPlan` failure. A plan that runs no steps proves
+nothing, so a silent pass hid both a malformed feature file and a misconfigured
+scenario selection.
+
+In `v0.7.0` the same generated plan passed, because an empty plan assembled as
+a pass and the generated test never consulted the harness fold. The generated
+test now reports the failure with the empty-plan diagnostic naming the
+scenario's feature path and scenario name, and the reporters receive one
+`FailureKind::EmptyPlan` record with the scenario's document and no terminal
+coordinates.
+
+**Action:** give every generated scenario a plan with at least one step — its
+own step, or a step in an applicable feature or rule `Background` — or remove
+the scenario from its feature file. If the scenario is intentionally a
+placeholder, give it an explicit step that documents the placeholder.
+
 ## What does not need to change
 
 - The `rstest-bdd-lsp` command-line flags, help text, precedence, and
@@ -376,6 +462,9 @@ reject `attributes = []`.
   `InvalidData` payload, and oversized sources must be reduced or split before
   indexing or compilation (see step 4.4). The clamping changes affect only
   embedders that convert LSP positions or spans directly.
+- The empty-plan rule above applies as well: a generated scenario whose plan
+  has no steps — applicable feature and rule `Background` steps, then the
+  scenario's own steps — now fails.
 - The four `cargo-bdd` boolean flags keep their names, help text, and
   precedence.
 - A relative or drive-less rooted `HOME` or `USERPROFILE` is still resolved
@@ -406,6 +495,14 @@ reject `attributes = []`.
 - [ ] Optional: add `attributes = []` to a `#[scenario]` only when you want a
       plain callable function that a doctest can invoke; remove any test-wrapper
       attribute from that function.
+- [ ] Add a wildcard arm to any exhaustive `ScenarioStatus` match and read
+      `ScenarioRecord::line()` as an `Option<u32>`.
+- [ ] Upgrade `cargo-bdd` and `rstest-bdd` together so a `failed` status or a
+      `null` line is understood.
+- [ ] Ensure every generated scenario's plan has at least one step (the
+      applicable feature and rule `Background` steps, then the scenario's own
+      steps), or remove the scenario; a generated plan with no steps now fails
+      instead of passing.
 
 ## Common errors and fixes
 

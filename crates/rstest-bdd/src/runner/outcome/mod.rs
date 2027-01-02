@@ -7,6 +7,7 @@
 //! what this shape exists to avoid.
 
 mod failure;
+mod failure_site;
 mod skip;
 mod step;
 
@@ -35,20 +36,19 @@ use crate::runner::source::{ScenarioIdentity, SourceLocation};
 pub enum ScenarioStatus {
     /// Every planned step ran and none failed.
     ///
-    /// An empty plan also reports this, because running nothing is not itself
-    /// an error. [`ScenarioOutcome::into_harness_result`] is stricter and
-    /// rejects an empty plan; use that fold, not this status, to decide whether
-    /// a run should fail a suite.
+    /// A plan with no invocations is never [`Passed`](Self::Passed): the
+    /// assembler reports it as [`Failed`](Self::Failed) carrying an
+    /// [`EmptyPlan`](FailureSite::EmptyPlan) failure, because a scenario that
+    /// ran no steps proves nothing.
     Passed,
-    /// A step requested a skip.
+    /// A step requested a skip, or the scenario's precondition rejected it.
     Skipped,
-    /// A step failed.
+    /// The run did not pass: a step failed, a forced skip failed the suite, or
+    /// the plan was empty.
     ///
-    /// Only a step failure sets this. An empty plan is *not* a failure here —
-    /// see [`Passed`](Self::Passed) — so a caller that treats this status as
-    /// "the run may proceed" is not misled by a malformed document that parsed
-    /// to no steps, provided it consults
-    /// [`ScenarioOutcome::into_harness_result`] for the success test.
+    /// [`ScenarioOutcome::into_harness_result`] remains the canonical success
+    /// test because a permitted skip also reports [`Skipped`](Self::Skipped)
+    /// and only the fold applies skip policy.
     Failed,
 }
 
@@ -146,6 +146,13 @@ impl ScenarioOutcome {
     /// Return the scenario's one-based line, when the plan recorded one.
     #[must_use]
     pub const fn scenario_line(&self) -> Option<u32> { self.scenario.line() }
+
+    /// Borrow the scenario identity the outcome was assembled with.
+    ///
+    /// Crate-private: conversion uses the private label snapshot it carries to
+    /// reject a plan other than the one this outcome executed.
+    #[must_use]
+    pub(crate) const fn scenario_identity(&self) -> &ScenarioIdentity { &self.scenario }
 
     /// Borrow the source of the invocation that ended the run.
     ///
@@ -251,10 +258,15 @@ impl std::fmt::Display for ScenarioOutcome {
         match self.status {
             ScenarioStatus::Passed => write!(f, "scenario passed ({} steps)", self.steps.len()),
             ScenarioStatus::Skipped => {
-                let at = self.skip.as_ref().map_or(0, ScenarioSkip::at);
-                match self.skip.as_ref().and_then(ScenarioSkip::message) {
-                    Some(message) => write!(f, "scenario skipped at step {at}: {message}"),
-                    None => write!(f, "scenario skipped at step {at}"),
+                let Some(skip) = self.skip.as_ref() else {
+                    return f.write_str("scenario skipped");
+                };
+                let origin = skip
+                    .skip_index()
+                    .map_or_else(|| "precondition".to_owned(), |at| format!("step {at}"));
+                match skip.message() {
+                    Some(message) => write!(f, "scenario skipped at {origin}: {message}"),
+                    None => write!(f, "scenario skipped at {origin}"),
                 }
             }
             ScenarioStatus::Failed => {

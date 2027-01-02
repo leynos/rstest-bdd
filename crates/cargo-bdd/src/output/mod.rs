@@ -145,7 +145,7 @@ fn format_scenario_line(scenario: &Scenario, options: ScenarioDisplayOptions) ->
     let rendered_line = if options.include_line {
         scenario.line
     } else {
-        0
+        None
     };
     let location = format_location(&scenario.feature_path, rendered_line);
     let mut line = format!(
@@ -163,14 +163,9 @@ fn format_scenario_line(scenario: &Scenario, options: ScenarioDisplayOptions) ->
     line
 }
 
-/// Render `path`, appending `:line` when `line` is non-zero (zero means the
-/// line is unknown or suppressed).
-fn format_location(path: &str, line: u32) -> String {
-    if line == 0 {
-        path.to_owned()
-    } else {
-        format!("{path}:{line}")
-    }
+/// Render `path`, appending `:line` when the line is known.
+fn format_location(path: &str, line: Option<u32>) -> String {
+    line.map_or_else(|| path.to_owned(), |line| format!("{path}:{line}"))
 }
 
 /// Append a ` [tags: …]` fragment to `line` in place; empty tag lists append
@@ -212,7 +207,7 @@ fn append_scenario_annotations(line: &mut String, scenario: &Scenario) {
 /// listing, which gates them on [`ScenarioDisplayOptions`].
 pub(crate) fn write_bypassed_steps(writer: &mut dyn Write, steps: &[BypassedStep]) -> Result<()> {
     for step in steps {
-        let location = format_location(&step.feature_path, step.scenario_line);
+        let location = format_location(&step.feature_path, Some(step.scenario_line));
         let mut line = format!(
             "{} '{}' [{}] ({}:{}) - skipped in {} :: {}",
             step.keyword,

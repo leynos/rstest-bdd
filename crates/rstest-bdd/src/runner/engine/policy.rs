@@ -98,8 +98,17 @@ pub(crate) enum StepDecision {
 /// [`assemble`] never has to scan the record for the terminal entry. Carrying
 /// the plan-side identity here is what keeps `status: Skipped` and
 /// `skip: Some(_)` inseparable: one match arm in [`assemble`] produces both.
+///
+/// A precondition rejection is its own variant rather than a `Skip` at index
+/// zero: it happens before any invocation ran, so it has no index and no
+/// invocation source, and every planned invocation is bypassed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Terminal {
+    /// The scenario's precondition rejected it before any step ran.
+    PreconditionSkip {
+        /// The reason the predicate returned, when it described one.
+        message: Option<String>,
+    },
     /// The run stopped because a step requested a skip.
     Skip {
         /// Zero-based index of the skipping invocation.
@@ -143,10 +152,11 @@ pub(crate) fn classify(error: Option<crate::ExecutionError>) -> StepDecision {
 ///
 /// Computed once per run, so that a run cannot observe the process-global
 /// configuration changing part-way through it. The two halves are read at
-/// different times and that is deliberate: `ScenarioScope::new` reads
-/// `config::fail_on_skipped()` and stores it, and the driver calls
-/// [`resolve`](Self::resolve) once the plan's own flag is also in hand, because
-/// the plan is not available to the scope.
+/// different times and that is deliberate: `ScenarioScope::new` (through the
+/// runner's `resolve_fail_on_skipped` helper, which the generated bridge also
+/// calls at run start) reads `config::fail_on_skipped()` and stores it, and
+/// the driver or bridge calls [`resolve`](Self::resolve) once the plan's own
+/// flag is also in hand, because the plan is not available to the scope.
 ///
 /// The fields are private and the two questions are asked as one because
 /// [`ScenarioSkip::new`] must record *both*, and they are not independent:
@@ -177,15 +187,34 @@ impl SkipPolicy {
         }
     }
 
-    /// The permission and the forced-failure flag, for `ScenarioSkip`.
+    /// The permission and the forced-failure flag, as the record `ScenarioSkip`
+    /// carries.
     ///
-    /// Returned as a pair rather than as two accessors so the record cannot be
-    /// built with one of them and then the other read from a different policy:
-    /// the two are a property of one resolved run, and a caller that asked for
-    /// them separately could interleave another resolve between the two.
+    /// The constructors are the only way to carry the pair together, so a
+    /// caller cannot build a skip record whose two flags came from different
+    /// resolves.
     #[must_use]
-    pub(crate) const fn record(self) -> (bool, bool) {
-        (self.allow_skipped(), self.forced_failure())
+    pub(crate) const fn into_record(self) -> SkipPolicyRecord {
+        SkipPolicyRecord {
+            allow_skipped: self.allow_skipped(),
+            forced_failure: self.forced_failure(),
+        }
+    }
+
+    /// Resolve the policy for `plan` from the run's resolved `fail_on_skipped`.
+    ///
+    /// The `fail_on_skipped` value must have been resolved once at run start:
+    /// by [`ScenarioScope`](crate::runner::ScenarioScope) for the drivers, or
+    /// by `scenario_fail_on_skipped` for a generated scenario body (both call
+    /// the runner's `resolve_fail_on_skipped`, the only reader of
+    /// [`config::fail_on_skipped`](crate::config::fail_on_skipped)); no
+    /// assembly path reads the process-global setting itself.
+    #[must_use]
+    pub(crate) const fn for_plan(
+        plan: &crate::runner::ScenarioPlan,
+        fail_on_skipped: bool,
+    ) -> Self {
+        Self::resolve(plan.allow_skipped(), fail_on_skipped)
     }
 
     /// Whether this run permits a skip without failing the suite.
@@ -210,11 +239,64 @@ impl SkipPolicy {
     pub(crate) const fn forced_failure(self) -> bool { !self.allow_skipped && self.fail_on_skipped }
 }
 
+/// Assemble the outcome of one executed invocation.
+///
+/// The driver and the macro bridge both hand each step's result through this
+/// single function, so the two cannot disagree about what a step result means:
+/// a skip becomes a [`StepOutcome::skipped`] record and a [`Terminal::Skip`]
+/// event, a failure a [`StepOutcome::failed`] record and a [`Terminal::Fail`]
+/// event, and anything else a [`StepOutcome::passed`] record. The caller
+/// inserts any returned value first and passes the resulting fate and error,
+/// because this module is context-free.
+///
+/// The terminal event carries the invocation's own source, cloned from the
+/// plan, so the outcome names where the terminal invocation was written.
+#[must_use]
+pub(crate) fn step_outcome(
+    index: usize,
+    invocation: &crate::runner::StepInvocation,
+    fate: Option<ValueFate>,
+    error: Option<crate::ExecutionError>,
+) -> (StepOutcome, Option<Terminal>) {
+    match classify(error) {
+        StepDecision::Continue => (StepOutcome::passed(index, invocation, fate), None),
+        StepDecision::Skip { message } => {
+            let record = StepOutcome::skipped(index, invocation, message.clone());
+            let terminal = Terminal::Skip {
+                index,
+                message,
+                source: invocation.source().cloned(),
+            };
+            (record, Some(terminal))
+        }
+        StepDecision::Fail(error) => {
+            let record = StepOutcome::failed(index, invocation, error.clone());
+            let terminal = Terminal::Fail {
+                index,
+                error,
+                source: invocation.source().cloned(),
+            };
+            (record, Some(terminal))
+        }
+    }
+}
+
 /// Assemble the terminal outcome from the recorded details and the terminal.
 ///
-/// Reports [`ScenarioStatus::Passed`] for an empty plan, because running
-/// nothing is not itself an error. The fold is deliberately stricter and
-/// rejects it; that rule is not applied here.
+/// An empty plan is a [`ScenarioStatus::Failed`] outcome carrying an
+/// [`crate::runner::FailureSite::EmptyPlan`] failure, not a pass. A scenario
+/// that executed no steps proves nothing, so treating absence of errors as
+/// success would report a false green. The empty-plan rule takes precedence
+/// over every terminal event: a plan with nothing to run is malformed whether
+/// or not a step skip, step failure or precondition rejection was also
+/// supplied, and the fold checks the step list before skip policy for the same
+/// reason. Without that precedence an empty plan rejected by its precondition
+/// assembled as a permitted skip while folding to an `EmptyPlan` failure, so
+/// the outcome, the fold and the published record disagreed.
+///
+/// This rule lives here, in the one place every run assembles its outcome, so
+/// a driver cannot forget it; the fold keeps its own defensive check because
+/// outcomes can be built by hand.
 ///
 /// The `#[must_use]` is deliberately absent: `ScenarioOutcome` already carries
 /// it on the type, which is D13's whole point, so repeating it here would only
@@ -225,6 +307,10 @@ pub(crate) fn assemble(
     policy: SkipPolicy,
     scenario: ScenarioIdentity,
 ) -> ScenarioOutcome {
+    if details.is_empty() {
+        let failure = ScenarioFailure::empty_plan(scenario.clone());
+        return assemble_terminated(details, scenario, Termination::Fail(failure));
+    }
     match terminal {
         None => ScenarioOutcome::new(ScenarioOutcomeParts {
             status: ScenarioStatus::Passed,
@@ -233,27 +319,18 @@ pub(crate) fn assemble(
             failure: None,
             scenario,
         }),
+        Some(Terminal::PreconditionSkip { message }) => {
+            let skip = ScenarioSkip::precondition(message, policy.into_record());
+            assemble_terminated(details, scenario, Termination::Skip(skip))
+        }
         Some(Terminal::Skip {
             index,
             message,
             source,
         }) => {
-            let (allow_skipped, forced_failure) = policy.record();
-            let skip = ScenarioSkip::new(
-                index,
-                SkipRecord { message, source },
-                SkipPolicyRecord {
-                    allow_skipped,
-                    forced_failure,
-                },
-            );
-            ScenarioOutcome::new(ScenarioOutcomeParts {
-                status: ScenarioStatus::Skipped,
-                steps: details,
-                skip: Some(skip),
-                failure: None,
-                scenario,
-            })
+            let skip =
+                ScenarioSkip::new(index, SkipRecord { message, source }, policy.into_record());
+            assemble_terminated(details, scenario, Termination::Skip(skip))
         }
         Some(Terminal::Fail {
             index,
@@ -261,13 +338,34 @@ pub(crate) fn assemble(
             source,
         }) => {
             let failure = ScenarioFailure::step(scenario.clone(), index, error, source);
-            ScenarioOutcome::new(ScenarioOutcomeParts {
-                status: ScenarioStatus::Failed,
-                steps: details,
-                skip: None,
-                failure: Some(failure),
-                scenario,
-            })
+            assemble_terminated(details, scenario, Termination::Fail(failure))
         }
     }
+}
+
+/// The terminal payload a stopped run contributes to its outcome.
+enum Termination {
+    /// The run skipped; policy decides whether that fails the suite.
+    Skip(ScenarioSkip),
+    /// The run failed, for the recorded reason.
+    Fail(ScenarioFailure),
+}
+
+/// Assemble the outcome of a run stopped by a skip or a failure.
+fn assemble_terminated(
+    details: Vec<StepOutcome>,
+    scenario: ScenarioIdentity,
+    termination: Termination,
+) -> ScenarioOutcome {
+    let (status, skip, failure) = match termination {
+        Termination::Skip(skip) => (ScenarioStatus::Skipped, Some(skip), None),
+        Termination::Fail(failure) => (ScenarioStatus::Failed, None, Some(failure)),
+    };
+    ScenarioOutcome::new(ScenarioOutcomeParts {
+        status,
+        steps: details,
+        skip,
+        failure,
+        scenario,
+    })
 }

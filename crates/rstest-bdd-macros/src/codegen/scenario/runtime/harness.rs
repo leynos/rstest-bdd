@@ -75,10 +75,14 @@ struct RunnerClosureParams<'a> {
     ctx_postlude: &'a [TokenStream2],
     /// Stores the internal `block` value.
     block: &'a TokenStream2,
+    /// Step declarations the guard and loop share.
+    step_declarations: &'a TokenStream2,
     /// Stores the internal `step_executor_loop` value.
     step_executor_loop: &'a TokenStream2,
     /// Stores the internal `skip_handler` value.
     skip_handler: &'a TokenStream2,
+    /// Deferred failure publication and panic after the step loop.
+    failure_handler: &'a TokenStream2,
     /// Stores the internal `path` value.
     path: &'a TokenStream2,
     /// Stores the internal `harness_context_ty` value.
@@ -95,8 +99,10 @@ fn generate_runner_closure_body(params: RunnerClosureParams<'_>) -> TokenStream2
         ctx_inserts,
         ctx_postlude,
         block,
+        step_declarations,
         step_executor_loop,
         skip_handler,
+        failure_handler,
         path,
         harness_context_ty,
     } = params;
@@ -116,15 +122,21 @@ fn generate_runner_closure_body(params: RunnerClosureParams<'_>) -> TokenStream2
             ctx
         };
 
-        #scenario_guard_instance
+        #step_declarations
         let mut __rstest_bdd_skipped: Option<Option<String>> = None;
         let mut __rstest_bdd_skipped_at: Option<usize> = None;
+        #scenario_guard_instance
         #step_executor_loop
         #skip_handler
+        #failure_handler
         #(#ctx_postlude)*
         // A harness may drop this body at a suspension point. Reporting
         // completion here, after the last thing that can suspend or fail,
         // is what stops an abandoned scenario from being recorded as passed.
+        // The block is already wrapped by `wrap_scenario_block`, so a
+        // diverging user block stays inside that wrapper and the completion
+        // call remains reachable. Binding the outcome before the call ends any
+        // borrow the wrapper takes on the guard before `complete` needs it.
         let __rstest_bdd_scenario_outcome = #block;
         __rstest_bdd_scenario_guard.complete(__rstest_bdd_scenario_outcome)
     }
@@ -242,11 +254,14 @@ pub(super) fn assemble_test_tokens_with_harness(
         ctx_inserts: context.ctx_inserts,
         ctx_postlude: context.ctx_postlude,
         block: context.block,
+        step_declarations: &components.step_declarations,
         step_executor_loop: &components.step_executor_loop,
         skip_handler: &components.skip_handler,
+        failure_handler: &components.failure_handler,
         path: &path,
         harness_context_ty: &harness_context_ty,
     });
+    let precondition_steps = &components.precondition_steps;
     let precondition_prelude =
         generate_precondition_prelude(components, &policy.allow_expr, &policy.tags_expr);
 
@@ -262,6 +277,7 @@ pub(super) fn assemble_test_tokens_with_harness(
         #constants
 
         #name_binding
+        #precondition_steps
         #precondition_prelude
 
         #invocation

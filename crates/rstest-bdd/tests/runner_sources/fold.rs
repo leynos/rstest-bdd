@@ -211,7 +211,14 @@ fn a_folded_empty_plan_names_its_document(
     let mut ctx = StepContext::default();
     let outcome = run_scenario(&plan, ScenarioScope::new(&mut ctx).with_skip_policy(false));
 
-    assert_that!(outcome.status(), eq(ScenarioStatus::Passed));
+    assert_that!(outcome.status(), eq(ScenarioStatus::Failed));
+    assert_eq!(
+        outcome
+            .failure()
+            .map(rstest_bdd::runner::ScenarioFailure::site),
+        Some(rstest_bdd::runner::FailureSite::EmptyPlan),
+        "an empty plan is a structured empty-plan failure",
+    );
     assert_eq!(
         outcome.scenario_path(),
         path,

@@ -134,11 +134,23 @@ struct DumpedScenario {
     /// Whether skipping forced a failure.
     forced_failure: bool,
     /// Source line of the scenario.
-    line: u32,
+    line: Option<u32>,
     /// Scenario tags.
     tags: Vec<String>,
     /// Closed library identities selected by the scenario.
     libraries: Vec<&'static str>,
+    /// Lowercase failure-kind label, omitted unless the scenario failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    failure_kind: Option<&'static str>,
+    /// Path of the terminal invocation, omitted unless known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    terminal_path: Option<String>,
+    /// One-based line of the terminal invocation, omitted unless known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    terminal_line: Option<u32>,
+    /// One-based column of the terminal invocation, omitted unless known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    terminal_column: Option<u32>,
 }
 
 /// Serializable bypassed-step entry.
@@ -220,22 +232,17 @@ fn dump_scenarios() -> Vec<DumpedScenario> {
     reporting::snapshot()
         .into_iter()
         .map(|record| {
-            let (status, message, allow_skipped, forced_failure) = match record.status() {
-                ScenarioStatus::Passed => ("passed", None, false, false),
-                ScenarioStatus::Skipped(details) => (
-                    "skipped",
-                    details.message().map(str::to_owned),
-                    details.allow_skipped(),
-                    details.forced_failure(),
-                ),
-            };
-            DumpedScenario {
+            let mut dumped = DumpedScenario {
+                status: record.status().label(),
+                message: None,
+                allow_skipped: false,
+                forced_failure: false,
+                failure_kind: None,
+                terminal_path: None,
+                terminal_line: None,
+                terminal_column: None,
                 feature_path: record.feature_path().to_owned(),
                 scenario_name: record.scenario_name().to_owned(),
-                status,
-                message,
-                allow_skipped,
-                forced_failure,
                 line: record.line(),
                 tags: record.tags().to_vec(),
                 libraries: record
@@ -244,7 +251,26 @@ fn dump_scenarios() -> Vec<DumpedScenario> {
                     .iter()
                     .map(|library| library.as_str())
                     .collect(),
+            };
+            match record.status() {
+                ScenarioStatus::Skipped(details) => {
+                    dumped.message = details.message().map(str::to_owned);
+                    dumped.allow_skipped = details.allow_skipped();
+                    dumped.forced_failure = details.forced_failure();
+                    dumped.terminal_path = details.terminal_path().map(str::to_owned);
+                    dumped.terminal_line = details.terminal_line();
+                    dumped.terminal_column = details.terminal_column();
+                }
+                ScenarioStatus::Failed(details) => {
+                    dumped.failure_kind =
+                        Some(crate::reporting::failure_kind_label(details.kind()));
+                    dumped.terminal_path = details.terminal_path().map(str::to_owned);
+                    dumped.terminal_line = details.terminal_line();
+                    dumped.terminal_column = details.terminal_column();
+                }
+                _ => {}
             }
+            dumped
         })
         .collect()
 }

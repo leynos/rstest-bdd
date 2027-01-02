@@ -47,6 +47,11 @@ mod async_attribution;
 #[path = "runner_instrumentation/nested_span.rs"]
 mod nested_span;
 
+// The precondition terminal warning, which is emitted outside any driver span
+// and so must carry the scenario identity itself. Split out for the same cap.
+#[path = "runner_instrumentation/precondition_warning.rs"]
+mod precondition_warning;
+
 use capture::{Captured, capture, carrying, per_step_events, scenario_span_values, seen, value};
 
 /// A step that resolves and does nothing, so a run can reach `Passed`.

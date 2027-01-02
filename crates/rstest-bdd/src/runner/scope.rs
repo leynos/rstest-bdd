@@ -114,12 +114,20 @@ pub struct ScenarioScope<'ctx, 'fix, H = NoHooks> {
     hooks: std::marker::PhantomData<H>,
 }
 
+/// Resolve the process-wide `fail_on_skipped` setting once for a run.
+///
+/// [`config::fail_on_skipped`] is read exactly here; [`ScenarioScope::new`]
+/// and the generated scenario bridge both call this at the start of a run, so
+/// every part of one run sees the same policy even if the global changes
+/// underneath it.
+pub(crate) fn resolve_fail_on_skipped() -> bool { config::fail_on_skipped() }
+
 impl<'ctx, 'fix> ScenarioScope<'ctx, 'fix, NoHooks> {
     /// Wrap a context for one scenario run, resolving skip policy once.
     ///
-    /// [`config::fail_on_skipped`] is read exactly here and nowhere else in the
-    /// runner, so every step of a run sees the same policy even if the global
-    /// changes underneath it.
+    /// `resolve_fail_on_skipped` reads [`config::fail_on_skipped`] once, so
+    /// every step of a run sees the same policy even if the global changes
+    /// underneath it.
     ///
     /// # Examples
     ///
@@ -134,7 +142,7 @@ impl<'ctx, 'fix> ScenarioScope<'ctx, 'fix, NoHooks> {
     pub fn new(ctx: &'ctx mut StepContext<'fix>) -> Self {
         Self {
             guard: CleanupGuard::new(ctx),
-            fail_on_skipped: config::fail_on_skipped(),
+            fail_on_skipped: resolve_fail_on_skipped(),
             hooks: std::marker::PhantomData,
         }
     }
@@ -168,7 +176,7 @@ impl<'fix, H> ScenarioScope<'_, 'fix, H> {
     /// one `&mut self` — which is why this is a method here rather than a pair
     /// of accessors. Returns the policy and the context together so a driver
     /// cannot hold one without the other.
-    pub(super) fn split(&mut self) -> (bool, &mut StepContext<'fix>) {
+    pub(crate) fn split(&mut self) -> (bool, &mut StepContext<'fix>) {
         (self.fail_on_skipped, self.guard.ctx_mut())
     }
 }

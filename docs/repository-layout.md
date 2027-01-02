@@ -166,6 +166,12 @@ controls.
   independently; `witnesses.rs` instantiates them; and `negative/` holds the
   four seeded controls N0–N3 (`n0_probe.rs`, `n1_kernel.rs`, `n2_kernel.rs`, and
   `n3_kernel.rs`).
+- [verus/reporting/](../verus/reporting/) proves the reporting sequence totals
+  (roadmap 13.2.1). `main.rs` is the proof root; `spec.rs` holds the status
+  classification and the mathematical totals, `totals.rs` and `lemmas.rs` the
+  recursive count functions and their lemmas, and `witnesses.rs` concrete
+  witness suites. `negative/` holds the seeded controls N6 and N7 (`main_n6.rs`,
+  `main_n7.rs`, `n6_probe.rs`, `n7_spec.rs`).
 - [tools/verus/](../tools/verus/) pins the Verus release in `VERSION`, records
   its archive digest in `SHA256SUMS`, and documents the install, run, and bump
   commands.

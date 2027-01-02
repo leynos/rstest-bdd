@@ -127,6 +127,27 @@ where
     }
 }
 
+/// Generates the body's tail: the plain block, or a completion report.
+///
+/// An awaited scenario is a future a caller may drop at a suspension point, so
+/// it reports completion after the body returns normally and before the guard
+/// drops; a blocking function cannot be abandoned and keeps the plain block.
+/// The awaited block is wrapped in `(async #block).await` by
+/// [`wrap_scenario_block`], so a diverging user block stays inside the async
+/// block and the `complete` call remains reachable rather than triggering an
+/// unreachable-code warning. Binding the outcome first then reporting it as
+/// the tail keeps the call in tail position.
+fn generate_block_tail(block: &TokenStream2, complete_before_drop: bool) -> TokenStream2 {
+    if complete_before_drop {
+        quote! {
+            let __rstest_bdd_scenario_outcome = #block;
+            __rstest_bdd_scenario_guard.complete(__rstest_bdd_scenario_outcome)
+        }
+    } else {
+        quote! { #block }
+    }
+}
+
 /// Assemble a generated test without harness delegation.
 fn assemble_test_tokens(
     inputs: ScenarioTokenInputs<'_>,
@@ -139,6 +160,7 @@ fn assemble_test_tokens(
         ctx_inserts,
         ctx_postlude,
         block,
+        complete_before_drop,
     } = context;
     let name_binding = generate_scenario_name_binding(literals);
     let ScenarioLiterals {
@@ -160,11 +182,14 @@ fn assemble_test_tokens(
         step_executor,
         skip_extractor,
         scenario_guard,
+        step_declarations,
         step_executor_loop,
         skip_handler,
+        failure_handler,
         ..
     } = components;
     let scenario_guard_instance = generate_scenario_guard_instance(tags_expr);
+    let block_tail = generate_block_tail(block, complete_before_drop);
 
     quote! {
         const __RSTEST_BDD_FEATURE_PATH: &str = #feature_literal;
@@ -176,6 +201,7 @@ fn assemble_test_tokens(
 
         #name_binding
         #policy_bindings
+        #step_declarations
         #precondition_prelude
         #(#ctx_prelude)*
         let mut ctx = {
@@ -184,13 +210,14 @@ fn assemble_test_tokens(
             ctx
         };
 
-        #scenario_guard_instance
         let mut __rstest_bdd_skipped: Option<Option<String>> = None;
         let mut __rstest_bdd_skipped_at: Option<usize> = None;
+        #scenario_guard_instance
         #step_executor_loop
         #skip_handler
+        #failure_handler
         #(#ctx_postlude)*
-        #block
+        #block_tail
     }
 }
 
@@ -224,13 +251,16 @@ where
     // branch, so both runtime assemblies consume the same values.
     let policy = generate_case_policy(&literals.case_policy, &path);
 
-    let block_tokens = wrap_scenario_block(
-        block,
-        return_kind,
-        BlockPlacement::for_scenario(is_async, harness.is_some()),
-    );
-    let context =
-        TokenAssemblyContext::new(&ctx_prelude, &ctx_inserts, &ctx_postlude, &block_tokens);
+    let placement = BlockPlacement::for_scenario(is_async, harness.is_some());
+    let block_tokens = wrap_scenario_block(block, return_kind, placement);
+    let complete_before_drop = placement == BlockPlacement::AsyncFunction;
+    let context = TokenAssemblyContext {
+        ctx_prelude: &ctx_prelude,
+        ctx_inserts: &ctx_inserts,
+        ctx_postlude: &ctx_postlude,
+        block: &block_tokens,
+        complete_before_drop,
+    };
     let inputs = ScenarioTokenInputs {
         literals: &literals,
         policy: &policy,

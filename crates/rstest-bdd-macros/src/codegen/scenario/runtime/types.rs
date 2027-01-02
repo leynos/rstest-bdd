@@ -190,14 +190,20 @@ pub(crate) struct CodeComponents {
     pub(super) skip_extractor: TokenStream2,
     /// Stores the internal `scenario_guard` value.
     pub(super) scenario_guard: TokenStream2,
+    /// Step declarations the guard and loop share (`__rstest_bdd_steps` etc.).
+    pub(super) step_declarations: TokenStream2,
     /// Stores the internal `step_executor_loop` value.
     pub(super) step_executor_loop: TokenStream2,
     /// Stores the internal `skip_handler` value.
     pub(super) skip_handler: TokenStream2,
     /// Precondition binding evaluated before the fixture prelude or adapter.
     pub(super) skip_precondition: TokenStream2,
+    /// Return shape expected from the scenario body.
+    pub(super) return_kind: crate::codegen::scenario::ScenarioReturnKind,
     /// Steps declared outside the fixture prelude for precondition diagnostics.
     pub(super) precondition_steps: TokenStream2,
+    /// Deferred failure publication and panic after the step loop.
+    pub(super) failure_handler: TokenStream2,
 }
 
 /// Compile-time token inputs shared by plain and harness-delegated assembly.
@@ -225,21 +231,13 @@ pub(super) struct TokenAssemblyContext<'a> {
     pub(super) ctx_postlude: &'a [TokenStream2],
     /// Stores the internal `block` value.
     pub(super) block: &'a TokenStream2,
-}
-
-impl<'a> TokenAssemblyContext<'a> {
-    /// Documents the internal `new` item.
-    pub(super) fn new(
-        ctx_prelude: &'a [TokenStream2],
-        ctx_inserts: &'a [TokenStream2],
-        ctx_postlude: &'a [TokenStream2],
-        block: &'a TokenStream2,
-    ) -> Self {
-        Self {
-            ctx_prelude,
-            ctx_inserts,
-            ctx_postlude,
-            block,
-        }
-    }
+    /// Whether the direct (non-harness) assembly must report body completion
+    /// before the guard can record a pass.
+    ///
+    /// Set for an awaited scenario placed directly in an `async fn`: the
+    /// generated body is a future a caller may drop at a suspension point, so
+    /// the guard records a pass only after `complete` has run. Harness bodies
+    /// report completion inside the closure instead, and a blocking function
+    /// cannot be abandoned.
+    pub(super) complete_before_drop: bool,
 }

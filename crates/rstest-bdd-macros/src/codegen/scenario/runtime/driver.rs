@@ -70,12 +70,16 @@ impl<'a> StepDriver<'a> {
 
     /// States when this driver's scenario may be recorded as passed.
     ///
-    /// Only a harness can abandon a scenario part-way: it holds the body as a
-    /// future and may drop it at a suspension point.
+    /// An awaited scenario is a future too: a caller may drive the generated
+    /// `async fn` inside a `select!`, a timeout, or a `join` handle and drop
+    /// it at a suspension point, whether or not a harness owns the body. A
+    /// blocking function cannot be abandoned, so it alone records its pass on
+    /// drop; both async shapes require the body's completion to be reported
+    /// first.
     pub(super) fn pass_recording(self) -> PassRecording {
         match self {
-            Self::Blocking | Self::Awaited => PassRecording::OnDrop,
-            Self::HarnessSelected { .. } => PassRecording::OnCompletion,
+            Self::Blocking => PassRecording::OnDrop,
+            Self::Awaited | Self::HarnessSelected { .. } => PassRecording::OnCompletion,
         }
     }
 }

@@ -129,6 +129,8 @@ fn run_failing_macro_tests(t: &trybuild::TestCases) {
         MacroFixtureCase::from("scenario_skip_unless_not_path.rs"),
         MacroFixtureCase::from("scenario_unknown_argument.rs"),
         MacroFixtureCase::from("scenario_skip_unless_wrong_signature.rs"),
+        MacroFixtureCase::from("cancel_after_first_poll_requires_async.rs"),
+        MacroFixtureCase::from("cancel_after_first_poll_requires_unit.rs"),
     ] {
         t.compile_fail(macros_fixture(case).as_std_path());
     }
@@ -139,9 +141,18 @@ fn run_failing_macro_tests(t: &trybuild::TestCases) {
 /// The runtime-error shape fixture is the downstream twin of the crate's
 /// `shape_tests` tripwire: it destructures each released shape field by field,
 /// so a field or variant that stops being nameable fails here as well as in
-/// the crate's own test build.
+/// the crate's own test build. The reporting-status fixture is its counterpart
+/// for the conversion's status shapes: it matches `ScenarioStatus` with the
+/// wildcard a downstream crate must write, reads each state through its
+/// accessors, and binds `ScenarioRecord::line()` as the `Option<u32>` it now
+/// returns.
 fn run_passing_ui_tests(t: &trybuild::TestCases) {
-    t.pass(ui_fixture("runtime_error_shapes_compile.rs").as_std_path());
+    for case in [
+        UiFixtureCase::from("runtime_error_shapes_compile.rs"),
+        UiFixtureCase::from("reporting_status_compile.rs"),
+    ] {
+        t.pass(ui_fixture(case).as_std_path());
+    }
 }
 
 fn run_failing_ui_tests(t: &trybuild::TestCases) -> io::Result<()> {

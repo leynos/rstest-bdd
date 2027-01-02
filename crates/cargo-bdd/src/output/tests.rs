@@ -17,7 +17,7 @@ fn sample_scenario() -> Scenario {
         message: Some("payment gateway sandbox unavailable".to_owned()),
         allow_skipped: true,
         forced_failure: false,
-        line: 42,
+        line: Some(42),
         tags: vec!["payments".to_owned(), "slow".to_owned()],
     }
 }
@@ -127,6 +127,36 @@ fn snapshot_bypassed_steps() {
 }
 
 #[test]
+fn failed_scenarios_are_not_rendered_as_skipped() {
+    let failed = Scenario {
+        status: ScenarioOutcome::Failed,
+        ..sample_scenario()
+    };
+    assert_eq!(
+        render_scenarios(&[failed], ScenarioDisplayOptions::with_reasons()),
+        "",
+        "a failed scenario must not appear in the skipped listing"
+    );
+}
+
+#[test]
+fn absent_scenario_line_renders_without_a_suffix() {
+    let line_unknown = Scenario {
+        line: None,
+        ..sample_scenario()
+    };
+    let rendered = render_scenarios(&[line_unknown], ScenarioDisplayOptions::with_reasons());
+    assert!(
+        rendered.starts_with("skipped features/checkout.feature :: declined card is rejected"),
+        "an absent line must render the path alone, got: {rendered}"
+    );
+    assert!(
+        !rendered.contains("checkout.feature:"),
+        "an absent line must not invent a location suffix, got: {rendered}"
+    );
+}
+
+#[test]
 fn renders_closed_non_global_scenario_libraries() {
     let scenario = Scenario {
         libraries: vec![String::from("accounts"), String::from("filesystem")],
@@ -179,7 +209,7 @@ fn scenario_strategy() -> impl Strategy<Value = Scenario> {
         proptest::option::of("[a-zA-Z ]{1,24}"),
         any::<bool>(),
         any::<bool>(),
-        0u32..200,
+        proptest::option::of(1u32..200),
         proptest::collection::vec("[a-z]{1,8}", 0..4),
     )
         .prop_map(
@@ -217,9 +247,14 @@ proptest! {
         let expect_tags = include_tags && !scenario.tags.is_empty();
         prop_assert_eq!(line.contains(" [tags: "), expect_tags);
 
-        let expect_line_suffix = include_line && scenario.line != 0;
-        let location_with_line =
-            format!("{}:{}", scenario.feature_path, scenario.line);
+        // A suppressed line renders the bare path, which a path that happens
+        // to carry a numeric `/N.feature` stem also contains, so the suffix
+        // check must look for the `path:line` spelling rather than the path.
+        let expect_line_suffix = include_line && scenario.line.is_some();
+        let location_with_line = scenario.line.map_or_else(
+            || format!("{}:", scenario.feature_path),
+            |line| format!("{}:{}", scenario.feature_path, line),
+        );
         prop_assert_eq!(
             line.contains(&location_with_line),
             expect_line_suffix

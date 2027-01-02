@@ -10,6 +10,7 @@ use std::borrow::Cow;
 
 use crate::{
     StepKeyword,
+    StepScope,
     runner::source::{SourceLocation, SourcePath},
 };
 
@@ -228,7 +229,7 @@ impl StepInvocation {
 /// assert_eq!(plan.source_line(), Some(42));
 /// assert_eq!(plan.steps().len(), 1);
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct ScenarioPlan {
     /// Human-readable scenario name.
     name: Cow<'static, str>,
@@ -242,6 +243,8 @@ pub struct ScenarioPlan {
     steps: Vec<StepInvocation>,
     /// Whether the scenario explicitly permits skipping.
     allow_skipped: bool,
+    /// Closed library vocabulary the run resolves steps in.
+    scope: StepScope,
 }
 
 impl ScenarioPlan {
@@ -344,4 +347,20 @@ impl ScenarioPlan {
     /// ```
     #[must_use]
     pub const fn allow_skipped(&self) -> bool { self.allow_skipped }
+
+    /// Borrow the closed step-library vocabulary selected for the scenario.
+    ///
+    /// The runner resolves step invocations against this scope; a plan built
+    /// without selecting libraries uses [`StepScope::global`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rstest_bdd::{StepScope, runner::ScenarioPlanBuilder};
+    ///
+    /// let plan = ScenarioPlanBuilder::new("demo", "notes/demo.md").build();
+    /// assert_eq!(plan.scope(), StepScope::global());
+    /// ```
+    #[must_use]
+    pub const fn scope(&self) -> StepScope { self.scope }
 }

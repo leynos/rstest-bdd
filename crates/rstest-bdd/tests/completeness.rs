@@ -230,23 +230,34 @@ fn the_bypassed_tail_has_the_length_the_terminal_event_implies(
     );
 }
 
-/// INV-13: an empty plan is `Passed`, empty, and refused by the fold.
+/// INV-13: an empty plan is a structured `EmptyPlan` failure, empty, and
+/// refused by the fold.
 ///
-/// All three assertions are load-bearing together. Dropping the first two would
-/// let a runner that reported `Failed` for an empty plan pass, which is a
-/// different (and worse) bug — a parser emitting a malformed document would look
-/// like a failing test rather than an empty one. Dropping the third would ship
-/// the false green. The one-step case below is the control that separates "the
-/// fold refuses empty plans" from "the fold refuses everything".
+/// The status, the failure payload and the fold all agree that running nothing
+/// did not pass. `status()` is no longer `Passed` for an empty plan: the
+/// canonical outcome itself now records the malformed-document failure, and the
+/// fold keeps its defensive check. The one-step case below is the control that
+/// separates "the fold refuses empty plans" from "the fold refuses everything".
 #[test]
-fn an_empty_plan_is_a_passed_run_the_fold_refuses() {
+fn an_empty_plan_is_a_structured_failure_the_fold_refuses() {
     let plan = plan("Empty", &[]);
     let outcome = run(&plan);
 
-    assert_eq!(outcome.status(), ScenarioStatus::Passed);
+    assert_eq!(
+        outcome.status(),
+        ScenarioStatus::Failed,
+        "an empty plan must not report a passing status: {outcome:?}",
+    );
     assert_eq!(outcome.steps(), []);
     assert!(outcome.skip().is_none());
-    assert!(outcome.failure().is_none());
+    let Some(failure) = outcome.failure() else {
+        panic!("an empty plan must carry a failure: {outcome:?}");
+    };
+    assert_eq!(
+        failure.site(),
+        rstest_bdd::runner::FailureSite::EmptyPlan,
+        "the empty plan is its own failure site",
+    );
     assert!(
         outcome.clone().into_harness_result().is_err(),
         "an empty plan must not fold to a clean pass: {outcome:?}",

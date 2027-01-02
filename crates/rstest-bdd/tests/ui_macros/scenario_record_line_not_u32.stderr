@@ -1,0 +1,14 @@
+error[E0308]: mismatched types
+  --> tests/ui_macros/scenario_record_line_not_u32.rs:10:50
+   |
+10 | fn line_number(record: &ScenarioRecord) -> u32 { record.line() }
+   |                                            ---   ^^^^^^^^^^^^^ expected `u32`, found `Option<u32>`
+   |                                            |
+   |                                            expected `u32` because of return type
+   |
+   = note: expected type `u32`
+              found enum `Option<u32>`
+help: consider using `Option::expect` to unwrap the `Option<u32>` value, panicking if the value is an `Option::None`
+   |
+10 | fn line_number(record: &ScenarioRecord) -> u32 { record.line().expect("REASON") }
+   |                                                               +++++++++++++++++

@@ -31,6 +31,12 @@ WORKFLOW = REPO_ROOT / ".github/workflows/proofs.yml"
 PROOF_ROOT = "verus/harness_borrow/main.rs"
 DOCSTRING_PROOF_ROOT = "verus/docstring_location/main.rs"
 EXTRA_PROOF_ROOT = "verus/source_admission/main.rs"
+PROOF_ROOTS = (
+    PROOF_ROOT,
+    DOCSTRING_PROOF_ROOT,
+    EXTRA_PROOF_ROOT,
+    "verus/reporting/main.rs",
+)
 
 
 # Make hands recipe words to its recipe shell, which on MinGW/MSYS is a POSIX
@@ -56,12 +62,7 @@ EXPECTED_VERUS_ARGUMENTS: list[tuple[str, ...]] = [
         ".",
         "--z3",
         "pinned",
-        "--proof-file",
-        PROOF_ROOT,
-        "--proof-file",
-        DOCSTRING_PROOF_ROOT,
-        "--proof-file",
-        EXTRA_PROOF_ROOT,
+        *(argument for root in PROOF_ROOTS for argument in ("--proof-file", root)),
     )
 ]
 

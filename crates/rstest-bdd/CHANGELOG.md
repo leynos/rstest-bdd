@@ -4,6 +4,29 @@
 
 ### Added (Unreleased)
 
+- Added one production runner-to-report conversion,
+  `reporting::conversion::record_from`, and a non-exhaustive
+  `reporting::ScenarioStatus::Failed(FailedScenario)` status. A record now
+  carries the failure kind and the terminal invocation's optional path, line,
+  and column; `ScenarioRecord::line()` is `Option<u32>`, and JSON, JUnit, and
+  the diagnostics registry dump emit the failure fields and skip terminal
+  coordinates. `FailureKind` gains an `EmptyPlan` variant (wire label
+  `empty_plan`), so an empty-plan failure is distinct from an unclassified step
+  failure. `record_from` refuses a plan other than the executed one: besides
+  the source coordinates, it compares the outcome's private plan-label snapshot
+  (scenario name, tags, and step-library scope) and each step's docstring and
+  data table with the plan, and rejects a failure record naming another
+  identity. It also refuses an empty plan even when a precondition also rejects
+  it. `reporting::junit::counts` is the single suite-count mapping (pass
+  `(1, 0, 0)`, ordinary skip `(1, 1, 0)`, forced skip `(1, 1, 1)` including a
+  precondition skip forced by policy, failure or empty plan `(1, 0, 1)`).
+  Generated scenario tests now publish through the conversion and route
+  `skip_unless` rejections through the runner's precondition bridge; an empty
+  plan rejected by a precondition panics with the empty-plan diagnostic rather
+  than claiming `fail_on_skipped`. A scenario declared on an `async fn` without
+  a harness records a pass only after its body completes, so a cancelled future
+  publishes nothing. See
+  [ADR-0045](../../docs/adrs/adr-0045-runner-to-report-conversion.md).
 - Added the `Harness<'a, T>` and `HarnessMut<'a, T>` harness-context views.
   `Harness` is a `Copy` shared view over `&'a T`; `HarnessMut` is an exclusive
   view over `&'a mut T`. Both are re-exported from the crate root, and

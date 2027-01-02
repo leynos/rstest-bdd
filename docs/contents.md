@@ -218,6 +218,9 @@
 - [ADR 0044: retain the vendored GPUI test shims][adr-0044] records keeping
   the workspace test shims aligned to GPUI 0.3.0 while the published fixtures
   verify the real crate and its component dependency graph.
+- [ADR 0045: one runner-to-report conversion and a failure status][adr-0045]
+  records the validated one-way projection, the non-exhaustive `Failed` status,
+  the compatibility boundary, and the plan-authoritative skip permission.
 
 ## Execution plans
 
@@ -262,6 +265,7 @@
 [adr-0042]: adrs/adr-0042-scope-documentation-examples-to-public-api.md
 [adr-0043]: adrs/adr-0043-capability-scoped-preparation-filesystem-access.md
 [adr-0044]: adrs/adr-0044-retain-vendored-gpui-test-shims.md
+[adr-0045]: adrs/adr-0045-runner-to-report-conversion.md
 [complexity-guide]: complexity-antipatterns-and-refactoring-strategies.md
 [doc-standard]: developers-guide.md#canonical-documentation-standard-for-public-api
 [cucumber-async]: cucumber-rs-migration-and-async-patterns.md

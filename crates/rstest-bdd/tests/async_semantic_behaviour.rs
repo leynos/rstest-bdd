@@ -272,7 +272,7 @@ fn skip_propagation_preserves_message_and_bypass_metadata() {
     };
     assert_feature_path_suffix(record.feature_path(), FEATURE_PATH);
     assert_eq!(record.scenario_name(), SKIP_SCENARIO_NAME);
-    assert_eq!(record.line(), skip_scenario_line);
+    assert_eq!(record.line(), Some(skip_scenario_line));
     let details = assert_scenario_skipped!(
         record.status(),
         message = "semantic async skip message",

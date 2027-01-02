@@ -651,10 +651,12 @@ VERUS_PROOF_FILE ?= verus/harness_borrow/main.rs
 VERUS_DOCSTRING_PROOF_FILE ?= verus/docstring_location/main.rs
 # Additional proof roots verified alongside `VERUS_PROOF_FILE`. The
 # source-admission root verifies the checked byte-admission kernel shared by
-# the macro loader and language-server indexing.
+# the macro loader and language-server indexing; the reporting root proves the
+# runner-to-report sequence totals.
 VERUS_EXTRA_PROOF_FILES ?= verus/source_admission/main.rs
+VERUS_REPORTING_PROOF_FILE ?= verus/reporting/main.rs
 # Every root `make verus` verifies, one `--proof-file` argument each.
-VERUS_PROOF_FILES ?= $(VERUS_PROOF_FILE) $(VERUS_DOCSTRING_PROOF_FILE) $(VERUS_EXTRA_PROOF_FILES)
+VERUS_PROOF_FILES ?= $(VERUS_PROOF_FILE) $(VERUS_DOCSTRING_PROOF_FILE) $(VERUS_EXTRA_PROOF_FILES) $(VERUS_REPORTING_PROOF_FILE)
 VERUS_FLAGS ?=
 VERUS_INSTALL_FLAGS ?=
 # Each entry is `<proof root>:<diagnostic region>`; the region names the file
@@ -678,7 +680,9 @@ VERUS_NEGATIVE_CONTROLS ?= \
 	verus/source_admission/negative/main_n0.rs:verus/source_admission/negative/n0_probe.rs:16-16 \
 	verus/source_admission/negative/main_n1.rs:verus/source_admission/negative/n1_kernel.rs:193-199 \
 	verus/source_admission/negative/main_n2.rs:verus/source_admission/negative/n2_kernel.rs:316-316 \
-	verus/source_admission/negative/main_n3.rs:verus/source_admission/negative/n3_kernel.rs:316-316
+	verus/source_admission/negative/main_n3.rs:verus/source_admission/negative/n3_kernel.rs:316-316 \
+	verus/reporting/negative/main_n6.rs:verus/reporting/negative/n6_probe.rs:14-17 \
+	verus/reporting/negative/main_n7.rs:verus/reporting/negative/../lemmas.rs:38-44
 VERUS_TRUST_ROOTS ?= $(VERUS_PROOF_FILES) $(foreach control,$(VERUS_NEGATIVE_CONTROLS),$(firstword $(subst :, ,$(control))))
 
 # The prover-tools runner accepts `VERUS_BIN`/`INPUT_VERUS_BIN` as an override
@@ -739,3 +743,41 @@ yamllint: ## Lint every tracked YAML file strictly
 
 actionlint: ## Lint the GitHub Actions workflows, including their shell scripts
 	$(ACTIONLINT)
+
+# ---------------------------------------------------------------------------
+# Kani bounded model checking (roadmap 13.2.1 verification)
+#
+# The reporting-conversion harnesses live in `crates/rstest-bdd/src/reporting/
+# conversion/kani.rs` behind `#[cfg(kani)]`, so the normal build never compiles
+# them. `prover-tools` owns the pinned installation and the version check; the
+# proof itself runs through `$(KANI)` against the exact installed snapshot.
+# These targets are not part of `make test`, `make lint`, or `make all`; CI
+# runs the smoke tier on pull requests and the full tier nightly.
+# ---------------------------------------------------------------------------
+KANI ?= $(CARGO) kani
+KANI_FLAGS ?=
+KANI_PACKAGE_FLAGS ?= -p rstest-bdd
+# Fast pull-request tier: the reporting-conversion harnesses that CBMC
+# verifies in seconds, each over a finite symbolic input domain with no heap
+# collections. The assembled-outcome policy matrix is measured intractable and
+# is documented, with compensating evidence, in docs/developers-guide.md.
+KANI_SMOKE_HARNESSES ?= junit_counts_are_total an_empty_pass_is_not_converted conversion_decision_is_total
+
+.PHONY: install-kani kani-check kani kani-full formal-pr formal-nightly
+
+install-kani: ## Install the pinned Kani verifier
+	$(PROVER_TOOLS) kani install --repo-root .
+
+kani-check: ## Fail if the installed Kani does not match tools/kani/VERSION
+	$(PROVER_TOOLS) kani check-version --repo-root . --kani-command "$(KANI)"
+
+kani: kani-check ## Fast smoke tier: the named reporting-conversion harnesses
+	$(KANI) $(KANI_PACKAGE_FLAGS) \
+		$(foreach harness,$(KANI_SMOKE_HARNESSES),--harness "$(harness)") \
+		$(KANI_FLAGS)
+
+kani-full: kani-check ## Every harness in the package; nightly only
+	$(KANI) $(KANI_PACKAGE_FLAGS) $(KANI_FLAGS)
+
+formal-pr: kani ## Pull-request formal gate
+formal-nightly: kani-full ## Scheduled formal gate

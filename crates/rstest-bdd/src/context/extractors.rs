@@ -34,7 +34,7 @@
 //! # Generated code
 //!
 //! Recognized step parameters are constructed through the sealed
-//! [`HarnessView`](__macro_support::HarnessView) trait, never by calling
+//! [`HarnessView`](crate::context::__macro_support::HarnessView) trait, never by calling
 //! [`Harness::new`] from generated code. A parameter whose written type looks
 //! like an extractor but is a different `Harness` type therefore fails to
 //! compile with a diagnostic that names the `#[from(..)]` opt-out.
@@ -172,68 +172,14 @@ impl<T: fmt::Debug + ?Sized> fmt::Debug for HarnessMut<'_, T> {
     }
 }
 
-pub mod __macro_support {
-    //! Support items called only by macro-generated step wrappers.
-    //!
-    //! Sealed construction seam for generated extractor parameters. The macro
-    //! cannot call [`Harness::new`](super::Harness::new) directly: a parameter
-    //! whose written type merely looks like an extractor would then compile as
-    //! long as a constructor of that name existed. Routing through a sealed
-    //! trait makes a foreign `Harness<T>` fail with a targeted diagnostic
-    //! instead.
-
-    #![doc(hidden)]
-
-    mod sealed {
-        //! Prevents downstream implementations of the construction seam.
-
-        /// Marks the two extractor views as the only implementors.
-        pub trait Sealed {}
-
-        impl<T: ?Sized> Sealed for super::super::Harness<'_, T> {}
-
-        impl<T: ?Sized> Sealed for super::super::HarnessMut<'_, T> {}
-    }
-
-    /// Constructs a recognized extractor from the borrowed harness context.
-    ///
-    /// Macro-generated code calls this for every parameter with an extractor
-    /// type. The trait is sealed: only [`Harness`](super::Harness) and
-    /// [`HarnessMut`](super::HarnessMut) implement it.
-    #[diagnostic::on_unimplemented(
-        message = "`{Self}` is not an rstest-bdd harness extractor",
-        note = "parameters typed `Harness<T>` or `HarnessMut<T>` request the harness \
-                context; to inject an ordinary fixture of this type, add \
-                `#[from(fixture_name)]`"
-    )]
-    pub trait HarnessView: Sized + sealed::Sealed {
-        /// The reference the view wraps: `&'a T` or `&'a mut T`.
-        type Borrow;
-
-        /// Wrap an already-borrowed harness context.
-        fn from_borrow(borrow: Self::Borrow) -> Self;
-    }
-
-    impl<'a, T: ?Sized> HarnessView for super::Harness<'a, T> {
-        type Borrow = &'a T;
-
-        fn from_borrow(borrow: Self::Borrow) -> Self { super::Harness::new(borrow) }
-    }
-
-    impl<'a, T: ?Sized> HarnessView for super::HarnessMut<'a, T> {
-        type Borrow = &'a mut T;
-
-        fn from_borrow(borrow: Self::Borrow) -> Self { super::HarnessMut::new(borrow) }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     //! Behaviour of the two views and the sealed construction seam.
 
     use std::fmt::Debug;
 
-    use super::{__macro_support::HarnessView, Harness, HarnessMut};
+    use super::{Harness, HarnessMut};
+    use crate::context::__macro_support::HarnessView;
 
     #[test]
     fn harness_view_reads_the_same_object() {

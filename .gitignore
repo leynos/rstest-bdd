@@ -47,3 +47,5 @@ mutants.out.old/
 # Verus proof toolchain state (tools/verus pins the release; these are caches)
 .verus/
 .cache/z3/
+# Kani prebuilt archives and `cargo kani setup` output.
+.cache/kani/

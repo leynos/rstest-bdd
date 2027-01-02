@@ -1,0 +1,5 @@
+error: `cancel_after_first_poll` applies to an `async fn`, whose future can be cancelled
+ --> tests/fixtures_macros/cancel_after_first_poll_requires_async.rs:5:1
+  |
+5 | fn blocking_test() {}
+  | ^^^^^^^^^^^^^^^^^^

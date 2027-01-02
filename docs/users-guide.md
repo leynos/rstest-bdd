@@ -3174,6 +3174,69 @@ the future onto a work-stealing one. Dropping the future cancels the run — no
 outcome is produced, the in-flight step's future is dropped where it stood, and
 synchronous scope cleanup still runs.
 
+### Reporting a runner outcome
+
+`reporting::conversion::record_from` is the one production projection from a
+`ScenarioPlan` and its `ScenarioOutcome` to a `reporting::ScenarioRecord`. A
+record carries the scenario's name, source path, optional declared line (an
+absent line serializes as `null`), tags, step-library scope and status. The
+status is `Passed`, `Skipped(SkippedScenario)` or the opaque
+`Failed(FailedScenario)`, which carries the failure kind and the terminal
+invocation's optional path, line and column. `ScenarioStatus` is
+`#[non_exhaustive]`; match it with a wildcard arm.
+
+```rust,no_run
+use rstest_bdd::{
+    StepContext,
+    reporting::{ScenarioStatus, conversion::record_from},
+    runner::{ScenarioPlanBuilder, ScenarioScope, run_scenario},
+};
+
+let plan = ScenarioPlanBuilder::new("Add two numbers", "notes/arithmetic.md")
+    .at_line(42)
+    .step_at(rstest_bdd::StepKeyword::Given, "a calculator", 43)
+    .build();
+let mut context = StepContext::default();
+let outcome = run_scenario(&plan, ScenarioScope::new(&mut context));
+let record = record_from(&plan, &outcome).expect("a runner outcome converts");
+match record.status() {
+    ScenarioStatus::Passed => {}
+    ScenarioStatus::Skipped(details) => {
+        println!("skipped: {:?} (allowed: {})", details.message(), details.allow_skipped());
+    }
+    ScenarioStatus::Failed(details) => {
+        println!("failed: {:?}", details.kind());
+    }
+    _ => {}
+}
+```
+
+`record_from` validates the pair it is given: a mismatched path, scenario line,
+scenario name, tags, step-library scope, skip permission, step count, or
+recorded step index, keyword, text, source, docstring or data table; a failure
+record naming another identity than its outcome; a forced skip under a plan
+that permits skipping; and a pass that carries a skip or failure are all
+rejected with a `ConversionError` rather than published as a false record. The
+record's `allow_skipped` is the plan's own permission (derived from
+`@allow_skipped` for a Gherkin frontend), not the ambient effective permission,
+so a report does not change with `fail_on_skipped`; `forced_failure` is the
+suite's policy consequence.
+
+JSON, JUnit and the diagnostics registry dump all emit the failure kind and any
+terminal coordinates. An empty plan is classified as `FailureKind::EmptyPlan`
+(wire label `empty_plan`), distinct from an unclassified `Other` failure with
+no terminal coordinates. `reporting::junit::counts` is the single count
+mapping: a pass contributes `(1, 0, 0)`, an ordinary skip `(1, 1, 0)`, a forced
+skip `(1, 1, 1)` (including a precondition skip that `fail_on_skipped` forces
+to fail), and a failure or empty plan `(1, 0, 1)`. Empty plans never report as
+passes, even when a precondition also rejects them; that rejection panics with
+the empty-plan diagnostic rather than the `fail_on_skipped` skip message. A
+generated scenario whose plan contains no steps — the applicable feature and
+rule `Background` steps, then the scenario's own steps — publishes an
+`EmptyPlan` failure and fails its test rather than passing silently. A scenario
+declared on an `async fn` without a harness records a pass only after its body
+completes, so dropping the future at a suspension point publishes nothing.
+
 ## Autodiscovering scenarios
 
 For large suites, it is tedious to bind each scenario manually. The
@@ -4721,8 +4784,13 @@ dependency. The reusable library crates retain their Rust 1.88 minimum, except
 
 Projects that need to persist scenario results outside the CLI can rely on the
 runtime reporting modules. `rstest_bdd::reporting::json` offers helper
-functions that serialize the collector snapshot into a predictable schema with
-lowercase status labels:
+functions that serialize the collector snapshot into a predictable schema whose
+`status` field carries a lowercase label: `passed`, `skipped` or `failed`.
+Skipped scenarios include a `skip` object with the optional message, the
+`allow_skipped` and `forced_failure` flags and any terminal coordinates; failed
+scenarios include a `failure` object with a lowercase failure kind (`undefined`,
+`missing_fixture`, `assertion`, `panic`, `other` or `empty_plan`) and any
+terminal coordinates:
 
 ```rust,no_run
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -4734,7 +4802,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 The companion `rstest_bdd::reporting::junit` module renders the same snapshot
 as JUnit XML. Each skipped scenario emits a `<skipped>` element with an optional
-`message` attribute so continuous integration (CI) servers surface the reason:
+`message` attribute so continuous integration (CI) servers surface the reason;
+a skip that `fail_on_skipped` turns into a failure also emits a
+`<failure type="fail_on_skipped">` element. Each failed scenario emits a
+`<failure>` element whose `type` is the failure kind and whose text is the
+terminal location when known, and the suite's `tests`, `failures` and `skipped`
+attributes count one test per scenario:
 
 ```rust,no_run
 fn main() -> Result<(), Box<dyn std::error::Error>> {

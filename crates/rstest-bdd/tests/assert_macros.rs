@@ -11,7 +11,7 @@ use rstest_bdd::{
     assert_step_skipped,
     localization::{ScopedLocalization, strip_directional_isolates},
     panic_message,
-    reporting::{ScenarioStatus, SkippedScenario},
+    reporting::{FailedScenario, ScenarioStatus, SkippedScenario},
 };
 use unic_langid::langid;
 
@@ -249,6 +249,22 @@ fn assert_scenario_skipped_requires_matching_flags() {
         let _ = assert_scenario_skipped!(status, allow_skipped = false);
     });
     assert!(message.contains("flag 'allow_skipped'"));
+}
+
+/// A failed status is not a skip, and the assertion macro must reject it
+/// rather than reporting a failed scenario as skipped.
+#[test]
+fn assert_scenario_skipped_rejects_a_failed_status() {
+    let status = ScenarioStatus::Failed(FailedScenario::new(
+        rstest_bdd::runner::FailureKind::Assertion,
+    ));
+    let message = capture_panic_message(|| {
+        let _ = assert_scenario_skipped!(status);
+    });
+    assert!(
+        message.to_lowercase().contains("skip"),
+        "a failed status must be rejected as not skipped; got: {message}",
+    );
 }
 
 #[test]

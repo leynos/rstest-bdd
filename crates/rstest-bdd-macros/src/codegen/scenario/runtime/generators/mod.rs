@@ -10,22 +10,20 @@
 
 mod failure_context;
 mod outline;
+mod precondition;
 mod scenario;
 mod step;
 mod step_loop;
+mod step_loop_support;
 
 pub(super) use failure_context::{FailureContextSpec, example_argument, generate_failure_context};
-pub(super) use outline::{
-    OutlineStepData,
-    generate_outline_steps_declaration,
-    generate_step_executor_loop_outline,
-};
+pub(super) use outline::generate_outline_steps_declaration;
+pub(super) use precondition::{generate_precondition_prelude, generate_skip_precondition_binding};
 pub(super) use scenario::{
     PassRecording,
     generate_scenario_guard,
     generate_scenario_guard_instance,
     generate_skip_handler,
-    generate_skip_precondition_binding,
 };
 pub(super) use step::{
     generate_async_step_executor,
@@ -33,4 +31,12 @@ pub(super) use step::{
     generate_skip_extractor,
     generate_step_executor,
 };
-pub(super) use step_loop::{StepCall, StepDataSlices, generate_step_executor_loop};
+pub(super) use step_loop::{
+    StepCall,
+    StepDataSlices,
+    generate_failure_handler,
+    generate_outline_step_declarations,
+    generate_step_declarations,
+    generate_step_executor_loop,
+    generate_step_executor_loop_outline,
+};
