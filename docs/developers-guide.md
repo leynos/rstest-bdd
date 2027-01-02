@@ -4080,13 +4080,13 @@ generated scenario-name sanitization (`utils::ident`).
 
 Step-pattern spelling is owned by `rstest_bdd_patterns::step_pattern` as well.
 `spell_step_pattern(ident, literal)` returns `Spelling::Explicit` or
-`Spelling::Inferred`: missing, empty and whitespace-only literals infer (strip
-one leading `r#`, then replace underscores with spaces), while an explicit
-empty literal `""` and any other explicit text are kept unchanged. The macro
-keeps the original `LitStr` for an explicit pattern and builds an inferred
-literal at the identifier span; the language server stores the resolved text
-and derives `pattern_inferred` from the variant. Do not reimplement either
-policy in a frontend adapter.
+`Spelling::Inferred`: a missing literal and a non-empty whitespace-only literal
+infer (strip one leading `r#`, then replace underscores with spaces), while an
+explicit empty literal `""` and any other explicit text are kept unchanged. The
+macro keeps the original `LitStr` for an explicit pattern and builds an
+inferred literal at the identifier span; the language server stores the
+resolved text and derives `pattern_inferred` from the variant. Do not
+reimplement either policy in a frontend adapter.
 
 Binding facts are owned by `rstest_bdd_patterns::binding`. The module defines
 `ParameterRole` (named capture, excluded harness/Gherkin argument, Gherkin

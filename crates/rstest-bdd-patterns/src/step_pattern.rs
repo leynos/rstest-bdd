@@ -119,10 +119,10 @@ impl Spelling {
 /// Resolve a step attribute's pattern spelling from its identifier and literal.
 ///
 /// `literal` is the decoded value of any string literal the attribute supplied,
-/// or `None` when the attribute carried no literal at all. A missing literal, an
-/// empty literal, and a non-empty whitespace-only literal all infer a pattern
-/// from `ident`. An explicit empty literal (`Some("")`) stays explicit so a step
-/// can intentionally register an empty pattern. Any other explicit text is
+/// or `None` when the attribute carried no literal at all. A missing literal and
+/// a non-empty whitespace-only literal both infer a pattern from `ident`. An
+/// explicit empty literal (`Some("")`) stays explicit so a step can
+/// intentionally register an empty pattern, and any other explicit text is
 /// returned unchanged, including its surrounding whitespace.
 ///
 /// # Examples
@@ -161,8 +161,9 @@ pub fn spell_step_pattern(ident: &str, literal: Option<&str>) -> Spelling {
 
 /// Return whether a decoded literal is an explicit, non-inferable pattern.
 ///
-/// An explicit empty string stays explicit; empty and whitespace-only literals
-/// infer. A non-empty literal with any non-whitespace character is explicit.
+/// An explicit empty string stays explicit, while a non-empty whitespace-only
+/// literal infers. A non-empty literal with any non-whitespace character is
+/// explicit.
 pub(crate) fn is_explicit_pattern(text: &str) -> bool { text.is_empty() || !text.trim().is_empty() }
 
 /// Infer a step pattern from a Rust function identifier.

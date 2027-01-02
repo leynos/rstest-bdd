@@ -350,6 +350,24 @@ and normalization" section.
       recording the owners, migrated callers, corrected editor behaviour,
       proof and model-checking bounds, mutation dispositions, post-rebase
       gates and the outstanding evidence-classifier mutation claim.
+- [x] 2027-01-02: local `coderabbit review --agent --committed` on the
+      rebased head `e4b829d49` reported eight findings (one trivial, the rest
+      minor) over 56 files. Seven were repaired: the `rstest-bdd-patterns`
+      README no longer enumerates the binding API; the empty-literal wording
+      in `step_pattern.rs` and the developers' guide is consistent; the
+      server evidence adapter records an explicit `#[from(name)]` override on
+      a reserved `datatable`/`docstring` identifier and marks a malformed
+      `#[from]` incomplete, with unit, proptest and macro/server integration
+      coverage; the `args_oracle` and `role_props` proptests now generate
+      matching and deliberately non-matching placeholders, including literal
+      `datatable`/`docstring` names, and assert every derived allocation.
+      The remaining module-level `#[expect(dead_code)]` finding in
+      `args_oracle.rs` was left as is because it matches the existing
+      `args.rs` and `args_str_ref.rs` test-file pattern. Post-fix focused
+      tests passed: server evidence 36, server lib 320, macros `args_oracle`
+      235, macros `args` 264, `diagnostics_placeholder` 12, registry 9;
+      `make check-fmt`, `make typecheck`, `make markdownlint`,
+      `make -B spelling`, the file-length check and `make lint` passed.
 - [ ] Milestone M4 remaining: draft PR readiness and merge after the #1135
       base lands.
 
@@ -547,3 +565,6 @@ M3.
   lockfile and pytest legs, the trybuild rerun under an extended local period,
   and the passing `make nixie` gate; M4 now only waits on the #1134 evidence
   note and the merge behind #1135.
+- 2027-01-02: recorded the post-rebase local CodeRabbit review, the seven
+  repaired findings and their post-fix gate results; M4 waits only on the
+  #1135 base landing and the merge.

@@ -155,6 +155,23 @@ fn compute_placeholder_diagnostics(
     0,
     None,
 )]
+#[case::reserved_from_swaps_the_claimed_placeholders(
+    // The reserved identifiers appear on both parameters, but each explicit
+    // `#[from]` override supplies the other parameter's placeholder. Both
+    // placeholders are claimed, so the server must stay quiet.
+    concat!(
+        "Feature: test\n",
+        "  Scenario: s\n",
+        "    Given rows {docstring} {x}\n",
+    ),
+    concat!(
+        "use rstest_bdd_macros::given;\n\n",
+        "#[given(\"rows {docstring} {x}\")]\n",
+        "fn rows(#[from(x)] docstring: String, #[from(docstring)] other: String) {}\n",
+    ),
+    0,
+    None,
+)]
 #[case::underscore_placeholder_prefix_does_not_consume(
     // `{_datatable}` is not literally `datatable`; the parameter stays a data
     // table, so the placeholder is unclaimed and the mismatch is proven.

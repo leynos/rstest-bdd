@@ -187,22 +187,46 @@ fn marked_datatable(pat_type: &syn::PatType, ident: &str) -> (ParameterFacts, bo
 ///
 /// Returns `None` when the parameter is neither reserved Gherkin argument, so
 /// the terminal stage can treat it as a placeholder or fixture. A recognized
-/// parameter whose form the macro rejects is reported incomplete.
+/// parameter whose form the macro rejects is reported incomplete. An explicit
+/// `#[from(name)]` on a reserved identifier is recorded so the shared
+/// derivation can still resolve the placeholder the macro would claim through
+/// that override, even though the macro rejects `#[from]` on a marked
+/// `#[datatable]` parameter.
 fn gherkin_argument_stage(pat_type: &syn::PatType, ident: &str) -> Option<(ParameterFacts, bool)> {
     if count_attr(pat_type, "datatable") > 0 {
         return Some(marked_datatable(pat_type, ident));
     }
-    if ident == "datatable" {
-        let canonical = is_datatable_type(&pat_type.ty) || is_cached_table_type(&pat_type.ty);
-        return Some((named(ident, ParameterRole::GherkinArgument), canonical));
+    let role = gherkin_argument_role(ident)?;
+    let complete = if ident == "datatable" {
+        is_datatable_type(&pat_type.ty) || is_cached_table_type(&pat_type.ty)
+    } else {
+        is_string_type(&pat_type.ty)
+    };
+    Some(with_from_override(named(ident, role), pat_type, complete))
+}
+
+/// The reserved Gherkin argument role for `ident`, if it names one.
+fn gherkin_argument_role(ident: &str) -> Option<ParameterRole> {
+    matches!(ident, "datatable" | "docstring").then_some(ParameterRole::GherkinArgument)
+}
+
+/// Attach an explicit `#[from(name)]` payload to `facts`, when present.
+///
+/// A malformed `#[from]` marks the signature incomplete rather than guessing,
+/// because the macro rejects it when the identifier names a placeholder and
+/// ignores it otherwise.
+fn with_from_override(
+    facts: ParameterFacts,
+    pat_type: &syn::PatType,
+    complete: bool,
+) -> (ParameterFacts, bool) {
+    match from_attribute(pat_type) {
+        Some(FromAttribute::Named(Some(explicit))) => {
+            (facts.with_explicit_name(explicit), complete)
+        }
+        Some(FromAttribute::Malformed) => (ParameterFacts::unnamed(), false),
+        Some(FromAttribute::Named(None)) | None => (facts, complete),
     }
-    if ident == "docstring" {
-        return Some((
-            named(ident, ParameterRole::GherkinArgument),
-            is_string_type(&pat_type.ty),
-        ));
-    }
-    None
 }
 
 /// Classify a parameter that reaches the terminal placeholder/fixture stage.
