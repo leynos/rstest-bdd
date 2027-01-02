@@ -269,13 +269,14 @@ the actual callers.
     0 missed.
   - runtime (`-p rstest-bdd --lib` plus the seven resolution integration test
     targets, 16 mutants): 11 caught, 5 unviable, 0 missed.
-- [ ] Filtered macro re-run at head `700ec672d` for the six survivors of the
-  `46f0f40d8` macros chunk. The macro adapter now has 30 mutants in
-  `registration.rs` (the `format_location` split adds four: two for
-  `format_location`, two for `format_span_location`); the re-run filters to
+- [x] (2027-01-02) Filtered macro re-run at head `700ec672d` for the six
+  survivors of the `46f0f40d8` macros chunk. The macro adapter now has 30
+  mutants in `registration.rs` (the `format_location` split adds four: two for
+  `format_location`, two for `format_span_location`); the re-run filtered to
   the `is_empty`, `matching_unselected` keyword and raw-exact conditions, and
-  the `format_location`/`format_span_location` mutants. Results to be recorded
-  here when the run completes.
+  the `format_location`/`format_span_location` mutants: 8 mutants, 8 caught,
+  0 missed. Every `46f0f40d8` macro survivor is killed by the `700ec672d`
+  regressions, and no survivor remains to disposition.
 
 ## Surprises & discoveries
 
@@ -544,7 +545,7 @@ Obligations:
    13 unviable, 6 missed; server 35: 29 caught, 6 unviable, 0 missed; runtime
    16: 11 caught, 5 unviable, 0 missed). The six macro survivors were real
    specification gaps; commit `700ec672d` adds the regressions and a filtered
-   re-run at that head verifies them.
+   re-run at that head catches all eight selected mutants (0 missed).
 
 Expected evidence: focused crate tests and proptest output, cross-layer test
 results, Verus transcripts with witnesses and zero trusted items, mutation
@@ -609,5 +610,6 @@ timeout, 0 missed. Macros: 44 mutants, 25 caught, 13 unviable, 6 missed.
 Server: 35 mutants, 29 caught, 6 unviable, 0 missed. Runtime: 16 mutants, 11
 caught, 5 unviable, 0 missed. The six macro survivors exposed real gaps in
 registry skip, unselected-hint filtering and span-location rendering; commit
-`700ec672d` adds `registry_hints.rs` and splits `format_location`, and a
-filtered re-run of those mutants at that head is in progress.
+`700ec672d` adds `registry_hints.rs` and splits `format_location`; a filtered
+re-run of those mutants at that head caught all eight selected mutants (0
+missed).

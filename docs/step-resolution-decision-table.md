@@ -145,5 +145,6 @@ unviable, 0 missed) and the runtime adapter (16 mutants: 11 caught, 5 unviable,
 empty local registry skipping non-strict validation, the keyword and
 match filters on unselected-library hints, and the span-location rendering.
 Commit `700ec672d` adds `registry_hints.rs` regressions and splits
-`format_location`; the filtered re-run of those mutants is in progress, and
-full dispositions are recorded in the ExecPlan and under #1134.
+`format_location`; a filtered re-run at that head caught all eight selected
+mutants (0 missed), so no survivor remains to disposition. Full dispositions
+are recorded in the ExecPlan and under #1134.
