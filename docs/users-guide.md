@@ -423,6 +423,34 @@ specific matches, execution fails with every candidate's library, pattern, and
 source location. Add `rstest_bdd::global` explicitly when a scoped scenario
 also needs compatibility definitions.
 
+Selection applies the same rule in runtime lookup, compile-time validation and
+the language server. Only definitions whose keyword matches the step and whose
+library is in the scenario's scope are eligible. An eligible definition whose
+raw pattern text equals the step text wins over every regex match. Otherwise
+the candidate with the highest specificity score wins: more literal characters,
+then fewer placeholders, then more typed placeholders. One maximum selects that
+definition; two or more maximal definitions tie and retain every tied identity
+in canonical order. Zero eligible matches produce a missing resolution; each
+adapter keeps its own warning or error policy for that outcome. Repeating a
+library in the scope is idempotent, and the same phrase in two selected
+libraries is a tie rather than a precedence decision.
+
+Unscoped compile-time validation does not filter by a scenario scope: once its
+crate has visible definitions, every visible definition of the matching keyword
+is eligible. Scoped validation and runtime lookup apply the closed selected
+scope.
+
+This exact-text priority is a compatibility change where a literal definition
+and a regex match previously tied or scored differently: a raw exact definition
+now wins in compile-time validation and editor diagnostics as it always has at
+runtime. Because raw pattern text is the highest selection class, a definition
+whose compiled regex rejects its own literal text can still be selected by
+lookup and accepted by validation; execution then fails with a pattern-mismatch
+error rather than running another definition. The full compatibility table,
+including that execution consequence and how partial registries defer
+validation, is in the
+[step candidate resolution decision table](step-resolution-decision-table.md).
+
 ### Registry lookups
 
 The public registry API provides metadata lookups for code that needs to
@@ -4890,6 +4918,16 @@ libraries produce an ambiguity diagnostic, while a matching definition in an
 unselected library remains outside the active vocabulary. If bindings for the
 same feature select different library sets, the server reports the conflicting
 scopes and does not guess which vocabulary should apply.
+
+Attachment and ambiguity diagnostics resolve candidates with the shared rule
+described under [Step libraries](#step-libraries): an exact definition beats a
+regex match, and otherwise the highest specificity score wins. The
+`ambiguous-step` diagnostic names every tied definition in canonical order.
+Go-to-implementation navigation deliberately keeps returning every regex match
+in the selected scope, including tied and lower-ranked matches, so the editor
+does not hide candidate implementations; the ambiguity diagnostic tells you
+which ones decision resolution treats as tied. See the
+[step candidate resolution decision table](step-resolution-decision-table.md).
 
 ### Current capabilities
 

@@ -26,6 +26,9 @@
   definitions.
 - [Testing strategy](testing-strategy.md) explains the test layers and quality
   expectations for this repository.
+- [Step candidate resolution decision table](step-resolution-decision-table.md)
+  records the complete-versus-partial registry contract and compatibility
+  changes for exact, specific and tied step selection.
 - [Ergonomics and developer experience](ergonomics-and-developer-experience.md)
   records usability goals and developer-experience trade-offs.
 - [Known issues](known-issues.md) collects documented defects, constraints, and

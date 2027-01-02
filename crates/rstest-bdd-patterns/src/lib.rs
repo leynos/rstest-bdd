@@ -11,6 +11,14 @@ mod hint;
 mod keyword;
 mod outline;
 pub mod pattern;
+mod resolution;
+#[cfg(test)]
+mod resolution_props;
+#[cfg(test)]
+mod resolution_rank_props;
+#[cfg(test)]
+mod resolution_tests;
+mod score;
 pub mod source;
 mod specificity;
 mod sync;
@@ -21,7 +29,8 @@ pub use hint::{get_type_pattern, requires_quote_stripping};
 pub use keyword::{StepKeyword, StepKeywordParseError, UnsupportedStepType, resolve_step_type};
 pub use outline::{OutlinePlaceholder, find_outline_placeholders};
 pub use pattern::build_regex_from_pattern;
-pub use specificity::SpecificityScore;
+pub use resolution::{CandidateRank, CandidateResolution, resolve_candidates};
+pub use score::SpecificityScore;
 pub use sync::{MutexExt, RwLockExt, recover_poison};
 
 /// Build and compile a `Regex` from a step pattern.

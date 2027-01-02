@@ -166,6 +166,13 @@ controls.
   independently; `witnesses.rs` instantiates them; and `negative/` holds the
   four seeded controls N0–N3 (`n0_probe.rs`, `n1_kernel.rs`, `n2_kernel.rs`, and
   `n3_kernel.rs`).
+- [verus/step_resolution/](../verus/step_resolution/) is the Verus proof tree
+  for the shared step-candidate resolution fold in `rstest-bdd-patterns`.
+  `main.rs` is the proof root and imports `score.rs` and `resolution.rs` with
+  `#[path]`; `spec.rs`, `order_lemmas.rs`, `fold_lemmas.rs`,
+  `max_indices_lemmas.rs`, `contract_lemmas.rs`, and `witnesses.rs` hold the
+  model, lemmas, and contract instantiations; `negative/` holds six seeded
+  controls.
 - [tools/verus/](../tools/verus/) pins the Verus release in `VERSION`, records
   its archive digest in `SHA256SUMS`, and documents the install, run, and bump
   commands.
@@ -180,8 +187,8 @@ controls.
   `first_harness_conflict` definition carries the `verus_spec` contract
   attribute (a duplicate or conditionally compiled definition is refused), and
   that the `cfg(verus_keep_ghost)`/`cfg(not(verus_keep_ghost))` declaration
-  pairs for `HarnessAccess` and `BorrowConflict` agree. Both bridge checkers
-  search a comment- and literal-blanked view from
+  pairs for `HarnessAccess` and `BorrowConflict` agree. All three bridge
+  checkers search a comment- and literal-blanked view from
   [scripts/kernel_bridge_source.py](../scripts/kernel_bridge_source.py), so a
   declaration-shaped string or comment cannot satisfy a check. They do not run
   Verus; use `make verus` to validate the proofs.
@@ -194,6 +201,16 @@ controls.
   `verus/docstring_location/spec.rs` defines those specification functions. It
   does not run Verus; `make verus` verifies the root and `make verus-negative`
   checks the four docstring controls.
+- [scripts/verus_step_resolution_bridge.py](../scripts/verus_step_resolution_bridge.py)
+  is the third bridge check run by `make lint`. It verifies the step-resolution
+  proof root imports the shipped `score.rs` and `resolution.rs`, that the
+  contract attributes and Verus-native twins match the shipped declarations,
+  and that no enclosing item conditionally compiles the verified definitions.
+  Its contract-attribute checks live in
+  [scripts/verus_step_resolution_contracts.py](../scripts/verus_step_resolution_contracts.py)
+  to keep each script under the 400-line Python budget. It does not run Verus
+  or inspect the seeded controls; use `make verus` and `make verus-negative`
+  for those.
 
 ## Vendored support code
 
@@ -218,6 +235,15 @@ crates own a distinct path regime:
 - [crates/rstest-bdd/tests/fixtures/feature_addition/](../crates/rstest-bdd/tests/fixtures/feature_addition/)
   is the second fixture (for the tested `build.rs` recipe); its scratch copy
   lives at `target/tests/feature-addition/fixture`.
+- [crates/rstest-bdd/tests/fixtures/step-resolution-corpus/](../crates/rstest-bdd/tests/fixtures/step-resolution-corpus/)
+  holds the shared step-resolution corpus (`steps.rs`, `scenarios.feature`,
+  `scenarios_global.feature`, `binding.rs`, `binding_global.rs`, `outcomes.tsv`
+  and `outcomes.rs`). The runtime test `tests/shared_resolution_corpus.rs`, the
+  macro validation test `validation/steps/tests/shared_corpus.rs` and the
+  language-server diagnostics test
+  `handlers/diagnostics/tests/shared_corpus_resolution.rs` all read this
+  directory, so one vocabulary and outcome table drives all three production
+  entry points.
 - [crates/rstest-bdd/tests/feature_rebuild_invalidation/](../crates/rstest-bdd/tests/feature_rebuild_invalidation/)
   holds the shared nested-cargo harness submodules.
 - [crates/rstest-bdd/tests/documentation_examples/](../crates/rstest-bdd/tests/documentation_examples/)

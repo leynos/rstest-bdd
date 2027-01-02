@@ -378,6 +378,21 @@ call the unscoped keyword registry directly. Rust-to-feature lookups use
 keeps syntax parsing in the Rust indexer, path resolution in server state, and
 pattern matching in handlers without exposing a second public registry API.
 
+Editor diagnostics that choose a winning implementation (table and docstring
+attachment checks) consume the shared `resolve_candidates` operation over
+keyword-and-scope-eligible indexed definitions, using the specificity score
+cached at indexing time in `StepDefinitionRegistry::specificity_by_id` and
+deduplicating repeated library references. Eligibility accepts raw exact
+pattern text as well as regex matches, matching the runtime and macro
+validation; this is a deliberate compatibility change for raw exact patterns
+whose own regex does not match the text. Ambiguous ties surface
+`ambiguous-step` naming every tied definition in canonical order. The
+unimplemented-step and unused-step checks use the same exact-or-regex
+eligibility. All-match `textDocument/implementation` navigation deliberately
+remains regex-only and returns every match in the selected scope. The
+complete-versus-partial contract is recorded in the
+[step candidate resolution decision table](step-resolution-decision-table.md).
+
 Figure: Class diagram of the Rust step indexing data structures and how they
 are cached in the language server state.
 

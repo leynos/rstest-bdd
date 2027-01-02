@@ -21,17 +21,32 @@ pub(super) fn format_missing_step_error(
 }
 
 /// Formats the diagnostic for a step with multiple matching definitions.
+///
+/// The diagnostic is rolled up into one error listing every tied pattern in
+/// canonical order so registration order and library order cannot decide the
+/// wording.
 pub(super) fn format_ambiguous_step_error(
     matches: &[&'static MacroPattern],
     step: &ParsedStep,
+    libraries: &[(&str, &str)],
 ) -> syn::Error {
-    let patterns: Vec<&str> = matches.iter().map(|p| p.as_str()).collect();
+    let mut entries: Vec<(&str, &str)> = matches
+        .iter()
+        .enumerate()
+        .map(|(index, pattern)| {
+            let library = libraries
+                .get(index)
+                .map_or("rstest_bdd::global", |(library, _)| *library);
+            (library, pattern.as_str())
+        })
+        .collect();
+    entries.sort_unstable();
     let msg = format!(
         "Ambiguous step definition for '{}'.\n{}",
         step.text,
-        patterns
+        entries
             .iter()
-            .map(|p| format!("  - {p}"))
+            .map(|(library, pattern)| format!("  - {library}: {pattern}"))
             .collect::<Vec<_>>()
             .join("\n"),
     );
@@ -143,11 +158,17 @@ mod tests {
         let pattern_a = leak_pattern("first pattern");
         let pattern_b = leak_pattern("second pattern");
 
-        let err = format_ambiguous_step_error(&[pattern_a, pattern_b], &parsed_step("ambiguous"));
+        let err = format_ambiguous_step_error(
+            &[pattern_b, pattern_a],
+            &parsed_step("ambiguous"),
+            &[("zeta", ""), ("alpha", "")],
+        );
         let msg = err.to_string();
 
         assert!(msg.contains("Ambiguous step definition"));
-        assert!(msg.contains("- first pattern"));
-        assert!(msg.contains("- second pattern"));
+        assert!(
+            msg.contains("  - alpha: first pattern\n  - zeta: second pattern"),
+            "tied candidates must be listed in canonical library order: {msg}"
+        );
     }
 }

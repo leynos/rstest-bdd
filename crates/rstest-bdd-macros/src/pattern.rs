@@ -9,7 +9,7 @@ mod validation {
     use proc_macro_error3::abort;
     use proc_macro2::Span;
     use regex::Regex;
-    use rstest_bdd_patterns::{build_regex_from_pattern, extract_captured_values};
+    use rstest_bdd_patterns::{SpecificityScore, build_regex_from_pattern};
 
     /// A lazily compiled pattern used by compile-time macro validation.
     pub(crate) struct MacroPattern {
@@ -17,6 +17,8 @@ mod validation {
         text: &'static str,
         /// The compiled regular expression, initialized on first use.
         regex: OnceLock<Regex>,
+        /// The specificity score, initialized on first use.
+        specificity: OnceLock<Result<SpecificityScore, String>>,
     }
 
     /// Abort macro expansion with a diagnostic for an invalid pattern.
@@ -35,6 +37,7 @@ mod validation {
             Self {
                 text: value,
                 regex: OnceLock::new(),
+                specificity: OnceLock::new(),
             }
         }
 
@@ -52,9 +55,24 @@ mod validation {
             })
         }
 
-        /// Extract captured values from `text` using this pattern.
-        pub(crate) fn captures(&self, span: Span, text: &str) -> Option<Vec<String>> {
-            extract_captured_values(self.regex(span), text)
+        /// Test whether `text` matches this pattern without capturing values.
+        pub(crate) fn matches(&self, span: Span, text: &str) -> bool {
+            self.regex(span).is_match(text)
+        }
+
+        /// Calculate and cache the specificity score.
+        ///
+        /// A scoring-only failure is recorded and logged at the selection
+        /// boundary so the pattern keeps the default score instead of turning
+        /// an otherwise matching step into a missing one.
+        pub(crate) fn specificity(&self) -> Result<SpecificityScore, String> {
+            let cached = self.specificity.get_or_init(|| {
+                SpecificityScore::calculate(self.text).map_err(|err| err.to_string())
+            });
+            match cached {
+                Ok(score) => Ok(*score),
+                Err(message) => Err(message.clone()),
+            }
         }
     }
 
@@ -80,13 +98,25 @@ mod validation {
         }
 
         #[test]
-        fn captures_step_values() {
+        fn matches_step_text_without_captures() {
             let pattern = MacroPattern::new("I have {count:u32}");
             let span = Span::call_site();
-            let Some(values) = pattern.captures(span, "I have 3") else {
-                panic!("expected captures");
-            };
-            assert_eq!(values, vec!["3".to_owned()]);
+            assert!(
+                pattern.matches(span, "I have 3"),
+                "typed pattern must match"
+            );
+            assert!(
+                !pattern.matches(span, "I have many"),
+                "pattern must not match non-numeric text"
+            );
+        }
+
+        #[test]
+        fn caches_specificity_score() {
+            let pattern = MacroPattern::new("I have {count:u32} apples");
+            let first = pattern.specificity().expect("typed pattern should score");
+            let second = pattern.specificity().expect("typed pattern should score");
+            assert_eq!(first, second, "specificity must be cached and stable");
         }
     }
 }

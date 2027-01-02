@@ -76,6 +76,10 @@ fn assert_diagnostic_message_contains(diag: &Diagnostic, fragments: &[&str]) {
 
 mod basic;
 mod outline;
+mod resolution_parity;
+mod resolution_parity_fixture;
+mod resolution_parity_navigation;
 mod scope_conflict;
+mod shared_corpus_resolution;
 mod signature;
 mod table_docstring;

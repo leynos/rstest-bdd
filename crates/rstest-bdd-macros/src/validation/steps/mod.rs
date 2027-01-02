@@ -6,17 +6,18 @@
 
 mod crate_id;
 mod messages;
+mod registration;
 mod scoped;
 #[cfg(test)]
 mod test_support;
-use std::{
-    collections::HashMap,
-    sync::{LazyLock, Mutex},
-};
 
-use crate_id::{current_crate_id, normalize_crate_id};
+use crate_id::current_crate_id;
 use messages::{format_ambiguous_step_error, format_missing_step_error};
-use rstest_bdd_patterns::MutexExt;
+#[cfg(test)]
+pub(crate) use registration::register_step_for_crate;
+use registration::{CrateDefs, REGISTERED, get_step_span, resolve_pattern_matches};
+pub(crate) use registration::{register_step, register_step_in_library};
+use rstest_bdd_patterns::{CandidateResolution, MutexExt};
 pub(crate) use scoped::validate_steps_exist_in_scope;
 #[cfg(test)]
 pub(crate) use test_support::clear_registered_steps_for_tests;
@@ -28,198 +29,12 @@ use crate::{
     utils::warnings::emit_warning,
 };
 
-/// Step definitions indexed by their normalized crate identifier.
-type Registry = HashMap<Box<str>, CrateDefs>;
-
-/// Step patterns registered for one crate, grouped by semantic keyword.
-#[derive(Default, Clone)]
-struct CrateDefs {
-    /// Registered patterns indexed by their step keyword.
-    by_kw: HashMap<StepKeyword, Vec<&'static MacroPattern>>,
-    /// Registered patterns indexed by their lexical step-library identity.
-    scoped_by_kw: HashMap<(Box<str>, StepKeyword), Vec<RegisteredStep>>,
-}
-
-/// One locally visible step definition and the library that owns it.
-#[derive(Clone)]
-struct RegisteredStep {
-    /// Compiled pattern registered by the step attribute macro.
-    pattern: &'static MacroPattern,
-    /// Stable lexical library identity used during macro expansion.
-    library: Box<str>,
-    /// Source coordinates rendered while the span is still thread-local.
-    source_location: String,
-}
-
-impl CrateDefs {
-    /// Return patterns registered for one semantic keyword.
-    fn patterns(&self, kw: StepKeyword) -> &[&'static MacroPattern] {
-        self.by_kw.get(&kw).map_or(&[], Vec::as_slice)
-    }
-    /// Determine whether this crate has no registered step patterns.
-    fn is_empty(&self) -> bool { self.by_kw.values().all(Vec::is_empty) }
-
-    /// Return locally visible definitions selected by the supplied closed scope.
-    fn scoped_patterns(&self, kw: StepKeyword, libraries: &[Box<str>]) -> Vec<&RegisteredStep> {
-        libraries
-            .iter()
-            .flat_map(|library| {
-                self.scoped_by_kw
-                    .get(&(library.clone(), kw))
-                    .into_iter()
-                    .flatten()
-            })
-            .collect()
-    }
-
-    /// Return whether every selected library is visible to this macro.
-    fn knows_all_libraries(&self, libraries: &[Box<str>]) -> bool {
-        libraries
-            .iter()
-            .all(|library| self.scoped_by_kw.keys().any(|(known, _)| known == library))
-    }
-
-    /// Return matching definitions that exist locally but outside the scope.
-    fn matching_unselected(
-        &self,
-        kw: StepKeyword,
-        step: &ParsedStep,
-        libraries: &[Box<str>],
-    ) -> Vec<&RegisteredStep> {
-        self.scoped_by_kw
-            .iter()
-            .filter(|((library, candidate_kw), _)| {
-                *candidate_kw == kw && !libraries.iter().any(|selected| selected == library)
-            })
-            .flat_map(|(_, definitions)| definitions)
-            .filter(|definition| {
-                definition
-                    .pattern
-                    .regex(get_step_span(step))
-                    .is_match(&step.text)
-            })
-            .collect()
-    }
-}
-
-/// Global registry of step definitions.
-///
-/// Patterns are leaked into static memory and stored for the process lifetime.
-/// Registration occurs during macro expansion and test initialization, so
-/// total allocation is bounded by the step definitions registered in the
-/// current compilation session. Entries are grouped by crate to enable
-/// fast, crate-scoped lookups during validation.
-static REGISTERED: LazyLock<Mutex<Registry>> = LazyLock::new(|| Mutex::new(HashMap::new()));
-
-/// Lexical destination for a registered step definition.
-#[derive(Clone, Copy)]
-struct StepRegistrationScope<'a> {
-    /// Identifies the crate that owns the step definition.
-    crate_id: &'a str,
-    /// Names the lexical library that contains the definition.
-    library: &'a str,
-    /// Controls whether the legacy global index receives the definition.
-    add_to_global: bool,
-}
-
-/// Leak, compile, and register a global step pattern for macro expansion.
-fn register_step_inner(keyword: StepKeyword, pattern: &syn::LitStr, crate_id: impl AsRef<str>) {
-    register_step_in_library_inner(
-        keyword,
-        pattern,
-        StepRegistrationScope {
-            crate_id: crate_id.as_ref(),
-            library: "rstest_bdd::global",
-            add_to_global: true,
-        },
-    );
-}
-
-/// Leak, compile, and register one step pattern in a named lexical library.
-fn register_step_in_library_inner(
-    keyword: StepKeyword,
-    pattern: &syn::LitStr,
-    scope: StepRegistrationScope<'_>,
-) {
-    let leaked: &'static str = Box::leak(pattern.value().into_boxed_str());
-    let stored: &'static MacroPattern = Box::leak(Box::new(MacroPattern::new(leaked)));
-    let _ = stored.regex(pattern.span());
-    // Recover from a poisoned lock: entries are inserted atomically, so a
-    // panicking macro expansion cannot leave the registry logically invalid.
-    let mut reg = REGISTERED.lock_ignoring_poison();
-    let crate_id = normalize_crate_id(scope.crate_id);
-    let defs = reg.entry(crate_id).or_default();
-    if scope.add_to_global {
-        defs.by_kw.entry(keyword).or_default().push(stored);
-    }
-    defs.scoped_by_kw
-        .entry((scope.library.into(), keyword))
-        .or_default()
-        .push(RegisteredStep {
-            pattern: stored,
-            library: scope.library.into(),
-            source_location: format_span_location(pattern.span()),
-        });
-}
-
-/// Record a step definition so scenarios can validate against it.
-///
-/// Steps are registered for the current crate.
-pub(crate) fn register_step(keyword: StepKeyword, pattern: &syn::LitStr) {
-    register_step_inner(keyword, pattern, current_crate_id());
-}
-
-/// Record an inline-library step definition without making it global.
-pub(crate) fn register_step_in_library(keyword: StepKeyword, pattern: &syn::LitStr, library: &str) {
-    let crate_id = current_crate_id();
-    register_step_in_library_inner(
-        keyword,
-        pattern,
-        StepRegistrationScope {
-            crate_id,
-            library,
-            add_to_global: false,
-        },
-    );
-}
-
-#[cfg(test)]
-pub(crate) fn register_step_for_crate(keyword: StepKeyword, literal: &str, crate_id: &str) {
-    let lit = syn::LitStr::new(literal, proc_macro2::Span::call_site());
-    register_step_inner(keyword, &lit, crate_id);
-}
-
-/// Return the diagnostic span for a step.
-pub(super) fn get_step_span(step: &ParsedStep) -> proc_macro2::Span {
-    #[cfg(feature = "compile-time-validation")]
-    {
-        step.span
-    }
-    #[cfg(not(feature = "compile-time-validation"))]
-    {
-        proc_macro2::Span::call_site()
-    }
-}
-
-/// Search patterns for matches against a step.
-fn find_step_matches(
+/// Select the matching pattern identities through the shared resolution rule.
+fn resolve_pattern_matches_for_step(
     step: &ParsedStep,
-    patterns: &[&'static MacroPattern],
-) -> Result<Option<&'static MacroPattern>, Vec<&'static MacroPattern>> {
-    let mut matches = Vec::new();
-    for &pat in patterns {
-        if pat
-            .captures(get_step_span(step), step.text.as_str())
-            .is_some()
-        {
-            matches.push(pat);
-        }
-    }
-    match matches.len() {
-        0 => Ok(None),
-        1 => Ok(matches.pop()),
-        _ => Err(matches),
-    }
+    candidates: &[&'static MacroPattern],
+) -> CandidateResolution {
+    resolve_pattern_matches(step, candidates, |pattern| *pattern)
 }
 
 /// Validate a single step against registered definitions.
@@ -229,17 +44,34 @@ fn validate_single_step(
     defs: Option<&CrateDefs>,
 ) -> Result<Option<(proc_macro2::Span, String)>, syn::Error> {
     let patterns = defs.map_or(&[][..], |d| d.patterns(kw));
-    match find_step_matches(step, patterns) {
-        Ok(Some(_)) => Ok(None),
-        Ok(None) => {
-            let span = get_step_span(step);
+    let span = get_step_span(step);
+    let eligible: Vec<&'static MacroPattern> = patterns
+        .iter()
+        .copied()
+        .filter(|pattern| {
+            pattern.as_str() == step.text.as_str() || pattern.matches(span, step.text.as_str())
+        })
+        .collect();
+    match resolve_pattern_matches_for_step(step, &eligible) {
+        CandidateResolution::Missing => {
             let msg = defs.map_or_else(
                 || format_missing_step_error(kw, step, &CrateDefs::default()),
                 |d| format_missing_step_error(kw, step, d),
             );
             Ok(Some((span, msg)))
         }
-        Err(matches) => Err(format_ambiguous_step_error(&matches, step)),
+        CandidateResolution::Unique(_) => Ok(None),
+        CandidateResolution::Tied(indices) => {
+            let matches: Vec<&'static MacroPattern> = indices
+                .iter()
+                .filter_map(|index| eligible.get(*index).copied())
+                .collect();
+            let libraries: Vec<(&str, &str)> = matches
+                .iter()
+                .map(|pattern| ("rstest_bdd::global", pattern.as_str()))
+                .collect();
+            Err(format_ambiguous_step_error(&matches, step, &libraries))
+        }
     }
 }
 
@@ -307,15 +139,6 @@ pub(crate) fn validate_steps_exist(steps: &[ParsedStep], strict: bool) -> Result
     drop(reg);
     let missing = validate_individual_steps(steps, defs_owned.as_ref())?;
     handle_validation_result(&missing, strict)
-}
-
-/// Render the source coordinates available from the proc-macro span.
-fn format_span_location(span: proc_macro2::Span) -> String {
-    let location = span.start();
-    match (location.line, location.column) {
-        (0, 0) => String::new(),
-        _ => format!("line {}, column {}", location.line, location.column),
-    }
 }
 
 /// Convert missing-step results into strict errors or non-strict warnings.

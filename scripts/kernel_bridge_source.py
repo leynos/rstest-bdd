@@ -1,6 +1,6 @@
 """Comment- and literal-aware source views for the kernel bridge checkers.
 
-Both bridge checkers search Rust source textually, so a `mod kernel;`
+The bridge checkers search Rust source textually, so a `mod kernel;`
 declaration, a function signature or a brace must be matched only where it is
 real code: never inside a comment or a string literal. `strip_comments`
 removes comments while keeping literals for extracting attribute values and

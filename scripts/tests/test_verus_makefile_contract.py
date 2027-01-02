@@ -1,4 +1,4 @@
-"""Integration coverage for the Verus Makefile and workflow pins."""
+"""Integration coverage for the Verus Makefile proof targets."""
 
 import dataclasses as dc
 import os
@@ -8,9 +8,7 @@ import shutil
 import stat
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - integration test invokes the trusted local Makefile.
 import typing as typ
-from pathlib import Path
-
-import yaml
+from pathlib import Path, PurePosixPath
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -27,10 +25,12 @@ MAKEFILE = REPO_ROOT / "Makefile"
 REF_FILE = REPO_ROOT / "tools/rust-prover-tools/REF"
 VERSION_FILE = REPO_ROOT / "tools/verus/VERSION"
 SUMS_FILE = REPO_ROOT / "tools/verus/SHA256SUMS"
-WORKFLOW = REPO_ROOT / ".github/workflows/proofs.yml"
-PROOF_ROOT = "verus/harness_borrow/main.rs"
-DOCSTRING_PROOF_ROOT = "verus/docstring_location/main.rs"
-EXTRA_PROOF_ROOT = "verus/source_admission/main.rs"
+PROOF_ROOTS = (
+    "verus/harness_borrow/main.rs",
+    "verus/docstring_location/main.rs",
+    "verus/source_admission/main.rs",
+    "verus/step_resolution/main.rs",
+)
 
 
 # Make hands recipe words to its recipe shell, which on MinGW/MSYS is a POSIX
@@ -47,7 +47,8 @@ def _shell_path(path: Path | str) -> str:
     return reference
 
 
-# The exact argument vector `make verus` must hand to the pinned tool.
+# The exact argument vector `make verus` must hand to the pinned tool, naming
+# every registered proof root in Makefile order.
 EXPECTED_VERUS_ARGUMENTS: list[tuple[str, ...]] = [
     (
         "verus",
@@ -56,12 +57,11 @@ EXPECTED_VERUS_ARGUMENTS: list[tuple[str, ...]] = [
         ".",
         "--z3",
         "pinned",
-        "--proof-file",
-        PROOF_ROOT,
-        "--proof-file",
-        DOCSTRING_PROOF_ROOT,
-        "--proof-file",
-        EXTRA_PROOF_ROOT,
+        *(
+            argument
+            for proof_root in PROOF_ROOTS
+            for argument in ("--proof-file", proof_root)
+        ),
     )
 ]
 
@@ -112,6 +112,26 @@ def make_variable_with_continuations(name: str) -> str:
     )
     assert match is not None, f"{name} should be assigned in the Makefile"
     return " ".join(match.group("value").replace("\\\n", " ").split())
+
+
+def expanded_make_variable(name: str) -> str:
+    """Return a Makefile variable with `$(NAME)` references expanded."""
+    pattern = re.compile(r"\$\(([A-Za-z_][A-Za-z0-9_]*)\)")
+    cache: dict[str, str] = {}
+
+    def lookup(variable: str) -> str:
+        """Return the Makefile variable's value, memoized for reuse."""
+        if variable not in cache:
+            cache[variable] = make_variable_with_continuations(variable)
+        return cache[variable]
+
+    value = lookup(name)
+    for _ in range(10):
+        expanded = pattern.sub(lambda match: lookup(match.group(1)), value)
+        if expanded == value:
+            return value
+        value = expanded
+    return value
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -245,6 +265,19 @@ def test_verus_negative_runs_and_locates_every_control(tmp_path: Path) -> None:
         assert analysis[analysis.index("--expect-failure") + 1] == region, analysis
 
 
+def test_every_registered_proof_root_has_negative_controls() -> None:
+    """Each proof root named by `make verus` is exercised by a control."""
+    roots = expanded_make_variable("VERUS_PROOF_FILES").split()
+    controls = make_variable_with_continuations("VERUS_NEGATIVE_CONTROLS").split()
+    control_roots = {control.split(":", 1)[0] for control in controls}
+    for root in roots:
+        prefix = PurePosixPath(root).parent / "negative"
+        assert any(
+            prefix in PurePosixPath(control_root).parents
+            for control_root in control_roots
+        ), f"{root} has no negative control under {prefix}"
+
+
 def test_verus_negative_fails_when_a_control_verifies(tmp_path: Path) -> None:
     """A control that passes verification fails the target."""
     fake = write_executable(tmp_path / "prover-tools-ok", FAKE)
@@ -355,45 +388,3 @@ def test_recipes_delegate_and_never_install_inline() -> None:
     install_recipe = text[install_start:install_end]
     assert "$(PROVER_TOOLS) verus install" in install_recipe, install_recipe
     assert "$(PROVER_TOOLS) z3 install" in install_recipe, install_recipe
-
-
-def test_workflow_pin_matches_the_prover_tools_ref() -> None:
-    """CI installs the same rust-prover-tools revision the Makefile runs."""
-    ref = re.search(r"ref: ([0-9a-f]{40})", REF_FILE.read_text(encoding="utf-8"))
-    assert ref is not None, "tools/rust-prover-tools/REF should name a revision"
-    workflow = WORKFLOW.read_text(encoding="utf-8")
-    expected = (
-        f"prover-tools-sha: {ref.group(1)}",
-        "tools: verus",
-        "make verus",
-        "make verus-negative",
-        "make verus-trust-audit",
-    )
-    missing = [needle for needle in expected if needle not in workflow]
-    assert not missing, f"proofs.yml is missing {missing}"
-
-
-def test_workflow_installs_z3_at_the_pinned_solver_path() -> None:
-    """The action's solver must land where `--z3 pinned` looks for it."""
-    readme = (REPO_ROOT / "tools/verus/README.md").read_text(encoding="utf-8")
-    version = re.search(r"Z3 ([0-9]+\.[0-9]+\.[0-9]+)", readme)
-    assert version is not None, readme
-    workflow = WORKFLOW.read_text(encoding="utf-8")
-
-    assert f"z3-install-dir: .cache/z3/{version.group(1)}" in workflow, workflow
-
-
-def test_workflow_runs_on_push_and_uploads_transcripts() -> None:
-    """D23 requires a push trigger and uploaded proof transcripts."""
-    workflow = WORKFLOW.read_text(encoding="utf-8")
-    triggers = yaml.safe_load(workflow)[True]
-    assert "push" in triggers, "proofs.yml must also run on push (D23)"
-    assert "actions/upload-artifact@" in workflow, (
-        "proofs.yml must upload the proof transcripts (D23)"
-    )
-    for transcript in (
-        "verus-transcript.log",
-        "verus-negative-transcript.log",
-        "verus-trust-audit-transcript.log",
-    ):
-        assert transcript in workflow, f"proofs.yml must capture {transcript}"

@@ -4,45 +4,11 @@
 //! scoring to select the most specific match. More specific patterns have more
 //! literal text and fewer placeholders.
 
-use std::cmp::Ordering;
-
 use crate::{
     PatternError,
     pattern::lexer::{Token, lex_pattern},
+    score::SpecificityScore,
 };
-
-/// Specificity score for a step pattern.
-///
-/// Used to rank patterns when multiple match the same step text. Higher scores
-/// indicate more specific patterns that should take precedence.
-///
-/// # Ordering
-///
-/// Patterns are compared by:
-/// 1. More literal characters → more specific
-/// 2. Fewer placeholders → more specific
-/// 3. More typed placeholders → more specific (tiebreaker)
-///
-/// # Examples
-///
-/// ```
-/// use rstest_bdd_patterns::SpecificityScore;
-///
-/// let specific =
-///     SpecificityScore::calculate("the output is foo").expect("valid specific pattern");
-/// let generic =
-///     SpecificityScore::calculate("the output is {value}").expect("valid generic pattern");
-/// assert!(specific > generic);
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct SpecificityScore {
-    /// Total number of literal characters in the pattern.
-    pub literal_chars: usize,
-    /// Number of placeholder tokens in the pattern.
-    pub placeholder_count: usize,
-    /// Number of placeholders with type hints (e.g., `{n:u32}`).
-    pub typed_placeholder_count: usize,
-}
 
 impl SpecificityScore {
     /// Calculate the specificity score for a pattern string.
@@ -92,30 +58,6 @@ impl SpecificityScore {
             typed_placeholder_count,
         })
     }
-}
-
-impl Ord for SpecificityScore {
-    fn cmp(&self, other: &Self) -> Ordering {
-        // More literal characters → more specific
-        match self.literal_chars.cmp(&other.literal_chars) {
-            Ordering::Equal => {}
-            ord => return ord,
-        }
-
-        // Fewer placeholders → more specific (reverse comparison)
-        match other.placeholder_count.cmp(&self.placeholder_count) {
-            Ordering::Equal => {}
-            ord => return ord,
-        }
-
-        // More typed placeholders → more specific (tiebreaker)
-        self.typed_placeholder_count
-            .cmp(&other.typed_placeholder_count)
-    }
-}
-
-impl PartialOrd for SpecificityScore {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
 }
 
 #[cfg(test)]

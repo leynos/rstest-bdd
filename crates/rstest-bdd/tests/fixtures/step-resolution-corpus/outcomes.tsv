@@ -1,0 +1,23 @@
+# Shared expected outcomes for the scoped resolution corpus.
+# Columns are tab-separated: scope, scenario, phrase, keyword, status,
+# identities, runtime, docstring (attached content or -), server. Identities
+# are sorted `library|pattern` entries separated by semicolons; `-` marks an
+# empty field.
+scoped	exact literal wins over a generic pattern	corpus exact phrase	Given	unique	resolution_accounts|corpus exact phrase	handler:accounts_exact	-	-
+scoped	typed placeholder breaks an equal literal score	corpus typed value 7	Given	unique	resolution_filesystem|corpus typed value {n:u32}	handler:filesystem_typed	-	-
+scoped	more literal characters win	corpus overlap apples today	Given	unique	resolution_filesystem|corpus overlap apples {tail}	handler:filesystem_overlap_literal	-	-
+scoped	same specificity in distinct libraries ties	corpus tie phrase	Given	tied	resolution_accounts|corpus tie {value};resolution_filesystem|corpus tie {value}	ambiguous	-	ambiguous-step
+scoped	raw exact text whose regex rejects itself	corpus raw {n:u32}	Given	unique	resolution_filesystem|corpus raw {n:u32}	pattern-mismatch	-	-
+scoped	no definition matches	corpus missing phrase	Given	missing	-	not-found	-	unimplemented-step
+scoped	keyword mismatch is absent	corpus exact phrase	When	missing	-	not-found	-	unimplemented-step
+scoped	global vocabulary resolves only when selected	corpus global apple	Given	missing	-	not-found	-	unimplemented-step
+scoped	attachment mismatch identifies the exact winner	corpus attachment phrase	Given	unique	resolution_accounts|corpus attachment phrase	handler:accounts_attachment_exact	payload	docstring-not-expected
+global	exact literal wins over a generic pattern	corpus exact phrase	Given	missing	-	not-found	-	unimplemented-step
+global	typed placeholder breaks an equal literal score	corpus typed value 7	Given	missing	-	not-found	-	unimplemented-step
+global	more literal characters win	corpus overlap apples today	Given	missing	-	not-found	-	unimplemented-step
+global	same specificity in distinct libraries ties	corpus tie phrase	Given	missing	-	not-found	-	unimplemented-step
+global	raw exact text whose regex rejects itself	corpus raw {n:u32}	Given	missing	-	not-found	-	unimplemented-step
+global	no definition matches	corpus missing phrase	Given	missing	-	not-found	-	unimplemented-step
+global	keyword mismatch is absent	corpus exact phrase	When	missing	-	not-found	-	unimplemented-step
+global	global vocabulary resolves only when selected	corpus global apple	Given	unique	rstest_bdd::global|corpus global {item}	handler:corpus_global	-	-
+global	attachment mismatch identifies the exact winner	corpus attachment phrase	Given	missing	-	not-found	payload	unimplemented-step

@@ -2,15 +2,15 @@
 
 use std::fmt::Write;
 
-use rstest_bdd_patterns::MutexExt;
+use rstest_bdd_patterns::{CandidateRank, CandidateResolution, MutexExt, resolve_candidates};
 
 use super::{
     CrateDefs,
     REGISTERED,
-    RegisteredStep,
     current_crate_id,
     get_step_span,
     handle_validation_result,
+    registration::{RegisteredStep, candidate_rank},
     resolve_keywords,
 };
 use crate::{StepKeyword, parsing::feature::ParsedStep};
@@ -51,25 +51,34 @@ fn validate_scoped_step(
     defs: &CrateDefs,
     libraries: &[Box<str>],
 ) -> Result<Option<(proc_macro2::Span, String)>, syn::Error> {
-    let matches = defs
+    let span = get_step_span(step);
+    let eligible: Vec<&RegisteredStep> = defs
         .scoped_patterns(keyword, libraries)
         .into_iter()
         .filter(|definition| {
-            definition
-                .pattern
-                .captures(get_step_span(step), step.text.as_str())
-                .is_some()
+            definition.pattern.as_str() == step.text.as_str()
+                || definition.pattern.matches(span, step.text.as_str())
         })
-        .collect::<Vec<_>>();
-    match matches.len() {
-        0 => Ok(Some((
-            get_step_span(step),
+        .collect();
+    let ranks: Vec<CandidateRank> = eligible
+        .iter()
+        .map(|definition| candidate_rank(definition.pattern, step.text.as_str()))
+        .collect();
+    match resolve_candidates(&ranks) {
+        CandidateResolution::Missing => Ok(Some((
+            span,
             format_scoped_missing_step_error(step, keyword, defs, libraries),
         ))),
-        1 => Ok(None),
-        _ => Err(format_scoped_ambiguity_error(
-            step, keyword, libraries, &matches,
-        )),
+        CandidateResolution::Unique(_) => Ok(None),
+        CandidateResolution::Tied(indices) => {
+            let matches: Vec<&RegisteredStep> = indices
+                .iter()
+                .filter_map(|index| eligible.get(*index).copied())
+                .collect();
+            Err(format_scoped_ambiguity_error(
+                step, keyword, libraries, &matches,
+            ))
+        }
     }
 }
 
@@ -119,7 +128,14 @@ fn format_scoped_ambiguity_error(
         keyword.as_str(),
         step.text,
     );
-    for candidate in candidates {
+    let mut ordered: Vec<&RegisteredStep> = candidates.to_vec();
+    ordered.sort_by(|left, right| {
+        left.library
+            .cmp(&right.library)
+            .then_with(|| left.pattern.as_str().cmp(right.pattern.as_str()))
+            .then_with(|| left.source_location.cmp(&right.source_location))
+    });
+    for candidate in ordered {
         let _ = write!(
             message,
             "\n  - {}: '{}' ({})",

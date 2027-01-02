@@ -19,8 +19,9 @@ use std::{
 
 use gherkin::StepType;
 use regex::Regex;
-use rstest_bdd_patterns::{PatternError, compile_regex_from_pattern};
+use rstest_bdd_patterns::{PatternError, SpecificityScore, compile_regex_from_pattern};
 
+use self::scoring::score_for_compiled;
 use super::{
     IndexedStepDefinition,
     IndexedStepParameter,
@@ -103,7 +104,7 @@ fn format_function_id(function: &RustFunctionId) -> String {
 /// lives. They replace pointer addresses as the cross-map key, so invalidating
 /// one file cannot alias a retired entry with a newer allocation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct StepId(u64);
+pub(super) struct StepId(pub(super) u64);
 
 /// Compiled steps for one Gherkin keyword, in insertion order.
 ///
@@ -112,11 +113,11 @@ struct StepId(u64);
 /// paired `swap_remove` calls the only way to remove an entry, so the vectors
 /// cannot drift apart.
 #[derive(Debug, Default)]
-struct KeywordBucket {
+pub(super) struct KeywordBucket {
     /// Compiled steps in insertion order.
-    steps: Vec<Arc<CompiledStepDefinition>>,
+    pub(super) steps: Vec<Arc<CompiledStepDefinition>>,
     /// Registry identities, parallel to `steps`.
-    ids: Vec<StepId>,
+    pub(super) ids: Vec<StepId>,
 }
 
 impl KeywordBucket {
@@ -151,11 +152,13 @@ pub struct StepDefinitionRegistry {
     /// Compiled steps grouped by their source file.
     steps_by_file: HashMap<PathBuf, Vec<Arc<CompiledStepDefinition>>>,
     /// Compiled steps grouped by Gherkin keyword.
-    steps_by_keyword: HashMap<StepType, KeywordBucket>,
+    pub(super) steps_by_keyword: HashMap<StepType, KeywordBucket>,
     /// Reverse mapping from source files to keyword entries.
     reverse_index: HashMap<PathBuf, Vec<ReverseIndexEntry>>,
     /// Positions of compiled steps within each keyword bucket.
     keyword_positions: HashMap<StepType, HashMap<StepId, usize>>,
+    /// Cached specificity facts keyed by registry identity.
+    pub(super) specificity_by_id: HashMap<StepId, SpecificityScore>,
     /// Next step identity to allocate.
     next_id: u64,
 }
@@ -226,12 +229,14 @@ impl StepDefinitionRegistry {
 
         for step in &shared {
             let id = self.allocate_step_id();
+            let score = score_for_compiled(&step.pattern);
             let bucket = self.steps_by_keyword.entry(step.keyword).or_default();
             let position = bucket.push(id, Arc::clone(step));
             self.keyword_positions
                 .entry(step.keyword)
                 .or_default()
                 .insert(id, position);
+            self.specificity_by_id.insert(id, score);
 
             reverse_entries.push(ReverseIndexEntry {
                 keyword: step.keyword,
@@ -267,6 +272,7 @@ impl StepDefinitionRegistry {
         let Some(position) = by_id.remove(&id) else {
             return;
         };
+        self.specificity_by_id.remove(&id);
 
         if let Some(moved) = bucket.swap_remove(position) {
             by_id.insert(moved, position);
@@ -328,6 +334,8 @@ fn compile_step_definition(
         attribute_span: step.attribute_span,
     })
 }
+
+mod scoring;
 
 #[cfg(test)]
 mod tests;
