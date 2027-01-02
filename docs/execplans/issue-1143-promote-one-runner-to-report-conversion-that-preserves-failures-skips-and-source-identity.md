@@ -739,7 +739,11 @@ canonical fold used by the skip and failure handlers.
   - **Publication boundary.** Documented in `outcome_publisher.rs` and
     `docs/developers-guide.md`: the process-global `reporting::record`
     collector is the deliberate publication boundary because a generated test
-    expansion has no per-run sink; tests drain under a serial guard.
+    expansion has no per-run sink; the JSON and JUnit reporters and the
+    diagnostics registry dump read a non-clearing `reporting::snapshot`, and
+    tests isolate by draining with `reporting::drain` under a serial guard.
+    The wording was corrected after the review reply on `398450ba3` pointed out
+    that only the test isolation path drains the collector.
 
 ## Decision log
 

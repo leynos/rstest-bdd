@@ -11,11 +11,12 @@
 //! failure or skip facts; it carries no rendered catalogue text, so nothing in
 //! it needs re-resolving against the language active at publication time.
 //!
-//! The global collector is the deliberate publication boundary: reporters and
-//! `cargo-bdd` read the process-wide drained record set, and a generated test
-//! has no per-run sink to thread through its expansion. Tests isolate by
-//! draining the collector under a serial guard rather than by injecting a
-//! sink. See `docs/developers-guide.md`.
+//! The global collector is the deliberate publication boundary: the JSON and
+//! JUnit reporters and the diagnostics registry dump read a non-clearing
+//! snapshot of the process-wide record set through `reporting::snapshot`, and
+//! a generated test has no per-run sink to thread through its expansion. Tests
+//! isolate by draining the collector with `reporting::drain` under a serial
+//! guard rather than by injecting a sink. See `docs/developers-guide.md`.
 
 use crate::{
     context::outcome_presentation::{

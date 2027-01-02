@@ -7791,10 +7791,12 @@ explicit-policy `precondition_skip_outcome` rather than a `ScenarioScope`.
 unit-tested in `src/context/tests/precondition_policy.rs` with the global held
 at the opposite value. The publication view is the process-global collector
 `reporting::record`: a generated test expansion has no per-run sink to thread
-through, reporters and `cargo-bdd` read the drained process-wide set, and tests
-isolate by draining under a serial guard rather than by injecting a sink (the
-deliberate publication boundary recorded here). A precondition rejection never
-enters a driver, so the `scenario` span the drivers open is not current for it;
+through, the JSON and JUnit reporters and the diagnostics registry dump read a
+non-clearing snapshot of the process-wide set through `reporting::snapshot`,
+and tests isolate by draining the collector with `reporting::drain` under a
+serial guard rather than by injecting a sink (the deliberate publication
+boundary recorded here). A precondition rejection never enters a driver, so the
+`scenario` span the drivers open is not current for it;
 `drive::precondition_skip` therefore emits its terminal warning itself with the
 plan's `name`, `source` and `line` fields and whether a rejection message was
 supplied, never the message text. `tests/runner_instrumentation.rs` and its
