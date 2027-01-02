@@ -8,6 +8,7 @@ use super::{crate_id::normalize_crate_id, *};
 mod cases;
 mod identities;
 mod raw_exact;
+mod shared_corpus;
 mod support;
 use self::{
     cases::{AmbiguousCase, PatternCase, RegistrationCase, ScopedCase, StrictCase},
