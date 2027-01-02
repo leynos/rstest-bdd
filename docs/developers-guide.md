@@ -7082,8 +7082,9 @@ pattern in `crates/rstest-bdd/tests/feature_rebuild_invalidation/`:
   `.github/workflows/refresh-derived-fixture-lockfiles.yml`, which triggers
   only on `pull_request_target` events from Dependabot (`dependabot[bot]`) that
   touch the configured Cargo manifest paths (the workspace root, `crates/**`,
-  and the two published-GPUI fixtures). The job checks out the pull request
-  head SHA, refreshes every standalone fixture lockfile with
+  and the two published-GPUI fixtures). The job runs only for pull requests
+  Dependabot opened from branches in this repository. The job checks out the
+  pull request head SHA, refreshes every standalone fixture lockfile with
   `make update-fixture-lockfiles`, commits only `**/Cargo.lock` paths, and —
   when nothing changed — validates the no-op refresh with
   `make check-fixture-lockfiles`. The workflow's push step is a shell-safety
