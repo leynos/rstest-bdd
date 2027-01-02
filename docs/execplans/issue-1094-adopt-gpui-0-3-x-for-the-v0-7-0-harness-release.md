@@ -349,6 +349,21 @@ plan and the current release tooling are the closest precedents.
   12m 51s (`/tmp/msrv-probe-1094-1100-99592843-repair.out`,
   `/tmp/msrv-probe-1094-199-99592843-repair.out`,
   `/tmp/msrv-probe-1094-199-ignore-99592843-repair.out`).
+- Clean staged consumer recheck on `31bedcbd9` (the head the whole-plan and
+  original-issue assessments asked for; staged 0.7.0 artefacts restaged on the
+  same candidate, probe lock regenerated offline, `RUSTFLAGS=""` and
+  `PKG_CONFIG_PATH=/tmp/native-dev-1094/pkgconfig`): Rust 1.99.0 refused on the
+  declared `rust-version` (rc=101,
+  `rstest-bdd-harness-gpui@0.7.0 requires rustc 1.100`), and Rust 1.100.0
+  passed with `Finished dev profile` in 37m 14s, compiling `gpui v0.3.0` and
+  checking the staged `rstest-bdd-harness-gpui v0.7.0`
+  (`/tmp/msrv-probe-1094-1100-31bedcbd9.out`,
+  `/tmp/msrv-probe-1094-199-31bedcbd9.out`). The fourth rebase moved only
+  `docs/execplans`, `docs/developers-guide.md` and main's own test modules:
+  `git diff 31bedcbd9 5b2d56c28 -- crates vendor Cargo.toml Cargo.lock
+  Makefile scripts tests/fixtures`
+  is empty, so the staged crate sources measured here are byte-identical to
+  the rebased candidate's.
 - The host's `whitaker-installer` is 0.4.0, while CI pins
   `WHITAKER_INSTALLER_VERSION` at 0.2.12 through the shared install action; the
   installed suite here is under `nightly-2026-05-28` (rustc 1.98) and CI
@@ -865,3 +880,14 @@ unchanged), `make markdownlint` (0 errors), `make lint-python`,
 `make yamllint actionlint`. The non-ExecPlan file count against merge base
 `349632d84` is 53 (10 added, 1 deleted, 40 modified, 2 renamed), unchanged from
 the third rebase.
+
+2027-01-02: recorded the completed clean staged-consumer check on `31bedcbd9`
+that the whole-plan and original-issue assessments requested. With the staged
+0.7.0 artefacts restaged on that candidate, the offline probe at Rust 1.99.0
+refused on the declared `rust-version` (rc=101) and Rust 1.100.0 passed with
+`Finished dev profile` in 37m 14s, compiling `gpui v0.3.0` and checking the
+staged `rstest-bdd-harness-gpui v0.7.0`. The fourth rebase onto `349632d84`
+changed no file under `crates`, `vendor`, `Cargo.toml`, `Cargo.lock`,
+`Makefile`, `scripts`, or `tests/fixtures`, so the measured crate sources are
+identical to the rebased candidate's. The result is recorded under "Surprises &
+discoveries"; the release hand-off remains the maintainer's step.
