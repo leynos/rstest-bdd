@@ -2484,8 +2484,8 @@ The file sets the timeout policy for the test suite:
   `4,800 + 180 + 180 + 600 × 3 + 600 = 7,560 s` for preparation, one cold CLI
   invocation, the `binary_test_support_cargo` example build, the rebuild lane's
   three scenarios and the prelude fixtures. The projected cold-cache increase
-  is about 19 s for each of thirteen nested invocations, or 7,807 s total. The
-  configured 145 m ceiling is 8,700 s, which leaves 893 s above that
+  is about 19 s for each of fourteen nested invocations, or 7,826 s total. The
+  configured 145 m ceiling is 8,700 s, which leaves 874 s above that
   projection, exceeding the required 600 s reserve.
   `nested_cargo_run_retains_cold_build_reserve` reads every period from the
   parsed configuration, so raising an override re-sizes the requirement it

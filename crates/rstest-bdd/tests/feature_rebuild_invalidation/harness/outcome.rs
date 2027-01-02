@@ -52,21 +52,28 @@ impl DepInfoOutcome {
 }
 
 /// Outcome of the edit-and-rebuild slice of the experiment: the baseline full
-/// run must pass, then only the captured expectation in the `.feature` file
-/// changes and the next run must recompile and fail against the new
-/// expectation. A separate annotation-only run restores the fixture, changes
-/// only the `DocString` opening annotation, and must recompile and fail naming
-/// the new annotation.
+/// run must pass; then only the `DocString` opening annotation in the
+/// `.feature` file changes and the next run must recompile and fail naming the
+/// new annotation; then the pristine feature is restored and rebuilt to a
+/// passing baseline; then only the captured expectation changes and the next
+/// run must recompile and fail against the new expectation. Each edit starts
+/// from a just-compiled pristine baseline, so each run differs from the last
+/// compiled input in exactly one place.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct RebuildOutcome {
     /// Whether the pre-edit `cargo test` run succeeded.
     pub(crate) baseline_passed: bool,
     /// The pre-edit run's full output when it failed, for failure reporting.
     pub(crate) baseline_output: String,
-    /// The post-edit run's status and output.
-    pub(crate) second: SecondRun,
     /// The annotation-only run's status and output.
     pub(crate) annotation: AnnotationRun,
+    /// Whether the restored-baseline `cargo test` run succeeded.
+    pub(crate) restored_baseline_passed: bool,
+    /// The restored-baseline run's full output when it failed, for failure
+    /// reporting.
+    pub(crate) restored_baseline_output: String,
+    /// The post-expectation-edit run's status and output.
+    pub(crate) second: SecondRun,
 }
 
 impl RebuildOutcome {
@@ -79,8 +86,10 @@ impl RebuildOutcome {
         Self {
             baseline_passed: false,
             baseline_output: reason,
-            second: SecondRun::unobserved(),
             annotation: AnnotationRun::unobserved(),
+            restored_baseline_passed: false,
+            restored_baseline_output: String::new(),
+            second: SecondRun::unobserved(),
         }
     }
 }

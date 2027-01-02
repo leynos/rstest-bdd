@@ -182,6 +182,44 @@ fn build_rebuild_outcome(deadline: Instant) -> RebuildOutcome {
         Err(reason) => return outcome::RebuildOutcome::abandoned(reason),
     };
 
+    // Prove the annotation-only edit in isolation: the passing baseline
+    // compiled the pristine feature, so rewriting ONLY the DocString opening
+    // annotation makes the annotation the single difference from the last
+    // compiled input. The rebuilt step must observe the new annotation and
+    // fail naming it.
+    edit::edit_annotation_only();
+
+    let annotation_captured = match run_cargo(&env, &["test", "--locked", "--offline"], deadline) {
+        Ok(captured) => captured,
+        Err(err) => {
+            return outcome::RebuildOutcome::abandoned(format!("annotation cargo test: {err}"));
+        }
+    };
+    let annotation_failed = !annotation_captured.status;
+    let annotation_recompiled = annotation_captured
+        .stdout
+        .contains("Compiling rstest-bdd-rebuild-invalidation-fixture");
+    let names_new_annotation = annotation_captured.stdout.contains(edit::EDITED_ANNOTATION);
+
+    // Restore the pristine feature and rebuild it: the restored baseline must
+    // pass again, so the expectation edit that follows starts from the same
+    // pristine compiled input as the annotation run did.
+    edit::restore_pristine_feature();
+
+    let (restored_baseline_passed, restored_baseline_output) =
+        match run_cargo(&env, &["test", "--locked", "--offline"], deadline) {
+            Ok(captured) => (captured.status, captured.stdout),
+            Err(err) => {
+                return outcome::RebuildOutcome::abandoned(format!(
+                    "restored baseline cargo test: {err}"
+                ));
+            }
+        };
+
+    // Prove the expectation edit in isolation: the restored baseline just
+    // recompiled the pristine content, so changing ONLY the numeric
+    // expectation makes that value the single difference from the last
+    // compiled input.
     edit::edit_captured_expectation();
 
     let second_captured = match run_cargo(&env, &["test", "--locked", "--offline"], deadline) {
@@ -198,39 +236,22 @@ fn build_rebuild_outcome(deadline: Instant) -> RebuildOutcome {
     // Gherkin expectation. A bare `101` can appear in unrelated Cargo output.
     let names_new_expectation = second_captured.stdout.contains("right: 101");
 
-    // Prove the annotation-only edit independently: restore the fixture,
-    // return the numeric expectation to its original value, and rewrite ONLY
-    // the DocString opening annotation. The rebuilt step must observe the new
-    // annotation and fail naming it.
-    fixtures::restore_feature_file();
-    edit::edit_annotation_only();
-
-    let third_captured = match run_cargo(&env, &["test", "--locked", "--offline"], deadline) {
-        Ok(captured) => captured,
-        Err(err) => {
-            return outcome::RebuildOutcome::abandoned(format!("annotation cargo test: {err}"));
-        }
-    };
-    let annotation_failed = !third_captured.status;
-    let annotation_recompiled = third_captured
-        .stdout
-        .contains("Compiling rstest-bdd-rebuild-invalidation-fixture");
-    let names_new_annotation = third_captured.stdout.contains(edit::EDITED_ANNOTATION);
-
     outcome::RebuildOutcome {
         baseline_passed,
         baseline_output,
+        annotation: outcome::AnnotationRun {
+            failed: annotation_failed,
+            recompiled: annotation_recompiled,
+            names_new_annotation,
+            output: annotation_captured.stdout,
+        },
+        restored_baseline_passed,
+        restored_baseline_output,
         second: outcome::SecondRun {
             failed,
             recompiled,
             names_new_expectation,
             output: second_captured.stdout,
-        },
-        annotation: outcome::AnnotationRun {
-            failed: annotation_failed,
-            recompiled: annotation_recompiled,
-            names_new_annotation,
-            output: third_captured.stdout,
         },
     }
 }

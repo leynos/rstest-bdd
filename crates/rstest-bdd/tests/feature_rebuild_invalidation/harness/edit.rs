@@ -9,15 +9,20 @@
 //! 2. The `When` step's `DocString` opening annotation changes from `application/json` to
 //!    `application/yaml`, and the recompiled step must fail naming the new annotation.
 //!
+//! Between the two edits the experiment restores the pristine feature content
+//! and rebuilds it, so the annotation-only run starts from a passing baseline
+//! and differs from the last compiled input only in the annotation.
+//!
 //! Two CI legs compile the fixture under `strict-compile-time-validation`, so
 //! neither edit may touch a step keyword or pattern. Each helper asserts the
 //! original text is present before replacing it: a silent no-op replacement
 //! would make the follow-up run pass for a reason unrelated to rebuild
 //! tracking.
 //!
-//! The mtime is pushed two seconds past the later of the wall clock and the
-//! file's existing mtime, so a change is never masked by filesystem timestamp
-//! granularity and the second edit never reuses the first edit's timestamp.
+//! Every write pushes the mtime two seconds past the later of the wall clock
+//! and the file's existing mtime, so a change is never masked by filesystem
+//! timestamp granularity and each later write lands strictly after the one
+//! before it.
 
 use std::{
     path::Path,
@@ -48,7 +53,7 @@ pub(crate) const EDITED_ANNOTATION: &str = "application/yaml";
 /// Rewrite ONLY the captured value on the `Then` step of the scratch feature.
 pub(crate) fn edit_captured_expectation() {
     let feature_path = fixtures::scratch_feature_file();
-    let original = read_scratch_feature(&feature_path);
+    let original = read_feature_file(&feature_path);
     let then_line_original = format!("{THEN_STEP_PREFIX}{ORIGINAL_EXPECTATION}");
     let then_line_edited = format!("{THEN_STEP_PREFIX}{EDITED_EXPECTATION}");
     let replaced = original.replace(&then_line_original, &then_line_edited);
@@ -59,13 +64,27 @@ pub(crate) fn edit_captured_expectation() {
     write_with_future_mtime(&feature_path, &replaced);
 }
 
+/// Restore the pristine checked-in feature content into the scratch copy.
+///
+/// The write pushes the mtime forward like an edit, so the restored baseline
+/// is a genuine rebuild input: a restore whose timestamp stayed at or below
+/// the previous edit's future mtime would look unchanged to Cargo and leave
+/// the edited binary in place.
+pub(crate) fn restore_pristine_feature() {
+    let feature_path = fixtures::scratch_feature_file();
+    let source_path = fixtures::source_fixture_dir().join("tests/features/invalidation.feature");
+    let pristine = read_feature_file(&source_path);
+    write_with_future_mtime(&feature_path, &pristine);
+}
+
 /// Rewrite ONLY the `DocString` opening annotation of the scratch feature.
 ///
 /// The numeric expectation is checked to still hold the original value, so the
-/// annotation-only run differs from the baseline only by the annotation text.
+/// annotation-only run differs from the restored baseline only by the
+/// annotation text.
 pub(crate) fn edit_annotation_only() {
     let feature_path = fixtures::scratch_feature_file();
-    let original = read_scratch_feature(&feature_path);
+    let original = read_feature_file(&feature_path);
     let then_line_original = format!("{THEN_STEP_PREFIX}{ORIGINAL_EXPECTATION}");
     assert!(
         original.contains(&then_line_original),
@@ -79,14 +98,11 @@ pub(crate) fn edit_annotation_only() {
     write_with_future_mtime(&feature_path, &replaced);
 }
 
-/// Read the scratch feature file, panicking with its path on failure.
-fn read_scratch_feature(feature_path: &Path) -> String {
+/// Read a feature file, panicking with its path on failure.
+fn read_feature_file(feature_path: &Path) -> String {
     match std::fs::read_to_string(feature_path) {
         Ok(text) => text,
-        Err(err) => panic!(
-            "cannot read scratch feature file {}: {err}",
-            feature_path.display()
-        ),
+        Err(err) => panic!("cannot read feature file {}: {err}", feature_path.display()),
     }
 }
 
