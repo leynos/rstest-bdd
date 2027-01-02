@@ -175,23 +175,23 @@ no-trust-weakening constraints):
 
 Reassessment `1142-EP-20270102-4` noted that the budgets still named the
 pre-rebase base `5327f0192`. Against the assigned rebased base `2165c66b0`, the
-final working tree (including the `module_max_lines` extraction into
-`crates/rstest-bdd-macros/src/parsing/feature/extract.rs`) is 64 non-ExecPlan
-files / 7,054 net lines (`git diff --numstat 2165c66b0` excluding
-`docs/execplans/`, plus the untracked `extract.rs` at 123 additions): code and
-tests 37 files / 3,652 net lines; proof 16 files / 2,942 net lines;
-configuration and scripts 7 files / 289 net lines (proof, configuration and
-scripts together 3,231); documentation 4 files / 171 net lines
+lint-repaired tree (including the `module_max_lines` extraction into
+`crates/rstest-bdd-macros/src/parsing/feature/extract.rs` and the pylint split
+into `scripts/verus_kernel_bridge_proof_root.py`) is 66 non-ExecPlan files /
+7,073 net lines (`git diff --numstat 2165c66b0` excluding `docs/execplans/`):
+code and tests 37 files / 3,650 net lines; proof 16 files / 2,942 net lines;
+configuration and scripts 9 files / 310 net lines (proof, configuration and
+scripts together 3,252); documentation 4 files / 171 net lines
 (`docs/developers-guide.md` 103, `docs/repository-layout.md` 9,
 `docs/rstest-bdd-design.md` 42, `docs/testing-strategy.md` 17). The earlier
 revised limits (62 / 3,600 / 3,200 / 140) were set before the rebase and the
 design-document and lint-extraction additions, so the budgets are reconciled
 against the rebased base and supersede those limits:
 
-- Files: 66 non-ExecPlan files (actual 64).
-- Code and tests: 3,700 net lines (actual 3,652).
-- Proof, configuration and scripts: 3,300 net lines (actual 3,231: 2,942 proof
-  and 289 configuration/scripts).
+- Files: 66 non-ExecPlan files (actual 66).
+- Code and tests: 3,700 net lines (actual 3,650).
+- Proof, configuration and scripts: 3,300 net lines (actual 3,252: 2,942 proof
+  and 310 configuration/scripts).
 - Documentation: 180 net lines (actual 171).
 - Proof trust: unchanged — zero admissions and zero trusted items.
 
@@ -471,6 +471,21 @@ so no scope expansion or proof weakening is introduced.
   --all-targets`
   passed, and the focused `parsing::feature` suite passed 101 tests (1
   ignored). Full local gates and hosted CI on the new head are pending.
+- [x] 2027-01-02: Hosted lint on `6e450dddd` failed
+      `clippy::empty_line_after_doc_comments`
+  for the orphaned first line of `step_source_line`'s doc comment left after
+  `mod tests;`; `acbc984b4` deleted it. Hosted lint on `f7e38431f` then failed
+  pylint's 400-line module limit for `scripts/check_verus_kernel_bridge.py`
+  (433) and `scripts/tests/test_verus_makefile_contract.py` (402); `6ee0a47e3`
+  moved the proof-root `#[path]` parsing into the new
+  `scripts/verus_kernel_bridge_proof_root.py` (134 lines; checker 319) and the
+  Makefile variable reader into `scripts/tests/makefile_contract_support.py`
+  (test 391). Local validation: targeted clippy on `rstest-bdd-macros` passed;
+  `make typecheck` passed on `f7e38431f` (RC 0); Ruff, pylint, the df12 plugin
+  checks, interrogate (100%), ambrleaks, and the 39 bridge/Makefile contract
+  tests passed; tolerances were updated to 66 files / 3,650 code / 3,252
+  proof+configuration+scripts / 171 documentation. Hosted CI and local
+  `make lint` on the new head are pending.
 - [ ] Seek equilibrium (assessments, CodeRabbit review) and merge.
 - [x] 2027-01-01: Full local `make test` completed on head `5bad154b5` (exit 0;
   log `/tmp/issue1142/make-test-5bad154.log`, run detached so it outlived the
@@ -1221,3 +1236,15 @@ post results to #1134, and shepherd to merge.
   documentation 180 (actual 171). Local focused `parsing::feature` tests (101
   passed, 1 ignored) and the macro compile check pass; full local gates, hosted
   CI, and fresh assessments on the new head remain to be recorded.
+- 2027-01-02 (fourth revision): Hosted lint on `6e450dddd` failed for the
+  orphaned `step_source_line` doc line removed in `acbc984b4`, and hosted lint
+  on `f7e38431f` then failed pylint's 400-line limit for
+  `scripts/check_verus_kernel_bridge.py` (433) and
+  `scripts/tests/test_verus_makefile_contract.py` (402). Commit `6ee0a47e3`
+  extracted `scripts/verus_kernel_bridge_proof_root.py` (134 lines) and moved
+  the Makefile variable reader into
+  `scripts/tests/makefile_contract_support.py`. Tolerances now read 66 files
+  (actual 66), code 3,700 (actual 3,650), proof/configuration/scripts 3,300
+  (actual 3,252), documentation 180 (actual 171). Local typecheck (on
+  `f7e38431f`), Python lint, and the 39 bridge tests pass; local `make lint`
+  and hosted CI on the new head remain to be recorded.
