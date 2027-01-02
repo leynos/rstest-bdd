@@ -368,6 +368,12 @@ and normalization" section.
       235, macros `args` 264, `diagnostics_placeholder` 12, registry 9;
       `make check-fmt`, `make typecheck`, `make markdownlint`,
       `make -B spelling`, the file-length check and `make lint` passed.
+- [x] 2027-01-02: a second local CodeRabbit run on the two assertion-message
+      findings reported 0 findings on the follow-up head; the hosted CodeScene
+      check then flagged `role_props.rs` for `String Heavy Function Arguments`
+      (the expected walk passed placeholder slices as `&[String]`). The generated
+      placeholders are now a `Placeholders` newtype with `contains`, `find`,
+      `names` and `push_distinct`, restoring CodeScene 10.0 on the file.
 - [ ] Milestone M4 remaining: draft PR readiness and merge after the #1135
       base lands.
 
