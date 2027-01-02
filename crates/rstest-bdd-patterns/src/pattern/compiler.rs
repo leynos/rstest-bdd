@@ -56,6 +56,17 @@ fn unmatched_close_brace_error(index: usize) -> PatternError {
 /// ```
 pub fn build_regex_from_pattern(pat: &str) -> Result<String, PatternError> {
     let tokens = lex_pattern(pat)?;
+    build_regex_from_tokens(pat, tokens)
+}
+
+/// Build the anchored regular expression from an already-lexed token stream.
+///
+/// The unmatched-brace check stays here: a closing stray brace fails at its
+/// own byte offset, and leftover opening depth fails at `pat.len()`.
+pub(crate) fn build_regex_from_tokens(
+    pat: &str,
+    tokens: Vec<Token>,
+) -> Result<String, PatternError> {
     let mut regex = String::with_capacity(pat.len().saturating_mul(2) + 2);
     regex.push('^');
     let mut stray_depth = 0usize;

@@ -5,8 +5,6 @@
 
 use std::sync::Arc;
 
-use rstest_bdd_patterns::SpecificityScore;
-
 use super::{
     CODE_AMBIGUOUS_STEP,
     CODE_DOCSTRING_EXPECTED,
@@ -213,13 +211,11 @@ fn find_best_matching_implementation(
         .collect();
     let top_specificity = matches
         .iter()
-        .filter_map(|candidate| SpecificityScore::calculate(&candidate.pattern).ok())
+        .map(|candidate| candidate.compiled.specificity())
         .max()?;
     let candidates: Vec<_> = matches
         .into_iter()
-        .filter(|candidate| {
-            SpecificityScore::calculate(&candidate.pattern).ok() == Some(top_specificity)
-        })
+        .filter(|candidate| candidate.compiled.specificity() == top_specificity)
         .collect();
     match candidates.as_slice() {
         [implementation] => Some(BestMatchingImplementation::Unique(implementation.clone())),

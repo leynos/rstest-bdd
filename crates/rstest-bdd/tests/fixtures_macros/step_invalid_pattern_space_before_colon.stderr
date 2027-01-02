@@ -1,0 +1,5 @@
+error: rstest-bdd-macros: invalid step pattern `value {n :u32}`: invalid placeholder in step pattern for placeholder `n` at byte 6 (zero-based)
+ --> tests/fixtures_macros/step_invalid_pattern_space_before_colon.rs:8:9
+  |
+8 | #[given("value {n :u32}")]
+  |         ^^^^^^^^^^^^^^^^

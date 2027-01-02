@@ -4078,22 +4078,26 @@ Best practices for writing effective scenarios include:
   step text must match the pattern; partial matches do not succeed. Escape
   literal braces with `{{` and `}}`. Use `\` to match a single backslash. A
   trailing `\` or any other backslash escape is treated literally, so `\d`
-  matches the two-character sequence `\d`. Nested braces inside placeholders
-  are not supported. Braces are not allowed inside type hints. Placeholders use
-  `{name}` or `{name:type}`; the type hint must not contain braces (for example,
+  matches the two-character sequence `\d`. Placeholders use `{name}` or
+  `{name:type}`. Braces are not allowed inside type hints (for example,
   `{n:{u32}}` and `{n:Vec<{u32}>}` are rejected). To describe braces in the
   surrounding step text (for example, referring to `{u32}`), escape them as
-  `{{` and `}}` rather than placing them inside `{name:type}`. The lexer closes
-  the placeholder at the first `}` after the optional type hint; any characters
-  between the `:type` and that first `}` are ignored (for example,
-  `{n:u32 extra}` parses as `name = n`, `type = u32`). `name` must start with a
+  `{{` and `}}` rather than placing them inside `{name:type}`. A typed
+  placeholder closes at the first `}` after the hint. `name` must start with a
   letter or underscore and may contain letters, digits, or underscores
-  (`[A-Za-z_][A-Za-z0-9_]*`). Whitespace within the type hint is ignored (for
-  example, `{count: u32}` and `{count:u32}` are both accepted), but whitespace
-  is not allowed between the name and the colon. Prefer the compact form
-  `{count:u32}` in new code. When a pattern contains no placeholders, the step
-  text must match exactly. Unknown type hints are treated as generic
-  placeholders and capture any non-newline text using a non-greedy match.
+  (`[A-Za-z_][A-Za-z0-9_]*`). The type hint must be non-empty and contain no
+  ASCII whitespace; prefer the compact form `{count:u32}`. Whitespace is not
+  allowed before the colon or before the closing brace, and an empty hint such
+  as `{count:}` is rejected. A hint-free placeholder may contain nested braces,
+  such as `{outer {inner}}`, and closes at the matching brace. Stray balanced
+  braces that do not start a placeholder, such as `{ literal }` or `{1x}`,
+  remain literal text. When a pattern contains no placeholders, the step text
+  must match exactly. Unknown type hints are treated as generic placeholders
+  and capture any non-newline text using a non-greedy match. The macro, runtime
+  and language server all use this same grammar, so a pattern accepted at
+  compile time matches the same way at run time; see the
+  [step-pattern migration notes][step-pattern-grammar-migration] for patterns
+  whose compile-time behaviour changed in `v0.8.0`.
 
 ## Data tables and doc strings
 
@@ -5128,6 +5132,7 @@ three amigos in the specification process.
 [v0-7-0-migration-guide]: https://github.com/leynos/rstest-bdd/blob/main/docs/v0-7-0-migration-guide.md
 [docstring-media-types-migration]: https://github.com/leynos/rstest-bdd/blob/main/docs/v0-8-0-migration-guide.md#5-stop-stripping-doc-string-media-types-by-hand
 [callable-scenario-migration]: https://github.com/leynos/rstest-bdd/blob/main/docs/v0-8-0-migration-guide.md#7-optionally-adopt-callable-scenario-emission
+[step-pattern-grammar-migration]: https://github.com/leynos/rstest-bdd/blob/main/docs/v0-8-0-migration-guide.md#8-align-step-patterns-with-the-shared-grammar
 [rstest-bdd-design]: https://github.com/leynos/rstest-bdd/blob/main/docs/rstest-bdd-design.md
 [design-runner-parallelism]: https://github.com/leynos/rstest-bdd/blob/main/docs/rstest-bdd-design.md#2767-test-runner-parallelism-and-scenario-state
 [developers-guide-policy-diagnostics]: https://github.com/leynos/rstest-bdd/blob/main/docs/developers-guide.md#policy-diagnostics

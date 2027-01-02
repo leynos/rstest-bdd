@@ -13,6 +13,9 @@ Read this guide when you upgrade from `v0.7.0` to `v0.8.0`.
   API additions.
 - Steps that read doc strings carrying a media-type annotation on the
   opening delimiter line must drop any manual stripping of that annotation.
+- Callers with step patterns using empty or whitespace-containing type hints,
+  escaped braces in hints, or assertions on the old macro brace diagnostics
+  must align them with the shared pattern grammar (see step 8).
 - Users of the `rstest-bdd-lsp` binary need no code changes.
 
 ## Impact at a glance
@@ -29,6 +32,7 @@ Read this guide when you upgrade from `v0.7.0` to `v0.8.0`.
 | Optional                                                            | Non-unwinding skips                      | Use `skip_unless` or `rstest_bdd::skipped` where `skip!` cannot unwind.                                                                                                     |
 | Required if matched exhaustively                                    | `rstest-bdd-server` feature-index errors | Add a wildcard arm for `FeatureIndexError::SourceTooLarge { len, max }`.                                                                                                    |
 | Required if constructed                                             | `rstest-bdd-server` feature indices      | Build `FeatureFileIndex` through `indexing::index_feature_source`, not struct-literal syntax.                                                                               |
+| Required for callers whose patterns use rejected forms              | Step-pattern grammar                     | Rewrite empty, whitespace-containing, or escaped-brace hints; update tests that assert the old brace diagnostic text (see step 8).                                          |
 | Optional                                                            | New index helpers                        | Use `handlers::util::span_to_lsp_range`, `handlers::util::position_to_byte_offset`, `util::MAX_LINE_INDEX_SOURCE_LEN`, or `ServerState::remove_feature_index` where useful. |
 | Optional                                                            | `#[scenario]` callable emission          | Add `attributes = []` only to a `#[scenario]` you want exported as a plain callable function for doctests.                                                                  |
 
@@ -361,6 +365,100 @@ emission still runs through the normal step executor, reporting guard, and
 harness adapter; only the test wrapper is omitted. `scenarios!` continues to
 reject `attributes = []`.
 
+## 8. Align step patterns with the shared grammar
+
+`v0.8.0` replaces the private byte scanner in `rstest-bdd-macros` with the
+shared `rstest-bdd-patterns` lexer and compiler that runtime lookup and the
+language server already used. A pattern that compiles now matches the same way
+at run time. Some shapes the old macro accepted are rejected at compile time,
+some shapes it rejected are accepted, and the diagnostic text for invalid
+braces changes.
+
+With the `compile-time-validation` feature enabled, the validation pass already
+used the shared compiler in `v0.7.0`, so the newly rejected shapes below apply
+to the default build. The diagnostic text for braces rejected by both grammars
+changes in that default build; with `compile-time-validation` enabled, the
+shared message and its anchor are unchanged.
+
+### 8.1 Move rejected patterns to the shared grammar
+
+The shared compiler rejects these shapes at compile time:
+
+- an empty type hint, such as `{n:}`;
+- a type hint containing ASCII whitespace, such as `{n: u32}`, `{n:u32 }`, or
+  `{n:u32 extra}`;
+- a type hint containing a backslash-escaped brace, such as `{n:\}`;
+- whitespace before a placeholder's `:` or `}`, such as `{n :u32}` or `{n }`;
+- a brace or escaped brace inside a type hint, such as `{n:{u32}}`;
+- an unmatched closing brace, an unbalanced opening brace, or a placeholder
+  with no closing brace.
+
+In the default build, the hint shapes in the first three bullets compiled
+before; the shared runtime compiler already rejected them, so they failed when
+the step was matched. The remaining shapes were already rejected with the old
+messages listed in step 8.3. Write compact hints and double or escape literal
+braces in step text.
+
+### Before: a hint with leading whitespace
+
+```rust,no_run
+use rstest_bdd_macros::given;
+
+#[given("a count {n: u32}")]
+fn a_count(n: u32) {
+    let _ = n;
+}
+```
+
+### After: a compact hint
+
+```rust,no_run
+use rstest_bdd_macros::given;
+
+#[given("a count {n:u32}")]
+fn a_count(n: u32) {
+    let _ = n;
+}
+```
+
+### 8.2 Expect formerly rejected shapes to compile
+
+The shared grammar accepts shapes the old macro scanner rejected:
+
+- nested braces in a hint-free placeholder close at the matching brace and use
+  the first name: `{outer {inner}}` is placeholder `outer`;
+- balanced braces that do not start a placeholder remain literal text, for
+  example `{ literal }`, `{}`, `{1x}`, and `{ 1x}`;
+- text after a hint-free placeholder's name is ignored rather than rejected:
+  `{name extra}` and `{name-extra}` are placeholder `name`.
+
+These shapes already matched this way at run time and in the language server in
+`v0.7.0`; they now also compile.
+
+### 8.3 Expect the shared diagnostic text
+
+For patterns both grammars reject, the message and its byte position now come
+from the shared compiler. Byte positions are zero-based; the
+invalid-placeholder message reports the opening `{`, and the unbalanced-opening
+message reports the pattern length.
+
+- `{n :u32}` or `{n }` at byte 0 (previously
+  `unbalanced braces in step pattern`):
+  ``invalid placeholder in step pattern for placeholder `n` at byte 0 (zero-based)``
+- `{n:{u32}}` or `{n:Vec<{u32}>}` (previously `unmatched '{' in type hint`):
+  ``invalid placeholder in step pattern for placeholder `n` at byte 0 (zero-based)``
+- `broken } step` (previously `unmatched '}' in step pattern`):
+  `unmatched closing brace '}' in step pattern at byte 7 (zero-based)`
+- `broken {` (previously `unmatched '{' in step pattern`):
+  `unbalanced braces in step pattern at byte 8 (zero-based)`
+- `{value` (previously `unbalanced braces in step pattern`):
+  ``missing closing '}' for placeholder for placeholder `value` at byte 0 (zero-based)``
+
+With `compile-time-validation` or `strict-compile-time-validation`, the message
+is wrapped as ``rstest-bdd-macros: invalid step pattern `...`: ...``. Without
+that feature, the shared message is emitted at the macro invocation and a second
+`in this step pattern` note is anchored on the pattern literal.
+
 ## What does not need to change
 
 - The `rstest-bdd-lsp` command-line flags, help text, precedence, and
@@ -368,14 +466,15 @@ reject `attributes = []`.
 - The language server's diagnostics, navigation, and deferred-save replay are
   unchanged.
 - `.feature` files and step definitions need no changes except for the source
-  limits: a feature source above 1 MiB raw bytes or whose normalized text
-  reaches `u32::MAX` bytes is rejected with `FeatureIndexError::SourceTooLarge`
-  by the language server, and `#[scenario]`/`scenarios!` reject the same 1 MiB
-  raw cap at compile time, a Rust step source above 2 MiB raw bytes or
-  malformed UTF-8 is rejected as a `RustStepIndexError::Read` carrying a typed
-  `InvalidData` payload, and oversized sources must be reduced or split before
-  indexing or compilation (see step 4.4). The clamping changes affect only
-  embedders that convert LSP positions or spans directly.
+  limits and step patterns using forms the shared grammar rejects: a feature
+  source above 1 MiB raw bytes or whose normalized text reaches `u32::MAX`
+  bytes is rejected with `FeatureIndexError::SourceTooLarge` by the language
+  server, and `#[scenario]`/`scenarios!` reject the same 1 MiB raw cap at
+  compile time, a Rust step source above 2 MiB raw bytes or malformed UTF-8 is
+  rejected as a `RustStepIndexError::Read` carrying a typed `InvalidData`
+  payload, and oversized sources must be reduced or split before indexing or
+  compilation (see step 4.4). The clamping changes affect only embedders that
+  convert LSP positions or spans directly. Step-pattern rules are in step 8.
 - The four `cargo-bdd` boolean flags keep their names, help text, and
   precedence.
 - A relative or drive-less rooted `HOME` or `USERPROFILE` is still resolved
@@ -406,6 +505,14 @@ reject `attributes = []`.
 - [ ] Optional: add `attributes = []` to a `#[scenario]` only when you want a
       plain callable function that a doctest can invoke; remove any test-wrapper
       attribute from that function.
+- [ ] Search step attributes for empty hints (`{n:}`), whitespace inside or
+      before a hint (`{n: u32}`, `{n :u32}`, `{n }`), and escaped braces in
+      hints; rewrite them using the compact shared grammar (step 8.1).
+- [ ] Review step patterns that relied on nested braces, stray balanced
+      braces, or text after a placeholder name; confirm they match the same
+      step text as before (step 8.2).
+- [ ] Update tests or tooling that match the old macro brace diagnostic text
+      or byte positions (step 8.3).
 
 ## Common errors and fixes
 
@@ -427,6 +534,17 @@ reject `attributes = []`.
 - **Error:** `server already initialised`
   - **Fix:** Call `handlers::handle_initialise` once during startup. If startup
     folders change, restart the server instead of calling it again.
+- **Error:**
+  ``invalid placeholder in step pattern for placeholder `n` at byte 6 (zero-based)``
+  at a `#[given]` or other step attribute
+  - **Fix:** Replace the empty hint, whitespace-containing hint, or whitespace
+    before `:`/`}` with a compact `{n:u32}` or `{n}` form, as described in
+    step 8.1.
+- **Error:** `unmatched closing brace '}' in step pattern at byte ...` or
+  `unbalanced braces in step pattern at byte ...`
+  - **Fix:** Escape literal braces as `{{`/`}}` or remove the stray brace. The
+    byte position may differ from the `v0.7.0` message; update any tests that
+    assert it (step 8.3).
 
 ## References
 
@@ -440,3 +558,5 @@ reject `attributes = []`.
   for the `cargo-bdd` configuration boundary rationale.
 - [Users' guide](users-guide.md#callable-scenarios-for-doctests) for the
   callable `#[scenario]` contract and the canonical doctest example.
+- [Users' guide](users-guide.md#running-and-maintaining-tests) for the shared
+  step-pattern grammar and placeholder rules.

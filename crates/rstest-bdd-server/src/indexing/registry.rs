@@ -19,7 +19,7 @@ use std::{
 
 use gherkin::StepType;
 use regex::Regex;
-use rstest_bdd_patterns::{PatternError, compile_regex_from_pattern};
+use rstest_bdd_patterns::{CompiledPattern, PatternError};
 
 use super::{
     IndexedStepDefinition,
@@ -42,6 +42,9 @@ pub struct CompiledStepDefinition {
     pub pattern_inferred: bool,
     /// The compiled regular expression for matching feature step text.
     pub regex: Regex,
+    /// The shared pattern projection: ordered placeholder occurrences,
+    /// distinct names, specificity score and the compiled regex.
+    pub compiled: CompiledPattern,
     /// The Rust function that implements the step.
     pub function: RustFunctionId,
     /// Absolute path to the Rust source file containing the step.
@@ -311,8 +314,9 @@ fn compile_step_definition(
     path: &Path,
     step: &IndexedStepDefinition,
 ) -> Result<CompiledStepDefinition, StepPatternCompileError> {
-    let regex = compile_regex_from_pattern(&step.pattern)
+    let compiled = CompiledPattern::compile(&step.pattern)
         .map_err(|err| StepPatternCompileError::new(path, step, err))?;
+    let regex = compiled.regex().clone();
 
     Ok(CompiledStepDefinition {
         library: step.library.clone(),
@@ -320,6 +324,7 @@ fn compile_step_definition(
         pattern: step.pattern.clone(),
         pattern_inferred: step.pattern_inferred,
         regex,
+        compiled,
         function: step.function.clone(),
         source_path: path.to_path_buf(),
         parameters: step.parameters.clone(),

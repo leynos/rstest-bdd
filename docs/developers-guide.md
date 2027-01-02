@@ -843,16 +843,20 @@ fails the contract here rather than on the runner.
 `make publish-check` depends on `check-published-workspace-dependencies`, which
 depends on `stage-published-gpui-e2e`. Staging packages into a directory of its
 own (`target/published-gpui-e2e-package`, passed as `--target-dir`) and so
-works under any `CARGO_TARGET_DIR` or `build.target-dir`. The intermediate
-target then runs `scripts/check_published_workspace_dependencies.py`, which
-reads the generated manifest of every package in the `lading.toml` release
-train and rejects an internal dependency lower bound older than the workspace
-release. Five other paths in the Makefile, including the `target/%/$(APP)`
-build rules, still name the target directory literally, so none of them work
-under a `CARGO_TARGET_DIR` that points outside the tree. Run those targets
-without such an override. Making them read the directory from `cargo metadata`
-would be a Makefile-wide change rather than a fix to one recipe, and is worth
-doing only if the shared-cache layout is wanted here.
+works under any `CARGO_TARGET_DIR` or `build.target-dir`. It extracts each
+`.crate` tarball with `tar -xzmf`: `-m` stamps the extracted files with the
+current time instead of the tarballs' fixed 2006 mtime, so a restored fixture
+target cache cannot treat the previous revision's crate as fresh and link a
+stale rlib against newly staged macros. The intermediate target then runs
+`scripts/check_published_workspace_dependencies.py`, which reads the generated
+manifest of every package in the `lading.toml` release train and rejects an
+internal dependency lower bound older than the workspace release. Five other
+paths in the Makefile, including the `target/%/$(APP)` build rules, still name
+the target directory literally, so none of them work under a `CARGO_TARGET_DIR`
+that points outside the tree. Run those targets without such an override.
+Making them read the directory from `cargo metadata` would be a Makefile-wide
+change rather than a fix to one recipe, and is worth doing only if the
+shared-cache layout is wanted here.
 
 lading is pinned four times: in `ci.yml`, in the Makefile's `LADING_REF`, in
 `pyproject.toml`'s `python-tools` dependency group for a bare `uv run lading`,
@@ -964,22 +968,24 @@ an existing non-publishable example/test harness. Do not add a reverse
 dev-dependency to a lower-level crate to host integration coverage.
 
 Use the existing dependency-load-bearing crates before introducing or widening
-edges. `rstest-bdd-patterns` owns shared pattern parsing, `rstest-bdd-policy`
-owns shared runtime and attribute-policy classification, and
-`rstest-bdd-harness` owns adapter contracts, test-staging helpers, and the
-shared Fluent catalogue behind its optional `localization` feature. With that
-feature the harness exposes `rstest_bdd_harness::panic_message` and the
-`rstest_bdd_harness::localization` module; the runtime re-exports both at their
-existing paths. The module's documented `language_loader()` constructor builds
-a loader from the embedded `i18n.toml`, and the runtime's tests and doctests
-use it instead of keeping a duplicate runtime configuration. A harness adapter
-that reports panic diagnostics therefore enables `features = ["localization"]`
-on `rstest-bdd-harness` and must not add `rstest-bdd` to its normal
-dependencies. The catalogue and `i18n.toml` live under
-`crates/rstest-bdd-harness/`, and the shipped `rstest-bdd-harness-gpui` adapter
-demonstrates the boundary. The procedural macro crate may depend on those
-shared crates, but it must not depend on `rstest-bdd`; macro/runtime
-integration tests live under `rstest-bdd` instead.
+edges. `rstest-bdd-patterns` owns shared step-pattern lexing, brace validation,
+placeholder metadata, occurrence projection and regex construction through
+`CompiledPattern` and `PlaceholderOccurrence`, `rstest-bdd-policy` owns shared
+runtime and attribute-policy classification, and `rstest-bdd-harness` owns
+adapter contracts, test-staging helpers, and the shared Fluent catalogue behind
+its optional `localization` feature. With that feature the harness exposes
+`rstest_bdd_harness::panic_message` and the `rstest_bdd_harness::localization`
+module; the runtime re-exports both at their existing paths. The module's
+documented `language_loader()` constructor builds a loader from the embedded
+`i18n.toml`, and the runtime's tests and doctests use it instead of keeping a
+duplicate runtime configuration. A harness adapter that reports panic
+diagnostics therefore enables `features = ["localization"]` on
+`rstest-bdd-harness` and must not add `rstest-bdd` to its normal dependencies.
+The catalogue and `i18n.toml` live under `crates/rstest-bdd-harness/`, and the
+shipped `rstest-bdd-harness-gpui` adapter demonstrates the boundary. The
+procedural macro crate may depend on those shared crates, but it must not
+depend on `rstest-bdd`; macro/runtime integration tests live under `rstest-bdd`
+instead.
 
 The facade edge runs the other way, and only that way. `rstest-bdd` depends on
 `rstest-bdd-macros`, re-exports its step attributes and scenario macros at its
@@ -5314,6 +5320,110 @@ release and Z3, and `make verus`, which runs every proof file in
 three proof targets in `.github/workflows/proofs.yml`; that workflow is not a
 required check, because a path-filtered workflow that does not run reports no
 status.
+
+### Step-pattern proof tree
+
+`rstest-bdd-patterns` owns the placeholder scan kernel in
+`crates/rstest-bdd-patterns/src/pattern/kernel.rs`. The module is written so
+that the proof build (`cfg(verus_keep_ghost)`) compiles a Verus twin under
+`src/pattern/kernel/verified.rs` and `verified_projection.rs` that carries the
+same executable statements, and the ordinary build compiles the shipped
+definitions. `verus/step_pattern/main.rs` imports the production `kernel.rs`
+with `#[path]`, so the functions verified there are the ones the crate ships.
+
+- `verus/step_pattern/main.rs` is the proof root. `make verus-step-pattern`
+  runs it.
+- `verus/step_pattern/spec.rs` defines the name, whitespace and hint scans:
+  byte classes, progress, and the accepted prefix predicates.
+- `verus/step_pattern/balance_spec.rs` defines brace balance, the balanced-body
+  contract, and the full `scan_contract` for `scan_placeholder`.
+- `verus/step_pattern/projection_spec.rs` defines the occurrence views,
+  first-seen distinct-name reference and `projection_contract` for
+  `project_occurrences`.
+- `verus/step_pattern/kernel_lemmas.rs` holds the lemmas the scan bodies use.
+- `verus/step_pattern/projection_lemmas.rs` holds the order, multiplicity,
+  distinct-name and completeness lemmas for `project_occurrences`.
+- `verus/step_pattern/utf8_spec.rs` proves that every position `scan_contract`
+  can report is a UTF-8 character boundary in valid UTF-8 input, using
+  `vstd::utf8`. The lexer's `char_indices` iteration has no vstd model;
+  proptest asserts token spans stay on character boundaries and are ordered,
+  the token-range model in
+  `crates/rstest-bdd-patterns/tests/support/pattern_props_ranges.rs`
+  reconstructs each token's byte range from the source (escapes, doubled
+  braces, stray braces and multibyte literals), rejects a literal token that
+  consumes a single unescaped brace or a non-trailing backslash, and checks
+  contiguity and order for every generated pattern that compiles and every
+  lexable error pattern; `assume_specification` is not used because it would
+  add a trusted item.
+- `verus/step_pattern/witnesses.rs` asserts contract instances on concrete
+  pattern values, including repeated placeholder names, to show the contracts
+  are satisfiable; it does not execute the kernel.
+- `verus/step_pattern/negative/` holds four committed roots: N0 is a vacuity
+  probe that asserts `false` after using `scan_contract`, N1 drops a duplicate
+  occurrence in the projection (copying the `project_occurrences` twin), N2
+  accepts an escaped `}` in a hint (a hint-escape scan control, not a
+  full-lexer escape control), and N3 reports the hint's closing brace one byte
+  late. The controls execute the proof twins and the kernel scan, not the public
+  `lex_pattern`.
+
+`scripts/check_verus_step_pattern_bridge.py` (run by `make lint`) is the bridge
+check for this tree. It verifies that the proof root imports the production
+kernel, that the kernel's `cfg(verus_keep_ghost)` module declarations and
+re-exports name the verified twins, that the shipped scan functions match the
+statements of `verified.rs`, that the shipped projection functions in
+`src/pattern/kernel/projection.rs` match those of `verified_projection.rs`
+(after removing proof attributes and `proof!` blocks), that the
+`PlaceholderScan`, `HintScan` and `Token` enums and the `PlaceholderOccurrence`
+struct agree, and that the four brace constants agree. It does not run Verus;
+use `make verus-step-pattern` for that, and `make verus-trust-audit` for the
+trust audit.
+
+The bounded cross-check is a Kani harness at
+`crates/rstest-bdd-patterns/tests/kani/step_pattern.rs`. It exercises
+`scan_name`, `skip_whitespace` and `scan_placeholder` over inputs of at most
+four bytes, and `project_occurrences` over at most two literal/placeholder
+tokens with fixed concrete names (dynamic `String`/`Vec` heap keeps symbolic
+strings inside CBMC's budget), with explicit `#[kani::unwind]` bounds (9 for
+scan, 6 to 8 for projection). The suite contains six harnesses; the command is
+`kani crates/rstest-bdd-patterns/tests/kani/step_pattern.rs`, which is run
+manually and is not a required gate. The Verus tree is the unbounded argument;
+Kani supplies bounded exhaustive exploration for the same boundary, order and
+multiplicity properties.
+
+### Shared step-pattern ownership
+
+`rstest_bdd_patterns::CompiledPattern` is the single production owner of step
+pattern lexing, brace validation, placeholder metadata, the ordered occurrence
+projection and regex construction. One `CompiledPattern::compile` call lexes
+the pattern once and returns the ordered `PlaceholderOccurrence` values (name,
+optional hint and byte span), the occurrence count, the distinct placeholder
+names in first-seen order, the specificity score and the compiled `Regex`.
+Consumers must reuse that value rather than rescanning the pattern for a second
+question:
+
+- `rstest-bdd-macros`: `utils::pattern::placeholder_names` adapts
+  `CompiledPattern::occurrences()` and `distinct_names()` for parameter
+  classification, and `MacroPattern` caches the `CompiledPattern` in a
+  `OnceLock` for compile-time validation and capture extraction. Do not add a
+  second byte scanner or a local regex assembler to the macro crate.
+- `rstest-bdd`: `StepPattern` caches a `CompiledPattern` in a `OnceLock`;
+  `compiled_regex()` and `specificity()` both read from that cache, and
+  `extract_placeholders` uses `extract_captured_values` on its regex.
+- `rstest-bdd-server`: `CompiledStepDefinition` carries the compiled
+  placeholder projection for signature diagnostics, table/docstring ambiguity
+  checks and indexing instead of calling `lex_pattern` or
+  `SpecificityScore::calculate` per candidate.
+
+`pattern::kernel` holds the pure byte scans (`scan_placeholder`, `scan_name`,
+`skip_whitespace`) and the `project_occurrences` occurrence projection in
+`kernel/projection.rs` that decide placeholder boundaries and ordering; it is
+the unit the Verus proof tree verifies. The legacy macro byte scanner is
+retained under
+`crates/rstest-bdd-macros/src/utils/pattern/characterization/legacy.rs` as a
+test-only differential reference and must never be called from production.
+Gherkin outline references (`find_outline_placeholders`) model `<column>`
+tokens, not `{name}` placeholders, and stay independent of this grammar and
+projection.
 
 ## Shared policy crate (`rstest-bdd-policy`)
 

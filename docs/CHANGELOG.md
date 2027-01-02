@@ -30,6 +30,30 @@
   with previously accepted large feature files must reduce or split them before
   compiling. See issue 1138.
 
+- `rstest-bdd-patterns` now owns a single validated `CompiledPattern` value for
+  a step pattern: ordered `PlaceholderOccurrence` values with hints and byte
+  spans, the occurrence count, the distinct placeholder names in first-seen
+  order, the specificity score and the compiled regular expression. The macro
+  crate, the runtime `StepPattern` cache and the language server read this
+  projection instead of rescanning or recompiling the pattern. The placeholder
+  scan kernel in `pattern::kernel` is verified by a Verus proof tree
+  (`verus/step_pattern/`), and `Token::Placeholder` now carries an exclusive
+  `end` offset. The recorded `rstest-bdd-patterns` surface under
+  `tools/public-api/rstest-bdd-patterns.api` was refreshed with the new items.
+
+- The `rstest-bdd-macros` step attributes now validate step patterns with the
+  shared `rstest-bdd-patterns` compiler, so the macro, runtime and language
+  server accept the same grammar. In the default build, empty type hints
+  (`{n:}`) and hints containing ASCII whitespace (`{n: u32}`, `{n:u32 }`) are
+  now rejected at compile time instead of failing at run time. Hint-free
+  patterns with nested braces (`{outer {inner}}`), stray balanced braces
+  (`{ literal }`), non-name-start brace literals (`{1x}`, `{ 1x}`), and text
+  after a placeholder name (`{name extra}`) now compile and match as they
+  already did at run time. Invalid-brace diagnostics adopt the shared message
+  and byte positions. See the
+  [v0.8.0 migration guide](v0-8-0-migration-guide.md#8-align-step-patterns-with-the-shared-grammar)
+  for the before-and-after table.
+
 - Generated scenario tests now append a localized source block to deferred
   non-skip step-failure panics. After the existing `ExecutionError` prefix, the
   panic names the failing step's `at <feature path>:<line>`, the owning `rule:`

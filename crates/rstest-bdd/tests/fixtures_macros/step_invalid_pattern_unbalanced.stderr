@@ -1,0 +1,5 @@
+error: rstest-bdd-macros: invalid step pattern `broken {`: unbalanced braces in step pattern at byte 8 (zero-based)
+ --> tests/fixtures_macros/step_invalid_pattern_unbalanced.rs:8:9
+  |
+8 | #[given("broken {")]
+  |         ^^^^^^^^^^

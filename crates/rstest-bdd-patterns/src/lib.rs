@@ -1,8 +1,10 @@
-//! Shared step-pattern parsing utilities for rstest-bdd.
+//! Shared step-pattern lexing, placeholder projection and regex compilation.
 //!
-//! The crate exposes placeholder parsing helpers reused by both the runtime
-//! and proc-macro crates so they can share validation logic without duplicating
-//! the regex construction code paths.
+//! `CompiledPattern` is the single owner of step-pattern syntax for the
+//! runtime, proc-macro and language-server crates: one lexing pass validates
+//! placeholders and returns ordered occurrences, distinct names, specificity
+//! and the compiled regex. The lower-level helpers stay public for callers
+//! that only need a regex, a type pattern or Gherkin outline references.
 
 mod capture;
 pub mod docstring;
@@ -20,7 +22,7 @@ pub use errors::{PatternError, PlaceholderErrorInfo};
 pub use hint::{get_type_pattern, requires_quote_stripping};
 pub use keyword::{StepKeyword, StepKeywordParseError, UnsupportedStepType, resolve_step_type};
 pub use outline::{OutlinePlaceholder, find_outline_placeholders};
-pub use pattern::build_regex_from_pattern;
+pub use pattern::{CompiledPattern, PlaceholderOccurrence, build_regex_from_pattern};
 pub use specificity::SpecificityScore;
 pub use sync::{MutexExt, RwLockExt, recover_poison};
 
@@ -36,6 +38,5 @@ pub use sync::{MutexExt, RwLockExt, recover_poison};
 /// assert!(regex.is_match("Given 42"));
 /// ```
 pub fn compile_regex_from_pattern(pat: &str) -> Result<regex::Regex, PatternError> {
-    let src = build_regex_from_pattern(pat)?;
-    regex::Regex::new(&src).map_err(PatternError::from)
+    CompiledPattern::compile(pat).map(|compiled| compiled.regex().clone())
 }

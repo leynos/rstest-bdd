@@ -9,14 +9,18 @@ mod validation {
     use proc_macro_error3::abort;
     use proc_macro2::Span;
     use regex::Regex;
-    use rstest_bdd_patterns::{build_regex_from_pattern, extract_captured_values};
+    use rstest_bdd_patterns::{CompiledPattern, extract_captured_values};
 
     /// A lazily compiled pattern used by compile-time macro validation.
+    ///
+    /// The shared `CompiledPattern` owns lexing, placeholder projection and
+    /// regex assembly; this wrapper only caches it and anchors invalid-pattern
+    /// diagnostics on the macro's pattern literal.
     pub(crate) struct MacroPattern {
         /// The source pattern supplied by the macro author.
         text: &'static str,
-        /// The compiled regular expression, initialized on first use.
-        regex: OnceLock<Regex>,
+        /// The shared compiled pattern, initialized on first use.
+        compiled: OnceLock<CompiledPattern>,
     }
 
     /// Abort macro expansion with a diagnostic for an invalid pattern.
@@ -34,23 +38,23 @@ mod validation {
         pub(crate) const fn new(value: &'static str) -> Self {
             Self {
                 text: value,
-                regex: OnceLock::new(),
+                compiled: OnceLock::new(),
             }
         }
 
         /// Return the original pattern source.
         pub(crate) const fn as_str(&self) -> &'static str { self.text }
 
-        /// Return the compiled regular expression, reporting invalid syntax at `span`.
-        pub(crate) fn regex(&self, span: Span) -> &Regex {
-            self.regex.get_or_init(|| {
-                let source = build_regex_from_pattern(self.text)
-                    .unwrap_or_else(|err| abort_invalid_pattern(span, self.text, err));
-
-                Regex::new(&source)
+        /// Return the shared compiled pattern, reporting invalid syntax at `span`.
+        pub(crate) fn compiled(&self, span: Span) -> &CompiledPattern {
+            self.compiled.get_or_init(|| {
+                CompiledPattern::compile(self.text)
                     .unwrap_or_else(|err| abort_invalid_pattern(span, self.text, err))
             })
         }
+
+        /// Return the compiled regular expression, reporting invalid syntax at `span`.
+        pub(crate) fn regex(&self, span: Span) -> &Regex { self.compiled(span).regex() }
 
         /// Extract captured values from `text` using this pattern.
         pub(crate) fn captures(&self, span: Span, text: &str) -> Option<Vec<String>> {

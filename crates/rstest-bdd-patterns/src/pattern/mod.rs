@@ -1,11 +1,21 @@
 //! Step-pattern lexing and compilation helpers.
+//!
+//! `kernel` owns the byte-level placeholder scan shared with the Verus proof
+//! tree, and `lexer` turns a pattern into tokens by delegating placeholder
+//! boundaries to it. `compiler` assembles the anchored regex from those
+//! tokens, `placeholder` parses the hint grammar the scan reports, and
+//! `compiled` exposes the single validated [`CompiledPattern`] value that
+//! macros, the runtime and the language server consume.
 
+mod compiled;
 mod compiler;
+pub(crate) mod kernel;
 pub mod lexer;
 mod placeholder;
 #[cfg(test)]
 pub(crate) mod test_support;
 
+pub use compiled::{CompiledPattern, PlaceholderOccurrence};
 pub use compiler::build_regex_from_pattern;
 
 #[cfg(test)]

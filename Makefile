@@ -262,6 +262,7 @@ lint: yamllint actionlint ## Run Clippy and the Whitaker Dylint suite with warni
 	$(PROJECT_PYTHON) scripts/check_verus_kernel_bridge.py --repo-root .
 	$(PROJECT_PYTHON) scripts/check_docstring_kernel_bridge.py --repo-root .
 	$(PROJECT_PYTHON) scripts/check_source_admission_bridge.py --repo-root .
+	$(PROJECT_PYTHON) scripts/check_verus_step_pattern_bridge.py --repo-root .
 	$(PROJECT_PYTHON) scripts/check_serial_nextest_matrix.py
 	$(PROJECT_PYTHON) scripts/check_doc_examples.py
 
@@ -638,6 +639,8 @@ VERUS_DOCSTRING_PROOF_FILE ?= verus/docstring_location/main.rs
 VERUS_EXTRA_PROOF_FILES ?= verus/source_admission/main.rs
 # Every root `make verus` verifies, one `--proof-file` argument each.
 VERUS_PROOF_FILES ?= $(VERUS_PROOF_FILE) $(VERUS_DOCSTRING_PROOF_FILE) $(VERUS_EXTRA_PROOF_FILES)
+# The step-pattern scan and projection kernel is a separate proof root.
+VERUS_STEP_PATTERN_PROOF_FILE ?= verus/step_pattern/main.rs
 VERUS_FLAGS ?=
 VERUS_INSTALL_FLAGS ?=
 # Each entry is `<proof root>:<diagnostic region>`; the region names the file
@@ -646,7 +649,8 @@ VERUS_INSTALL_FLAGS ?=
 # (N0 vacuity probe over the real proof tree, N1 accepts one byte over the
 # inclusive raw limit in `admit_feature_len`, N2 completes a positive read
 # without an observed EOF, N3 saturating addition accepts an overflowing
-# count at a maximal raw limit).
+# count at a maximal raw limit), and then the step-pattern controls (vacuity
+# probe, lost duplicate, misclassified escape, off-by-one closing brace).
 VERUS_NEGATIVE_CONTROLS ?= \
 	verus/harness_borrow/negative/main_n0.rs:verus/harness_borrow/negative/n0_probe.rs:14-22 \
 	verus/harness_borrow/negative/main_n1.rs:verus/harness_borrow/negative/n1_kernel.rs:92-98 \
@@ -661,8 +665,13 @@ VERUS_NEGATIVE_CONTROLS ?= \
 	verus/source_admission/negative/main_n0.rs:verus/source_admission/negative/n0_probe.rs:16-16 \
 	verus/source_admission/negative/main_n1.rs:verus/source_admission/negative/n1_kernel.rs:193-199 \
 	verus/source_admission/negative/main_n2.rs:verus/source_admission/negative/n2_kernel.rs:316-316 \
-	verus/source_admission/negative/main_n3.rs:verus/source_admission/negative/n3_kernel.rs:316-316
-VERUS_TRUST_ROOTS ?= $(VERUS_PROOF_FILES) $(foreach control,$(VERUS_NEGATIVE_CONTROLS),$(firstword $(subst :, ,$(control))))
+	verus/source_admission/negative/main_n3.rs:verus/source_admission/negative/n3_kernel.rs:316-316 \
+	verus/step_pattern/negative/main_n0.rs:verus/step_pattern/negative/n0_probe.rs:17-17 \
+	verus/step_pattern/negative/main_n1.rs:verus/step_pattern/negative/n1_projection.rs:30-38 \
+	verus/step_pattern/negative/main_n2.rs:verus/step_pattern/negative/n2_scan.rs:188-188 \
+	verus/step_pattern/negative/main_n3.rs:verus/step_pattern/negative/n3_scan.rs:126-126
+VERUS_TRUST_ROOTS ?= $(VERUS_PROOF_FILES) $(VERUS_STEP_PATTERN_PROOF_FILE) \
+	$(foreach control,$(VERUS_NEGATIVE_CONTROLS),$(firstword $(subst :, ,$(control))))
 
 # The prover-tools runner accepts `VERUS_BIN`/`INPUT_VERUS_BIN` as an override
 # of the verifier it runs. An ambient value would let a proof target verify
@@ -670,7 +679,7 @@ VERUS_TRUST_ROOTS ?= $(VERUS_PROOF_FILES) $(foreach control,$(VERUS_NEGATIVE_CON
 # runs (the completeness assessment's reproducibility finding).
 unexport VERUS_BIN INPUT_VERUS_BIN
 
-.PHONY: install-verus verus verus-negative verus-trust-audit
+.PHONY: install-verus verus verus-step-pattern verus-negative verus-trust-audit
 
 install-verus: ## Install the pinned Verus release and Z3
 	$(PROVER_TOOLS) verus install --repo-root . $(VERUS_INSTALL_FLAGS)
@@ -678,6 +687,9 @@ install-verus: ## Install the pinned Verus release and Z3
 
 verus: ## Run the pinned Verus proof roots
 	$(PROVER_TOOLS) verus run --repo-root . --z3 pinned $(foreach root,$(VERUS_PROOF_FILES),--proof-file "$(root)") $(VERUS_FLAGS)
+
+verus-step-pattern: ## Run the step-pattern scan and projection proof
+	$(PROVER_TOOLS) verus run --repo-root . --z3 pinned --proof-file "$(VERUS_STEP_PATTERN_PROOF_FILE)" $(VERUS_FLAGS)
 
 verus-negative: ## Reject every seeded negative control and locate its failure
 	@set -e; for entry in $(VERUS_NEGATIVE_CONTROLS); do \

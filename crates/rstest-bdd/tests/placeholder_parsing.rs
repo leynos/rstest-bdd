@@ -206,6 +206,25 @@ fn whitespace_before_closing_brace_is_error() {
     }
 }
 
+/// Shapes the macro's legacy scanner rejected but the shared grammar accepts.
+///
+/// The macro now uses this same grammar, so these rows pin the run-time
+/// matching the compile-pass fixture `step_pattern_shared_compiler.rs` relies
+/// on.
+#[rstest]
+#[case("nested {outer {inner}} tail", "nested text tail", &["text"])]
+#[case("literal { literal } text", "literal { literal } text", &[])]
+#[case("digits {1x} and { 1x}", "digits {1x} and { 1x}", &[])]
+#[case("body {name extra} tail", "body value tail", &["value"])]
+#[case("body {name-extra} tail", "body value tail", &["value"])]
+fn shared_grammar_accepts_formerly_rejected_shapes(
+    #[case] pattern: &'static str,
+    #[case] input: &'static str,
+    #[case] expected: &[&str],
+) {
+    assert_captures(&compiled(pattern), input, expected);
+}
+
 #[test]
 fn extraction_reports_invalid_placeholder_error() {
     let pat = StepPattern::from("value {n:}");

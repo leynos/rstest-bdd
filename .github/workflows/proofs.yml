@@ -21,6 +21,8 @@ on:
       - "crates/rstest-bdd-patterns/src/docstring/kernel.rs"
       - "crates/rstest-bdd-patterns/src/source/kernel.rs"
       - "crates/rstest-bdd-patterns/src/source/kernel_tests.rs"
+      - "crates/rstest-bdd-patterns/src/pattern/kernel.rs"
+      - "crates/rstest-bdd-patterns/src/pattern/kernel/**"
       - "tools/verus/**"
       - "tools/rust-prover-tools/**"
       - "scripts/check_docstring_kernel_bridge.py"
@@ -29,6 +31,12 @@ on:
       - "scripts/tests/test_check_docstring_kernel_bridge.py"
       - "scripts/tests/test_check_source_admission_bridge.py"
       - "scripts/tests/test_check_verus_kernel_bridge.py"
+      - "scripts/check_verus_step_pattern_bridge.py"
+      - "scripts/verus_step_pattern_statements.py"
+      - "scripts/verus_step_pattern_masking.py"
+      - "scripts/tests/test_check_verus_step_pattern_bridge.py"
+      - "scripts/tests/test_verus_step_pattern_masking.py"
+      - "scripts/tests/test_verus_step_pattern_bridge_attributes.py"
       - "scripts/tests/test_verus_makefile_contract.py"
       - "Makefile"
       - ".github/workflows/proofs.yml"
@@ -39,6 +47,8 @@ on:
       - "crates/rstest-bdd-patterns/src/docstring/kernel.rs"
       - "crates/rstest-bdd-patterns/src/source/kernel.rs"
       - "crates/rstest-bdd-patterns/src/source/kernel_tests.rs"
+      - "crates/rstest-bdd-patterns/src/pattern/kernel.rs"
+      - "crates/rstest-bdd-patterns/src/pattern/kernel/**"
       - "tools/verus/**"
       - "tools/rust-prover-tools/**"
       - "scripts/check_docstring_kernel_bridge.py"
@@ -47,6 +57,12 @@ on:
       - "scripts/tests/test_check_docstring_kernel_bridge.py"
       - "scripts/tests/test_check_source_admission_bridge.py"
       - "scripts/tests/test_check_verus_kernel_bridge.py"
+      - "scripts/check_verus_step_pattern_bridge.py"
+      - "scripts/verus_step_pattern_statements.py"
+      - "scripts/verus_step_pattern_masking.py"
+      - "scripts/tests/test_check_verus_step_pattern_bridge.py"
+      - "scripts/tests/test_verus_step_pattern_masking.py"
+      - "scripts/tests/test_verus_step_pattern_bridge_attributes.py"
       - "scripts/tests/test_verus_makefile_contract.py"
       - "Makefile"
       - ".github/workflows/proofs.yml"
@@ -89,6 +105,9 @@ jobs:
       - name: Run the Verus proof
         run: make verus 2>&1 | tee verus-transcript.log
         shell: bash
+      - name: Run the Verus step-pattern proof
+        run: make verus-step-pattern 2>&1 | tee verus-step-pattern-transcript.log
+        shell: bash
       - name: Reject every seeded negative control
         run: make verus-negative 2>&1 | tee verus-negative-transcript.log
         shell: bash
@@ -102,6 +121,7 @@ jobs:
           name: verus-transcripts
           path: |
             verus-transcript.log
+            verus-step-pattern-transcript.log
             verus-negative-transcript.log
             verus-trust-audit-transcript.log
           if-no-files-found: warn

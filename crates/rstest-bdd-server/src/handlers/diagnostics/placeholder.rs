@@ -6,8 +6,6 @@
 
 use std::{collections::HashSet, path::Path, sync::Arc};
 
-use rstest_bdd_patterns::pattern::lexer::{Token, lex_pattern};
-
 use super::{CODE_PLACEHOLDER_COUNT_MISMATCH, DIAGNOSTIC_SOURCE, compute::step_type_to_attribute};
 use crate::{
     indexing::{CompiledStepDefinition, IndexedStepParameter},
@@ -58,11 +56,10 @@ pub fn compute_signature_mismatch_diagnostics(
 /// This mirrors the macro's `capture_count` semantics which counts every
 /// placeholder occurrence, not just distinct names.
 fn check_placeholder_count_mismatch(step_def: &Arc<CompiledStepDefinition>) -> Option<Diagnostic> {
-    // Lex once and reuse tokens for both placeholder count and name extraction.
-    let tokens = lex_pattern(&step_def.pattern).ok()?;
-
-    let placeholder_count = count_placeholder_occurrences(&tokens);
-    let placeholder_names = extract_placeholder_names(&tokens);
+    // Read the occurrence count and distinct names from the projection built
+    // when the pattern was compiled; do not lex the pattern again.
+    let placeholder_count = step_def.compiled.occurrence_count();
+    let placeholder_names = extract_placeholder_names(step_def);
     let step_arg_count = count_step_arguments(&step_def.parameters, &placeholder_names);
 
     if placeholder_count == step_arg_count {
@@ -76,29 +73,13 @@ fn check_placeholder_count_mismatch(step_def: &Arc<CompiledStepDefinition>) -> O
     ))
 }
 
-/// Count placeholder occurrences from pre-lexed tokens.
-///
-/// Returns the total number of `Token::Placeholder` occurrences to match the
-/// macro's `capture_count` semantics (which counts every placeholder, not just
-/// distinct names).
-fn count_placeholder_occurrences(tokens: &[Token]) -> usize {
-    tokens
-        .iter()
-        .filter(|token| matches!(token, Token::Placeholder { .. }))
-        .count()
-}
-
-/// Extract placeholder names from pre-lexed tokens.
-///
-/// Returns a `HashSet` of normalized placeholder names for matching against
+/// Collect normalized distinct placeholder names for matching against
 /// function parameter names.
-fn extract_placeholder_names(tokens: &[Token]) -> HashSet<String> {
-    tokens
-        .iter()
-        .filter_map(|token| match token {
-            Token::Placeholder { name, .. } => Some(normalize_param_name(name)),
-            _ => None,
-        })
+fn extract_placeholder_names(step_def: &CompiledStepDefinition) -> HashSet<String> {
+    step_def
+        .compiled
+        .distinct_names()
+        .map(normalize_param_name)
         .collect()
 }
 
