@@ -57,14 +57,20 @@ impl<'a, T: ?Sized> HarnessView for crate::context::HarnessMut<'a, T> {
     fn from_borrow(borrow: Self::Borrow) -> Self { crate::context::HarnessMut::new(borrow) }
 }
 
-pub use super::outcome_publisher::{
-    MacroPlanSpec,
-    MacroStepBridge,
-    finish_precondition,
-    macro_plan,
-    publish_completion,
-    publish_outcome,
+pub use super::{
+    outcome_publisher::{finish_precondition, publish_completion, publish_outcome, publish_skip},
+    step_bridge::{MacroPlanSpec, MacroStepBridge, macro_plan},
 };
+
+/// Resolve the run's `fail_on_skipped` policy once at the start of a
+/// generated scenario.
+///
+/// Generated bodies call this before creating their report guard and pass the
+/// value into [`MacroStepBridge::new`], so assembling the outcome never
+/// re-reads the process-wide configuration; the one read site is the
+/// `resolve_fail_on_skipped` helper used by `ScenarioScope::new`.
+#[must_use]
+pub fn scenario_fail_on_skipped() -> bool { crate::runner::resolve_fail_on_skipped() }
 
 /// Convert one line of the step-failure context from generated code.
 ///

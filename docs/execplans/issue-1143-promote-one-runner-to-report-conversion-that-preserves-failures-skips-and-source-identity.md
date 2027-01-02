@@ -659,6 +659,41 @@ canonical fold used by the skip and failure handlers.
   before testing any mutant; the remaining sweep is delegated to the scheduled
   workflow post-merge as recorded in Outstanding claims.
 
+- 2027-01-02: addressed the `1143-EP-20270102-2` (PR #1166) and
+  `1143-ISSUE-20270102-3` findings and the refreshed `Unit Architecture`
+  pre-merge error.
+  - **Run-start skip policy.** `SkipPolicy::for_plan` no longer calls
+    `config::fail_on_skipped()`. `runner::scope::resolve_fail_on_skipped` is
+    the one reader (used by `ScenarioScope::new` and by the generated code's
+    `__macro_support::scenario_fail_on_skipped`), the guard stores the value
+    resolved when the scenario body starts and passes it to
+    `MacroStepBridge::new(plan, fail_on_skipped)`, and
+    `bridge_keeps_the_policy_resolved_before_a_global_change` flips the global
+    between construction and `into_outcome` to show the outcome keeps the
+    run-start policy. `tests/skip_parity` covers the driver path; the new unit
+    test covers the bridge.
+  - **Module split.** `context/outcome_publisher.rs` is now the publication
+    seam only (`publish_outcome`, `publish_completion`, `publish_skip`,
+    `finish_precondition`). `context/step_bridge.rs` owns `MacroStepBridge`
+    and `macro_plan`, and `context/outcome_presentation.rs` owns the panic
+    wording (`panic_conversion_failure`, `panic_empty_plan`,
+    `panic_forced_skip`) shared by the precondition bridge, the completion
+    boundary and the generated skip handler (`publish_skip`). The generated
+    skip handler no longer duplicates the `fail_on_skipped` panic text in
+    `quote!`; it calls `publish_skip`. The four macro assembly snapshots are
+    regenerated.
+  - **Kani mutation evidence re-run on the current harness.** With
+    `FailureShape::EmptyPlan` mutated to `Decision::Passed`,
+    `make kani` fails `conversion_decision_is_total` with "a failed input must
+    preserve the documented failure kind" (472 checks, 2 of 3 harnesses
+    verified); with `decide_passed`'s zero-step guard mutated to
+    `Ok(Decision::Passed)`, `make kani` fails `an_empty_pass_is_not_converted`
+    with "a zero-step passing outcome must be refused as EmptyPlan" and
+    `conversion_decision_is_total` with "an inconsistent input must be refused
+    with the documented error". Both mutations were reverted and
+    `decision.rs` restored (SHA-256 `8410159c…` matches the pre-mutation
+    file). The earlier one-off mutation wording recorded on 2027-01-01 predates
+    the harness rewrite and is superseded by these two results.
 - 2027-01-02: an in-place `cargo mutants --no-config --in-place` run on
   `reporting/conversion/decision.rs` with `--baseline skip --timeout 300` and
   the conversion unit tests

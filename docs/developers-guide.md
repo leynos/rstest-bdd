@@ -7766,14 +7766,23 @@ index is outside the plan, and any payload its status contradicts.
 `ConversionError` names each rejection so a caller can act on it rather than
 receiving a partial record.
 
-The generated-test publication seam is
-`crates/rstest-bdd/src/context/outcome_publisher.rs` and its hidden re-exports
-in `context/__macro_support.rs`. Generated code builds a plan once with
-`macro_plan`, records each step through `MacroStepBridge` (`absorb` then
-`step_outcome`, so the runner's decision is single-sourced), assembles with
-`assemble`, and publishes once through `publish_outcome`. The `skip_unless`
-precondition path calls `finish_precondition`, which hands the rejection to
-`runner::precondition_skip` and records every planned step as bypassed through
+The generated-test publication seam is split by responsibility under
+`crates/rstest-bdd/src/context/`: `step_bridge.rs` owns `MacroStepBridge` and
+`macro_plan` (recording each step through `absorb` then `step_outcome`, so the
+runner's decision is single-sourced, and assembling with `assemble`),
+`outcome_publisher.rs` owns the publication seam (`publish_outcome`,
+`publish_completion`, `publish_skip`, `finish_precondition`), and
+`outcome_presentation.rs` owns the panic wording (`panic_conversion_failure`,
+`panic_empty_plan`, `panic_forced_skip`) shared by the precondition bridge, the
+completion boundary and the generated skip handler. All are re-exported hidden
+through `context/__macro_support.rs`. Generated code builds a plan once with
+`macro_plan`, resolves `fail_on_skipped` once at run start
+(`scenario_fail_on_skipped`, the same `config::fail_on_skipped` read as
+`ScenarioScope::new`), hands that value to `MacroStepBridge::new`, and
+publishes once through `publish_outcome` (or `publish_skip`, which also renders
+the forced-skip panic). The `skip_unless` precondition path calls
+`finish_precondition`, which hands the rejection to `runner::precondition_skip`
+and records every planned step as bypassed through
 `context/precondition_bypassed.rs`. A precondition rejection never enters a
 driver, so the `scenario` span the drivers open is not current for it;
 `drive::precondition_skip` therefore emits its terminal warning itself with the
@@ -7800,7 +7809,9 @@ record's failure kind, scenario identity, terminal source line and single
 publication, so the `macro_plan` step-row line and the `MacroStepBridge`
 terminal handling are checked through the generated path; the direct unit tests
 for `macro_plan` and `MacroStepBridge` live in
-`src/context/tests/outcome_publisher.rs`.
+`src/context/tests/outcome_publisher.rs`, including a regression test that a
+`fail_on_skipped` override changed after the bridge is constructed does not
+alter the outcome's skip policy.
 
 Each reporter owns serialization only. `reporting::junit::counts` is the single
 count mapping for the suite header and its tests; the JSON and registry dump

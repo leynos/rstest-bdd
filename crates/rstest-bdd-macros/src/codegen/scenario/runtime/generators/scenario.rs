@@ -33,6 +33,7 @@ pub(in crate::codegen::scenario::runtime) fn generate_scenario_guard_instance(
     let path = crate::codegen::rstest_bdd_path();
     quote! {
         let __rstest_bdd_tags = #tags_expr;
+        let __rstest_bdd_fail_on_skipped = #path::__macro_support::scenario_fail_on_skipped();
         let __rstest_bdd_scenario_plan = #path::__macro_support::macro_plan(
             #path::__macro_support::MacroPlanSpec {
                 scenario_name: __rstest_bdd_scenario_name,
@@ -47,6 +48,7 @@ pub(in crate::codegen::scenario::runtime) fn generate_scenario_guard_instance(
         let mut __rstest_bdd_scenario_guard = __RstestBddScenarioReportGuard::new(
             __rstest_bdd_scenario_plan,
             __rstest_bdd_tags,
+            __rstest_bdd_fail_on_skipped,
         );
     }
 }
@@ -148,6 +150,7 @@ fn guard_struct(path: &TokenStream2, variant: &GuardVariant) -> TokenStream2 {
             #completed_field
             plan: #path::runner::ScenarioPlan,
             tags: #path::reporting::ScenarioTags,
+            fail_on_skipped: bool,
             bridge: ::core::option::Option<#path::__macro_support::MacroStepBridge>,
         }
     }
@@ -174,12 +177,14 @@ fn guard_core_impl(
             fn new(
                 plan: #path::runner::ScenarioPlan,
                 tags: #path::reporting::ScenarioTags,
+                fail_on_skipped: bool,
             ) -> Self {
                 Self {
                     recorded: false,
                     #completed_init
                     plan,
                     tags,
+                    fail_on_skipped,
                     bridge: ::core::option::Option::None,
                 }
             }
@@ -245,15 +250,17 @@ fn guard_access_impl(path: &TokenStream2) -> TokenStream2 {
 
             fn bridge_mut(&mut self) -> &mut #path::__macro_support::MacroStepBridge {
                 let plan = self.plan.clone();
+                let fail_on_skipped = self.fail_on_skipped;
                 self.bridge.get_or_insert_with(|| {
-                    #path::__macro_support::MacroStepBridge::new(plan)
+                    #path::__macro_support::MacroStepBridge::new(plan, fail_on_skipped)
                 })
             }
 
             fn take_bridge(&mut self) -> #path::__macro_support::MacroStepBridge {
                 let plan = self.plan.clone();
+                let fail_on_skipped = self.fail_on_skipped;
                 self.bridge.take().unwrap_or_else(|| {
-                    #path::__macro_support::MacroStepBridge::new(plan)
+                    #path::__macro_support::MacroStepBridge::new(plan, fail_on_skipped)
                 })
             }
         }
@@ -337,30 +344,10 @@ pub(in crate::codegen::scenario::runtime) fn generate_skip_handler(
             }
             let __rstest_bdd_outcome = __rstest_bdd_scenario_guard.take_bridge().into_outcome();
             __rstest_bdd_scenario_guard.mark_recorded();
-            let __rstest_bdd_fold = __rstest_bdd_outcome.clone().into_harness_result();
-            #path::__macro_support::publish_outcome(
+            #path::__macro_support::publish_skip(
                 __rstest_bdd_scenario_guard.plan(),
-                &__rstest_bdd_outcome,
+                __rstest_bdd_outcome,
             );
-            if let ::core::result::Result::Err(__rstest_bdd_failure) = __rstest_bdd_fold {
-                let __rstest_bdd_detail = __rstest_bdd_failure
-                    .skip()
-                    .and_then(#path::runner::ScenarioSkip::message)
-                    .unwrap_or("scenario skipped")
-                    .to_owned();
-                let __rstest_bdd_skip_suffix = __rstest_bdd_failure
-                    .step_source()
-                    .map_or_else(String::new, |__rstest_bdd_source| {
-                        format!("\n  at {}:{}", __rstest_bdd_source.path(), __rstest_bdd_source.line())
-                    });
-                panic!(
-                    "Scenario skipped with fail_on_skipped enabled: {}\n(feature: {}, scenario: {}){}",
-                    __rstest_bdd_detail,
-                    __RSTEST_BDD_FEATURE_PATH,
-                    __rstest_bdd_scenario_name,
-                    __rstest_bdd_skip_suffix
-                );
-            }
             #return_tokens
         }
     }

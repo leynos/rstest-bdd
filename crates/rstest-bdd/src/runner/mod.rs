@@ -58,6 +58,7 @@ pub use outcome::{
 };
 pub use plan::{ScenarioPlan, StepInvocation, builder::ScenarioPlanBuilder};
 pub(crate) use plan_labels::StepLabels;
+pub(crate) use scope::resolve_fail_on_skipped;
 pub use scope::{NoHooks, ScenarioScope};
 pub(crate) use source::ScenarioIdentity;
 

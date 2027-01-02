@@ -152,10 +152,11 @@ pub(crate) fn classify(error: Option<crate::ExecutionError>) -> StepDecision {
 ///
 /// Computed once per run, so that a run cannot observe the process-global
 /// configuration changing part-way through it. The two halves are read at
-/// different times and that is deliberate: `ScenarioScope::new` reads
-/// `config::fail_on_skipped()` and stores it, and the driver calls
-/// [`resolve`](Self::resolve) once the plan's own flag is also in hand, because
-/// the plan is not available to the scope.
+/// different times and that is deliberate: `ScenarioScope::new` (through the
+/// runner's `resolve_fail_on_skipped` helper, which the generated bridge also
+/// calls at run start) reads `config::fail_on_skipped()` and stores it, and
+/// the driver or bridge calls [`resolve`](Self::resolve) once the plan's own
+/// flag is also in hand, because the plan is not available to the scope.
 ///
 /// The fields are private and the two questions are asked as one because
 /// [`ScenarioSkip::new`] must record *both*, and they are not independent:
@@ -200,16 +201,18 @@ impl SkipPolicy {
         }
     }
 
-    /// Resolve the policy for `plan`, applying the current `fail_on_skipped`.
+    /// Resolve the policy for `plan` from the run's resolved `fail_on_skipped`.
     ///
-    /// The process-wide setting is read from
-    /// [`config::fail_on_skipped`](crate::config::fail_on_skipped), the same
-    /// one the drivers resolve through
-    /// [`ScenarioScope`](crate::runner::ScenarioScope), so the generated-test
-    /// bridge and the runners agree on the policy record.
+    /// The `fail_on_skipped` value must come from the run's
+    /// [`ScenarioScope`](crate::runner::ScenarioScope), which reads
+    /// [`config::fail_on_skipped`](crate::config::fail_on_skipped) once at
+    /// construction; no command path reads the process-global setting itself.
     #[must_use]
-    pub(crate) fn for_plan(plan: &crate::runner::ScenarioPlan) -> Self {
-        Self::resolve(plan.allow_skipped(), crate::config::fail_on_skipped())
+    pub(crate) const fn for_plan(
+        plan: &crate::runner::ScenarioPlan,
+        fail_on_skipped: bool,
+    ) -> Self {
+        Self::resolve(plan.allow_skipped(), fail_on_skipped)
     }
 
     /// Whether this run permits a skip without failing the suite.

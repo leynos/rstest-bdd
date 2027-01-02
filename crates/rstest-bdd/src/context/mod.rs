@@ -34,8 +34,10 @@ mod extractors;
 mod guards;
 mod harness;
 mod insert_outcome;
+mod outcome_presentation;
 mod outcome_publisher;
 mod precondition_bypassed;
+mod step_bridge;
 mod step_return;
 #[cfg(test)]
 mod tests;

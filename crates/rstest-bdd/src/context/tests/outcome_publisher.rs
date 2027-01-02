@@ -9,11 +9,13 @@
 
 use std::{cell::Cell, sync::Arc};
 
+use serial_test::serial;
+
 use crate::{
     ExecutionError,
     StepError,
     StepKeyword,
-    context::outcome_publisher::{MacroPlanSpec, MacroStepBridge, macro_plan},
+    context::step_bridge::{MacroPlanSpec, MacroStepBridge, macro_plan},
     reporting::ScenarioTags,
     runner::{
         FailureKind,
@@ -54,7 +56,7 @@ fn two_step_plan() -> ScenarioPlan {
 
 /// The outcome of a bridge driven through the supplied step results.
 fn outcome_of(plan: &ScenarioPlan, record: impl FnOnce(&mut MacroStepBridge)) -> ScenarioOutcome {
-    let mut bridge = MacroStepBridge::new(plan.clone());
+    let mut bridge = MacroStepBridge::new(plan.clone(), false);
     record(&mut bridge);
     bridge.into_outcome()
 }
@@ -225,7 +227,7 @@ fn record_step_keeps_the_failing_steps_terminal_source() {
 fn record_step_marks_later_steps_bypassed_without_running_them() {
     let plan = two_step_plan();
     let inserted = Cell::new(false);
-    let mut bridge = MacroStepBridge::new(plan.clone());
+    let mut bridge = MacroStepBridge::new(plan.clone(), false);
     bridge.record_step(0, Err(handler_failed()), |_| ValueFate::NoMatch);
     assert!(
         bridge.has_step_failure(),
@@ -265,7 +267,7 @@ fn record_step_marks_later_steps_bypassed_without_running_them() {
 #[test]
 fn mark_skipped_records_the_skip_and_bypasses_later_steps() {
     let plan = two_step_plan();
-    let mut bridge = MacroStepBridge::new(plan.clone());
+    let mut bridge = MacroStepBridge::new(plan.clone(), false);
     bridge.record_step(
         0,
         Err(ExecutionError::Skip {
@@ -327,7 +329,7 @@ fn mark_skipped_records_the_skip_and_bypasses_later_steps() {
 #[test]
 fn record_step_ignores_an_out_of_range_index() {
     let plan = two_step_plan();
-    let mut bridge = MacroStepBridge::new(plan.clone());
+    let mut bridge = MacroStepBridge::new(plan.clone(), false);
     bridge.record_step(9, Err(handler_failed()), |_| ValueFate::NoMatch);
     assert!(
         !bridge.is_terminal(),
@@ -353,5 +355,31 @@ fn record_step_ignores_an_out_of_range_index() {
             .iter()
             .all(|step| step.status() == StepStatus::Passed),
         "both planned invocations are recorded as passed"
+    );
+}
+
+#[test]
+#[serial]
+fn bridge_keeps_the_policy_resolved_before_a_global_change() {
+    crate::config::set_fail_on_skipped(false);
+    let plan = two_step_plan();
+    let mut bridge = MacroStepBridge::new(plan.clone(), crate::config::fail_on_skipped());
+    crate::config::set_fail_on_skipped(true);
+    let skip = ExecutionError::Skip {
+        message: Some("waiting on upstream".to_owned()),
+    };
+    bridge.record_step(0, Err(skip), |_| ValueFate::NoMatch);
+    bridge.mark_skipped(0, Some("waiting on upstream".to_owned()));
+    let outcome = bridge.into_outcome();
+    crate::config::clear_fail_on_skipped_override();
+
+    let skip_record = outcome.skip().expect("a marked skip carries a record");
+    assert!(
+        !skip_record.forced_failure(),
+        "a bridge handed the run-start policy must not re-read the changed global",
+    );
+    assert!(
+        skip_record.allow_skipped(),
+        "fail_on_skipped false at run start permits the skip even after the global flips",
     );
 }
