@@ -137,7 +137,13 @@ macro test runs under `--all-features` and asserts the strict scoped and global
 diagnostics. The shared fold itself is covered directly by the property tests
 and Verus proof in `rstest-bdd-patterns`.
 
-The focused adapter mutation campaign is being re-run at the current head after
-the earlier detached warm build was removed by the host cleanup service; its
-survivor dispositions are recorded under #1134 and in the ExecPlan when the run
-completes.
+The focused mutation campaign at head `46f0f40d8` covered the fold (43 mutants:
+33 caught, 9 unviable, 1 timeout, 0 missed), the macro adapter (44 mutants: 25
+caught, 13 unviable, 6 missed), the server adapter (35 mutants: 29 caught, 6
+unviable, 0 missed) and the runtime adapter (16 mutants: 11 caught, 5 unviable,
+0 missed). All six macro survivors exposed under-specified validation paths: an
+empty local registry skipping non-strict validation, the keyword and
+match filters on unselected-library hints, and the span-location rendering.
+Commit `700ec672d` adds `registry_hints.rs` regressions and splits
+`format_location`; the filtered re-run of those mutants is in progress, and
+full dispositions are recorded in the ExecPlan and under #1134.
