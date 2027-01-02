@@ -64,7 +64,7 @@ are now rejected with a clear diagnostic.
 
 - Files: more than 30 non-ExecPlan files changed -> stop and escalate. The
   measured count on the merged tree against `origin/main` at `c3295a4c2` is 65
-  non-ExecPlan files, +7,347/-507 (6,840 net, 7,854 gross) on the branch-only
+  non-ExecPlan files, +7,394/-507 (6,887 net, 7,901 gross) on the branch-only
   diff `git diff c3295a4c2...HEAD` (38 code, 13 proof, 6 documentation, 8
   configuration/script/tooling files; this ExecPlan is excluded from the
   count); the breach and its disposition are recorded in `D10` and `D19`, not
@@ -624,7 +624,7 @@ are now rejected with a clear diagnostic.
   counter; `lookup_cached_feature`/`register_feature_aliases` remain separate
   read and write commands around main's `FEATURE_CACHE`. The scope figures in
   `D10` are re-measured on the branch-only diff against `c3295a4c2` (65 files,
-  +7,347/-507; 6,840 net, 7,854 gross; 38 code +3,910/-365, 13 proof +1,889, 6
+  +7,394/-507; 6,887 net, 7,901 gross; 38 code +3,957/-365, 13 proof +1,889, 6
   documentation +330/-127, 8 configuration/script/tooling +1,218/-15) because
   main's files are not branch changes. Date/Author: 2027-01-02, implementer.
 - D20. Interface-tolerance escalation and post-merge assessment repairs
@@ -657,7 +657,7 @@ are now rejected with a clear diagnostic.
   that staging extracts with `tar -xzmf` and why the `-m` flag must stay, naming
   `scripts/tests/test_published_gpui_staging_mtime.py` as the guard; the
   `EP-M2`/`EP-M3` progress bullets no longer say "pending". The merge-head diff
-  figures in `D10`/`D19` are updated to the final tree (`+7,347/-507`; the
+  figures in `D10`/`D19` are updated to the final tree (`+7,394/-507`; the
   documentation category grew from the migration-guide, developer-guide and
   plan edits of this repair). (4) Pre-merge refresh: the Testing (Overall)
   check failed on a missing loader-level guard for the macro terminal-LF append
@@ -1149,8 +1149,8 @@ passes on `6593f9faa`. Hosted CI run `53230601054` on the earlier merge head
 `3b9160da7` failed only the `lint` job on that `C0302`, repaired in
 `6593f9faa`; the empty dispatch commit `5746b0d3d` starts CI run `53234630192`
 and Proofs run `53234630222` on the repaired tree. The scope figures are
-re-measured in `D10`/`D19` against `c3295a4c2` (65 files, +7,347/-507; 6,840
-net, 7,854 gross). After the `512e25abf` reassessments the N1 negative-control
+re-measured in `D10`/`D19` against `c3295a4c2` (65 files, +7,394/-507; 6,887
+net, 7,901 gross). After the `512e25abf` reassessments the N1 negative-control
 region is pinned to `n1_kernel.rs:187-193` in the `Makefile`, the migration
 guide records the required `RustStepIndexError` arms, the developer guide
 explains the published-GPUI `tar -xzmf` mtime rationale, and the
@@ -1213,7 +1213,7 @@ explains the published-GPUI `tar -xzmf` mtime rationale, and the
   `RustStepIndexError` interface-tolerance escalation and migration-guide arms,
   the pinned N1 negative-control region, the published-GPUI `tar -xzmf`
   rationale in the developer guide, the reworded `EP-M2`/`EP-M3` bullets, and
-  the corrected merge-head diff figures (`+7,347/-507`).
+  the corrected merge-head diff figures (`+7,394/-507`).
 - 2027-01-02: Recorded the pre-merge refresh repairs in `D20`: regenerated the
   N1 kernel from the production kernel (verified baseline 31/0; seeded failure
   pinned at `191-197`), added the loader terminal-LF test and its mutation
