@@ -591,8 +591,17 @@ canonical fold used by the skip and failure handlers.
   counts only when it actually supplies steps, since an empty `Background` adds
   none. The migration guide's audience list, impact table, section 8, "What
   does not need to change" and checklist, and the users' guide sentence, now
-  say the plan consists of the scenario's own steps followed by the steps in
-  applicable feature and rule `Background` blocks.
+  say the plan consists of the steps in any applicable feature `Background`,
+  then the owning rule's `Background`, then the scenario's own steps.
+
+- 2027-01-02: the follow-up reply on `c42f1d6b3` (comment 8297128472) accepted
+  both earlier points and found one remaining defect: the wording gave the plan
+  order in reverse. `iter_parsed_steps_with_background` chains
+  `entry.background_steps()` (feature `Background` then owning rule
+  `Background`, per `scenario_view.rs`) ahead of the scenario's own steps, so
+  the migration guide's audience list, section 8, "What does not need to
+  change" and checklist, the users' guide sentence, and this log now state the
+  order as feature `Background`, rule `Background`, then scenario steps.
 
 ## Decision log
 

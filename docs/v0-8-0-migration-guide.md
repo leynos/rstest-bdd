@@ -15,10 +15,10 @@ Read this guide when you upgrade from `v0.7.0` to `v0.8.0`.
   opening delimiter line must drop any manual stripping of that annotation.
 - Projects whose generated `#[scenario]` builds a plan containing no steps are
   affected: in `v0.7.0` the scenario passed, and it now fails its test with the
-  empty-plan diagnostic. The plan is the scenario's own steps followed by the
-  steps in any applicable feature and rule `Background` blocks, so a scenario
-  with no steps of its own is unaffected when an applicable `Background`
-  supplies at least one step; an empty `Background` adds no steps.
+  empty-plan diagnostic. The plan is the steps in any applicable feature
+  `Background`, then the owning rule's `Background`, then the scenario's own
+  steps, so a scenario with no steps of its own is unaffected when an applicable
+  `Background` supplies at least one step; an empty `Background` adds no steps.
 - Users of the `rstest-bdd-lsp` binary need no code changes.
 
 ## Impact at a glance
@@ -424,16 +424,16 @@ step-library scope, or a step's docstring or data table differs.
 ### Fail empty generated plans
 
 A generated `#[scenario]` whose plan contains no steps now publishes an
-`EmptyPlan` failure and fails its test. The plan contains the scenario's own
-steps followed by the steps in any applicable feature and rule `Background`
-blocks. A scenario with no steps of its own therefore has a non-empty plan when
-an applicable `Background` supplies at least one step, and only the steps
-actually present count: an empty `Background` adds none. Because the rule is
-about the plan, a scenario whose `skip_unless` precondition rejects it can
-execute no steps while its non-empty plan still produces a precondition skip
-rather than an `EmptyPlan` failure. A plan that runs no steps proves nothing,
-so a silent pass hid both a malformed feature file and a misconfigured scenario
-selection.
+`EmptyPlan` failure and fails its test. The plan contains the steps in any
+applicable feature `Background`, then the owning rule's `Background`, then the
+scenario's own steps. A scenario with no steps of its own therefore has a
+non-empty plan when an applicable `Background` supplies at least one step, and
+only the steps actually present count: an empty `Background` adds none. Because
+the rule is about the plan, a scenario whose `skip_unless` precondition rejects
+it can execute no steps while its non-empty plan still produces a precondition
+skip rather than an `EmptyPlan` failure. A plan that runs no steps proves
+nothing, so a silent pass hid both a malformed feature file and a misconfigured
+scenario selection.
 
 In `v0.7.0` the same generated plan passed, because an empty plan assembled as
 a pass and the generated test never consulted the harness fold. The generated
@@ -463,8 +463,8 @@ placeholder, give it an explicit step that documents the placeholder.
   indexing or compilation (see step 4.4). The clamping changes affect only
   embedders that convert LSP positions or spans directly.
 - The empty-plan rule above applies as well: a generated scenario whose plan
-  has no steps — its own steps plus those in applicable feature and rule
-  `Background` blocks — now fails.
+  has no steps — applicable feature and rule `Background` steps, then the
+  scenario's own steps — now fails.
 - The four `cargo-bdd` boolean flags keep their names, help text, and
   precedence.
 - A relative or drive-less rooted `HOME` or `USERPROFILE` is still resolved
@@ -500,9 +500,9 @@ placeholder, give it an explicit step that documents the placeholder.
 - [ ] Upgrade `cargo-bdd` and `rstest-bdd` together so a `failed` status or a
       `null` line is understood.
 - [ ] Ensure every generated scenario's plan has at least one step (the
-      scenario's own steps plus those in applicable feature and rule
-      `Background` blocks), or remove the scenario; a generated plan with no
-      steps now fails instead of passing.
+      applicable feature and rule `Background` steps, then the scenario's own
+      steps), or remove the scenario; a generated plan with no steps now fails
+      instead of passing.
 
 ## Common errors and fixes
 
