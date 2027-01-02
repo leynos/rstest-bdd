@@ -51,6 +51,21 @@ pub(crate) fn precondition_skip<H>(
     rejection: Option<String>,
 ) -> crate::runner::ScenarioOutcome {
     let (fail_on_skipped, _ctx) = scope.split();
+    precondition_skip_outcome(plan, fail_on_skipped, rejection)
+}
+
+/// Record a rejected precondition from an explicit `fail_on_skipped` value.
+///
+/// The caller has already resolved the run-start policy, so this path reads
+/// no process-global state and needs no [`ScenarioScope`]: the generated
+/// precondition bridge uses it with the value resolved once at run start, the
+/// same way [`MacroStepBridge`](crate::context::step_bridge::MacroStepBridge)
+/// is handed its policy.
+pub(crate) fn precondition_skip_outcome(
+    plan: &crate::runner::ScenarioPlan,
+    fail_on_skipped: bool,
+    rejection: Option<String>,
+) -> crate::runner::ScenarioOutcome {
     let policy = policy::SkipPolicy::resolve(plan.allow_skipped(), fail_on_skipped);
     drive::precondition_skip(plan, policy, rejection)
 }

@@ -18,6 +18,7 @@ use crate::context::*;
 
 mod guard_borrowing;
 mod outcome_publisher;
+mod precondition_policy;
 mod warning_delivery;
 
 /// Subscriber that counts recorded events and answers `enabled` from a fixed

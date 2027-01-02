@@ -39,9 +39,11 @@ pub(in crate::codegen::scenario::runtime) fn generate_skip_precondition_binding(
 
 /// Emits the precondition binding and rejection branch, if configured.
 ///
-/// The branch builds the plan from the scenario's declarations, hands the
-/// rejection to the runtime precondition bridge, which resolves the skip
-/// policy and assembles the outcome through the runner's one assembler, and
+/// The branch resolves `fail_on_skipped` once with `scenario_fail_on_skipped`
+/// (the same read the generated scenario guard makes, so both paths share the
+/// run-start policy), builds the plan from the scenario's declarations, hands
+/// the rejection and the resolved policy to the runtime precondition bridge,
+/// which assembles the outcome through the runner's one assembler and
 /// publishes the converted skip record once. It either returns or panics
 /// under `fail_on_skipped` exactly as the step-skip handler does.
 pub(in crate::codegen::scenario::runtime) fn generate_precondition_prelude(
@@ -64,6 +66,8 @@ pub(in crate::codegen::scenario::runtime) fn generate_precondition_prelude(
         if let ::core::option::Option::Some(__rstest_bdd_precondition_message) =
             __rstest_bdd_precondition_skip
         {
+            let __rstest_bdd_fail_on_skipped =
+                #path::__macro_support::scenario_fail_on_skipped();
             let __rstest_bdd_allow_skipped: bool = #allow_expr;
             let __rstest_bdd_precondition_tags: #path::reporting::ScenarioTags = #tags_expr;
             let __rstest_bdd_precondition_plan: #path::runner::ScenarioPlan =
@@ -78,8 +82,13 @@ pub(in crate::codegen::scenario::runtime) fn generate_precondition_prelude(
                         steps: &__rstest_bdd_steps,
                     },
                 );
+            #path::__macro_support::record_precondition_bypassed(
+                &__rstest_bdd_precondition_plan,
+                ::core::option::Option::as_deref(&__rstest_bdd_precondition_message),
+            );
             #path::__macro_support::finish_precondition(
                 &__rstest_bdd_precondition_plan,
+                __rstest_bdd_fail_on_skipped,
                 __rstest_bdd_precondition_message,
             );
             #return_tokens

@@ -707,6 +707,40 @@ canonical fold used by the skip and failure handlers.
   `decide_step_failure` and `decide_forced_skip_failure`, plus `==` and `>=`
   flips) was caught by the conversion unit tests. No survivor in this slice.
 
+- 2027-01-02: addressed the refreshed `Unit Architecture` pre-merge error on
+  `1eda14f74` (the precondition command path read ambient `fail_on_skipped`
+  through `ScenarioScope::new`, and combined diagnostics, conversion,
+  publication and panic wording in one command).
+  - **Explicit run-start policy on the precondition path.**
+    `runner::engine::precondition_skip_outcome(plan, fail_on_skipped, message)`
+    (re-exported `pub(crate)` from `runner`) builds the policy from the
+    supplied value; `finish_precondition` takes `fail_on_skipped` as an
+    explicit second argument and no longer constructs a `ScenarioScope`. The
+    generated `skip_unless` prelude resolves the value once with
+    `scenario_fail_on_skipped()` and passes it, matching the generated
+    scenario guard's `MacroStepBridge::new(plan, fail_on_skipped)`.
+  - **Separated workflow units.** `finish_precondition` now only assembles and
+    hands the outcome to `publish_skip`, which converts and publishes once and
+    folds through `reject_forced_skip`; the generated prelude records the
+    bypassed-step diagnostics itself through the new hidden
+    `__macro_support::record_precondition_bypassed`, so the publication command
+    reads no diagnostics-registry state and the panic wording stays in
+    `outcome_presentation.rs`. The assembly snapshot is regenerated.
+  - **Tests.** `tests/precondition_bridge.rs` (3 passed) passes the explicit
+    policy and no longer mutates the global; the new
+    `src/context/tests/precondition_policy.rs` (2 passed) holds the process
+    global at the opposite value to prove the argument is the only policy
+    source. The lib binary deliberately registers a duplicate step in
+    `registry::introspection`'s tests, which makes `STEP_MAP` panic on first
+    resolution, so the policy tests depend only on the publication seam, and
+    bypassed-step recording stays on the generated integration path.
+    `context::tests::outcome_publisher` (7 passed) and
+    `skip_without_unwinding` (16 passed) also pass.
+  - **Publication boundary.** Documented in `outcome_publisher.rs` and
+    `docs/developers-guide.md`: the process-global `reporting::record`
+    collector is the deliberate publication boundary because a generated test
+    expansion has no per-run sink; tests drain under a serial guard.
+
 ## Decision log
 
 - D1–D6 above were fixed before implementation; see the issue body for the

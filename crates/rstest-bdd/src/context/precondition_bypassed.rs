@@ -2,9 +2,11 @@
 //!
 //! A `skip_unless` precondition runs before any step, so every planned
 //! invocation is recorded as bypassed in the diagnostics registry with the
-//! rejection as its reason. The generated skip handler records the same shape
-//! for a step-level skip; this module keeps the precondition route beside the
-//! runtime bridge that owns precondition publication.
+//! rejection as its reason. The generated skip prelude calls this through
+//! `__macro_support::record_precondition_bypassed` before it publishes the
+//! outcome, so the diagnostics write is an explicit generated-code step and
+//! the publication seam (`context::outcome_publisher::finish_precondition`)
+//! reads no registry state and stays unit-testable without the step registry.
 
 use crate::runner::ScenarioPlan;
 
@@ -12,9 +14,9 @@ use crate::runner::ScenarioPlan;
 ///
 /// A precondition skip happens before any step runs, so the diagnostics
 /// registry lists every planned step with the rejection as its reason. The
-/// shared skip handler did this in the generator before the conversion moved
-/// publication into the runtime; keeping it beside the bridge means a
-/// hand-built plan passed to [`finish_precondition`] is covered too.
+/// generated precondition prelude calls this once it has built the plan and
+/// before it publishes the skip record, so the generated path and the
+/// diagnostics registry agree on one shape.
 #[cfg(feature = "diagnostics")]
 pub(super) fn record_precondition_bypassed(plan: &ScenarioPlan, message: Option<&str>) {
     let tags: Vec<String> = plan.tags().map(str::to_owned).collect();

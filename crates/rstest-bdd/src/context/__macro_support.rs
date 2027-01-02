@@ -62,6 +62,16 @@ pub use super::{
     step_bridge::{MacroPlanSpec, MacroStepBridge, macro_plan},
 };
 
+/// Record every planned invocation of a rejected `skip_unless` precondition as
+/// bypassed in the diagnostics registry.
+///
+/// The generated precondition prelude calls this after building the plan and
+/// before [`finish_precondition`], so the registry write is an explicit step
+/// of generated code and the publication seam reads no registry state.
+pub fn record_precondition_bypassed(plan: &crate::runner::ScenarioPlan, message: Option<&str>) {
+    super::precondition_bypassed::record_precondition_bypassed(plan, message);
+}
+
 /// Resolve the run's `fail_on_skipped` policy once at the start of a
 /// generated scenario.
 ///

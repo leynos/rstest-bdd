@@ -1,10 +1,12 @@
-//! Bridge tests for `finish_precondition` diagnostics and publication.
+//! Bridge tests for `finish_precondition` publication.
 //!
 //! The generated `skip_unless` bridge publishes the converted record and then
 //! panics when the fold rejects the outcome. These cases pin that an empty plan
 //! publishes an `EmptyPlan` failure and panics with the empty-plan diagnostic,
 //! not the `fail_on_skipped` skip message, while a forced precondition skip
-//! keeps the skip message and its forced-failure record.
+//! keeps the skip message and its forced-failure record. The skip policy is an
+//! explicit argument to `finish_precondition`; the policy-direction unit tests
+//! live in `src/context/tests/precondition_policy.rs`.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -15,22 +17,6 @@ use rstest_bdd::{
     runner::{FailureKind, ScenarioPlanBuilder},
 };
 use serial_test::serial;
-
-/// Enable `fail_on_skipped` for the guard's lifetime and restore the ambient
-/// policy on drop.
-struct FailOnSkippedEnabled;
-
-impl FailOnSkippedEnabled {
-    /// Enable the process-wide policy for the guard's lifetime.
-    fn new() -> Self {
-        rstest_bdd::config::set_fail_on_skipped(true);
-        Self
-    }
-}
-
-impl Drop for FailOnSkippedEnabled {
-    fn drop(&mut self) { rstest_bdd::config::clear_fail_on_skipped_override(); }
-}
 
 /// Extract the panic payload as text.
 fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
@@ -54,7 +40,7 @@ fn an_empty_plan_reports_the_empty_plan_failure() {
         .allow_skipped(true)
         .build();
     let result = catch_unwind(AssertUnwindSafe(|| {
-        finish_precondition(&plan, Some("gate closed".to_owned()));
+        finish_precondition(&plan, false, Some("gate closed".to_owned()));
     }));
     let Err(payload) = result else {
         panic!("an empty plan must panic after publishing its failure");
@@ -99,14 +85,13 @@ fn an_empty_plan_reports_the_empty_plan_failure() {
 #[test]
 #[serial(precondition_bridge)]
 fn a_forced_precondition_skip_reports_fail_on_skipped() {
-    let _guard = FailOnSkippedEnabled::new();
     let _ = drain_reports();
     let plan = ScenarioPlanBuilder::new("Forced precondition", "spec/cases.toml")
         .at_line(40)
         .step_at(StepKeyword::Given, "a step", 42)
         .build();
     let result = catch_unwind(AssertUnwindSafe(|| {
-        finish_precondition(&plan, Some("gate closed".to_owned()));
+        finish_precondition(&plan, true, Some("gate closed".to_owned()));
     }));
     let Err(payload) = result else {
         panic!("a forced precondition skip must panic after publishing its skip");
@@ -134,5 +119,37 @@ fn a_forced_precondition_skip_reports_fail_on_skipped() {
     assert!(
         details.forced_failure(),
         "the skip must record the forced-failure consequence"
+    );
+}
+
+/// With skipping allowed by the explicit policy, the rejection publishes an
+/// ordinary skip record and returns normally rather than panicking.
+#[test]
+#[serial(precondition_bridge)]
+fn a_permitted_precondition_skip_publishes_and_returns() {
+    let _ = drain_reports();
+    let plan = ScenarioPlanBuilder::new("Permitted precondition", "spec/cases.toml")
+        .at_line(40)
+        .step_at(StepKeyword::Given, "a step", 42)
+        .build();
+    finish_precondition(&plan, false, Some("gate closed".to_owned()));
+    let records = drain_reports();
+    assert_eq!(
+        records.len(),
+        1,
+        "the bridge must publish exactly one record"
+    );
+    let Some(record) = records.first() else {
+        panic!("the published record must exist");
+    };
+    let ScenarioStatus::Skipped(details) = record.status() else {
+        panic!(
+            "a permitted skip must publish a skip, got {:?}",
+            record.status()
+        );
+    };
+    assert!(
+        !details.forced_failure(),
+        "a permitted skip must not record a forced failure"
     );
 }

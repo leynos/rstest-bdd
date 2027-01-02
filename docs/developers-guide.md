@@ -7780,11 +7780,21 @@ through `context/__macro_support.rs`. Generated code builds a plan once with
 (`scenario_fail_on_skipped`, the same `config::fail_on_skipped` read as
 `ScenarioScope::new`), hands that value to `MacroStepBridge::new`, and
 publishes once through `publish_outcome` (or `publish_skip`, which also renders
-the forced-skip panic). The `skip_unless` precondition path calls
-`finish_precondition`, which hands the rejection to `runner::precondition_skip`
-and records every planned step as bypassed through
-`context/precondition_bypassed.rs`. A precondition rejection never enters a
-driver, so the `scenario` span the drivers open is not current for it;
+the forced-skip panic). The `skip_unless` precondition path resolves the same
+run-start `fail_on_skipped` value (`scenario_fail_on_skipped`), hands it to
+`finish_precondition` as an explicit argument (so no command path calls
+`ScenarioScope::new` or reads `config::fail_on_skipped`), records every planned
+step as bypassed through `__macro_support::record_precondition_bypassed`
+(`context/precondition_bypassed.rs`), and assembles through the runner's
+explicit-policy `precondition_skip_outcome` rather than a `ScenarioScope`.
+`finish_precondition` therefore reads no process-global configuration and is
+unit-tested in `src/context/tests/precondition_policy.rs` with the global held
+at the opposite value. The publication view is the process-global collector
+`reporting::record`: a generated test expansion has no per-run sink to thread
+through, reporters and `cargo-bdd` read the drained process-wide set, and tests
+isolate by draining under a serial guard rather than by injecting a sink (the
+deliberate publication boundary recorded here). A precondition rejection never
+enters a driver, so the `scenario` span the drivers open is not current for it;
 `drive::precondition_skip` therefore emits its terminal warning itself with the
 plan's `name`, `source` and `line` fields and whether a rejection message was
 supplied, never the message text. `tests/runner_instrumentation.rs` and its
