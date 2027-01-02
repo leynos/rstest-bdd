@@ -84,12 +84,39 @@ fn param_spec() -> impl Strategy<Value = GeneratedParam> {
     ]
 }
 
+/// The placeholder names drawn for one generated pattern, in pattern order.
+#[derive(Debug, Clone)]
+struct Placeholders(Vec<String>);
+
+impl Placeholders {
+    /// Whether `name` appears in the generated pattern.
+    fn contains(&self, name: &str) -> bool { self.0.iter().any(|known| known == name) }
+
+    /// The placeholder matching `key`, if the pattern contains one.
+    fn find(&self, key: &str) -> Option<&str> {
+        self.0
+            .iter()
+            .find(|name| name.as_str() == key)
+            .map(String::as_str)
+    }
+
+    /// Placeholder names in pattern order.
+    fn names(&self) -> impl Iterator<Item = &str> { self.0.iter().map(String::as_str) }
+
+    /// Record `name` unless the pattern already contains it.
+    fn push_distinct(&mut self, name: String) {
+        if !self.contains(&name) {
+            self.0.push(name);
+        }
+    }
+}
+
 /// One generated parameter and the placeholder contributed for it.
-fn params_with_placeholders() -> impl Strategy<Value = (Vec<GeneratedParam>, Vec<String>)> {
+fn params_with_placeholders() -> impl Strategy<Value = (Vec<GeneratedParam>, Placeholders)> {
     prop::collection::vec((param_spec(), any::<bool>(), "[a-z][a-z0-9]{0,4}"), 1..=4).prop_map(
         |entries| {
             let mut params = Vec::with_capacity(entries.len());
-            let mut placeholders: Vec<String> = Vec::new();
+            let mut placeholders = Placeholders(Vec::new());
             for (param, matches, other) in entries {
                 let chosen = if matches {
                     param.claimable.clone()
@@ -97,9 +124,7 @@ fn params_with_placeholders() -> impl Strategy<Value = (Vec<GeneratedParam>, Vec
                     None
                 }
                 .unwrap_or_else(|| format!("other_{other}"));
-                if !placeholders.contains(&chosen) {
-                    placeholders.push(chosen);
-                }
+                placeholders.push_distinct(chosen);
                 params.push(param);
             }
             (params, placeholders)
@@ -120,56 +145,56 @@ struct ExpectedWalk {
 
 impl ExpectedWalk {
     /// Allocate one parameter by its role against `placeholders`.
-    fn allocate(&mut self, param: &GeneratedParam, placeholders: &[String]) {
+    fn allocate(&mut self, param: &GeneratedParam, placeholders: &Placeholders) {
         let allocation = match param.role {
             ParameterRole::Excluded => Allocation::Unbound,
             ParameterRole::Bundle => self.claim_bundle(placeholders),
             ParameterRole::GherkinArgument => self.gherkin(param, placeholders),
-            ParameterRole::NamedCapture => self.named(param.key.as_deref(), placeholders),
+            ParameterRole::NamedCapture => self.named(param, placeholders),
         };
         self.allocations.push(allocation);
     }
 
     /// Let a bundle claim every placeholder at once.
-    fn claim_bundle(&mut self, placeholders: &[String]) -> Allocation {
+    fn claim_bundle(&mut self, placeholders: &Placeholders) -> Allocation {
         self.has_bundle = true;
-        for name in placeholders {
-            if !self.claimed.contains(name) {
-                self.claimed.push(name.clone());
+        for name in placeholders.names() {
+            if !self.claimed.iter().any(|known| known == name) {
+                self.claimed.push(name.to_owned());
             }
         }
         Allocation::Bundle
     }
 
     /// Bind a Gherkin argument only when its literal name is a placeholder.
-    fn gherkin(&mut self, param: &GeneratedParam, placeholders: &[String]) -> Allocation {
+    fn gherkin(&mut self, param: &GeneratedParam, placeholders: &Placeholders) -> Allocation {
         let literal = param
             .claimable
             .as_deref()
-            .is_some_and(|name| placeholders.iter().any(|known| known == name));
+            .is_some_and(|name| placeholders.contains(name));
         if literal {
-            self.named(param.key.as_deref(), placeholders)
+            self.named(param, placeholders)
         } else {
             Allocation::Unbound
         }
     }
 
     /// Allocate a named capture through the shared comparison key.
-    fn named(&mut self, key: Option<&str>, placeholders: &[String]) -> Allocation {
-        let Some(key) = key else {
+    fn named(&mut self, param: &GeneratedParam, placeholders: &Placeholders) -> Allocation {
+        let Some(key) = param.key.as_deref() else {
             return Allocation::Unbound;
         };
-        let Some(found) = placeholders.iter().find(|name| name.as_str() == key) else {
+        let Some(found) = placeholders.find(key) else {
             return Allocation::Unbound;
         };
         if self.has_bundle {
-            return Allocation::BundleConflict(found.clone());
+            return Allocation::BundleConflict(found.to_owned());
         }
-        if self.claimed.contains(found) {
-            return Allocation::Duplicate(found.clone());
+        if self.claimed.iter().any(|known| known == found) {
+            return Allocation::Duplicate(found.to_owned());
         }
-        self.claimed.push(found.clone());
-        Allocation::Placeholder(found.clone())
+        self.claimed.push(found.to_owned());
+        Allocation::Placeholder(found.to_owned())
     }
 }
 
@@ -221,7 +246,7 @@ proptest! {
         prop_assert_eq!(actual_roles, expected_roles.clone());
 
         let pattern = placeholders
-            .iter()
+            .names()
             .map(|name| format!("{{{name}}}"))
             .collect::<Vec<_>>()
             .join(" ");
@@ -244,8 +269,8 @@ proptest! {
         let warning = matches!(arity_check(&derived), ArityCheck::Mismatch { .. });
         let expected_warning = !expected.has_bundle
             && placeholders
-                .iter()
-                .any(|name| !expected.claimed.contains(name));
+                .names()
+                .any(|name| !expected.claimed.iter().any(|known| known == name));
         prop_assert_eq!(
             warning,
             expected_warning,
