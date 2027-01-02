@@ -96,7 +96,11 @@ fn replacing_file_refreshes_compiled_projection_and_drops_malformed_patterns() {
     let second_index = index_rust_source(path.clone(), second).expect("index second source");
     let mut registry = StepDefinitionRegistry::default();
 
-    assert!(registry.replace_rust_file(&first_index).is_empty());
+    let first_errors = registry.replace_rust_file(&first_index);
+    assert!(
+        first_errors.is_empty(),
+        "the initial valid pattern must compile: {first_errors:?}"
+    );
     let first_steps = registry.steps_for_file(&path);
     let first_step = first_steps.first().expect("first file registers a step");
     assert_eq!(

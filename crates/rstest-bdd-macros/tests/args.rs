@@ -273,8 +273,15 @@ fn reserved_names_swap_placeholders_through_explicit_from() {
     };
     let mut placeholders: HashSet<String> = ["docstring".into(), "x".into()].into_iter().collect();
     let args = extract_args(&mut func, &mut placeholders).expect("failed to extract args");
-    assert_eq!(step_arg_count(&args), 2);
-    assert!(!has_docstring(&args));
+    assert_eq!(
+        step_arg_count(&args),
+        2,
+        "both parameters must become step arguments"
+    );
+    assert!(
+        !has_docstring(&args),
+        "neither parameter must become a doc string when both use #[from]"
+    );
     assert_eq!(
         ordered_parameter_names(&args),
         ["docstring", "other"],
