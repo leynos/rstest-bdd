@@ -62,9 +62,11 @@ are net lines by category, measured with `git diff --numstat <base>` plus new
 untracked files. ExecPlan files are excluded from all counts. After the rebase
 onto `c3295a4c2`, the pull request's accepted base and merge base is
 `c3295a4c2`; counts quoted against that base exclude the files that changed
-only on `main` between the two bases. File counts use Git's default rename
-detection (`git diff --name-status -M`), so a detected rename is one changed
-file.
+only on `main` between the two bases. A later `main` advance moves the merge
+base but not the accepted base: the second rebase onto `63fc5c5a1` keeps the
+same 51 non-ExecPlan file entries because the new target changes only files
+this branch does not edit. File counts use Git's default rename detection
+(`git diff --name-status -M`), so a detected rename is one changed file.
 
 The initial survey covers the root and shim manifests, the two published
 fixtures, their lockfile tooling and workflow contracts, and the live docs that
@@ -771,3 +773,14 @@ section and Decision log now rebaseline the file count on the accepted base
 `c3295a4c2` with Git's default rename detection (51 non-ExecPlan files against
 the 50-file trigger, including the `published-gpui-api` lockfile delete-and-add
 pair), and the hosted CI result on `838cd996b` was all green.
+
+2027-01-02: recorded the second rebase onto `origin/main` at `63fc5c5a1` ("Warm
+the nested fixture builds for GitHub's runners too (#1185)"), which advanced
+the target while the pull request was pending. The 14 branch commits replayed
+unchanged through the text merge driver (`range-diff` shows every commit
+identical), `main`'s `sccache_generation` cache-key change in `ci.yml` and its
+cache-table prose in `developers-guide.md` are preserved, and the rebased
+candidate passed `make check-fmt`, `make test-workflow-contracts` (567 passed),
+`make yamllint actionlint`, `make markdownlint` (0 errors), `make lint-python`,
+and `make check-fixture-lockfiles` (9 lockfiles up to date). The ExecPlan
+file-tolerance figures still hold against the new merge base.
