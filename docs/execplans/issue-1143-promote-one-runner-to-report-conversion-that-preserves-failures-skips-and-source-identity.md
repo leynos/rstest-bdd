@@ -166,13 +166,18 @@ After this change:
   outcome that denies a permission the plan granted. The plan remains
   authoritative for permission; the outcome for the forced-failure consequence
   and the terminal coordinates.
-- **D8 — Precondition bypass diagnostics live at the bridge.** The generated
-  skip handler recorded bypassed steps for both step skips and precondition
-  skips before the conversion moved publication into the runtime. The
-  precondition path now records them in the runtime's
-  `context::precondition_bypassed` helper, called by `finish_precondition`, so
-  the generated code no longer duplicates the diagnostics shape and a
-  hand-built plan passed to the bridge is covered.
+- **D8 — Precondition bypass diagnostics are recorded before publication.**
+  The generated skip handler recorded bypassed steps for both step skips and
+  precondition skips before the conversion moved publication into the runtime.
+  The runtime owns the recording `context::precondition_bypassed`, exposed as
+  `__macro_support::record_precondition_bypassed`; the generated `skip_unless`
+  prelude calls it with the plan and rejection message before
+  `finish_precondition`. `finish_precondition` itself reads no diagnostics
+  registry state, so it stays a pure assembly and publication command; a direct
+  caller outside generated code that wants bypassed steps dumped must call
+  `record_precondition_bypassed` before publishing. The generated code
+  therefore no longer duplicates the diagnostics shape while the publication
+  seam remains free of registry reads (the Unit Architecture repair).
 
 ## Plan of work
 
@@ -744,6 +749,15 @@ canonical fold used by the skip and failure handlers.
     tests isolate by draining with `reporting::drain` under a serial guard.
     The wording was corrected after the review reply on `398450ba3` pointed out
     that only the test isolation path drains the collector.
+  - **Decision D8 updated for the revised boundary.** The
+    `1143-EP-20270102-4` assessment noted that D8 still said
+    `finish_precondition` records bypassed diagnostics. D8 now states that the
+    generated prelude records them through
+    `__macro_support::record_precondition_bypassed` before publication and that
+    `finish_precondition` reads no registry state; a direct caller that wants
+    the bypassed steps dumped must record them itself. `JUnit` in the
+    publication-boundary module docs is backticked for
+    `clippy::doc_markdown` (`436c0e4cf`).
 
 ## Decision log
 
