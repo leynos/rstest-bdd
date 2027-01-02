@@ -37,7 +37,7 @@ jobs:
         # Merged shared-actions PR #421 cache-provider revision. No job in
         # this repository archives a `target` tree, so the shared action's
         # Cargo and target cache stays disabled here too.
-        uses: leynos/shared-actions/.github/actions/setup-rust@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
+        uses: leynos/shared-actions/.github/actions/setup-rust@290f33560a36dbe640cf7153490fa0484ba25a50
         with:
           cache-provider: external
 
