@@ -219,20 +219,47 @@ the actual callers.
   `resolution_props.rs` is now 301 lines and no behaviour changed. Committed as
   `bf693d680`; crate unit tests (101 passed), Clippy on the crate and
   `cargo fmt --check` pass, and hosted CI and Proofs are re-run on the new head.
+- [x] (2027-01-02) Add one shared cross-layer corpus at
+  `crates/rstest-bdd/tests/fixtures/step-resolution-corpus/` (`steps.rs`,
+  `scenarios.feature`, `scenarios_global.feature`, `binding.rs`,
+  `binding_global.rs`, `outcomes.tsv`, `outcomes.rs`) and drive all three
+  production entry points from it: runtime lookup/execution in
+  `crates/rstest-bdd/tests/shared_resolution_corpus.rs`, scoped and global
+  strict macro validation in
+  `crates/rstest-bdd-macros/src/validation/steps/tests/shared_corpus.rs`, and
+  editor diagnostics in
+  `handlers/diagnostics/tests/shared_corpus_resolution.rs` inside the server
+  crate.
+  The corpus has nine scoped and nine global scenarios covering exact priority,
+  typed vs generic, more literals, a tie, raw exact whose regex rejects its
+  text, absence, keyword mismatch, global vocabulary and docstring attachment;
+  the scoped binding reverses library order and the runtime test repeats the
+  scope path in forward, reversed and repeated library order. All three tests
+  pass and the three crates pass Clippy with `-D warnings`.
+- [x] (2027-01-02) Disposition prerequisite #1135 against the original issue.
+  PR #1165 is open, not draft, head `c2c28243a`, base `b70efb1a`, merge state
+  `DIRTY`/`CONFLICTING`; it is not merged and is not a base of this branch. Its
+  `CompiledPattern` single-lex pass owns the double lexing/score computation
+  concern; #1137 stays additive and consumes `SpecificityScore` and regex
+  eligibility from the existing entry points without duplicating the lexer or
+  score calculator (decision D13).
 - [ ] Focused adapter `cargo-mutants` campaign (changed adapter logic, about 95
-  in-diff mutants across 12 files). This remains outstanding verification: the
-  shared compile queue made each mutant rebuild take 90-180 s in the recorded
-  fold run, so a full adapter campaign would take many hours and would overlap
-  the candidate worktree's sequential gate ownership. Compensating evidence is
-  the shared-fold mutation run, Verus proof and 12 negative controls, property
-  tests, and per-adapter production-entry-point fixtures; the follow-up is to
-  run the adapter campaign in a detached scratch worktree with per-file test
-  selection and record survivor dispositions under #1134.
+  in-diff mutants across 12 files). The earlier detached scratch worktree lost
+  its warm `target/` to the host `rust-cleanup` pressure sweep at 01:18, so the
+  warm build was restarted at `0a3a03c81` and the campaign is pending its
+  results; survivor dispositions will be recorded here and under #1134 when
+  the campaign completes.
 
 ## Surprises & discoveries
 
 - At branch base `1bf8d5eab`, the #1135 worktree exists but has no committed
-  changes, and no PR for #1135 is merged or open. The evidence revision in the
+  changes, and no PR for #1135 is merged or open. As of 2027-01-02, #1135 is
+  PR #1165 (open, not draft, head `c2c28243a`, base `b70efb1a`);
+  `mergeStateStatus` is `DIRTY` with a conflict against main, so it is not yet
+  landed. Its `CompiledPattern` performs a single lex pass that computes
+  specificity, placeholder occurrences and the compiled regex together, and
+  its macro validation still uses capture counting; it does not include
+  `resolution.rs`/`score.rs` from this branch. The evidence revision in the
   issue (`5fb1b5fca`) is an ancestor of main and predates only dependency bumps
   and test-warming changes; the selection code is unchanged.
 - The runtime `STEP_MAP` validates and rejects duplicate
@@ -394,6 +421,22 @@ the actual callers.
   would add a workspace member and dependency edges solely for tests; the
   decision table maps the equivalent candidate classes and names the shared
   fold's property and proof evidence instead.
+- D13 (2027-01-02): Supersede D12's corpus gap with a shared fixture
+  directory rather than a shared fixture crate. The corpus lives under
+  `crates/rstest-bdd/tests/fixtures/step-resolution-corpus/` inside the
+  existing `rstest-bdd` crate (no new workspace member, no new dependency
+  edge); the macro and server tests embed the same files with `include_str!`
+  and `#[path]`. This follows the existing macro-crate pattern of reading
+  runtime fixtures through relative paths and lets all three production entry
+  points consume one vocabulary and one outcome table.
+- D14 (2027-01-02): Keep #1137 additive with respect to #1135 (PR #1165).
+  #1137 does not introduce a second pattern lexer or specificity calculator;
+  each adapter still obtains `SpecificityScore` and regex eligibility from its
+  existing shared-pattern entry points and passes them to `resolve_candidates`.
+  The double lexing between the macro pattern parser and `SpecificityScore` is
+  #1135's scope; #1137 consumes compile facts once #1135 lands and is not
+  blocked on the conflicted prerequisite. This keeps the original issue's
+  single-owner requirement satisfied without duplicating #1135's work.
 
 ## Outcomes & retrospective
 
@@ -409,9 +452,13 @@ oracle; the Verus proof verifies the executable fold with no trusted items and
 twelve seeded negative controls (including reversed exact priority and a
 strengthened S0 probe); mutations prompted two property-test commits.
 Cross-layer fixtures compare strict validation, executed steps (including usage
-tracking), raw-exact execution failure, and editor diagnostics and navigation.
-The focused adapter mutation campaign remains outstanding with its obstacle and
-follow-up recorded above.
+tracking), raw-exact execution failure, and editor diagnostics and navigation;
+the shared corpus under `crates/rstest-bdd/tests/fixtures/step-resolution-corpus/`
+now drives all three production entry points with one vocabulary and one
+outcome table. The prerequisite #1135 (PR #1165) is dispositioned as additive
+(D14); its single-lex `CompiledPattern` remains its own scope. The focused
+adapter mutation campaign remains outstanding with its obstacle and follow-up
+recorded above.
 
 Remaining work is the PR review/merge flow; the `pytest` timing flake is a
 host-contention artefact of an unchanged test, recorded above with its rerun
@@ -455,17 +502,19 @@ Obligations:
    libraries, same-spelling distinct libraries, a tie, misses and raw-exact
    text whose regex rejects itself; compare strict validation, executed handler
    evidence (including the raw-exact execution failure), and production editor
-   diagnostics and navigation; keep all-match navigation intact. The three
-   fixtures are equivalent in candidate classes but not one shared corpus; the
-   decision table records that gap and the follow-up.
+   diagnostics and navigation; keep all-match navigation intact. The shared
+   corpus at `crates/rstest-bdd/tests/fixtures/step-resolution-corpus/` now
+   drives all three production entry points from one vocabulary and one
+   outcome table; the per-layer fixtures remain as additional targeted cases.
 
 3. Negative controls and hygiene: run focused `cargo-mutants` over the fold and
    changed adapter logic, disposition survivors, run Verus proof, negative
    controls and trust audit (paired with #1147 multi-root support where
    available), and run repository formatting, lint, typecheck, test and
-   documentation gates. Status: the fold campaign is complete (35 mutants,
-   dispositions recorded); the adapter campaign is outstanding with its
-   obstacle and follow-up recorded in Progress and Decision log D11.
+   documentation gates. Status: the earlier fold run (35 mutants, dispositions
+   recorded) is superseded by the rewritten `cmp_score`/`resolution.rs`, so
+   both the fold and adapter campaigns are re-run at the current head with
+   dispositions recorded in Progress and under #1134 when complete.
 
 Expected evidence: focused crate tests and proptest output, cross-layer test
 results, Verus transcripts with witnesses and zero trusted items, mutation
@@ -518,3 +567,11 @@ mutation note and this revision note.
 moved unchanged to the sibling `resolution_rank_props.rs`, leaving
 `resolution_props.rs` at 301 lines; committed as `bf693d680`. The plan revision
 changed only to record this repair.
+
+2027-01-02: Added the shared cross-layer corpus (commit `0a3a03c81`, superseding
+D12 with D13) and recorded the #1135 disposition as D14: PR #1165 is open,
+non-draft, head `c2c28243a` and conflicting; its single-lex `CompiledPattern`
+remains its own scope and #1137 stays additive. The detached mutation
+worktree's warm `target/` was removed by the host `rust-cleanup` pressure sweep
+at 01:18, so the fold and adapter mutation campaigns are being re-run from a
+fresh warm build at this head and their results will be appended here.

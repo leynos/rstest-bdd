@@ -235,6 +235,15 @@ crates own a distinct path regime:
 - [crates/rstest-bdd/tests/fixtures/feature_addition/](../crates/rstest-bdd/tests/fixtures/feature_addition/)
   is the second fixture (for the tested `build.rs` recipe); its scratch copy
   lives at `target/tests/feature-addition/fixture`.
+- [crates/rstest-bdd/tests/fixtures/step-resolution-corpus/](../crates/rstest-bdd/tests/fixtures/step-resolution-corpus/)
+  holds the shared step-resolution corpus (`steps.rs`, `scenarios.feature`,
+  `scenarios_global.feature`, `binding.rs`, `binding_global.rs`, `outcomes.tsv`
+  and `outcomes.rs`). The runtime test `tests/shared_resolution_corpus.rs`, the
+  macro validation test `validation/steps/tests/shared_corpus.rs` and the
+  language-server diagnostics test
+  `handlers/diagnostics/tests/shared_corpus_resolution.rs` all read this
+  directory, so one vocabulary and outcome table drives all three production
+  entry points.
 - [crates/rstest-bdd/tests/feature_rebuild_invalidation/](../crates/rstest-bdd/tests/feature_rebuild_invalidation/)
   holds the shared nested-cargo harness submodules.
 - [crates/rstest-bdd/tests/documentation_examples/](../crates/rstest-bdd/tests/documentation_examples/)

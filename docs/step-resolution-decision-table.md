@@ -113,21 +113,31 @@ the runtime inventory. Their current gates remain load-bearing:
 
 ## Evidence scope and fixture limits
 
-The runtime, macro-validation and language-server fixtures exercise equivalent
-candidate classes (overlapping literal, typed and generic definitions, reversed
-registration and scope order, repeated libraries, ties, absence and raw exact
-text), but they do not share one corpus. The server crate does not depend on
-the runtime or macro crates, and macro validation inspects its own registry, so
-each layer drives its production entry point with its own fixture. Strict
-compile-time validation is exercised through the macro crate's unit tests
-rather than a compiled `trybuild` fixture because of the feature-wiring
-limitation recorded as D8 in the ExecPlan. A single shared fixture crate that
-drives all three production entry points remains a follow-up; the shared fold
-itself is covered directly by the property tests and Verus proof in
-`rstest-bdd-patterns`.
+A single shared corpus at
+`crates/rstest-bdd/tests/fixtures/step-resolution-corpus/` now drives all three
+production entry points. The runtime test
+`crates/rstest-bdd/tests/shared_resolution_corpus.rs`, the macro validation test
+`crates/rstest-bdd-macros/src/validation/steps/tests/shared_corpus.rs` and the
+language-server diagnostics test
+`handlers/diagnostics/tests/shared_corpus_resolution.rs` read the same
+`steps.rs`, `scenarios.feature`, `scenarios_global.feature`,
+`binding.rs`, `binding_global.rs` and `outcomes.tsv`, so equivalent definitions
+and the same scenario are compared across strict validation, executed handler
+evidence and editor diagnostics. The corpus covers overlapping literal, typed
+and generic definitions, reversed library order, repeated library references, a
+tie, misses, keyword mismatch, global-only vocabulary, raw exact text whose
+regex rejects itself and a docstring attachment. The per-layer fixtures in
+`crates/rstest-bdd/tests/scoped_resolution_parity.rs` and
+`crates/rstest-bdd-server/src/handlers/diagnostics/tests/resolution_parity*.rs`
+remain as additional targeted cases for usage tracking, all-match navigation
+and raw-exact execution. Strict compile-time validation is exercised through the
+macro crate's unit tests rather than a compiled `trybuild` fixture because of
+the feature-wiring limitation recorded as D8 in the ExecPlan; the shared-corpus
+macro test runs under `--all-features` and asserts the strict scoped and global
+diagnostics. The shared fold itself is covered directly by the property tests
+and Verus proof in `rstest-bdd-patterns`.
 
-The focused adapter mutation campaign is likewise recorded as outstanding in
-the ExecPlan (Progress and Decision log D11): the shared-fold run finished, but
-the roughly 95 in-diff adapter mutants across 12 files need a detached
-scratch-worktree campaign under the shared compile queue, with survivor
-dispositions recorded under #1134.
+The focused adapter mutation campaign is being re-run at the current head after
+the earlier detached warm build was removed by the host cleanup service; its
+survivor dispositions are recorded under #1134 and in the ExecPlan when the run
+completes.

@@ -453,11 +453,14 @@ exact-versus-regex priority and a probe that assumes the resolution contract
 before asserting false: it proves the shared `resolve_candidates` fold and the
 specificity order imported from `rstest-bdd-patterns`. Property cases in
 `resolution_props.rs` compare the fold with an independent filter-and-sort
-oracle, fixtures in `crates/rstest-bdd/tests/scoped_resolution_parity.rs` and
+oracle, the shared corpus at
+`crates/rstest-bdd/tests/fixtures/step-resolution-corpus/` drives runtime
+lookup, macro validation and editor diagnostics from one vocabulary and outcome
+table, fixtures in `crates/rstest-bdd/tests/scoped_resolution_parity.rs` and
 `crates/rstest-bdd-server/src/handlers/diagnostics/tests/resolution_parity*.rs`
-compare runtime lookup, editor diagnostics and all-match navigation across
-equivalent layer fixtures, and macro validation covers the same precedence and
-raw-exact execution consequence in unit cases. See the
+cover additional targeted cases including all-match navigation, and macro
+validation covers the same precedence and raw-exact execution consequence in
+unit cases. See the
 [step candidate resolution decision table](step-resolution-decision-table.md).
 
 ## Negative controls come from `cargo-mutants`, not fault injection
