@@ -190,10 +190,17 @@ Scenario: demo
         first.feature.name, second.feature.name,
         "cached feature name differs"
     );
-    let first_scenarios: Vec<&str> = first.feature.scenarios.iter().map(|s| s.name.as_str()).collect();
-    let second_scenarios: Vec<&str> = second.feature.scenarios.iter().map(|s| s.name.as_str()).collect();
+    let names = |entry: &super::cache::FeatureEntry| -> Vec<String> {
+        entry
+            .feature
+            .scenarios
+            .iter()
+            .map(|s| s.name.clone())
+            .collect()
+    };
     assert_eq!(
-        first_scenarios, second_scenarios,
+        names(&first),
+        names(&second),
         "cached feature scenario names differ"
     );
 }
