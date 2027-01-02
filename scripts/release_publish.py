@@ -185,29 +185,35 @@ class Publisher:
     clock: cabc.Callable[[], float] | None = None
 
 
-def _publish_one(
-    archive: ArchiveRecord,
-    publisher: Publisher,
-) -> str:
-    """Publish one archive unless already present with the same checksum."""
-    expected_cksum = archive.sha256
+def _existing_action(archive: ArchiveRecord, publisher: Publisher) -> str | None:
+    """Return ``skipped`` when the archive is already published, else ``None``."""
     existing = publisher.lookup(archive.name, archive.version, publisher.index_base)
-    if existing is not None:
-        if existing.get("cksum") == expected_cksum:
-            return "skipped"
-        message = (
-            f"{archive.name} {archive.version} is already published with checksum "
-            f"{existing.get('cksum')!r}, not the admitted {expected_cksum!r}"
-        )
-        raise ReleaseGateError(message)
+    if existing is None:
+        return None
+    if existing.get("cksum") == archive.sha256:
+        return "skipped"
+    message = (
+        f"{archive.name} {archive.version} is already published with checksum "
+        f"{existing.get('cksum')!r}, not the admitted {archive.sha256!r}"
+    )
+    raise ReleaseGateError(message)
+
+
+def _admitted_bytes(archive: ArchiveRecord) -> bytes:
+    """Return the archive bytes after confirming they still match admission."""
     crate = archive.path.read_bytes()
     digest = hashlib.sha256(crate).hexdigest()
-    if digest != expected_cksum:
+    if digest != archive.sha256:
         message = (
             f"{archive.name} {archive.version}: archive bytes changed after "
-            f"admission (digest {digest}, admitted {expected_cksum})"
+            f"admission (digest {digest}, admitted {archive.sha256})"
         )
         raise ReleaseGateError(message)
+    return crate
+
+
+def _upload(archive: ArchiveRecord, publisher: Publisher, crate: bytes) -> None:
+    """Upload one crate and wait until the index carries its checksum."""
     body = encode_envelope(metadata_for(archive), crate)
     headers = {
         "Authorization": publisher.token,
@@ -226,9 +232,20 @@ def _publish_one(
     if not _wait_indexed(archive, publisher):
         message = (
             f"{archive.name} {archive.version} was not indexed with checksum "
-            f"{expected_cksum} within {publisher.timeout}s"
+            f"{archive.sha256} within {publisher.timeout}s"
         )
         raise ReleaseGateError(message)
+
+
+def _publish_one(
+    archive: ArchiveRecord,
+    publisher: Publisher,
+) -> str:
+    """Publish one archive unless already present with the same checksum."""
+    action = _existing_action(archive, publisher)
+    if action is not None:
+        return action
+    _upload(archive, publisher, _admitted_bytes(archive))
     return "published"
 
 

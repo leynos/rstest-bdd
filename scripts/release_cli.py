@@ -235,30 +235,10 @@ def _member_source_problems(
     return problems
 
 
-def _build_cli(build: CliBuild) -> RunResult:
-    """Build the CLI binary and run its version and help smoke checks."""
-    case = build.context.case
-    spec = RunSpec(case=case, mode=build.mode)
-    outcome = build.cargo(
-        ("build", "--locked", "--offline", "-p", "cargo-bdd", "--bin", "cargo-bdd"),
-        build.workspace,
-        timeout=BUILD_TIMEOUT_SECONDS,
-    )
-    if not outcome.is_success:
-        status = "timeout" if outcome.timed_out else f"exit {outcome.exit_code}"
-        return failed(
-            spec,
-            "build",
-            f"cargo build failed ({status}): {outcome.stderr.strip()[-2500:]}",
-            Evidence(
-                packages=build.evidence.packages,
-                offenders=tuple(
-                    too_new_active(build.graph, case.floor, build.graph.root)
-                ),
-                digest=build.evidence.digest,
-            ),
-        )
-    target = Path(build.cargo.environment["CARGO_TARGET_DIR"]) / "debug" / "cargo-bdd"
+def _cli_smoke_failure(
+    build: CliBuild, spec: RunSpec, target: Path
+) -> RunResult | None:
+    """Run the built binary's version and help checks, or return failure."""
     for flag in ("--version", "--help"):
         smoke = run_command(
             [str(target), flag],
@@ -273,7 +253,34 @@ def _build_cli(build: CliBuild) -> RunResult:
                 f"cargo-bdd {flag} failed: {smoke.stderr.strip()[-1500:]}",
                 build.evidence,
             )
-    return passed(spec, build.evidence)
+    return None
+
+
+def _build_cli(build: CliBuild) -> RunResult:
+    """Build the CLI binary and run its version and help smoke checks."""
+    case = build.context.case
+    spec = RunSpec(case=case, mode=build.mode)
+    outcome = build.cargo(
+        ("build", "--locked", "--offline", "-p", "cargo-bdd", "--bin", "cargo-bdd"),
+        build.workspace,
+        timeout=BUILD_TIMEOUT_SECONDS,
+    )
+    if not outcome.is_success:
+        return failed(
+            spec,
+            "build",
+            f"cargo build failed ({outcome.status}): {outcome.stderr.strip()[-2500:]}",
+            Evidence(
+                packages=build.evidence.packages,
+                offenders=tuple(
+                    too_new_active(build.graph, case.floor, build.graph.root)
+                ),
+                digest=build.evidence.digest,
+            ),
+        )
+    target = Path(build.cargo.environment["CARGO_TARGET_DIR"]) / "debug" / "cargo-bdd"
+    failure = _cli_smoke_failure(build, spec, target)
+    return failure if failure is not None else passed(spec, build.evidence)
 
 
 def _unpack_cli_archive(context: CaseContext) -> CliArchive:

@@ -139,8 +139,7 @@ class ResolvedEdge:
         enabled feature are filtered by :meth:`active_for`.
         """
         return any(
-            kind in _BUILD_KINDS and (cfg is None or cfg != NEVER_ACTIVE_CFG)
-            for kind, cfg in self.kinds
+            kind in _BUILD_KINDS and cfg != NEVER_ACTIVE_CFG for kind, cfg in self.kinds
         )
 
 
@@ -164,19 +163,31 @@ def _declarations_for(
         dependency with no matching key.
     """
     edge_norm = edge.name.replace("-", "_")
-    target_name = (
-        packages[edge.target].name
-        if packages is not None and edge.target in packages
-        else None
-    )
+    target_name = _target_name(edge, packages)
     matches: list[DependencySpec] = []
     for key, declarations in package.dependencies.items():
         if key.replace("-", "_") != edge_norm:
             continue
-        matches.extend(
-            d for d in declarations if target_name is None or d.name == target_name
-        )
+        matches.extend(_named_for_target(declarations, target_name))
     return tuple(matches)
+
+
+def _target_name(
+    edge: ResolvedEdge, packages: cabc.Mapping[str, ResolvedPackage] | None
+) -> str | None:
+    """Return the real package name *edge* resolves to, when known."""
+    if packages is None or edge.target not in packages:
+        return None
+    return packages[edge.target].name
+
+
+def _named_for_target(
+    declarations: tuple[DependencySpec, ...], target_name: str | None
+) -> list[DependencySpec]:
+    """Return declarations whose package name matches *target_name*."""
+    if target_name is None:
+        return list(declarations)
+    return [d for d in declarations if d.name == target_name]
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -216,23 +227,28 @@ class CargoGraph:
     packages: cabc.Mapping[str, ResolvedPackage]
     nodes: cabc.Mapping[str, ResolvedNode]
 
+    def _active_targets(self, identity: str) -> list[str]:
+        """Return targets reachable from *identity* over one active edge."""
+        node = self.nodes.get(identity)
+        package = self.packages.get(identity)
+        if node is None or package is None:
+            return []
+        return [
+            edge.target
+            for edge in node.edges
+            if edge.active_for(package, node.features, self.packages)
+        ]
+
     def _first_parents(self, root: str) -> dict[str, str | None]:
         """Return breadth-first parents over active edges from *root*."""
         parents: dict[str, str | None] = {root: None}
         queue = [root]
         while queue:
             current = queue.pop(0)
-            node = self.nodes.get(current)
-            package = self.packages.get(current)
-            if node is None or package is None:
-                continue
-            for edge in node.edges:
-                if (
-                    edge.active_for(package, node.features, self.packages)
-                    and edge.target not in parents
-                ):
-                    parents[edge.target] = current
-                    queue.append(edge.target)
+            for target in self._active_targets(current):
+                if target not in parents:
+                    parents[target] = current
+                    queue.append(target)
         return parents
 
     def active_reachable(self, root: str | None = None) -> set[str]:
@@ -271,10 +287,19 @@ class CargoGraph:
         parents = self._first_parents(root or self.root)
         return [
             self._chain(parents, identity)
-            for identity in parents
-            if (pkg := self.packages.get(identity)) is not None
-            and pkg.name == target_name
+            for identity in self._named_identities(parents, target_name)
         ]
+
+    def _named_identities(
+        self, parents: cabc.Mapping[str, str | None], target_name: str
+    ) -> list[str]:
+        """Return reachable identifiers whose package name is *target_name*."""
+        matches: list[str] = []
+        for identity in parents:
+            package = self.packages.get(identity)
+            if package is not None and package.name == target_name:
+                matches.append(identity)
+        return matches
 
     def _chain(self, parents: cabc.Mapping[str, str | None], target: str) -> list[str]:
         """Return the ``name version`` chain from the root to *target*."""

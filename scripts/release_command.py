@@ -14,7 +14,6 @@ import os
 import typing as typ
 
 from cuprum import (
-    CommandResult,
     ExecutionContext,
     Program,
     ProgramCatalogue,
@@ -29,6 +28,8 @@ from cuprum.context import EnvMode
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
     from pathlib import Path
+
+    from cuprum.sh.safe_cmd import SafeCmd
 
 #: Wall-clock seconds one child command may run before it is terminated.
 DEFAULT_TIMEOUT_SECONDS = 1800.0
@@ -87,13 +88,17 @@ class CommandOutcome:
         """Whether the child exited with status zero."""
         return self.exit_code == 0
 
+    @property
+    def status(self) -> str:
+        """Short status label: ``timeout`` or the exit status."""
+        return "timeout" if self.timed_out else f"exit {self.exit_code}"
+
     def require(self, subject: str) -> CommandOutcome:
         """Raise when the command failed, naming *subject* and its stderr."""
         if self.is_success:
             return self
-        status = "timeout" if self.timed_out else f"exit {self.exit_code}"
         tail = (self.stderr or self.stdout).strip()[-2000:]
-        message = f"{subject} failed ({status}): {tail}"
+        message = f"{subject} failed ({self.status}): {tail}"
         raise ReleaseGateError(message)
 
 
@@ -160,40 +165,71 @@ def run_command(
     if not argv:
         message = "cannot run an empty command"
         raise ReleaseGateError(message)
-    program = Program(argv[0])
+    command = _sh_command(argv)
+    context = _execution_context(cwd, env)
+    return _run_sync(command, context, argv, timeout)
+
+
+def _run_sync(
+    command: SafeCmd,
+    context: ExecutionContext,
+    argv: cabc.Sequence[str],
+    timeout: float,
+) -> CommandOutcome:
+    """Run *command* synchronously and return its recorded outcome."""
     try:
-        command = sh.make(program, catalogue=_catalogue_for(program))(*argv[1:])
-    except UnknownProgramError as error:
-        message = f"cannot build command for {argv[0]!r}: {error}"
-        raise ReleaseGateError(message) from error
-    environment = dict(env) if env is not None else _scrubbed_environment(os.environ)
-    context = ExecutionContext(
-        cwd=cwd,
-        env=environment,
-        env_mode=EnvMode.REPLACE,
-    )
-    try:
-        result: CommandResult = command.run_sync(
+        result = command.run_sync(
             output=RunOutputOptions(capture=True),
             context=context,
             timeout=timeout,
         )
     except TimeoutExpired as error:
-        return CommandOutcome(
-            program=str(argv[0]),
-            argv=tuple(argv[1:]),
-            exit_code=None,
-            stdout=str(error.stdout or ""),
-            stderr=str(error.stderr or ""),
-            timed_out=True,
+        return _outcome(
+            argv,
+            None,
+            str(error.stdout or ""),
+            str(error.stderr or ""),
         )
     except OSError as error:
         message = f"cannot start {argv[0]!r}: {error}"
         raise ReleaseGateError(message) from error
+    return _outcome(argv, result.exit_code, result.stdout or "", result.stderr or "")
+
+
+def _sh_command(argv: cabc.Sequence[str]) -> SafeCmd:
+    """Return the Cuprum command for *argv*, refusing an unknown program."""
+    program = Program(argv[0])
+    try:
+        return sh.make(program, catalogue=_catalogue_for(program))(*argv[1:])
+    except UnknownProgramError as error:
+        message = f"cannot build command for {argv[0]!r}: {error}"
+        raise ReleaseGateError(message) from error
+
+
+def _execution_context(
+    cwd: Path | None, env: cabc.Mapping[str, str] | None
+) -> ExecutionContext:
+    """Return the child execution context for *cwd* and *env*."""
+    environment = dict(env) if env is not None else _scrubbed_environment(os.environ)
+    return ExecutionContext(
+        cwd=cwd,
+        env=environment,
+        env_mode=EnvMode.REPLACE,
+    )
+
+
+def _outcome(
+    argv: cabc.Sequence[str],
+    exit_code: int | None,
+    stdout: str,
+    stderr: str,
+) -> CommandOutcome:
+    """Return a recorded command outcome."""
     return CommandOutcome(
         program=str(argv[0]),
         argv=tuple(argv[1:]),
-        exit_code=result.exit_code,
-        stdout=result.stdout or "",
-        stderr=result.stderr or "",
+        exit_code=exit_code,
+        stdout=stdout,
+        stderr=stderr,
+        timed_out=exit_code is None,
     )

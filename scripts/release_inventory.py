@@ -114,6 +114,21 @@ def expected_floor(name: str) -> str:
     return CLI_FLOOR if name == CLI_CRATE else LIBRARY_FLOOR
 
 
+def _set_problems(order: tuple[str, ...], names: list[str]) -> list[str]:
+    """Return duplicate, missing and unexpected archive problems."""
+    problems: list[str] = []
+    duplicates = sorted({name for name in names if names.count(name) > 1})
+    if duplicates:
+        problems.append(f"duplicate archives: {', '.join(duplicates)}")
+    missing = sorted(set(order) - set(names))
+    if missing:
+        problems.append(f"missing archives: {', '.join(missing)}")
+    extra = sorted(set(names) - set(order))
+    if extra:
+        problems.append(f"unexpected archives: {', '.join(extra)}")
+    return problems
+
+
 def _train_problems(
     order: tuple[str, ...],
     release_version: str,
@@ -136,16 +151,7 @@ def _train_problems(
         Problems found; empty when the train is valid.
     """
     names = [record.name for record in records]
-    problems: list[str] = []
-    duplicates = sorted({n for n in names if names.count(n) > 1})
-    if duplicates:
-        problems.append(f"duplicate archives: {', '.join(duplicates)}")
-    missing = sorted(set(order) - set(names))
-    if missing:
-        problems.append(f"missing archives: {', '.join(missing)}")
-    extra = sorted(set(names) - set(order))
-    if extra:
-        problems.append(f"unexpected archives: {', '.join(extra)}")
+    problems = _set_problems(order, names)
     by_name = {record.name: record for record in records}
     for name in order:
         record = by_name.get(name)
@@ -201,17 +207,41 @@ def inspect_package_dir(repository: Path, package_dir: Path) -> CandidateSet:
         floor, still carry a local path override, or fail the published
         workspace dependency gate.
     """
-    from release_archives import extract_archive, inspect_archive
+    from release_archives import inspect_archive
 
     order = lading_order(repository)
     release_version = _workspace_version(repository)
-    if not package_dir.is_dir():
-        message = f"candidate package directory {package_dir} does not exist"
-        raise ReleaseGateError(message)
+    _require_package_dir(package_dir)
     records = [inspect_archive(path) for path in sorted(package_dir.glob("*.crate"))]
     problems = _train_problems(order, release_version, records)
     if problems:
         raise ReleaseGateError("release candidate rejected:\n" + "\n".join(problems))
+    problems.extend(_staged_manifest_problems(repository, records))
+    if problems:
+        raise ReleaseGateError("release candidate rejected:\n" + "\n".join(problems))
+    by_name = {record.name: record for record in records}
+    return CandidateSet(
+        package_dir=package_dir,
+        release_version=release_version,
+        archives=tuple(by_name[name] for name in order),
+        source_revision=_recorded_revision(package_dir),
+    )
+
+
+def _require_package_dir(package_dir: Path) -> None:
+    """Raise when *package_dir* is not a directory."""
+    if not package_dir.is_dir():
+        message = f"candidate package directory {package_dir} does not exist"
+        raise ReleaseGateError(message)
+
+
+def _staged_manifest_problems(
+    repository: Path, records: list[ArchiveRecord]
+) -> list[str]:
+    """Return problems from the published-workspace dependency gate."""
+    from release_archives import extract_archive
+
+    problems: list[str] = []
     with tempfile.TemporaryDirectory(prefix="release-inventory-") as temporary:
         staged = Path(temporary)
         for record in records:
@@ -220,14 +250,11 @@ def inspect_package_dir(repository: Path, package_dir: Path) -> CandidateSet:
             validate_staged_package_manifests(repository, staged)
         except ReleaseContractError as error:
             problems.append(f"internal dependency bounds rejected: {error}")
-    if problems:
-        raise ReleaseGateError("release candidate rejected:\n" + "\n".join(problems))
-    by_name = {record.name: record for record in records}
+    return problems
+
+
+def _recorded_revision(package_dir: Path) -> str | None:
+    """Return the source revision recorded in *package_dir*, if any."""
     stamp = package_dir / ".source-revision"
     recorded = stamp.read_text(encoding="utf-8").strip() if stamp.is_file() else ""
-    return CandidateSet(
-        package_dir=package_dir,
-        release_version=release_version,
-        archives=tuple(by_name[name] for name in order),
-        source_revision=recorded or None,
-    )
+    return recorded or None

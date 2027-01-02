@@ -18,8 +18,15 @@ if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
 
-def _compressor_graph(enabled: cabc.Sequence[str]) -> CargoGraph:
+def _compressor_graph(
+    enabled: cabc.Sequence[str],
+    feature_table: cabc.Mapping[str, tuple[str, ...]] | None = None,
+) -> CargoGraph:
     """Build a graph where *enabled* selects features of an optional dep."""
+    features = feature_table or {
+        "sirocco": ("dep:sirocco",),
+        "runtime_detection": ("sirocco?/std",),
+    }
     return parse_metadata(
         _meta(
             [
@@ -30,10 +37,7 @@ def _compressor_graph(enabled: cabc.Sequence[str]) -> CargoGraph:
                     "1.80",
                     {
                         "optional": ("sirocco",),
-                        "features": {
-                            "sirocco": ["dep:sirocco"],
-                            "runtime_detection": ["sirocco?/std"],
-                        },
+                        "features": features,
                     },
                 ),
                 _pkg("sirocco", "0.4.3", "1.89"),
@@ -188,38 +192,7 @@ def test_never_active_cfg_dependency_adds_no_compiled_edge() -> None:
 
 def test_inactive_optional_dependency_is_not_an_offender() -> None:
     """Resolved optional dependency without its feature is not compiled."""
-    graph = parse_metadata(
-        _meta(
-            [
-                _pkg("root", "0.0.0", "1.88"),
-                _pkg(
-                    "compressor",
-                    "1.2.0",
-                    "1.80",
-                    {
-                        "optional": ("sirocco",),
-                        "features": {"with_sirocco": ["dep:sirocco"]},
-                    },
-                ),
-                _pkg("sirocco", "0.4.3", "1.89"),
-            ],
-            [
-                _node(
-                    "root",
-                    "0.0.0",
-                    [("compressor", [(None, None)])],
-                    {"versions": {"compressor": "1.2.0"}},
-                ),
-                _node(
-                    "compressor",
-                    "1.2.0",
-                    [("sirocco", [(None, None)])],
-                    {"features": ["any_impl"], "versions": {"sirocco": "0.4.3"}},
-                ),
-                _node("sirocco", "0.4.3", []),
-            ],
-        )
-    )
+    graph = _compressor_graph(["any_impl"], {"with_sirocco": ("dep:sirocco",)})
 
     assert graph.active_paths("compressor"), "the non-optional root edge is active"
     assert not too_new_active(graph, "1.88"), "inactive optional dep is not active"
@@ -227,38 +200,7 @@ def test_inactive_optional_dependency_is_not_an_offender() -> None:
 
 def test_enabled_optional_dependency_becomes_an_offender() -> None:
     """The same optional dependency is an offender once its feature is enabled."""
-    graph = parse_metadata(
-        _meta(
-            [
-                _pkg("root", "0.0.0", "1.88"),
-                _pkg(
-                    "compressor",
-                    "1.2.0",
-                    "1.80",
-                    {
-                        "optional": ("sirocco",),
-                        "features": {"with_sirocco": ["dep:sirocco"]},
-                    },
-                ),
-                _pkg("sirocco", "0.4.3", "1.89"),
-            ],
-            [
-                _node(
-                    "root",
-                    "0.0.0",
-                    [("compressor", [(None, None)])],
-                    {"versions": {"compressor": "1.2.0"}},
-                ),
-                _node(
-                    "compressor",
-                    "1.2.0",
-                    [("sirocco", [(None, None)])],
-                    {"features": ["with_sirocco"], "versions": {"sirocco": "0.4.3"}},
-                ),
-                _node("sirocco", "0.4.3", []),
-            ],
-        )
-    )
+    graph = _compressor_graph(["with_sirocco"], {"with_sirocco": ("dep:sirocco",)})
 
     offenders = too_new_active(graph, "1.88")
     assert [o["name"] for o in offenders] == ["sirocco"], offenders

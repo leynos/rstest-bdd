@@ -72,14 +72,16 @@ def feature_enables_dependency(
         if current in seen:
             continue
         seen.add(current)
-        for item in features.get(current, ()):
-            if item == f"dep:{key}":
-                return True
-            if item.startswith(f"{key}/"):
-                return True
-            if item in features:
-                pending.append(item)
+        items = features.get(current, ())
+        if any(_item_enables(item, key) for item in items):
+            return True
+        pending.extend(item for item in items if item in features)
     return False
+
+
+def _item_enables(item: str, key: str) -> bool:
+    """Whether one feature *item* activates *key* by itself."""
+    return item == f"dep:{key}" or item.startswith(f"{key}/")
 
 
 def has_explicit_dep(features: cabc.Mapping[str, tuple[str, ...]], key: str) -> bool:

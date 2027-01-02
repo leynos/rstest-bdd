@@ -148,16 +148,31 @@ def _target_line(makefile: str, target: str) -> str:
     raise AssertionError(message)
 
 
-def _reachable_targets(makefile: str, start: str) -> set[str]:
-    """Return every target reachable through prerequisite lists from *start*."""
+def _target_prerequisites(makefile: str) -> dict[str, list[str]]:
+    """Return each Make target's prerequisite names in declaration order."""
     prerequisites: dict[str, list[str]] = {}
     for line in makefile.splitlines():
-        if line.startswith("\t") or ":" not in line:
+        spec = _dependency_line(line)
+        if spec is None:
             continue
-        name, _, rest = line.partition(":")
-        if name.startswith(".") or "=" in name:
-            continue
-        prerequisites.setdefault(name, []).extend(rest.split("#", 1)[0].split())
+        name, deps = spec
+        prerequisites.setdefault(name, []).extend(deps)
+    return prerequisites
+
+
+def _dependency_line(line: str) -> tuple[str, list[str]] | None:
+    """Return ``(target, prerequisites)`` for a target line, else ``None``."""
+    if line.startswith("\t") or ":" not in line:
+        return None
+    name, _, rest = line.partition(":")
+    if name.startswith(".") or "=" in name:
+        return None
+    return name, rest.split("#", 1)[0].split()
+
+
+def _reachable_targets(makefile: str, start: str) -> set[str]:
+    """Return every target reachable through prerequisite lists from *start*."""
+    prerequisites = _target_prerequisites(makefile)
     seen: set[str] = set()
     pending = list(prerequisites.get(start, []))
     while pending:

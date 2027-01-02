@@ -33,32 +33,49 @@ def parse_metadata(output: str, root_name: str | None = None) -> CargoGraph:
     -------
     CargoGraph
         The parsed graph.
-
-    Raises
-    ------
-    ReleaseGateError
-        If the JSON names no resolvable root.
     """
+    raw = _json_document(output)
+    resolve = _resolved_graph(raw)
+    packages = {entry["id"]: _package(entry) for entry in raw.get("packages", [])}
+    nodes = {entry["id"]: _node(entry) for entry in resolve.get("nodes", [])}
+    root = _resolve_root(resolve, packages, root_name)
+    return CargoGraph(root=root, packages=packages, nodes=nodes)
+
+
+def _json_document(output: str) -> Json:
+    """Decode *output* as the JSON document ``cargo metadata`` prints."""
     try:
         raw: Json = json.loads(output)
     except json.JSONDecodeError as error:
         message = f"cargo metadata output is not JSON: {error}"
         raise ReleaseGateError(message) from error
+    return raw
+
+
+def _resolved_graph(raw: Json) -> Json:
+    """Return the document's ``resolve`` object, or refuse a missing one."""
     resolve = raw.get("resolve")
     if not isinstance(resolve, dict):
         message = "cargo metadata output has no resolved graph"
         raise ReleaseGateError(message)
-    packages = {entry["id"]: _package(entry) for entry in raw.get("packages", [])}
-    nodes = {entry["id"]: _node(entry) for entry in resolve.get("nodes", [])}
+    return resolve
+
+
+def _resolve_root(
+    resolve: Json,
+    packages: dict[str, ResolvedPackage],
+    root_name: str | None,
+) -> str:
+    """Return the graph root, falling back to a unique named package."""
     root = resolve.get("root")
-    if not root and root_name is not None:
-        matches = [i for i, p in packages.items() if p.name == root_name]
+    if root:
+        return str(root)
+    if root_name is not None:
+        matches = [identity for identity, p in packages.items() if p.name == root_name]
         if len(matches) == 1:
-            root = matches[0]
-    if not root:
-        message = "cargo metadata output names no root package"
-        raise ReleaseGateError(message)
-    return CargoGraph(root=root, packages=packages, nodes=nodes)
+            return matches[0]
+    message = "cargo metadata output names no root package"
+    raise ReleaseGateError(message)
 
 
 def _dependencies(entry: Json) -> dict[str, tuple[DependencySpec, ...]]:

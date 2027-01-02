@@ -7,6 +7,7 @@ the guarded publisher against a fake upload transport and asserts the refused
 candidate never reaches it.
 """
 
+import collections.abc as cabc  # ruff: ignore[typing-only-standard-library-import] - runtime annotation use
 import json
 import typing as typ
 
@@ -26,7 +27,6 @@ from release_publish import Publisher
 from release_result import CaseExecution, RunResult
 
 if typ.TYPE_CHECKING:
-    import collections.abc as cabc
     from pathlib import Path
 
 
@@ -108,15 +108,27 @@ def test_admits_a_complete_fresh_report(tmp_path: Path) -> None:
     assert admission.admitted, admission.problems
 
 
-def test_refuses_graph_only_evidence(tmp_path: Path) -> None:
-    """A graph-only rehearsal cannot certify a compiling release."""
+def _mutation(entry: dict[str, object]) -> None:
+    """Apply the default graph-only mutation to a verdict record."""
+    entry["stage"] = "graph-only"
+
+
+def _refusal_for_verdict(
+    tmp_path: Path,
+    mutation: cabc.Callable[[dict[str, object]], None] = _mutation,
+) -> Admission:
+    """Alter the first case verdict with *mutation* and return the admission."""
     candidate = _candidate(tmp_path)
     report = _report_for(candidate)
     cases = typ.cast("list[dict[str, object]]", report["cases"])
     verdict = typ.cast("dict[str, object]", cases[0]["verdict"])
-    verdict["stage"] = "graph-only"
+    mutation(verdict)
+    return _admit(report, candidate)
 
-    admission = _admit(report, candidate)
+
+def test_refuses_graph_only_evidence(tmp_path: Path) -> None:
+    """A graph-only rehearsal cannot certify a compiling release."""
+    admission = _refusal_for_verdict(tmp_path)
 
     assert not admission.admitted, "graph-only evidence must refuse"
     assert any("graph-only" in p for p in admission.problems), admission.problems
@@ -138,30 +150,28 @@ def test_refuses_missing_required_case(tmp_path: Path) -> None:
     assert any("gpui-adapter" in p for p in admission.problems), admission.problems
 
 
+def _fail_verdict(entry: dict[str, object]) -> None:
+    """Record a failed resolver-2 verdict at the graph stage."""
+    entry["status"] = "fail"
+    entry["stage"] = "graph"
+
+
 def test_refuses_fallback_only_pass(tmp_path: Path) -> None:
     """A resolver-3 control pass does not substitute for the resolver-2 verdict."""
-    candidate = _candidate(tmp_path)
-    report = _report_for(candidate)
-    cases = typ.cast("list[dict[str, object]]", report["cases"])
-    verdict = typ.cast("dict[str, object]", cases[0]["verdict"])
-    verdict["status"] = "fail"
-    verdict["stage"] = "graph"
-
-    admission = _admit(report, candidate)
+    admission = _refusal_for_verdict(tmp_path, _fail_verdict)
 
     assert not admission.admitted, "a failed resolver-2 verdict must refuse"
 
 
+def _resolver3_verdict(entry: dict[str, object]) -> None:
+    """Record resolver-3 fallback evidence in the verdict slot."""
+    entry["mode"] = "3"
+    entry["policy"] = "fallback"
+
+
 def test_refuses_control_recorded_as_verdict(tmp_path: Path) -> None:
     """Evidence produced by resolver 3 is not the resolver-2 verdict."""
-    candidate = _candidate(tmp_path)
-    report = _report_for(candidate)
-    cases = typ.cast("list[dict[str, object]]", report["cases"])
-    verdict = typ.cast("dict[str, object]", cases[0]["verdict"])
-    verdict["mode"] = "3"
-    verdict["policy"] = "fallback"
-
-    admission = _admit(report, candidate)
+    admission = _refusal_for_verdict(tmp_path, _resolver3_verdict)
 
     assert not admission.admitted, "resolver-3 evidence must not be admitted"
     assert any("resolver 2" in p for p in admission.problems), admission.problems

@@ -12,7 +12,7 @@ import typing as typ
 
 from release_archives import extract_archive
 from release_command import run_command
-from release_graph import CRATES_IO_SOURCES, CargoGraph
+from release_graph import CRATES_IO_SOURCES, CargoGraph, ResolvedPackage
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -137,21 +137,51 @@ def source_problems(
     for package in graph.packages.values():
         if package.name not in archives:
             continue
-        source = package.source or ""
-        if expect_candidate:
-            if not source.startswith(f"git+{repository}"):
-                problems.append(
-                    f"{package.name} {package.version} came from {package.source}, "
-                    "not the candidate repository"
-                )
-            elif package.version != archives[package.name].version:
-                problems.append(
-                    f"{package.name} resolved to {package.version}; candidate is "
-                    f"{archives[package.name].version}"
-                )
-        elif source not in CRATES_IO_SOURCES:
-            problems.append(
-                f"{package.name} {package.version} came from {package.source}, "
-                "not crates.io"
-            )
+        problem = _source_problem(
+            package,
+            archives[package.name],
+            repository,
+            expect_candidate=expect_candidate,
+        )
+        if problem is not None:
+            problems.append(problem)
     return problems
+
+
+def _source_problem(
+    package: ResolvedPackage,
+    archive: ArchiveRecord,
+    repository: str,
+    *,
+    expect_candidate: bool,
+) -> str | None:
+    """Return the source or version mismatch for one package, if any."""
+    source = package.source or ""
+    if expect_candidate:
+        return _candidate_problem(package, archive, source, repository)
+    if source not in CRATES_IO_SOURCES:
+        return (
+            f"{package.name} {package.version} came from {package.source}, "
+            "not crates.io"
+        )
+    return None
+
+
+def _candidate_problem(
+    package: ResolvedPackage,
+    archive: ArchiveRecord,
+    source: str,
+    repository: str,
+) -> str | None:
+    """Return the candidate-source mismatch for one package, if any."""
+    if not source.startswith(f"git+{repository}"):
+        return (
+            f"{package.name} {package.version} came from {package.source}, "
+            "not the candidate repository"
+        )
+    if package.version != archive.version:
+        return (
+            f"{package.name} resolved to {package.version}; candidate is "
+            f"{archive.version}"
+        )
+    return None

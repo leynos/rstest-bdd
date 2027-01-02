@@ -73,15 +73,8 @@ def _roots(
     )
 
 
-def library_cases() -> tuple[Case, ...]:
-    """Return the nine library and adapter cases at the 1.88 floor.
-
-    Returns
-    -------
-    tuple[Case, ...]
-        The library-scenario, nodefault, diagnostics, macros, Tokio, harness,
-        patterns/policy and GPUI adapter cases.
-    """
+def _prelude_cases() -> tuple[Case, ...]:
+    """Return the scenario, nodefault and diagnostics cases."""
     return (
         Case(
             name="library-scenario",
@@ -112,6 +105,12 @@ def library_cases() -> tuple[Case, ...]:
             source="candidate",
             canary=DIAGNOSTICS_CANARY,
         ),
+    )
+
+
+def _macros_cases() -> tuple[Case, ...]:
+    """Return the compile-time validation and strict macros cases."""
+    return (
         Case(
             name="macros-ctv",
             floor=LIBRARY_FLOOR,
@@ -136,6 +135,12 @@ def library_cases() -> tuple[Case, ...]:
             canary=MACROS_CTV_CANARY,
             fixtures=(("features/macros.feature", MACROS_FEATURE),),
         ),
+    )
+
+
+def _adapter_cases() -> tuple[Case, ...]:
+    """Return the Tokio, harness, patterns/policy and GPUI cases."""
+    return (
         Case(
             name="tokio-scenario",
             floor=LIBRARY_FLOOR,
@@ -179,6 +184,18 @@ def library_cases() -> tuple[Case, ...]:
             fixtures=(("features/gpui.feature", GPUI_FEATURE),),
         ),
     )
+
+
+def library_cases() -> tuple[Case, ...]:
+    """Return the nine library and adapter cases at the 1.88 floor.
+
+    Returns
+    -------
+    tuple[Case, ...]
+        The library-scenario, nodefault, diagnostics, macros, Tokio, harness,
+        patterns/policy and GPUI adapter cases.
+    """
+    return (*_prelude_cases(), *_macros_cases(), *_adapter_cases())
 
 
 def case_features(case: Case) -> list[str]:

@@ -157,21 +157,14 @@ def published_candidate(
     if not isinstance(version, str):
         message = "report names no release_version"
         raise ReleaseGateError(message)
-    records: list[ArchiveRecord] = []
-    for name, entry in _recorded_archives(report).items():
-        path = fetch_published_archive(
-            name, version, destination, downloader=downloader
+    records = [
+        _verify_published_archive(
+            _PublishedArchive(name, version, entry),
+            destination,
+            downloader=downloader,
         )
-        expected = entry.get("sha256")
-        verify_checksum(path, str(expected) if isinstance(expected, str) else "")
-        archive = inspect_archive(path)
-        if archive.name != name or archive.version != version:
-            message = (
-                f"{path.name} contains {archive.name} {archive.version}, "
-                f"expected {name} {version}"
-            )
-            raise ReleaseGateError(message)
-        records.append(archive)
+        for name, entry in _recorded_archives(report).items()
+    ]
     if not records:
         message = "report records no archives to verify"
         raise ReleaseGateError(message)
@@ -180,6 +173,37 @@ def published_candidate(
         release_version=version,
         archives=tuple(records),
     )
+
+
+@dc.dataclass(frozen=True, slots=True)
+class _PublishedArchive:
+    """One archive the qualification report requires from the registry."""
+
+    name: str
+    version: str
+    entry: cabc.Mapping[str, object]
+
+
+def _verify_published_archive(
+    target: _PublishedArchive,
+    destination: Path,
+    *,
+    downloader: Downloader,
+) -> ArchiveRecord:
+    """Download one published archive and verify its checksum and identity."""
+    path = fetch_published_archive(
+        target.name, target.version, destination, downloader=downloader
+    )
+    expected = target.entry.get("sha256")
+    verify_checksum(path, str(expected) if isinstance(expected, str) else "")
+    archive = inspect_archive(path)
+    if archive.name != target.name or archive.version != target.version:
+        message = (
+            f"{path.name} contains {archive.name} {archive.version}, "
+            f"expected {target.name} {target.version}"
+        )
+        raise ReleaseGateError(message)
+    return archive
 
 
 def _host_target() -> str:

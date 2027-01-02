@@ -64,27 +64,44 @@ class Admission:
             raise ReleaseGateError(message)
 
 
+def _name_keyed(
+    entries: object,
+) -> dict[str, dict[str, object]]:
+    """Return named dictionary entries keyed by name from *entries*."""
+    named: dict[str, dict[str, object]] = {}
+    if isinstance(entries, list):
+        for entry in entries:
+            named.update(_single_named(entry))
+    return named
+
+
+def _single_named(entry: object) -> dict[str, dict[str, object]]:
+    """Return ``{name: entry}`` for a named dictionary record, else empty."""
+    if not isinstance(entry, dict):
+        return {}
+    name = entry.get("name")
+    if not isinstance(name, str):
+        return {}
+    return {name: entry}
+
+
 def _recorded_digests(report: cabc.Mapping[str, object]) -> dict[str, str]:
     """Return archive digests keyed by package name from *report*."""
-    archives = report.get("archives")
-    digests: dict[str, str] = {}
-    if isinstance(archives, list):
-        for entry in archives:
-            if isinstance(entry, dict) and isinstance(entry.get("name"), str):
-                sha = entry.get("sha256")
-                digests[entry["name"]] = sha if isinstance(sha, str) else ""
-    return digests
+    return {
+        name: _digest_text(entry)
+        for name, entry in _name_keyed(report.get("archives")).items()
+    }
+
+
+def _digest_text(entry: cabc.Mapping[str, object]) -> str:
+    """Return the recorded sha256 text for one archive entry."""
+    sha = entry.get("sha256")
+    return sha if isinstance(sha, str) else ""
 
 
 def _case_entries(report: cabc.Mapping[str, object]) -> dict[str, dict[str, object]]:
     """Return case records keyed by name from *report*."""
-    cases = report.get("cases")
-    records: dict[str, dict[str, object]] = {}
-    if isinstance(cases, list):
-        for entry in cases:
-            if isinstance(entry, dict) and isinstance(entry.get("name"), str):
-                records[entry["name"]] = entry
-    return records
+    return _name_keyed(report.get("cases"))
 
 
 def _check_features(

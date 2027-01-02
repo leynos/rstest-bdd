@@ -12,7 +12,7 @@ import typing as typ
 from pathlib import Path
 
 from release_cargo import BUILD_TIMEOUT_SECONDS, RUN_TIMEOUT_SECONDS
-from release_command import ReleaseGateError, run_command
+from release_command import CommandOutcome, ReleaseGateError, run_command
 from release_consumer import AS_CONSUMER, CONTROL, Substitution, write_consumer
 from release_metadata import exact_toolchain, too_new_active
 from release_repository import active_packages, source_problems
@@ -100,6 +100,62 @@ def _gpui_x11_headers_present() -> bool:
     )
 
 
+def _build_failure(
+    run: CanaryRun, graph: CargoGraph, evidence: Evidence, build: CommandOutcome
+) -> RunResult:
+    """Return the build-stage failure for a completed build command."""
+    case = run.context.case
+    return failed(
+        RunSpec(case=case, mode=run.mode),
+        "build",
+        f"cargo build failed ({build.status}): {build.stderr.strip()[-2500:]}",
+        Evidence(
+            packages=evidence.packages,
+            offenders=tuple(too_new_active(graph, case.floor)),
+            digest=evidence.digest,
+        ),
+    )
+
+
+def _scenario_test_failure(
+    run: CanaryRun, spec: RunSpec, evidence: Evidence
+) -> RunResult | None:
+    """Run the scenario test when the canary declares one, or return failure."""
+    if not _HAS_SCENARIO.search(run.context.case.canary):
+        return None
+    tests = run.cargo(_TEST_ARGS, run.directory, timeout=RUN_TIMEOUT_SECONDS)
+    if tests.is_success:
+        return None
+    return failed(
+        spec,
+        "test",
+        f"scenario test failed ({tests.status}): "
+        f"{tests.stdout.strip()[-1500:]} {tests.stderr.strip()[-1500:]}",
+        evidence,
+    )
+
+
+def _canary_failure(
+    run: CanaryRun, spec: RunSpec, evidence: Evidence
+) -> RunResult | None:
+    """Run the compiled canary unless the case is build-only."""
+    if not run.context.case.run:
+        return None
+    ran = run.cargo(
+        ("run", "--locked", "--offline", "--quiet"),
+        run.directory,
+        timeout=RUN_TIMEOUT_SECONDS,
+    )
+    if ran.is_success:
+        return None
+    return failed(
+        spec,
+        "run",
+        f"canary run failed ({ran.status}): {ran.stderr.strip()[-2000:]}",
+        evidence,
+    )
+
+
 def _build(run: CanaryRun, graph: CargoGraph, evidence: Evidence) -> RunResult:
     """Build the resolved consumer with ``--locked`` and run its canary.
 
@@ -121,48 +177,11 @@ def _build(run: CanaryRun, graph: CargoGraph, evidence: Evidence) -> RunResult:
         timeout=BUILD_TIMEOUT_SECONDS,
     )
     if not build.is_success:
-        status = "timeout" if build.timed_out else f"exit {build.exit_code}"
-        return failed(
-            spec,
-            "build",
-            f"cargo build failed ({status}): {build.stderr.strip()[-2500:]}",
-            Evidence(
-                packages=evidence.packages,
-                offenders=tuple(too_new_active(graph, case.floor)),
-                digest=evidence.digest,
-            ),
-        )
-    if _HAS_SCENARIO.search(case.canary):
-        tests = run.cargo(
-            _TEST_ARGS,
-            run.directory,
-            timeout=RUN_TIMEOUT_SECONDS,
-        )
-        if not tests.is_success:
-            status = "timeout" if tests.timed_out else f"exit {tests.exit_code}"
-            return failed(
-                spec,
-                "test",
-                f"scenario test failed ({status}): "
-                f"{tests.stdout.strip()[-1500:]} {tests.stderr.strip()[-1500:]}",
-                evidence,
-            )
-    if not case.run:
-        return passed(spec, evidence)
-    ran = run.cargo(
-        ("run", "--locked", "--offline", "--quiet"),
-        run.directory,
-        timeout=RUN_TIMEOUT_SECONDS,
-    )
-    if not ran.is_success:
-        status = "timeout" if ran.timed_out else f"exit {ran.exit_code}"
-        return failed(
-            spec,
-            "run",
-            f"canary run failed ({status}): {ran.stderr.strip()[-2000:]}",
-            evidence,
-        )
-    return passed(spec, evidence)
+        return _build_failure(run, graph, evidence, build)
+    failure = _scenario_test_failure(run, spec, evidence)
+    if failure is None:
+        failure = _canary_failure(run, spec, evidence)
+    return failure if failure is not None else passed(spec, evidence)
 
 
 def _graph_problems(graph: CargoGraph, run: CanaryRun) -> list[str]:
@@ -222,6 +241,36 @@ def _verdict_failure(
     return None
 
 
+def _write_run_consumer(run: CanaryRun) -> str | None:
+    """Write the consumer workspace; return the error text on failure."""
+    case = run.context.case
+    try:
+        write_consumer(
+            run.directory,
+            case,
+            run.mode,
+            Substitution(
+                run.archives if case.source == "candidate" else {},
+                run.context.repository if case.source == "candidate" else "",
+            ),
+        )
+    except ReleaseGateError as error:
+        return str(error)
+    return None
+
+
+def _graph_failure(
+    run: CanaryRun, spec: RunSpec, graph: CargoGraph, evidence: Evidence
+) -> RunResult | None:
+    """Return the graph or floor failure, or ``None`` when the graph is clean."""
+    problems = _graph_problems(graph, run)
+    if problems:
+        return failed(spec, "graph", "; ".join(problems), evidence)
+    if run.control:
+        return None
+    return _verdict_failure(graph, spec, evidence)
+
+
 def run_canary_mode(run: CanaryRun) -> RunResult:
     """Run one library/adapter case under one resolver mode.
 
@@ -244,32 +293,18 @@ def run_canary_mode(run: CanaryRun) -> RunResult:
     """
     case = run.context.case
     spec = RunSpec(case=case, mode=run.mode)
-    verdict = not run.control
-    try:
-        write_consumer(
-            run.directory,
-            case,
-            run.mode,
-            Substitution(
-                run.archives if case.source == "candidate" else {},
-                run.context.repository if case.source == "candidate" else "",
-            ),
-        )
-    except ReleaseGateError as error:
-        return failed(spec, "write", str(error))
+    problem = _write_run_consumer(run)
+    if problem is not None:
+        return failed(spec, "write", problem)
     graph, digest, error = resolve(
         run.cargo, run.directory, target=run.context.target or None
     )
     if graph is None:
         return failed(spec, "resolve", error, Evidence(digest=digest))
     evidence = Evidence(packages=active_packages(graph), digest=digest)
-    problems = _graph_problems(graph, run)
-    if problems:
-        return failed(spec, "graph", "; ".join(problems), evidence)
-    if verdict:
-        failure = _verdict_failure(graph, spec, evidence)
-        if failure is not None:
-            return failure
+    failure = _graph_failure(run, spec, graph, evidence)
+    if failure is not None:
+        return failure
     if run.control or not run.context.build:
         return passed(spec, evidence, stage="graph-only")
     return _build(run, graph, evidence)

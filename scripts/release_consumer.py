@@ -188,25 +188,8 @@ def write_consumer(
         Resolver and floor policy to write into the workspace configuration.
     substitution:
         Candidate records and repository URL used to patch the release set.
-
-    Raises
-    ------
-    ReleaseGateError
-        If the directory already exists or a candidate-mode root is not in
-        the substitution's records.
     """
-    if directory.exists():
-        message = f"consumer directory {directory} already exists"
-        raise ReleaseGateError(message)
-    if case.source == "candidate":
-        missing = [
-            name
-            for name, *_ in case.roots
-            if _is_first_party(name) and name not in substitution.records
-        ]
-        if missing:
-            message = f"{case.name}: roots not in candidate set: {', '.join(missing)}"
-            raise ReleaseGateError(message)
+    _require_new_consumer(directory, case, substitution)
     src = directory / "src"
     src.mkdir(parents=True)
     (directory / ".cargo").mkdir()
@@ -218,6 +201,34 @@ def write_consumer(
         f'[resolver]\nincompatible-rust-versions = "{mode.policy}"\n',
         encoding="utf-8",
     )
+    (directory / "Cargo.toml").write_text(
+        _consumer_manifest(case, mode, substitution), encoding="utf-8"
+    )
+    (src / "main.rs").write_text(case.canary, encoding="utf-8")
+
+
+def _require_new_consumer(
+    directory: Path, case: Case, substitution: Substitution
+) -> None:
+    """Raise before writing when the target or candidate substitution is bad."""
+    if directory.exists():
+        message = f"consumer directory {directory} already exists"
+        raise ReleaseGateError(message)
+    if case.source != "candidate":
+        return
+    missing = [
+        name
+        for name, *_ in case.roots
+        if _is_first_party(name) and name not in substitution.records
+    ]
+    if missing:
+        message = f"{case.name}: roots not in candidate set: {', '.join(missing)}"
+        raise ReleaseGateError(message)
+
+
+def _consumer_manifest(case: Case, mode: Mode, substitution: Substitution) -> str:
+    """Render the standalone consumer ``Cargo.toml`` text."""
+    patch = substitution if case.source == "candidate" else Substitution({})
     package = [
         "[package]",
         f'name = "{case.name}"',
@@ -234,17 +245,12 @@ def write_consumer(
             _dependency_line(name, requirement, features, default=default)
             for name, requirement, features, default in case.roots
         ),
-        *(
-            substitution.patch_lines()
-            if case.source == "candidate"
-            else Substitution({}).patch_lines()
-        ),
+        *patch.patch_lines(),
         "",
         _UNUSED_DEPENDENCY_LINT,
         case.extra_manifest,
     ]
-    (directory / "Cargo.toml").write_text("\n".join(package), encoding="utf-8")
-    (src / "main.rs").write_text(case.canary, encoding="utf-8")
+    return "\n".join(package)
 
 
 def write_cli_workspace(

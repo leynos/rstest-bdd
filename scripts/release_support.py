@@ -50,17 +50,15 @@ def resolve(
     """
     lock = cargo(("generate-lockfile",), directory)
     if not lock.is_success:
-        status = "timeout" if lock.timed_out else f"exit {lock.exit_code}"
         detail = lock.stderr.strip()[-2000:]
-        return None, "", f"cargo generate-lockfile failed ({status}): {detail}"
+        return None, "", f"cargo generate-lockfile failed ({lock.status}): {detail}"
     metadata_args = ["metadata", "--format-version", "1", "--locked"]
     if target:
         metadata_args.extend(["--filter-platform", target])
     meta = cargo(tuple(metadata_args), directory)
     if not meta.is_success:
-        status = "timeout" if meta.timed_out else f"exit {meta.exit_code}"
         detail = meta.stderr.strip()[-2000:]
-        return None, "", f"cargo metadata failed ({status}): {detail}"
+        return None, "", f"cargo metadata failed ({meta.status}): {detail}"
     digest = ""
     lock_path = directory / "Cargo.lock"
     if lock_path.is_file():
