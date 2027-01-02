@@ -26,7 +26,7 @@ pub(super) fn parse_function_parameters(
                 let name = param_name(&pat_type.pat);
                 let ty = type_render::render_type(&pat_type.ty);
                 let is_datatable = parameter_is_datatable(pat_type, name.as_deref());
-                let is_docstring = parameter_is_docstring(name.as_deref(), &pat_type.ty);
+                let is_docstring = parameter_is_docstring(pat_type, name.as_deref());
                 let is_step_struct = parameter_is_step_struct(pat_type);
                 IndexedStepParameter {
                     name,
@@ -76,11 +76,27 @@ fn parameter_is_step_struct(pat_type: &syn::PatType) -> bool {
 }
 
 /// Determine whether a parameter represents a Gherkin doc string.
-fn parameter_is_docstring(name: Option<&str>, ty: &syn::Type) -> bool {
-    if name.is_none_or(|value| value != "docstring") {
-        return false;
+///
+/// A parameter is a doc string when it carries the explicit `#[docstring]`
+/// marker (with or without `with = decoder`), or when it is named `docstring`
+/// with a plain `String` type (the legacy shape). An unmarked `DocString`
+/// parameter is an ordinary fixture, matching the macro's binding rule.
+fn parameter_is_docstring(pat_type: &syn::PatType, name: Option<&str>) -> bool {
+    if has_docstring_attribute(pat_type) {
+        return true;
     }
-    type_is_string(ty)
+    name.is_some_and(|value| value == "docstring") && type_is_string(&pat_type.ty)
+}
+
+/// Whether the parameter carries a `#[docstring]` or `#[docstring(...)]`
+/// attribute, including when written with a crate-qualified path.
+fn has_docstring_attribute(pat_type: &syn::PatType) -> bool {
+    pat_type.attrs.iter().any(|attr| {
+        attr.path()
+            .segments
+            .last()
+            .is_some_and(|segment| segment.ident == "docstring")
+    })
 }
 
 /// Whether a type names the standard `String`, either bare (`String`) or

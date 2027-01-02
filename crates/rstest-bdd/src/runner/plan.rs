@@ -10,6 +10,7 @@ use std::borrow::Cow;
 
 use crate::{
     StepKeyword,
+    docstring::{DocString, DocStringRef},
     runner::source::{SourceLocation, SourcePath},
 };
 
@@ -43,8 +44,8 @@ pub struct StepInvocation {
     keyword: StepKeyword,
     /// The step's own text, without the keyword.
     text: Cow<'static, str>,
-    /// Optional doc string attached to the step.
-    docstring: Option<Cow<'static, str>>,
+    /// Optional attributed doc string attached to the step.
+    docstring: Option<DocString>,
     /// Optional data table attached to the step.
     table: Option<Vec<Vec<Cow<'static, str>>>>,
     /// Where the step was written, when the frontend knows.
@@ -73,7 +74,10 @@ impl StepInvocation {
         }
     }
 
-    /// Attach a doc string to this invocation.
+    /// Attach a body-only doc string to this invocation.
+    ///
+    /// This convenience replaces any previous `DocString` argument and clears
+    /// its annotation and source metadata, keeping the body-only contract.
     ///
     /// # Examples
     ///
@@ -86,7 +90,32 @@ impl StepInvocation {
     /// ```
     #[must_use]
     pub fn with_docstring(mut self, docstring: impl Into<Cow<'static, str>>) -> Self {
-        self.docstring = Some(docstring.into());
+        self.docstring = Some(DocString::new(docstring));
+        self
+    }
+
+    /// Attach an attributed doc string, replacing any previous doc string.
+    ///
+    /// Replacing an attributed argument clears its previous annotation and
+    /// source metadata unless the new `DocString` supplies them.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rstest_bdd::{DocString, StepKeyword, runner::StepInvocation};
+    ///
+    /// let step = StepInvocation::new(StepKeyword::Then, "then")
+    ///     .with_attributed_docstring(DocString::new("body").with_media_type("json"))
+    ///     .with_attributed_docstring(DocString::new("plain"));
+    /// assert_eq!(
+    ///     step.docstring_argument().and_then(|doc| doc.media_type()),
+    ///     None,
+    ///     "replacing the argument must clear its previous annotation"
+    /// );
+    /// ```
+    #[must_use]
+    pub fn with_attributed_docstring(mut self, docstring: DocString) -> Self {
+        self.docstring = Some(docstring);
         self
     }
 
@@ -156,7 +185,7 @@ impl StepInvocation {
     #[must_use]
     pub fn text(&self) -> &str { self.text.as_ref() }
 
-    /// Borrow the doc string, when the step has one.
+    /// Borrow the doc string body, when the step has one.
     ///
     /// # Examples
     ///
@@ -167,7 +196,30 @@ impl StepInvocation {
     /// assert_eq!(step.docstring(), Some("because"));
     /// ```
     #[must_use]
-    pub fn docstring(&self) -> Option<&str> { self.docstring.as_deref() }
+    pub fn docstring(&self) -> Option<&str> { self.docstring.as_ref().map(DocString::content) }
+
+    /// Borrow the attributed doc string argument, when the step has one.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rstest_bdd::{DocString, StepKeyword, runner::StepInvocation};
+    ///
+    /// let step = StepInvocation::new(StepKeyword::Then, "then")
+    ///     .with_attributed_docstring(DocString::new("{}").with_media_type("application/json"));
+    /// let argument = step
+    ///     .docstring_argument()
+    ///     .expect("the step has a doc string");
+    /// assert_eq!(
+    ///     argument.media_type(),
+    ///     Some("application/json"),
+    ///     "borrowing the argument must preserve the supplied annotation"
+    /// );
+    /// ```
+    #[must_use]
+    pub fn docstring_argument(&self) -> Option<DocStringRef<'_>> {
+        self.docstring.as_ref().map(DocString::as_ref)
+    }
 
     /// Borrow the data table, when the step has one.
     ///

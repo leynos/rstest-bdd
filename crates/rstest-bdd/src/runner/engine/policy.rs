@@ -26,7 +26,7 @@ use crate::runner::{
     SkipPolicyRecord,
     SkipRecord,
     ValueFate,
-    outcome::StepOutcome,
+    outcome::{FailureSources, StepOutcome},
     source::SourceLocation,
 };
 
@@ -117,6 +117,8 @@ pub(crate) enum Terminal {
         error: crate::ExecutionError,
         /// Where the failing invocation was written, from the plan.
         source: Option<SourceLocation>,
+        /// Where the failing step's `DocString` was written, when present.
+        argument_source: Option<SourceLocation>,
     },
 }
 
@@ -259,8 +261,17 @@ pub(crate) fn assemble(
             index,
             error,
             source,
+            argument_source,
         }) => {
-            let failure = ScenarioFailure::step(scenario.clone(), index, error, source);
+            let failure = ScenarioFailure::step_with_sources(
+                scenario.clone(),
+                index,
+                error,
+                FailureSources {
+                    invocation: source,
+                    argument: argument_source,
+                },
+            );
             ScenarioOutcome::new(ScenarioOutcomeParts {
                 status: ScenarioStatus::Failed,
                 steps: details,

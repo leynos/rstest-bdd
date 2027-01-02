@@ -1,6 +1,7 @@
 step-error-missing-fixture = Missing fixture '{ $name }' of type '{ $ty }' for step function '{ $step }'
 step-error-execution = Error executing step '{ $pattern }' via function '{ $function }': { $message }
 step-error-panic = Panic in step '{ $pattern }', function '{ $function }': { $message }
+step-error-docstring-decode = Doc string decode failed for step '{ $pattern }' via function '{ $function }' with decoder '{ $decoder }': { $message }
 step-keyword-parse-error = invalid step keyword: { $keyword }
 unsupported-step-type = unsupported step type: { $step_type }
 placeholder-pattern-mismatch = pattern mismatch
@@ -33,7 +34,9 @@ execution-error-missing-fixtures = Step '{ $step_pattern }' (defined at { $step_
 execution-error-handler-failed = Step failed at index { $index }: { $keyword } { $text } - { $error } (feature: { $feature_path }, scenario: { $scenario_name })
 
 failure-context-at = at { $location }
+failure-context-docstring-at = doc string at { $location }
 failure-context-rule = rule: { $rule }
 failure-context-scenario = scenario: { $scenario }
 failure-context-example = example: { $example }
 failure-context-step = step: { $keyword } { $step }
+failure-context-docstring-relative = note: decoder line and column, when reported, are relative to the normalized, substituted doc string body

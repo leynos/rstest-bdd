@@ -1,11 +1,13 @@
-//! Failure classification and the opaque terminal failure record.
+//! The opaque terminal failure record.
 //!
 //! [`ScenarioFailure`] is opaque: its representation is private and every
 //! payload is read through an accessor, so the shape can change without
-//! breaking callers. [`FailureSite`] remains the matchable projection, and
-//! [`FailureKind`] the stable classification, so a caller that must branch on
-//! *why* a run stopped does so without depending on the failure's fields.
+//! breaking callers. [`FailureSite`](super::FailureSite) remains the matchable
+//! projection, and [`FailureKind`](super::FailureKind) the stable
+//! classification, so a caller that must branch on *why* a run stopped does so
+//! without depending on the failure's fields.
 
+use super::failure_kind::FailureSite;
 use crate::{
     ExecutionError,
     StepError,
@@ -14,108 +16,6 @@ use crate::{
         source::{ScenarioIdentity, SourceLocation},
     },
 };
-
-/// A stable projection of a step failure.
-///
-/// A reporter that must render failures chooses among these rather than
-/// matching [`ExecutionError`]'s variants, which are free to grow. This is the
-/// difference between extending the error representation and breaking every
-/// reporter at once.
-///
-/// # Examples
-///
-/// ```
-/// use rstest_bdd::runner::FailureKind;
-///
-/// let kind = FailureKind::of(&rstest_bdd::execution::ExecutionError::StepNotFound {
-///     index: 0,
-///     keyword: rstest_bdd::StepKeyword::Given,
-///     text: "missing".into(),
-///     feature_path: "notes/a.md".into(),
-///     scenario_name: "demo".into(),
-/// });
-/// assert_eq!(kind, FailureKind::Undefined);
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum FailureKind {
-    /// No registered step matched the invocation.
-    Undefined,
-    /// A required fixture was absent from the context.
-    MissingFixture,
-    /// The step body returned an error, typically an assertion.
-    Assertion,
-    /// The step body panicked.
-    Panic,
-    /// A failure this version does not classify more precisely.
-    Other,
-}
-
-impl FailureKind {
-    /// Project an [`ExecutionError`] onto its classification.
-    ///
-    /// Total because of the trailing wildcard arm below, not because of
-    /// `#[non_exhaustive]`: that attribute is declared on `ExecutionError` in
-    /// this same crate, where it does not restrict matching, and the compiler
-    /// would otherwise require every variant to be named here. The wildcard is
-    /// what makes an unrecognized — or newly added — variant classify silently
-    /// as [`Other`](Self::Other). A variant that deserves its own
-    /// classification therefore has to be added to this match deliberately;
-    /// nothing will fail to compile if it is not.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use rstest_bdd::runner::FailureKind;
-    ///
-    /// let kind = FailureKind::of(&rstest_bdd::execution::ExecutionError::Skip { message: None });
-    /// assert_eq!(kind, FailureKind::Other);
-    /// ```
-    #[must_use]
-    pub fn of(error: &ExecutionError) -> Self {
-        match error {
-            ExecutionError::StepNotFound { .. } => Self::Undefined,
-            ExecutionError::MissingFixtures(_) => Self::MissingFixture,
-            ExecutionError::HandlerFailed { error, .. } => match error.as_ref() {
-                StepError::MissingFixture { .. } => Self::MissingFixture,
-                StepError::ExecutionError { .. } => Self::Assertion,
-                StepError::PanicError { .. } => Self::Panic,
-                // Generated wrappers and the execution boundary both map
-                // this variant to `ExecutionError::Skip` before it can reach
-                // this arm, so a `HandlerFailed` carrying one is unclassified
-                // rather than a failure mode of its own.
-                StepError::Skipped { .. } => Self::Other,
-            },
-            _ => Self::Other,
-        }
-    }
-}
-
-/// Where a terminal failure occurred.
-///
-/// A projection of [`ScenarioFailure`] for callers that want the site alone.
-///
-/// # Examples
-///
-/// ```
-/// use rstest_bdd::runner::FailureSite;
-///
-/// assert_eq!(FailureSite::Step(2), FailureSite::Step(2));
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum FailureSite {
-    /// The invocation at this zero-based index ended the run.
-    Step(usize),
-    /// The run skipped, and skip policy converts that skip into a failure.
-    ForcedSkip(usize),
-    /// The plan contained no invocations, so there was nothing to run.
-    ///
-    /// A dynamic frontend's parser can emit an empty plan from a malformed
-    /// document. Treating that as a pass would be the canonical false green,
-    /// so the canonical fold rejects it.
-    EmptyPlan,
-}
 
 /// The failure that ended a scenario run, with its site and identity together.
 ///
@@ -174,6 +74,8 @@ enum FailureRepr {
         error: ExecutionError,
         /// Where the frontend wrote the failing invocation.
         source: Option<SourceLocation>,
+        /// Where the frontend wrote the failing step's `DocString`, when present.
+        argument_source: Option<SourceLocation>,
     },
     /// The run skipped, and policy converts that skip into a failure.
     ForcedSkip(ScenarioSkip),
@@ -181,12 +83,27 @@ enum FailureRepr {
     EmptyPlan,
 }
 
+/// Source identities recorded for a failed step invocation.
+///
+/// The invocation location belongs to the step itself; the argument location,
+/// when present, is the supplied `DocString`'s opening fence. Keeping them in
+/// one value preserves both identities without widening the failure
+/// constructor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FailureSources {
+    /// Where the frontend wrote the failing invocation.
+    pub(crate) invocation: Option<SourceLocation>,
+    /// Where the frontend wrote the failing step's `DocString`, when present.
+    pub(crate) argument: Option<SourceLocation>,
+}
+
 impl ScenarioFailure {
     /// Build a step failure.
     ///
-    /// Every field is a parameter, including the source, so a constructor
+    /// Every field is a parameter, including the sources, so a constructor
     /// cannot silently omit the frontend's location: an absent location is a
     /// visible `None` at the call site rather than a default inside the type.
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn step(
         scenario: ScenarioIdentity,
@@ -194,12 +111,32 @@ impl ScenarioFailure {
         error: ExecutionError,
         source: Option<SourceLocation>,
     ) -> Self {
+        Self::step_with_sources(
+            scenario,
+            index,
+            error,
+            FailureSources {
+                invocation: source,
+                argument: None,
+            },
+        )
+    }
+
+    /// Build a step failure from its invocation and argument source identities.
+    #[must_use]
+    pub(crate) fn step_with_sources(
+        scenario: ScenarioIdentity,
+        index: usize,
+        error: ExecutionError,
+        sources: FailureSources,
+    ) -> Self {
         Self {
             scenario,
             repr: Box::new(FailureRepr::Step {
                 index,
                 error,
-                source,
+                source: sources.invocation,
+                argument_source: sources.argument,
             }),
         }
     }
@@ -238,13 +175,9 @@ impl ScenarioFailure {
     /// [`Display`]: std::fmt::Display
     pub(super) fn render_with(&self) -> String {
         match self.repr.as_ref() {
-            FailureRepr::Step {
-                index,
-                error,
-                source,
-            } => {
-                let path = source
-                    .as_ref()
+            FailureRepr::Step { index, error, .. } => {
+                let path = self
+                    .diagnostic_source()
                     .map_or_else(|| self.scenario.path(), SourceLocation::path);
                 let rendered = crate::localization::render_or_fallback(|loader| {
                     error.format_with_loader_at(loader, Some(path))
@@ -336,11 +269,60 @@ impl ScenarioFailure {
     /// for the step that failed, a forced skip reports the skipping step's, and
     /// an empty plan reports `None` because no invocation exists. The scenario
     /// line is never returned here; read it with
-    /// [`scenario_line`](Self::scenario_line).
+    /// [`scenario_line`](Self::scenario_line). Selecting a diagnostic through
+    /// [`diagnostic_source`](Self::diagnostic_source) never overwrites this
+    /// identity.
     #[must_use]
     pub fn step_source(&self) -> Option<&SourceLocation> {
         match self.repr.as_ref() {
             FailureRepr::Step { source, .. } => source.as_ref(),
+            FailureRepr::ForcedSkip(skip) => skip.source(),
+            FailureRepr::EmptyPlan => None,
+        }
+    }
+
+    /// Borrow the supplied `DocString`'s location for this step failure.
+    ///
+    /// Returns the argument source regardless of failure kind; a failure caused
+    /// by something other than the argument still has the `DocString`'s location
+    /// inspectable.
+    #[must_use]
+    pub fn argument_source(&self) -> Option<&SourceLocation> {
+        match self.repr.as_ref() {
+            FailureRepr::Step {
+                argument_source, ..
+            } => argument_source.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// Select the location a diagnostic for this failure should report.
+    ///
+    /// A conversion failure reports the `DocString`'s opening location when the
+    /// frontend supplied one; every other failure, and a conversion failure
+    /// without an argument location, reports the invocation location. This is a
+    /// selection only: [`step_source`](Self::step_source) and
+    /// [`argument_source`](Self::argument_source) keep both identities.
+    #[must_use]
+    pub fn diagnostic_source(&self) -> Option<&SourceLocation> {
+        match self.repr.as_ref() {
+            FailureRepr::Step {
+                error,
+                source,
+                argument_source,
+                ..
+            } => {
+                let is_argument_failure = matches!(
+                    error,
+                    ExecutionError::HandlerFailed { error, .. }
+                        if matches!(error.as_ref(), StepError::DocStringDecode { .. })
+                );
+                if is_argument_failure {
+                    argument_source.as_ref().or(source.as_ref())
+                } else {
+                    source.as_ref().or(argument_source.as_ref())
+                }
+            }
             FailureRepr::ForcedSkip(skip) => skip.source(),
             FailureRepr::EmptyPlan => None,
         }

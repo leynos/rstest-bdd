@@ -1,6 +1,7 @@
 step-error-missing-fixture = فیکسچر «{ $name }» از نوع «{ $ty }» برای تابع گام «{ $step }» وجود ندارد
 step-error-execution = خطا هنگام اجرای گام «{ $pattern }» با تابع «{ $function }»: { $message }
 step-error-panic = پانیک در گام «{ $pattern }»، تابع «{ $function }»: { $message }
+step-error-docstring-decode = رمزگشایی docstring برای گام «{ $pattern }» از طریق تابع «{ $function }» با رمزگشا «{ $decoder }» شکست خورد: { $message }
 step-keyword-parse-error = کلیدواژه گام نامعتبر است: { $keyword }
 unsupported-step-type = نوع گام پشتیبانی نمی‌شود: { $step_type }
 placeholder-pattern-mismatch = الگو مطابق نیست
@@ -33,7 +34,10 @@ execution-error-missing-fixtures = گام «{ $step_pattern }» (تعریف‌ش
 execution-error-handler-failed = گام در شاخص { $index } ناموفق بود: { $keyword } { $text } - { $error } (feature: { $feature_path }، سناریو: { $scenario_name })
 
 failure-context-at = در { $location }
+failure-context-docstring-at = در { $location } (docstring)
+
 failure-context-rule = قانون: { $rule }
 failure-context-scenario = سناریو: { $scenario }
 failure-context-example = مثال: { $example }
 failure-context-step = گام: { $keyword } { $step }
+failure-context-docstring-relative = توجه: شماره خط و ستون رمزگشا در صورت گزارش نسبت به بدنهٔ نرمال‌شده و جایگزین‌شدهٔ docstring است

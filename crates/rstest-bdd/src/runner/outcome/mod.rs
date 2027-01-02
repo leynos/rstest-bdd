@@ -7,10 +7,13 @@
 //! what this shape exists to avoid.
 
 mod failure;
+mod failure_kind;
 mod skip;
 mod step;
 
-pub use failure::{FailureKind, FailureSite, ScenarioFailure};
+pub(crate) use failure::FailureSources;
+pub use failure::ScenarioFailure;
+pub use failure_kind::{FailureKind, FailureSite};
 pub use skip::{ScenarioSkip, SkipPolicyRecord, SkipRecord};
 #[cfg(test)]
 pub(crate) use step::test_invocation;

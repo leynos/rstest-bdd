@@ -140,7 +140,7 @@ macro_rules! unwrapped_step {
             fn __unwrapped_async<'ctx>(
                 ctx: &'ctx mut StepContext<'_>,
                 text: &'ctx str,
-                docstring: Option<&'ctx str>,
+                docstring: Option<rstest_bdd::DocStringRef<'ctx>>,
                 table: Option<&'ctx [&'ctx [&'ctx str]]>,
             ) -> StepFuture<'ctx> {
                 Box::pin(std::future::ready($handler(ctx, text, docstring, table)))
@@ -172,7 +172,7 @@ macro_rules! unwrapped_step {
 fn panicking(
     _ctx: &mut StepContext<'_>,
     _text: &str,
-    _docstring: Option<&str>,
+    _docstring: Option<rstest_bdd::DocStringRef<'_>>,
     _table: Option<&[&[&str]]>,
 ) -> Result<StepExecution, StepError> {
     panic!("deliberate panic from an unwrapped step! handler");
@@ -199,7 +199,7 @@ unwrapped_step!(StepKeyword::Given, "an unwrapped step panics", panicking);
 fn panicking_async<'ctx>(
     _ctx: &'ctx mut StepContext<'_>,
     _text: &'ctx str,
-    _docstring: Option<&'ctx str>,
+    _docstring: Option<rstest_bdd::DocStringRef<'ctx>>,
     _table: Option<&'ctx [&'ctx [&'ctx str]]>,
 ) -> StepFuture<'ctx> {
     Box::pin(async {
@@ -253,7 +253,7 @@ const _: () = {
 fn panicking_while_building<'ctx>(
     _ctx: &'ctx mut StepContext<'_>,
     _text: &'ctx str,
-    _docstring: Option<&'ctx str>,
+    _docstring: Option<rstest_bdd::DocStringRef<'ctx>>,
     _table: Option<&'ctx [&'ctx [&'ctx str]]>,
 ) -> StepFuture<'ctx> {
     panic!("deliberate panic while building an unwrapped async step future");

@@ -96,7 +96,7 @@ fn async_step_fn_can_be_stored_and_invoked() {
     fn test_step<'ctx>(
         _ctx: &'ctx mut StepContext<'_>,
         _text: &'ctx str,
-        _docstring: Option<&'ctx str>,
+        _docstring: Option<rstest_bdd::DocStringRef<'ctx>>,
         _table: Option<&'ctx [&'ctx [&'ctx str]]>,
     ) -> StepFuture<'ctx> {
         Box::pin(std::future::ready(Ok(StepExecution::from_value(None))))

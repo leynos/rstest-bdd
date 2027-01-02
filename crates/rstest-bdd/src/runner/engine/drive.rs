@@ -102,7 +102,7 @@ pub(super) fn request<'a>(
         index,
         keyword: invocation.keyword(),
         text: invocation.text(),
-        docstring: invocation.docstring(),
+        docstring: invocation.docstring_argument(),
         table,
         feature_path: plan.source(),
         scenario_name: plan.name(),
@@ -178,6 +178,9 @@ pub(super) fn record_step(
                     index,
                     error,
                     source: invocation.source().cloned(),
+                    argument_source: invocation
+                        .docstring_argument()
+                        .and_then(|document| document.source().cloned()),
                 }),
             )
         }

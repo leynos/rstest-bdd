@@ -151,7 +151,7 @@ fn reports_requested_index_and_available_count_on_oob() {
         vec![StepBuilder::new(StepType::Given, "step").build()],
     );
 
-    let Err(err) = extract_scenario_steps(&feature.build(), Some(2)) else {
+    let Err(err) = extract_scenario_steps_from_feature(&feature.build(), Some(2)) else {
         panic!("expected scenario extraction to fail for out of range index");
     };
 
@@ -190,7 +190,7 @@ Scenario: demo
         first.feature.name, second.feature.name,
         "cached feature name differs"
     );
-    let names = |entry: &super::cache::FeatureEntry| -> Vec<String> {
+    let names = |entry: &super::FeatureSnapshot| -> Vec<String> {
         entry
             .feature
             .scenarios
@@ -250,8 +250,8 @@ fn tag_filter_keeps_only_selected_rows_and_their_tags() {
         GherkinEnv::default(),
     )
     .expect("fixture feature should parse");
-    let mut data =
-        extract_scenario_steps(&feature, Some(0)).expect("scenario extraction should succeed");
+    let mut data = extract_scenario_steps_from_feature(&feature, Some(0))
+        .expect("scenario extraction should succeed");
     let expression = crate::parsing::tags::TagExpression::parse("@optional")
         .expect("tag expression should parse");
 
@@ -313,7 +313,7 @@ fn examples_rows_inherit_only_their_own_rule_tags() {
     .expect("fixture feature should parse");
 
     let expectation = |scenario_index: usize, rule: &str, scenario: &str, block: &str| {
-        let data = extract_scenario_steps(&feature, Some(scenario_index))
+        let data = extract_scenario_steps_from_feature(&feature, Some(scenario_index))
             .expect("rule-owned scenario extraction should succeed");
         let examples = data
             .examples

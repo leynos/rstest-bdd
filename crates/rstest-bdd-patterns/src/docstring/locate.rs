@@ -34,6 +34,10 @@ use super::{
 /// step, an attached table, an `Examples:` keyword or a tag list) ends the
 /// closing body at the follower: `block` stops there and excludes the follower.
 ///
+/// `annotation` is the multiline opening line's suffix with surrounding
+/// whitespace trimmed, preserved verbatim as opaque text; a blank suffix or a
+/// same-line DocString has no annotation.
+///
 /// # Errors
 ///
 /// Returns [`DocStringScanError::InvalidRange`] when `search` is inverted or
@@ -180,32 +184,22 @@ fn scan_after_opener(
     })
 }
 
-/// Recognize the annotation grammar in a multiline opening suffix.
+/// Recognize the opaque annotation in a multiline opening suffix.
 ///
-/// The grammar is the one established for the `gherkin` 0.16 workaround:
-/// optional ASCII spaces or tabs, a single token starting with an ASCII
-/// alphanumeric and continuing with ASCII alphanumerics or `.`, `+`, `-`,
-/// `_`, `/`, optional whitespace, and optional parameters after the first
-/// `;` whose contents are not validated. The returned range covers the whole
-/// trimmed suffix, parameters included.
+/// The annotation is the opening line's suffix with surrounding whitespace
+/// trimmed, preserved verbatim: any non-empty text is accepted, so custom
+/// labels and media types with parameters alike pass through without
+/// validating a MIME grammar. A blank suffix carries no annotation. The caller
+/// has already excluded a same-line DocString, whose suffix is body content.
 fn annotation_in_suffix(
     source: &str,
     search: &Range<usize>,
     suffix_text: &str,
     suffix_start: usize,
 ) -> Option<Range<usize>> {
-    let leading = suffix_text.len() - suffix_text.trim_start_matches([' ', '\t']).len();
-    let trimmed = suffix_text.get(leading..)?.trim_end_matches([' ', '\t']);
-    let token = trimmed.split_once(';').map_or(trimmed, |(token, _)| token);
-    let token = token.trim_matches([' ', '\t']);
-    let accepted = token
-        .chars()
-        .next()
-        .is_some_and(|first| first.is_ascii_alphanumeric())
-        && token
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '+' | '-' | '_' | '/'));
-    if !accepted {
+    let leading = suffix_text.len() - suffix_text.trim_start().len();
+    let trimmed = suffix_text.get(leading..)?.trim();
+    if trimmed.is_empty() {
         return None;
     }
     let start = suffix_start + leading;

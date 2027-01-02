@@ -1,9 +1,10 @@
 //! Property tests for the bounded DocString source utility.
 //!
-//! The generators cover both fence families, legacy annotations, blank and
-//! comment prefixes, CRLF and LF line endings, non-ASCII text before and
-//! inside the block, and adjacent steps. The expectations are computed from
-//! the generated parts, so a wrong delimiter or range decision fails directly.
+//! The generators cover both fence families, opaque annotations (arbitrary
+//! non-blank trimmed text), blank and comment prefixes, CRLF and LF line
+//! endings, non-ASCII text before and inside the block, and adjacent steps.
+//! The expectations are computed from the generated parts, so a wrong
+//! delimiter or range decision fails directly.
 
 use std::ops::Range;
 
@@ -17,22 +18,27 @@ pub(super) fn fence() -> impl Strategy<Value = (&'static str, Fence)> {
     prop::sample::select(vec![("\"\"\"", Fence::Quotes), ("```", Fence::Backticks)])
 }
 
-/// One optional legacy annotation suffix, including its padding rule.
+/// One optional opaque annotation suffix, including its padding rule.
+///
+/// The generated text avoids the two fence characters so the opener line can
+/// never carry an accidental closing run; otherwise it is arbitrary, showing
+/// that the locator accepts any non-blank trimmed suffix verbatim.
 fn annotation() -> impl Strategy<Value = String> {
     prop::option::of((
-        "[A-Za-z0-9][A-Za-z0-9.+_/-]{0,8}",
-        prop::option::of("[A-Za-z0-9=._-]{0,8}"),
-        prop::sample::select(vec!["", " ", "  "]),
-        prop::sample::select(vec!["", " ", "  "]),
+        "[A-Za-z0-9 /.;,_+:=(){}\\[\\]é😀-]{1,16}",
+        prop::sample::select(vec!["", " ", "  ", "\t"]),
+        prop::sample::select(vec!["", " ", "  ", "\t"]),
     ))
     .prop_map(|choice| {
-        let Some((token, parameters, before, after)) = choice else {
+        let Some((body, before, after)) = choice else {
             return String::new();
         };
-        parameters.map_or_else(
-            || format!("{before}{token}{after}"),
-            |params| format!("{before}{token}; {params}{after}"),
-        )
+        let trimmed = body.trim();
+        if trimmed.is_empty() {
+            String::new()
+        } else {
+            format!("{before}{trimmed}{after}")
+        }
     })
 }
 

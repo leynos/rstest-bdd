@@ -1,0 +1,8 @@
+error: invalid step function signature: duplicate `#[docstring]` attribute
+
+         = help: Use a step attribute (such as `#[given]`) on `fn name(...args...)` with supported step arguments/fixtures (step attributes include `#[given]`, `#[when]`, and `#[then]`); remove `self` if present.
+
+ --> tests/ui_macros/docstring_duplicate.rs:8:5
+  |
+8 |     #[docstring]
+  |     ^^^^^^^^^^^^

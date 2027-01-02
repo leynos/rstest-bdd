@@ -1,9 +1,9 @@
 //! Unit tests for the bounded DocString source utility.
 //!
 //! These pin the byte ranges the macros and the language server both rely on:
-//! opener, closer, content, block, indentation, suffix and annotation, the
-//! legacy annotation grammar, same-line forms with the content on the opener
-//! line, and the refusal to scan outside the supplied range.
+//! opener, closer, content, block, indentation, suffix and opaque annotation,
+//! same-line forms with the content on the opener line, and the refusal to
+//! scan outside the supplied range.
 
 use std::ops::Range;
 
@@ -109,81 +109,6 @@ fn recognizes_the_documented_annotation_forms(#[case] suffix: &str) {
     assert_eq!(
         rewritten, expected,
         "only the annotation token and its parameters are removed"
-    );
-}
-
-#[rstest]
-#[case::prose("not a token")]
-#[case::punctuated("{\"inline\": true}")]
-#[case::parameters_only("; charset=utf-8")]
-#[case::leading_dash("-json")]
-#[case::leading_slash("/a")]
-fn keeps_out_of_grammar_suffixes(#[case] suffix: &str) {
-    let source = format!(
-        concat!(
-            "Feature: f\n",
-            "  Scenario: s\n",
-            "    Given a step\n",
-            "      \"\"\"",
-            "{suffix}\n",
-            "      body\n",
-            "      \"\"\"\n",
-        ),
-        suffix = suffix
-    );
-    let location = locate_one_step(&source);
-    assert_eq!(
-        location.annotation, None,
-        "a suffix outside the token grammar is not an annotation"
-    );
-    assert_eq!(
-        location.rewrite(&source),
-        None,
-        "nothing is rewritten when no annotation is recognized"
-    );
-}
-
-#[rstest]
-#[case::word("hello")]
-#[case::json("json")]
-fn same_line_content_is_body_not_annotation(#[case] content: &str) {
-    let source = format!(
-        concat!(
-            "Feature: f\n",
-            "  Scenario: s\n",
-            "    Given a step\n",
-            "      \"\"\"{content}\"\"\"\n",
-        ),
-        content = content
-    );
-    let location = locate_one_step(&source);
-    assert!(location.is_same_line, "the opener line also closes");
-    assert_eq!(
-        location.annotation, None,
-        "same-line text is body content, never an annotation"
-    );
-    assert_eq!(
-        slice(&source, &location.content),
-        Some(content),
-        "the content lies between the two fence runs"
-    );
-}
-
-#[test]
-fn deletion_reports_the_annotation_range() {
-    let location = locate_one_step(FEATURE);
-    let Some(deletion) = location.deletion() else {
-        panic!("the json annotation must have a deletion range");
-    };
-    assert_eq!(
-        slice(FEATURE, deletion),
-        Some("json"),
-        "the deletion range covers exactly the annotation text"
-    );
-    assert_eq!(
-        location.annotation.as_ref(),
-        Some(deletion),
-        "the deletion is the recognized annotation range"
     );
 }
 
@@ -321,6 +246,7 @@ fn crlf_rewrite_preserves_line_endings() {
     );
 }
 
+mod annotations;
 mod closing;
 mod edges;
 mod followers;

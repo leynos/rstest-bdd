@@ -3,14 +3,15 @@
 //!
 //! Every sample loads distinct feature files through the production
 //! `parse_and_load_feature` so the measured cost is the real loader path:
-//! one parse for an ordinary file, two for an annotated one, and none for a
-//! warm cache hit. The assertions pin the parser call counts and loose
-//! annotated-versus-ordinary comparability bounds at each size, never an exact
-//! duration; cost growth between the two sizes is not asserted.
+//! one parse for either an ordinary or an annotated file, plus lowering for
+//! the annotated one, and none for a warm cache hit. The assertions pin the
+//! parser call counts and loose annotated-versus-ordinary comparability bounds
+//! at each size, never an exact duration; cost growth between the two sizes is
+//! not asserted.
 //!
 //! The ignored `benchmark_docstring_load` test times the production parse seam
-//! and annotation rewrite with no file I/O, so a cold parse and normalization
-//! can be reported separately from the warm cache.
+//! and lowering with no file I/O, so a cold parse and normalization can be
+//! reported separately from the warm cache.
 
 use std::{fmt::Write as _, io::Write as _, time::Instant};
 
@@ -101,7 +102,7 @@ fn median_load_micros(
     Ok((samples.get(1).copied().unwrap_or(0), calls_seen))
 }
 
-/// Benchmark the loader's parse/rewrite cost for ordinary and annotated
+/// Benchmark the loader's parse/lower cost for ordinary and annotated
 /// features at small and large sizes, plus the warm-cache hit path.
 ///
 /// The timings are reported in assertion messages; the assertions pin the
@@ -130,18 +131,16 @@ fn annotated_large_and_cached_features_parse_at_comparable_cost()
         "a small ordinary feature loads with one parse each"
     );
     assert_eq!(
-        small_annotated_calls,
-        small_repeats * 2,
-        "a small annotated feature loads with one parse, one rewrite and one re-parse each"
+        small_annotated_calls, small_repeats,
+        "a small annotated feature loads with one parse and lowering each"
     );
     assert_eq!(
         large_calls, large_repeats,
         "a large ordinary feature loads with one parse each"
     );
     assert_eq!(
-        large_annotated_calls,
-        large_repeats * 2,
-        "a large annotated feature loads with one parse, one rewrite and one re-parse each"
+        large_annotated_calls, large_repeats,
+        "a large annotated feature loads with one parse and lowering each"
     );
 
     // Warm cache: a second load of the same file returns the cached snapshot
@@ -229,7 +228,7 @@ fn median_cold_micros(fixture: &ColdFixture) -> Result<u128, Box<dyn std::error:
 /// Run with `cargo test --release -p rstest-bdd-macros --lib --all-features
 /// benchmark_docstring_load -- --ignored --nocapture`. Each fixture is built
 /// once and read once; the timed sample calls the production parse seam and
-/// `rewrite_source_if_needed` on the pre-read string, so file I/O stays outside
+/// `lower_feature_docstrings` on the pre-read string, so file I/O stays outside
 /// the measurement and the cold path is separate from the warm cache.
 #[test]
 #[ignore = "release benchmark; run explicitly with --ignored --nocapture"]
@@ -253,21 +252,11 @@ fn benchmark_docstring_load() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// One cold loader pass over `source` without file I/O: the production first
-/// parse, annotation scan and rewrite, and a second parse only on a rewrite.
+/// One cold loader pass over `source` without file I/O: the production parse
+/// and `DocString` lowering from the same snapshot.
 fn parse_and_normalize(source: &str) -> Result<usize, Box<dyn std::error::Error>> {
-    let first = crate::parsing::feature::cache::parse_feature_source(source)?;
-    let entry_len =
-        match crate::parsing::feature::docstring::rewrite_source_if_needed(source, &first)? {
-            None => {
-                std::hint::black_box(&first);
-                source.len()
-            }
-            Some(rewritten) => {
-                let second = crate::parsing::feature::cache::parse_feature_source(&rewritten)?;
-                std::hint::black_box(&second);
-                rewritten.len()
-            }
-        };
-    Ok(entry_len)
+    let feature = crate::parsing::feature::cache::parse_feature_source(source)?;
+    let lowered = crate::parsing::feature::docstring::lower_feature_docstrings(&feature, source)?;
+    std::hint::black_box((&feature, &lowered));
+    Ok(source.len())
 }

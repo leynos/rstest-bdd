@@ -15,7 +15,9 @@
 //!    fixture's dep-info lists no `.feature` file (no tracking item is emitted).
 //! 2. *Editing only a feature file forces a rebuild and a fresh failure* fails before the fix
 //!    because the second `cargo test` succeeds when it should fail — the stale binary compiled from
-//!    the old Gherkin text passes.
+//!    the old Gherkin text passes. Its steps also assert that an annotation-only edit of the
+//!    `DocString` opening is observed and that the restored pristine feature builds and passes
+//!    again, so each edit is isolated from the one before it.
 //!
 //! The dep-info scenario is the cheap, direct-filesystem contract and survives
 //! even if the expensive rebuild scenario is ever `#[ignore]`d; see the
@@ -132,6 +134,54 @@ fn test_fails_against_new_expectation() {
         is_true(),
         "the second run must name the new expectation in its output.\noutput:\n{}",
         outcome.second.output
+    );
+}
+
+#[then("editing only the annotation recompiles and changes the observed annotation")]
+fn annotation_edit_rebuilds_and_is_observed() {
+    let outcome = harness::rebuild_outcome();
+    assert_that!(
+        outcome.annotation.failed,
+        is_true(),
+        concat!(
+            "the annotation-only run must FAIL — the rebuilt step must observe the new annotation ",
+            "rather than the checked-in one.\noutput:\n{}",
+        ),
+        outcome.annotation.output
+    );
+    // The annotation edit starts from the just-compiled pristine baseline, so
+    // the annotation is the only difference from the last compiled input.
+    assert_that!(
+        outcome.baseline_passed,
+        is_true(),
+        "the pristine baseline before the annotation-only edit must pass so the edit is isolated",
+    );
+    assert_that!(
+        outcome.annotation.recompiled,
+        is_true(),
+        concat!(
+            "the annotation-only run must recompile the fixture; its output should contain a ",
+            "`Compiling rstest-bdd-rebuild-invalidation-fixture` line.\noutput:\n{}",
+        ),
+        outcome.annotation.output
+    );
+    // The load-bearing proof: the new annotation string exists only in the
+    // edited Gherkin text, so a failure naming it proves the binary was
+    // recompiled from that annotation.
+    assert_that!(
+        outcome.annotation.names_new_annotation,
+        is_true(),
+        "the annotation-only run must name the new annotation in its output.\noutput:\n{}",
+        outcome.annotation.output
+    );
+    assert_that!(
+        outcome.restored_baseline_passed,
+        is_true(),
+        concat!(
+            "the pristine feature must pass again after the annotation-only edit is reverted, ",
+            "so the expectation edit that follows is isolated too.\noutput:\n{}",
+        ),
+        outcome.restored_baseline_output
     );
 }
 

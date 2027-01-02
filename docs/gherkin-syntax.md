@@ -341,6 +341,13 @@ argument named `docstring` of type `String`. Advanced Gherkin parsers also
 allow specifying a content type (e.g., `"""json`) after the opening delimiter,
 which can help tools with syntax highlighting and parsing.[^10]
 
+`rstest-bdd` preserves any text after the opening delimiter as an opaque
+annotation (often a media type). Declare the parameter with `#[docstring]` to
+receive an owned `DocString` carrying the body, annotation, and source, or
+`#[docstring(with = decode)]` to convert it with a caller-provided fallible
+callable. The plain `docstring: String` binding continues to receive the body
+only. See "Attributed doc strings" in the users' guide for migration guidance.
+
 An equivalent form uses backticks as the delimiters:
 
 ```gherkin

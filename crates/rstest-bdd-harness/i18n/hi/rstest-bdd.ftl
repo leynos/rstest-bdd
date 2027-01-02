@@ -1,6 +1,7 @@
 step-error-missing-fixture = स्टेप फ़ंक्शन « { $step } » के लिए प्रकार « { $ty } » की फ़िक्चर « { $name } » अनुपस्थित है
 step-error-execution = फ़ंक्शन « { $function } » के माध्यम से स्टेप « { $pattern } » चलाते समय त्रुटि: { $message }
 step-error-panic = स्टेप « { $pattern } » में, फ़ंक्शन « { $function } » में पैनिक: { $message }
+step-error-docstring-decode = स्टेप « { $pattern } » के लिए फ़ंक्शन « { $function } » और डिकोडर « { $decoder } » के साथ docstring डिकोड विफल: { $message }
 step-keyword-parse-error = अमान्य स्टेप कीवर्ड: { $keyword }
 unsupported-step-type = असमर्थित स्टेप प्रकार: { $step_type }
 placeholder-pattern-mismatch = पैटर्न मेल नहीं खाया
@@ -33,7 +34,10 @@ execution-error-missing-fixtures = स्टेप « { $step_pattern } » ({ $s
 execution-error-handler-failed = इंडेक्स { $index } पर स्टेप विफल: { $keyword } { $text } - { $error } (फ़ीचर: { $feature_path }, सिनेरियो: { $scenario_name })
 
 failure-context-at = { $location } पर
+failure-context-docstring-at = { $location } पर (docstring)
+
 failure-context-rule = नियम: { $rule }
 failure-context-scenario = सिनेरियो: { $scenario }
 failure-context-example = उदाहरण: { $example }
 failure-context-step = स्टेप: { $keyword } { $step }
+failure-context-docstring-relative = नोट: डिकोडर की पंक्ति और स्तंभ, जब बताए जाएँ, सामान्यीकृत और प्रतिस्थापित docstring निकाय के सापेक्ष हैं

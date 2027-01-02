@@ -16,6 +16,7 @@ use crate::{StepContext, StepFn, StepFuture};
 ///
 /// ```rust
 /// use rstest_bdd::{
+///     DocStringRef,
 ///     StepContext,
 ///     StepError,
 ///     StepExecution,
@@ -26,7 +27,7 @@ use crate::{StepContext, StepFn, StepFuture};
 /// fn my_sync_step(
 ///     _ctx: &mut StepContext<'_>,
 ///     _text: &str,
-///     _docstring: Option<&str>,
+///     _docstring: Option<DocStringRef<'_>>,
 ///     _table: Option<&[&[&str]]>,
 /// ) -> Result<StepExecution, StepError> {
 ///     Ok(StepExecution::from_value(None))
@@ -35,7 +36,7 @@ use crate::{StepContext, StepFn, StepFuture};
 /// fn my_async_step<'ctx>(
 ///     ctx: &'ctx mut StepContext<'_>,
 ///     text: &'ctx str,
-///     docstring: Option<&'ctx str>,
+///     docstring: Option<DocStringRef<'ctx>>,
 ///     table: Option<&'ctx [&'ctx [&'ctx str]]>,
 /// ) -> StepFuture<'ctx> {
 ///     sync_to_async(my_sync_step)(ctx, text, docstring, table)
@@ -47,10 +48,10 @@ use crate::{StepContext, StepFn, StepFuture};
 )]
 pub fn sync_to_async(
     sync_fn: StepFn,
-) -> impl for<'ctx, 'fixtures> FnOnce(
+) -> impl for<'ctx, 'fixtures, 'doc> FnOnce(
     &'ctx mut StepContext<'fixtures>,
     &'ctx str,
-    Option<&'ctx str>,
+    Option<crate::DocStringRef<'doc>>,
     Option<&'ctx [&'ctx [&'ctx str]]>,
 ) -> StepFuture<'ctx> {
     move |ctx, text, docstring, table| {

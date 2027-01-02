@@ -11,16 +11,18 @@ use quote::quote;
 
 mod case_attrs;
 mod steps;
+mod substitution;
 
 pub(crate) use case_attrs::generate_indexed_case_attrs;
 #[cfg(test)]
 pub(crate) use steps::generate_table_tokens;
 pub(crate) use steps::{
     ProcessedStepTokens,
+    process_docstring_lines,
     process_step_lines,
     process_steps,
-    process_steps_substituted,
 };
+pub(crate) use substitution::process_steps_substituted;
 
 /// Create a `LitStr` from an examples table cell.
 fn cell_to_lit(value: &str) -> syn::LitStr {

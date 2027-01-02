@@ -10,6 +10,7 @@
 mod failure_context_support;
 
 use failure_context_support::{
+    DecodeContextHarness,
     FailureContextHarness,
     FrenchFailureContextHarness,
     note_trailing_step_run,
@@ -34,6 +35,16 @@ fn failure_context_value_rejected(value: String) {
     panic!("value {value} rejected");
 }
 
+fn reject_docstring(document: rstest_bdd::DocStringRef<'_>) -> Result<u32, String> {
+    let _ = document.content();
+    Err("decoded value rejected".to_owned())
+}
+
+#[given("the failure-context value is decoded")]
+fn failure_context_value_decoded(#[docstring(with = reject_docstring)] value: u32) {
+    let _ = value;
+}
+
 #[then("a trailing failure-context step must not run")]
 fn failure_context_trailing_step_must_not_run() {
     note_trailing_step_run();
@@ -47,6 +58,14 @@ fn failure_context_trailing_step_must_not_run() {
 )]
 #[should_panic(expected = "failure context verified")]
 fn handler_panic_reports_source() {}
+
+#[scenario(
+    path = "tests/features/failure_context/docstring_decode.feature",
+    name = "Decoder failure reports step and doc string lines",
+    harness = DecodeContextHarness
+)]
+#[should_panic(expected = "failure context verified")]
+fn decoder_failure_reports_step_and_docstring_lines() {}
 
 #[scenario(
     path = "tests/features/failure_context/background_failure.feature",

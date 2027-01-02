@@ -42,6 +42,7 @@ pub use inventory::{iter, submit};
 pub mod async_step;
 mod context;
 pub mod datatable;
+pub mod docstring;
 // The shared localization catalogue and its loader state live in the harness
 // crate; the runtime re-exports them so existing paths keep resolving.
 #[doc(inline)]
@@ -86,6 +87,9 @@ pub use context::{
 /// `rstest_bdd_macros`; the trait and the macro occupy separate namespaces, so
 /// the one path imports both.
 pub use datatable::{DataTableError, DataTableRow, Rows};
+#[doc(hidden)]
+pub use docstring::decode_doc_string as __rstest_bdd_decode_doc_string;
+pub use docstring::{DocString, DocStringRef};
 pub use localization::{
     LocalizationError,
     Localizations,

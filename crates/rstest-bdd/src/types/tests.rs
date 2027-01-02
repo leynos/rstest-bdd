@@ -161,7 +161,7 @@ fn async_step_fn_signature_is_valid() {
     fn dummy_async_step<'ctx>(
         _ctx: &'ctx mut crate::context::StepContext<'_>,
         _text: &'ctx str,
-        _docstring: Option<&'ctx str>,
+        _docstring: Option<crate::DocStringRef<'ctx>>,
         _table: Option<&'ctx [&'ctx [&'ctx str]]>,
     ) -> StepFuture<'ctx> {
         Box::pin(std::future::ready(Ok(StepExecution::from_value(None))))
@@ -194,7 +194,7 @@ fn sync_to_async_builds_async_wrapper_without_explicit_fixture_lifetime() {
     fn dummy_sync_step(
         _ctx: &mut crate::context::StepContext<'_>,
         _text: &str,
-        _docstring: Option<&str>,
+        _docstring: Option<crate::DocStringRef<'_>>,
         _table: Option<&[&[&str]]>,
     ) -> Result<StepExecution, crate::StepError> {
         Ok(StepExecution::from_value(None))

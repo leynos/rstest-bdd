@@ -28,6 +28,8 @@ pub(in crate::codegen::scenario::runtime) struct StepDataSlices<'a> {
     pub(in crate::codegen::scenario::runtime) step_lines: &'a [TokenStream2],
     /// One `(authored keyword, executed text)` tuple per step.
     pub(in crate::codegen::scenario::runtime) step_sources: &'a [TokenStream2],
+    /// One `Option<u32>` token per step for the `DocString` opening line.
+    pub(in crate::codegen::scenario::runtime) docstring_lines: &'a [TokenStream2],
 }
 
 /// The call a generated loop makes to execute one step.
@@ -128,6 +130,8 @@ pub(super) fn generate_step_result_handler(step_call: &StepCall) -> TokenStream2
                     // failing step's own source line.
                     __rstest_bdd_failed = Some(format!("{}", __rstest_bdd_error));
                     __rstest_bdd_failed_at = Some(__rstest_bdd_index);
+                    __rstest_bdd_argument_failure =
+                        __rstest_bdd_is_argument_failure(__rstest_bdd_error);
                     break;
                 }
             }
@@ -183,6 +187,7 @@ pub(in crate::codegen::scenario::runtime) fn generate_step_executor_loop(
         tables,
         step_lines,
         step_sources,
+        docstring_lines,
     } = step_data;
     let result_handler = generate_step_result_handler(step_call);
     let failure_context = generate_failure_context(failure_spec);
@@ -208,16 +213,23 @@ pub(in crate::codegen::scenario::runtime) fn generate_step_executor_loop(
     quote! {
         let mut __rstest_bdd_failed: Option<String> = None;
         let mut __rstest_bdd_failed_at: Option<usize> = None;
+        let mut __rstest_bdd_argument_failure = false;
         const __RSTEST_BDD_STEP_LINES: &[Option<u32>] = &[#(#step_lines),*];
+        const __RSTEST_BDD_DOCSTRING_LINES: &[Option<u32>] = &[#(#docstring_lines),*];
         const __RSTEST_BDD_STEP_SOURCES: &[(&str, &str)] = &[#(#step_sources),*];
         #failure_context
         let __rstest_bdd_steps = [#((#keyword_tokens, #values, #docstrings, #tables)),*];
         #step_loop
         if let Some(error_msg) = __rstest_bdd_failed {
+            let __rstest_bdd_step_line = __rstest_bdd_failed_at
+                .and_then(|at| __RSTEST_BDD_STEP_LINES.get(at).copied().flatten());
+            let __rstest_bdd_docstring_line = __rstest_bdd_failed_at
+                .and_then(|at| __RSTEST_BDD_DOCSTRING_LINES.get(at).copied().flatten());
             let __rstest_bdd_context = __rstest_bdd_failure_context(
                 __RSTEST_BDD_FEATURE_PATH,
-                __rstest_bdd_failed_at
-                    .and_then(|at| __RSTEST_BDD_STEP_LINES.get(at).copied().flatten()),
+                __rstest_bdd_step_line,
+                __rstest_bdd_docstring_line,
+                __rstest_bdd_argument_failure,
                 __rstest_bdd_scenario_name,
                 __RSTEST_BDD_STEP_SOURCES,
                 __rstest_bdd_failed_at.unwrap_or(usize::MAX),

@@ -55,10 +55,10 @@ fn generate_async_wrapper_from_sync(
 ) -> TokenStream2 {
     let path = crate::codegen::rstest_bdd_path();
     quote! {
-        fn #async_wrapper_ident<'ctx, 'fixtures>(
+        fn #async_wrapper_ident<'ctx, 'fixtures, 'doc>(
             __rstest_bdd_ctx: &'ctx mut #path::StepContext<'fixtures>,
             __rstest_bdd_text: &'ctx str,
-            __rstest_bdd_docstring: Option<&'ctx str>,
+            __rstest_bdd_docstring: Option<#path::DocStringRef<'doc>>,
             __rstest_bdd_table: Option<&'ctx [&'ctx [&'ctx str]]>,
         ) -> #path::StepFuture<'ctx> {
             Box::pin(::std::future::ready(
@@ -105,7 +105,7 @@ fn generate_sync_wrapper_from_async(
         fn #sync_wrapper_ident(
             __rstest_bdd_ctx: &mut #path::StepContext<'_>,
             __rstest_bdd_text: &str,
-            __rstest_bdd_docstring: Option<&str>,
+            __rstest_bdd_docstring: Option<#path::DocStringRef<'_>>,
             __rstest_bdd_table: Option<&[&[&str]]>,
         ) -> Result<#path::StepExecution, #path::StepError> {
             if #path::__rstest_bdd_tokio::runtime::Handle::try_current().is_ok() {

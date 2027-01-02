@@ -1,6 +1,7 @@
 step-error-missing-fixture = Отсутствует фикстура «{ $name }» типа «{ $ty }» для функции шага «{ $step }»
 step-error-execution = Ошибка при выполнении шага «{ $pattern }» через функцию «{ $function }»: { $message }
 step-error-panic = Паника в шаге «{ $pattern }», функция «{ $function }»: { $message }
+step-error-docstring-decode = Не удалось декодировать docstring шага «{ $pattern }» через функцию «{ $function }» с декодером «{ $decoder }»: { $message }
 step-keyword-parse-error = недопустимое ключевое слово шага: { $keyword }
 unsupported-step-type = неподдерживаемый тип шага: { $step_type }
 placeholder-pattern-mismatch = шаблон не совпадает
@@ -33,7 +34,10 @@ execution-error-missing-fixtures = Шаг «{ $step_pattern }» (определ�
 execution-error-handler-failed = Шаг завершился ошибкой по индексу { $index }: { $keyword } { $text } - { $error } (feature: { $feature_path }, сценарий: { $scenario_name })
 
 failure-context-at = в { $location }
+failure-context-docstring-at = в { $location } (docstring)
+
 failure-context-rule = правило: { $rule }
 failure-context-scenario = сценарий: { $scenario }
 failure-context-example = пример: { $example }
 failure-context-step = шаг: { $keyword } { $step }
+failure-context-docstring-relative = примечание: строка и столбец, сообщённые декодером, отсчитываются от нормализованного текста docstring после подстановок

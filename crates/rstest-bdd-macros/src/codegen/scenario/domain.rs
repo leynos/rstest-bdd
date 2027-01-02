@@ -96,9 +96,3 @@ vec_string_wrapper!(
     ExampleRow,
     ExampleRowBase
 );
-
-string_wrapper!(
-    /// Wraps multiline documentation strings.
-    Docstring,
-    DocstringBase
-);

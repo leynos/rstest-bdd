@@ -2385,7 +2385,7 @@ workspace root; this is the only nextest configuration file the runner loads.
 The file sets the timeout policy for the test suite:
 
 - The default profile kills any test that runs past a 60 s `slow-timeout`
-  (`terminate-after = 1`, 5 s grace period) and applies a 140 m
+  (`terminate-after = 1`, 5 s grace period) and applies a 145 m
   `global-timeout` to the whole run. This gives the cargo-spawning group room
   for nested builds without relaxing any per-test limit. The global timeout
   must stay above the largest per-test budget below, or the run is killed
@@ -2411,7 +2411,7 @@ The file sets the timeout policy for the test suite:
   `make test` failed five times running in the `rstest-bdd::trybuild_macros`
   preparation, twice at the former 30-minute period and three times at the
   former nine-minute command bound, with up to 464 compile requests queued
-  ahead of it. The period is therefore 80 m, comfortably inside the 140 m
+  ahead of it. The period is therefore 80 m, comfortably inside the 145 m
   `global-timeout` that must also cover the assertions which follow, and every
   nextest pass the Makefile runs uses the longer `local` profile described
   below.
@@ -2502,15 +2502,15 @@ The file sets the timeout policy for the test suite:
   CI, not a budget for a cold build.
 - All eight overrides also place matching tests, including
   `variant_admission`, in a `cargo-spawning` test group (`max-threads = 1`), so
-  nested Cargo builds do not contend with each other. The 140 m
+  nested Cargo builds do not contend with each other. The 145 m
   `global-timeout` is an operational ceiling sized for the nested-fixture lane.
   R-6 takes the one cold compile from the preparation override, where it is now
   paid, rather than from the compile tests' 20 m hang-detector periods:
   `4,800 + 180 + 180 + 600 × 3 + 600 = 7,560 s` for preparation, one cold CLI
   invocation, the `binary_test_support_cargo` example build, the rebuild lane's
   three scenarios and the prelude fixtures. The projected cold-cache increase
-  is about 19 s for each of twelve nested invocations, or 7,788 s total. The
-  configured 140 m ceiling is 8,400 s, which leaves 612 s above that
+  is about 19 s for each of fourteen nested invocations, or 7,826 s total. The
+  configured 145 m ceiling is 8,700 s, which leaves 874 s above that
   projection, exceeding the required 600 s reserve.
   `nested_cargo_run_retains_cold_build_reserve` reads every period from the
   parsed configuration, so raising an override re-sizes the requirement it
@@ -2636,7 +2636,7 @@ assertion budget. It is listed so that a reader who meets the 80 m period in
 | ------------------------ | ---------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | Per-test `slow-timeout`  | one assertion                      | `.config/nextest.toml`                                                                  | 60 s default; 20 m (120 m under `local`), 600 s or 180 s under the overrides |
 | Preparation budget       | one preparation test               | `.config/nextest.toml`                                                                  | 80 m; 240 m under `local`; 480 m under `local-deep-queue`                    |
-| nextest `global-timeout` | the whole test run                 | `.config/nextest.toml`                                                                  | 140 m; 360 m under `local`; 1,440 m under `local-deep-queue`                 |
+| nextest `global-timeout` | the whole test run                 | `.config/nextest.toml`                                                                  | 145 m; 360 m under `local`; 1,440 m under `local-deep-queue`                 |
 | Cargo watchdog           | one `cargo` invocation, wall clock | `RUN_RUST_CARGO_WAIT_TIMEOUT` on the coverage steps in `ci.yml` and `coverage-main.yml` | 9,900 s (165 m)                                                              |
 | Job `timeout-minutes`    | the whole job                      | the `build-test` matrix in `ci.yml`; the coverage jobs in `coverage-main.yml`           | 330 m on every `ci.yml` matrix lane; 240 m in `coverage-main.yml`            |
 
@@ -2674,7 +2674,7 @@ reads it from the configuration so a profile that raises it raises the
 requirement too.
 
 The watchdog is therefore sized as the global timeout, plus a termination
-allowance, plus a cold-build allowance: 140 m + 65 s + 15 m = 9,365 s. Both
+allowance, plus a cold-build allowance: 145 m + 65 s + 15 m = 9,665 s. Both
 coverage workflows declare 9,900 s (165 m) instead, because the shared
 compile-admission pool can stretch a cold instrumented build far beyond the
 measured 15 minutes and the watchdog is the tier that must never fire first.
@@ -4752,30 +4752,31 @@ position from the parsed AST. The shared utility owns that decision once:
   other line to open a DocString (`"""` or ```` ``` ````), and looks for the
   matching closing fence only inside `search`. It returns the fence family,
   opener and closer token ranges, raw content range, complete block, opening
-  indentation, opening suffix and an optional legacy annotation range, all in
-  original-source byte coordinates. The closing rule mirrors the pinned
-  `gherkin` 0.16 grammar: the first occurrence of the same fence after the
-  opener closes the block, even after body text (`body"""`) or on the opener
-  line (`"""json"""`), provided the rest of that line is spaces or tabs, an
-  optional `#` comment and a line ending or the source end; a fence inside a
-  blank or comment line is body text. Because `nl_eof()` consumes spaces or
-  tabs without a line ending, a closing tail of only spaces or tabs at a
-  mid-source range end is also complete: the next step, table or `Examples:`
-  keyword may start on the closing line, and a tag list after the separating
-  space (before `Examples:`, a following scenario or a rule) does too; the
-  block ends at that follower. A later fence is never recovered after an
-  invalid candidate (`DocStringScanError::InvalidClosingFence`), and a range
-  that ends before any matching fence, or inside its comment or directly after
-  the fence, is `DocStringScanError::MissingClosingFence`, never a search into
-  a later step. `content` is the raw body between the opening and closing fence
-  runs — the exact slice `gherkin` passes to `textwrap::dedent`, including the
-  opening suffix, the newline after the opener and the closing line's
-  indentation — and `block` runs from the opening line's start to the end of
-  the closing line's body, excluding its line ending (or to the range end when
-  a same-line follower starts there). A same-line form such as `"""json"""` is
-  content with no annotation. The scanner looks ahead for a comment only
-  strictly before the supplied range end, and skips a leading space/tab run in
-  one step so the scan stays linear.
+  indentation, opening suffix and an optional opaque annotation range (the
+  trimmed non-blank multiline suffix, verbatim), all in parsed-source byte
+  coordinates. The closing rule mirrors the pinned `gherkin` 0.16 grammar: the
+  first occurrence of the same fence after the opener closes the block, even
+  after body text (`body"""`) or on the opener line (`"""json"""`), provided
+  the rest of that line is spaces or tabs, an optional `#` comment and a line
+  ending or the source end; a fence inside a blank or comment line is body
+  text. Because `nl_eof()` consumes spaces or tabs without a line ending, a
+  closing tail of only spaces or tabs at a mid-source range end is also
+  complete: the next step, table or `Examples:` keyword may start on the
+  closing line, and a tag list after the separating space (before `Examples:`,
+  a following scenario or a rule) does too; the block ends at that follower. A
+  later fence is never recovered after an invalid candidate
+  (`DocStringScanError::InvalidClosingFence`), and a range that ends before any
+  matching fence, or inside its comment or directly after the fence, is
+  `DocStringScanError::MissingClosingFence`, never a search into a later step.
+  `content` is the raw body between the opening and closing fence runs — the
+  exact slice `gherkin` passes to `textwrap::dedent`, including the opening
+  suffix, the newline after the opener and the closing line's indentation — and
+  `block` runs from the opening line's start to the end of the closing line's
+  body, excluding its line ending (or to the range end when a same-line
+  follower starts there). A same-line form such as `"""json"""` is content with
+  no annotation. The scanner looks ahead for a comment only strictly before the
+  supplied range end, and skips a leading space/tab run in one step so the scan
+  stays linear.
 - `splice_removals(source, ranges)` removes annotation ranges and returns
   `None` for an empty list, an out-of-bounds, inverted or
   non-character-boundary range, an overlap, or a removal total exceeding the
@@ -4805,69 +4806,68 @@ step-bounded range; do not add a second fence scanner.
 
 **Composition rules:** locate against the source snapshot that was parsed and
 report ranges in that snapshot's coordinates. The macro loader parses the
-original source once and rewrites only when an annotation is removed, so
-ordinary features parse once. The server keeps `IndexedDocstring.value` as the
-`gherkin`-parsed value and reports the block span excluding the closing line's
-line ending.
+original source once and lowers each AST-confirmed DocString from the same
+buffer, so every feature parses once. The server keeps `IndexedDocstring.value`
+as the `gherkin`-parsed value and reports the block span excluding the closing
+line's line ending.
 
-## Docstring media-type normalization: `rewrite_source_if_needed`
+## Docstring annotation lowering: `lower_feature_docstrings`
 
-`gherkin` 0.16 keeps a media type written after the opening docstring delimiter
-(`"""json`, ```` ```application/json ````) as the first content line, at column
-zero, so its dedent usually removes little or nothing. The loader reads the
-source through the shared bounded reader under `FEATURE_SOURCE_LIMITS` (an
-inclusive raw cap of 1 MiB, with no normalized ceiling) and appends a terminal
-line feed in place with `ensure_feature_terminal_lf`, keeping the authored
-length for diagnostics over the original source. It calls
-`parsing::feature::docstring::rewrite_source_if_needed` with the feature it has
-already parsed: the shared `rstest_bdd_patterns::docstring` locator finds the
-annotation range within each step's AST-derived search range, and
-`docstring::splice_removals` removes only those bytes from one buffer. An
-ordinary feature with no annotation keeps the first parse and allocates no
-rewritten buffer; an annotated feature parses once more. The rewritten source
-goes to the loader's own `Feature::parse`, and the final parse sees the same
-input as a bare docstring and applies its own dedent to the original body
-whitespace, so an annotated docstring is byte-identical to the same docstring
-with a bare delimiter. The rewrite cannot repair invalid Gherkin: a rejection
-during the leading parse is returned unchanged, before any line is rewritten.
-The `strip_media_type_from_source` helper parses and rewrites in one call for
-tests; it is compiled only under `cfg(test)`.
+`gherkin` 0.16 keeps an opening annotation written after the docstring delimiter
+(`"""json`, ```` ```application/json ````) as the first content line of its
+value and then dedents the whole captured body; because the annotation usually
+sits at the fence column rather than the body indentation, dedent removes
+little or nothing. The loader reads the source through the shared bounded
+reader under `FEATURE_SOURCE_LIMITS` (an inclusive raw cap of 1 MiB, with no
+normalized ceiling) and appends a terminal line feed in place with
+`ensure_feature_terminal_lf`, keeping the authored length for diagnostics over
+the original source. It parses the original source once and calls
+`parsing::feature::docstring::lower_feature_docstrings` with the parsed feature
+and that same source text: the shared `rstest_bdd_patterns::docstring` locator
+finds each AST-confirmed DocString within its step-bounded search range, the
+lowerer splits the opaque annotation off the opening line, reconstructs the
+equivalent bare-fence payload, and applies `textwrap::dedent` once. The lowered
+body is byte-identical to the parse of the same docstring with a bare
+delimiter. An AST/source disagreement (no opener in the bounded range, or a
+bounded-scan error) is reported, never silently lowered. A rejection during the
+single parse is returned unchanged, before any lowering.
 
 - **Ownership:** the loader-side adapter lives in
   `crates/rstest-bdd-macros/src/parsing/feature/docstring.rs`; fence
-  recognition, annotation grammar, bounded location and splicing are owned by
+  recognition, opaque annotation ranges and bounded location are owned by
   `crates/rstest-bdd-patterns/src/docstring/`. The adapter module is private to
-  `parsing::feature`, and the test-only `strip_media_type_from_source` helper
-  mirrors the rewrite for the table-driven tests.
+  `parsing::feature`.
 - **Permitted call-sites:** only `parse_and_load_feature` in
-  `crates/rstest-bdd-macros/src/parsing/feature/mod.rs` calls the rewrite, once
-  per feature source before deciding whether to parse again. The cache entry
-  `FeatureEntry` stores the parsed source snapshot and `Arc<Feature>` together,
-  so a cache hit reuses both without parsing or rereading; a source that was
-  rewritten stores the rewritten snapshot its spans refer to. Every consumer of
-  `ParsedStep::docstring` therefore sees the parser's bare-delimiter result; do
-  not re-normalize parsed docstrings in codegen or validation modules.
-- **Composition rules:** normalize the source, not the parsed value. The
-  parser has already emptied whitespace-only lines whose content influenced its
-  dedent prefix, so a second dedent cannot recover them. Only a multiline
-  opener is rewritten; a same-line docstring such as `"""json"""` is content
-  and is left unchanged. When no opener is annotated, no second source buffer
-  or second parse is allocated.
-- **Fallibility:** `rewrite_source_if_needed` returns
-  `Result<Option<String>, StripError>`: `Ok(None)` means nothing to rewrite,
-  and the caller keeps its first parse. `StripError` distinguishes a parse
-  error, a bounded-scan error inside a step's range, an AST/source mismatch (a
-  step the AST reports as carrying a DocString whose range is out of bounds or
-  holds no opener), and a refused splice; `parse_and_load_feature` reports
+  `crates/rstest-bdd-macros/src/parsing/feature/snapshot.rs` calls the lowerer,
+  once per feature source immediately after the single parse. `FeatureSnapshot`
+  stores the parsed `Arc<Feature>`, the source snapshot it came from and its
+  lowered DocString metadata together; the cache shares one
+  `Arc<FeatureSnapshot>` per path alias, so a cache hit reuses all three
+  without parsing or rereading. Every consumer of `ParsedStep::docstring`
+  therefore sees the lowered metadata (bare-equivalent body, opaque annotation,
+  opening-fence location); do not re-normalize parsed docstrings in codegen or
+  validation modules.
+- **Composition rules:** lower from the source snapshot, not from the parsed
+  value. The parser has already emptied whitespace-only lines whose content
+  influenced its dedent prefix, so a second dedent cannot recover them. Only
+  the multiline opening line's suffix is split off as the annotation; a
+  suffix-shaped first body line stays in the body, and a same-line docstring
+  such as `"""json"""` keeps its text as the body with no annotation.
+- **Fallibility:** `lower_feature_docstrings` returns
+  `Result<HashMap<usize, LoweredDocString>, LowerError>`. `LowerError`
+  distinguishes a bounded-scan error inside a step's range (`Locate`) from an
+  AST/source mismatch (`Mismatch`: a step the AST reports as carrying a
+  DocString whose range holds no opener); `parse_and_load_feature` reports
   every variant through `docstring_diagnostic` as a compile error naming the
-  feature path. The leading parse's `gherkin::ParseError` and the second
-  parse's error are both mapped by `parse_and_load_feature` to the feature-path
-  diagnostic after giving the Examples validator the original authored source
-  when `compile-time-validation` is enabled, so the more specific diagnostic
-  still wins; without that feature the parser error is reported directly.
-- **Removal condition:** delete the module and its call site once the pinned
-  `gherkin` release parses media-type annotations itself. Do not extend the
-  token grammar without first checking whether upstream has adopted it.
+  feature path. The single parse's `gherkin::ParseError` is mapped by
+  `parse_and_load_feature` to the feature-path diagnostic after giving the
+  Examples validator the original authored source when
+  `compile-time-validation` is enabled, so the more specific diagnostic still
+  wins; without that feature the parser error is reported directly.
+- **Removal condition:** delete the lowerer and its call site once the pinned
+  `gherkin` release exposes the opening annotation itself. Keep the annotation
+  opaque; do not add format-specific grammar without first checking whether
+  upstream has adopted one.
 
 Behaviour is pinned by the parameterized cases and `proptest` properties in
 `crates/rstest-bdd-macros/src/parsing/feature/docstring/tests.rs`, by the
@@ -4902,17 +4902,18 @@ authored source (before the synthetic terminal line feed) when
 `compile-time-validation` is enabled.
 
 The loader no longer calls `Feature::parse_path`. It appends the synthetic
-terminal `\n` in place when absent before the first `Feature::parse`, so the
+terminal `\n` in place when absent before the single `Feature::parse`, so the
 parser never allocates a newline copy, and it keeps the authored length so
 diagnostics and Examples validation observe the original text. `cache.rs` owns
-the shared `Arc<Feature>` cache. `lookup_cached_feature` takes only the read
-lock and never mutates the cache; `parse_and_load_feature` calls the explicit
-`register_feature_aliases` command after a hit or a parse, which inserts any
-missing canonical and requested keys and reports the inserted count. Both
-aliases therefore share one AST allocation without a lookup writing to the
-cache. `parse_and_load_feature` orchestrates `ResolvedFeaturePath::resolve`,
-`validate_feature_file_exists`, `read_feature_source_for`,
-`parse_feature_source`, and alias registration as named units.
+the shared `Arc<FeatureSnapshot>` cache. `lookup_cached_feature` takes only the
+read lock and never mutates the cache; `parse_and_load_feature` calls the
+explicit `register_feature_aliases` command after a hit or a parse, which
+inserts any missing canonical and requested keys and reports the inserted
+count. Both aliases therefore share one snapshot and AST allocation without a
+lookup writing to the cache. `parse_and_load_feature` orchestrates
+`ResolvedFeaturePath::resolve`, `validate_feature_file_exists`,
+`read_feature_source_for`, `parse_feature_source`, and alias registration as
+named units.
 
 ## Staged `#[scenario]` expansion
 

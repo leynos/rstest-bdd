@@ -26,9 +26,9 @@ macro_rules! step {
     };
     (@pattern $keyword:expr, $pattern:expr, $handler:path, $fixtures:expr, $mode:expr) => {
         const _: () = {
-            fn __rstest_bdd_auto_async<'ctx, 'fixtures>(
+            fn __rstest_bdd_auto_async<'ctx, 'fixtures, 'doc>(
                 ctx: &'ctx mut $crate::StepContext<'fixtures>, text: &'ctx str,
-                docstring: ::core::option::Option<&'ctx str>,
+                docstring: ::core::option::Option<$crate::DocStringRef<'doc>>,
                 table: ::core::option::Option<&'ctx [&'ctx [&'ctx str]]>,
             ) -> $crate::StepFuture<'ctx> {
                 ::std::boxed::Box::pin(::std::future::ready($handler(ctx, text, docstring, table)))

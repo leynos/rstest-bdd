@@ -685,14 +685,15 @@ macro has a distinct role in the compile-time orchestration of the BDD tests.
 
 - Doc strings: A multi-line text block immediately following a step is
   exposed to the step function through an optional `docstring` parameter of type
-  `String`. The runner passes the raw block to the wrapper as `Option<&str>`,
-  and the wrapper clones it into an owned `String` before calling the step
-  function. As with data tables, the parameter must use this exact name and
-  concrete type for detection. The wrapper fails at runtime if the docstring is
-  absent. A data table must precede any docstring parameter, and feature files
-  may delimit the block using either triple double-quotes or triple backticks.
-  Section 2.8 specifies the proposed extension for attributed DocStrings and
-  caller-provided decoding; its APIs are not yet implemented.
+  `String`. The runner passes the raw block to the wrapper as
+  `Option<DocStringRef<'_>>`, and the wrapper clones its content into an owned
+  `String` before calling the step function. As with data tables, the parameter
+  must use this exact name and concrete type for detection. The wrapper fails
+  at runtime if the docstring is absent. A data table must precede any
+  docstring parameter, and feature files may delimit the block using either
+  triple double-quotes or triple backticks. Section 2.8 specifies the
+  attributed DocString and caller-provided decoding extension, implemented by
+  the `#[docstring]` and `#[docstring(with = decode)]` markers.
 
 Macro attribute expansion relies on `rstest-bdd-macros::MacroPattern` to
 compile and cache regular expressions during macro execution. The helper
@@ -2724,11 +2725,16 @@ to that canonical file.
 
 ### 2.8 Attributed DocStrings and caller-provided decoding
 
-Status: proposed. This section defines the implementation contract for
-[issue #1017](https://github.com/leynos/rstest-bdd/issues/1017), subject to
+Status: accepted. This section defines the implementation contract for
+[issue #1017](https://github.com/leynos/rstest-bdd/issues/1017), under
 [ADR-0032](adrs/adr-0032-attributed-docstrings-and-caller-owned-decoding.md).
 Roadmap phase 15 stages delivery. The audience is implementers of the macros,
-runtime, and language server. Every API introduced below is proposed.
+runtime, and language server. The APIs introduced below form the accepted
+contract; they are not yet released, and the low-level signature change is
+carried by a coordinated breaking release after the v0.7.0 line. Roadmap 13.2.1
+must preserve this contract when the Gherkin macros move onto the
+parser-neutral runner, but that migration is not a prerequisite for delivering
+it.
 
 #### 2.8.1 Problem and boundaries
 
@@ -2933,12 +2939,12 @@ Update both the current generated execution path and the parser-neutral runner.
 Macro migration under roadmap 13.2.1 must then preserve this same contract;
 attributed DocStrings do not require that migration to finish first.
 
-This is a source-breaking change for direct low-level callers. Existing
-function aliases, public registry fields, and registration macros expose
-`Option<&str>` today. The implementation must use a declared breaking release,
-coordinate workspace crate versions, and provide migration examples that project
-`document.content()` where handlers previously consumed a string. Do not
-conceal the change with ambient `StepContext` metadata or parallel
+This is a source-breaking change for direct low-level callers. Earlier releases
+exposed `Option<&str>` through the function aliases, public registry fields,
+and registration macros. The implementation must use a declared breaking
+release, coordinate workspace crate versions, and provide migration examples
+that project `document.content()` where handlers previously consumed a string.
+Do not conceal the change with ambient `StepContext` metadata or parallel
 legacy/enriched registries.
 
 The compatibility promise covers existing macro-authored `docstring: String`
@@ -2970,9 +2976,10 @@ generated execution path uses the same reporting rule. Distinct argument and
 invocation locations must remain inspectable; selecting a diagnostic must not
 overwrite either identity.
 
-Report the opening location and identify any decoder-reported line/column as
-relative to the normalized, substituted body. Dedenting and interpolation
-invalidate naive offset addition; exact interior source mapping is deferred.
+Report both the step location and the opening location, and identify any
+decoder-reported line/column as relative to the normalized, substituted body.
+Dedenting and interpolation invalidate naive offset addition; exact interior
+source mapping is deferred.
 
 Do not append the entire body to errors or logs. The application controls its
 error text; the framework must escape annotation text when rendering it and
@@ -4061,10 +4068,10 @@ the wrapper will run the conversion after materializing the nested vectors. The
 `datatable::Rows<T>` path will map any `DataTableError` into `StepError`,
 preserving formatted row and column context.
 
-The runner forwards the raw doc string as `Option<&str>` and the wrapper
-converts it into an owned `String` before invoking the step function. The
-sequence below summarizes how the runner locates and executes steps when
-placeholders are present:
+The runner forwards the raw doc string as `Option<DocStringRef<'_>>` and the
+wrapper converts its content into an owned `String` before invoking the step
+function. The sequence below summarizes how the runner locates and executes
+steps when placeholders are present:
 
 For screen readers: The diagram shows `ScenarioRunner` asking `StepRegistry`
 for an exact match, then a placeholder match; equally specific matches return
@@ -4130,10 +4137,11 @@ recorded in
 #### 3.9.2 Docstring media-type normalization
 
 `gherkin` 0.16 does not recognize a media type after the opening docstring
-delimiter. It keeps the token as the first content line and, because the token
-usually sits at column zero, its dedent removes little or nothing (padding
-before the token changes the common prefix), so steps receive the annotation
-followed by the body with much of its source indentation.
+delimiter. It keeps the opening suffix as the first content line of the parsed
+value and then applies `textwrap::dedent` to the whole captured body; because
+the suffix usually sits at the fence column rather than the body indentation,
+dedent removes little or nothing, so steps receive the annotation followed by
+the body with much of its source indentation.
 
 Rstest-bdd therefore reads the feature source through the shared bounded reader
 in `rstest_bdd_patterns::source` under `FEATURE_SOURCE_LIMITS` (an inclusive
@@ -4141,25 +4149,27 @@ raw cap of 1 MiB, with no normalized ceiling), appends a terminal line feed in
 place with `ensure_feature_terminal_lf` when one is missing, and keeps the
 authored length for diagnostics over the original source. The reader reports
 distinct `AdmissionError` outcomes for raw excess, malformed UTF-8, and I/O
-failures and never parses a truncated prefix. The loader parses the prepared
-source once, rewrites it to remove a media-type annotation when one is located,
-and parses the rewritten text again only when a rewrite happened (see the
-loader description below). The shared `rstest_bdd_patterns::docstring` utility
-owns the source decision both adapters use: `locate(source, search)` accepts a
-half-open byte range derived from the parsed AST for the owning step and
-returns the fence family, opener/closer token ranges, raw body range, complete
-block, indentation, opening suffix and optional annotation range, all in
-original-source byte coordinates. The closing rule mirrors the pinned `gherkin`
-0.16 parser: the first occurrence of the same fence after the opener closes the
-block, even after body text or on the opener line, provided the rest of its
-line is spaces or tabs, an optional `#` comment and a line ending (or the
-source end); a fence inside a comment or blank line is body text. The parser's
-`nl_eof()` also consumes spaces or tabs with no line ending, so a closing tail
-of only spaces or tabs at a mid-source range end is complete and the next step
-or table can start on the closing line; the block ends at that follower.
-`content` is the raw slice between the fence runs, the exact input to
-`textwrap::dedent`; `block` covers the opening line through the end of the
-closing line's body, excluding its line ending. The scan never leaves the
+failures and never parses a truncated prefix. It then parses the prepared
+source exactly once and lowers each AST-confirmed `DocString` from that same
+snapshot, rather than rewriting the source and parsing it again. The shared
+`rstest_bdd_patterns::docstring` utility owns the source decision both adapters
+use: `locate(source, search)` accepts a half-open byte range derived from the
+parsed AST for the owning step and returns the fence family, opener/closer
+token ranges, raw body range, complete block, indentation, opening suffix and
+optional annotation range, all in the parsed source's byte coordinates. The
+closing rule mirrors the pinned `gherkin` 0.16 parser: the first occurrence of
+the same fence after the opener closes the block, even after body text or on
+the opener line, provided the rest of its line is spaces or tabs, an optional
+`#` comment and a line ending (or the source end); a fence inside a comment or
+blank line is body text. The parser's `nl_eof()` also consumes spaces or tabs
+with no line ending, so a closing tail of only spaces or tabs at a mid-source
+range end is complete and the next step or table can start on the closing line;
+the block ends at that follower. `content` is the raw slice between the fence
+runs, the exact input to `textwrap::dedent`; `block` covers the opening line
+through the end of the closing line's body, excluding its line ending;
+`annotation` is the opening line's suffix with surrounding ASCII spaces and
+tabs trimmed, preserved verbatim when non-empty. A blank suffix or a same-line
+DocString such as `"""json"""` carries no annotation. The scan never leaves the
 range, so a missing closer inside the step's parsed AST range is reported
 (`MissingClosingFence`) rather than recovered from a fence outside it, and a
 first fence with other trailing text is reported as `InvalidClosingFence`
@@ -4179,24 +4189,28 @@ the closing line's follower, not the block. The arithmetic kernel
 `splice_removals` keeps the source-bound and UTF-8 boundary checks itself.
 
 In the macro loader, `parse_and_load_feature` parses the prepared source once
-to locate the annotated openers, so invalid original Gherkin fails there,
-before any rewrite, and the rewrite cannot repair it. Through
-`parsing::feature::docstring::rewrite_source_if_needed` it then removes the
-annotation from a docstring delimiter line when the text after the delimiter is
-a single media-type token (starting with an ASCII alphanumeric, then ASCII
-alphanumerics plus `.+-_/`, optionally followed by `;` parameters; everything
-after the first `;` is removed without validating the parameters). `gherkin`
-then parses the same input it would see for a bare delimiter and applies its
-own dedent to the original body whitespace, so the result is byte-identical,
-including whitespace-only lines whose content influenced that dedent. Only the
-delimiter line of a multiline docstring is rewritten: a token on its own body
-line remains content, and a same-line docstring such as `"""json"""` is content
-as well (`json`), matching `gherkin`'s parse of the same-line form.
+through its parser seam, so invalid original Gherkin fails there. Through
+`parsing::feature::docstring::lower_feature_docstrings` it then lowers every
+step the AST reports as carrying a DocString. The lowerer takes the step's
+bounded range from the shared `step_searches`, locates the block with `locate`,
+and builds the body as the equivalent bare-fence payload: it starts from
+`located.content`, strips the opening line's suffix (the annotation for a
+multiline opener) and keeps the rest — the opening line's line ending, the raw
+body and the closing indentation — then applies `textwrap::dedent` once. This
+reconstructs the parser's own input for the same docstring written with a bare
+delimiter, so the lowered body is byte-identical to the bare parse, including
+whitespace-only lines whose content influenced that dedent. Only the opening
+line's suffix is removed: a suffix-shaped first body line such as `json` stays
+in the body, and a same-line docstring such as `"""json"""` keeps its text
+(`json`) as the body with no annotation. The opaque annotation is the trimmed
+suffix exactly as written, preserved with its case and spelling; the framework
+validates no MIME grammar, so parameters such as
+`application/json; charset=utf-8` and custom labels alike are accepted.
 
-Normalizing the already-parsed value is not equivalent: `gherkin` has already
-emptied whitespace-only lines, so a second dedent cannot reproduce the prefix
-the parser computed from their original content. A parse failure before or
-after a rewrite maps to the diagnostic that names the feature file, after
+Normalizing the already-parsed value directly is not equivalent: `gherkin` has
+already emptied whitespace-only lines, so a second dedent cannot reproduce the
+prefix the parser computed from their original content. The parse error from
+the parser seam is mapped to the diagnostic that names the feature file, after
 running the Examples validation over the original authored source. When that
 validation fails, the loader returns the validation error instead of the
 path-bearing parse diagnostic, so the more specific message wins. The
@@ -4206,34 +4220,33 @@ the crate's development dependency enables for the macro test suite.
 The loader resolves the requested path before reading it and opens the resolved
 file's parent as a `cap_std::fs_utf8::Dir` capability, so a symlink whose
 target lies outside the link's own directory remains readable; diagnostics keep
-the requested path. `Feature::parse_path` is no longer used: the rewritten
-source is parsed with `Feature::parse`. A source/AST disagreement about a
-step's DocString (a range out of bounds, no opener, a bounded-scan error, or a
-refused splice) is a typed `StripError` reported as a compile error naming the
-feature path, never silently treated as unannotated.
+the requested path. `Feature::parse_path` is not used: the source is parsed with
+`Feature::parse`. A source/AST disagreement about a step's DocString (no
+opener in the bounded range, or a bounded-scan error) is a typed `LowerError`
+reported as a compile error naming the feature path, never silently treated as
+unannotated.
 
-`parse_and_load_feature` keeps the first parse when no annotation is removed;
-only a genuine rewrite collects the annotation deletion ranges, splices them
-into one buffer (`docstring::splice_removals`) and parses that buffer once
-more. Parsed features are cached as `Arc<FeatureEntry>` under both the
-canonical and requested paths, with the source snapshot and the `Arc<Feature>`
-AST together, so a cache hit reuses the same snapshot without parsing. Cache
-lookups take only the read lock; `parse_and_load_feature` calls the explicit
-`register_feature_aliases` command after a hit or parse to record any missing
-alias key, so alias lookups share one snapshot without a lookup writing to the
-cache. The loader tests count parser calls (1 for an ordinary feature, 2 for an
-annotated one, 0 for a cache hit). The language server indexes with the same
-locator: its DocString block span covers the opening fence line through the
-closing line's fence (including any trailing comment on that line), excludes
-the closing line ending, and is reported in UTF-16 protocol coordinates over
-the unmodified source snapshot.
+`parse_and_load_feature` parses the prepared source once and lowers every
+`DocString` from that snapshot, so no annotation rewrite or second parse
+occurs. Parsed features are cached as `Arc<FeatureSnapshot>` under both the
+canonical and requested paths, with the source snapshot, the `Arc<Feature>` AST
+and the lowered `DocString` metadata together, so a cache hit reuses the same
+snapshot without parsing. Cache lookups take only the read lock;
+`parse_and_load_feature` calls the explicit `register_feature_aliases` command
+after a hit or parse to record any missing alias key, so alias lookups share
+one snapshot without a lookup writing to the cache. The loader tests count
+parser calls (1 for an ordinary or annotated feature, 0 for a cache hit). The
+language server indexes with the same locator: its DocString block span covers
+the opening fence line through the closing line's fence (including any trailing
+comment on that line), excludes the closing line ending, and is reported in
+UTF-16 protocol coordinates over the unmodified source snapshot.
 
 The alternative — fixing `gherkin` upstream — is preferable, but it cannot
 correct the parser version this workspace pins. The workaround is deliberately
-local: one private module, one call site, and no public API. Remove the module
-when the pinned `gherkin` release parses media-type annotations itself; until
-then, do not extend the token grammar beyond the forms documented in the users'
-guide.
+local: one private lowerer module, one call site, and no public API. Remove the
+lowerer when the pinned `gherkin` release exposes the opening annotation
+itself; until then, keep the annotation opaque rather than adding
+format-specific interpretation.
 
 ### 3.10 Implicit fixture injection implementation
 

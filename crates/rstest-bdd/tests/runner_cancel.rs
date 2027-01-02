@@ -181,7 +181,7 @@ impl Future for Gate {
 fn parks<'ctx>(
     ctx: &'ctx mut StepContext<'_>,
     _text: &'ctx str,
-    _docstring: Option<&'ctx str>,
+    _docstring: Option<rstest_bdd::DocStringRef<'ctx>>,
     _table: Option<&'ctx [&'ctx [&'ctx str]]>,
 ) -> StepFuture<'ctx> {
     GATE_SAW.with(|saw| saw.set(ctx.try_borrow::<Marker>(MARKER).ok().map(|marker| marker.0)));
@@ -198,7 +198,7 @@ fn parks<'ctx>(
 fn sync_arm_was_called(
     _ctx: &mut StepContext<'_>,
     _text: &str,
-    _docstring: Option<&str>,
+    _docstring: Option<rstest_bdd::DocStringRef<'_>>,
     _table: Option<&[&[&str]]>,
 ) -> Result<StepExecution, StepError> {
     Err(StepError::ExecutionError {
@@ -234,7 +234,7 @@ static PASSING_PATTERN: StepPattern = StepPattern::new(PASSING_STEP);
 fn returns_marker(
     _ctx: &mut StepContext<'_>,
     _text: &str,
-    _docstring: Option<&str>,
+    _docstring: Option<rstest_bdd::DocStringRef<'_>>,
     _table: Option<&[&[&str]]>,
 ) -> Result<StepExecution, StepError> {
     let value: Box<dyn Any> = Box::new(Marker(7));
@@ -260,7 +260,7 @@ macro_rules! both_mode_arm {
         fn $arm<'ctx>(
             ctx: &'ctx mut rstest_bdd::StepContext<'_>,
             text: &'ctx str,
-            docstring: Option<&'ctx str>,
+            docstring: Option<rstest_bdd::DocStringRef<'ctx>>,
             table: Option<&'ctx [&'ctx [&'ctx str]]>,
         ) -> rstest_bdd::StepFuture<'ctx> {
             Box::pin(std::future::ready($sync(ctx, text, docstring, table)))
@@ -280,7 +280,7 @@ both_mode_arm!(passes_async, passes);
 fn passes(
     _ctx: &mut StepContext<'_>,
     _text: &str,
-    _docstring: Option<&str>,
+    _docstring: Option<rstest_bdd::DocStringRef<'_>>,
     _table: Option<&[&[&str]]>,
 ) -> Result<StepExecution, StepError> {
     Ok(StepExecution::from_value(None))

@@ -1,6 +1,7 @@
 step-error-missing-fixture = « { $step } » adım işlevi için « { $ty } » türündeki « { $name } » fikstürü eksik
 step-error-execution = « { $pattern } » adımı « { $function } » işleviyle çalıştırılırken hata: { $message }
 step-error-panic = « { $pattern } » adımında, « { $function } » işlevinde panik: { $message }
+step-error-docstring-decode = « { $pattern } » adımı için « { $function } » işlevi ve « { $decoder } » kod çözücüsüyle docstring çözümlenemedi: { $message }
 step-keyword-parse-error = geçersiz adım anahtar kelimesi: { $keyword }
 unsupported-step-type = desteklenmeyen adım türü: { $step_type }
 placeholder-pattern-mismatch = desen eşleşmedi
@@ -33,7 +34,10 @@ execution-error-missing-fixtures = « { $step_pattern } » adımı ({ $step_loca
 execution-error-handler-failed = { $index } indeksinde adım başarısız oldu: { $keyword } { $text } - { $error } (özellik: { $feature_path }, senaryo: { $scenario_name })
 
 failure-context-at = konum { $location }
+failure-context-docstring-at = konum { $location } (docstring)
+
 failure-context-rule = kural: { $rule }
 failure-context-scenario = senaryo: { $scenario }
 failure-context-example = örnek: { $example }
 failure-context-step = adım: { $keyword } { $step }
+failure-context-docstring-relative = not: kod çözücünün bildirdiği satır ve sütun, normalleştirilmiş ve değişkenleri doldurulmuş docstring gövdesine göredir

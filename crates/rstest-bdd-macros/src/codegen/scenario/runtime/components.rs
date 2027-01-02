@@ -126,7 +126,7 @@ fn generate_precondition_steps(
     // the keyword and text, so the `None` docstring and table literals would
     // otherwise leave their `Option` payloads unconstrained.
     quote! {
-        let __rstest_bdd_steps: &[(#path::StepKeyword, &str, Option<&str>, Option<&[&[&str]]>)] =
+        let __rstest_bdd_steps: &[(#path::StepKeyword, &str, Option<#path::DocStringRef<'static>>, Option<&[&[&str]]>)] =
             &[#((#keyword_tokens, #values, #docstrings, #tables)),*];
     }
 }
@@ -144,6 +144,7 @@ pub(super) fn generate_code_components(
         tables,
         step_lines,
         step_sources,
+        docstring_lines,
     } = processed_steps;
     let guard_with_skip = config.skip_unless.is_some();
     let step_executor_loop = generate_step_executor_loop(
@@ -155,6 +156,7 @@ pub(super) fn generate_code_components(
             tables,
             step_lines,
             step_sources,
+            docstring_lines,
         },
         guard_with_skip,
         config.failure,
@@ -172,6 +174,7 @@ pub(super) fn generate_code_components(
 pub(super) fn generate_code_components_outline(
     all_rows_steps: &[ProcessedStepTokens],
     step_lines: &[TokenStream2],
+    docstring_lines: &[TokenStream2],
     config: &ComponentConfig<'_>,
 ) -> CodeComponents {
     let common = generate_common_components(config);
@@ -181,6 +184,7 @@ pub(super) fn generate_code_components_outline(
         OutlineStepData {
             all_rows_steps,
             step_lines,
+            docstring_lines,
         },
         guard_with_skip,
         config.failure,

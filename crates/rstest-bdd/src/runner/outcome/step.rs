@@ -137,6 +137,8 @@ pub struct StepOutcome {
     text: String,
     /// Where the invocation was written, when the plan recorded it.
     source: Option<SourceLocation>,
+    /// Where the supplied `DocString` was written, when the plan recorded one.
+    argument_source: Option<SourceLocation>,
     /// What actually happened.
     record: StepRecord,
 }
@@ -178,6 +180,9 @@ impl StepOutcome {
             keyword: invocation.keyword(),
             text: invocation.text().to_owned(),
             source: invocation.source().cloned(),
+            argument_source: invocation
+                .docstring_argument()
+                .and_then(|document| document.source().cloned()),
             record,
         }
     }
@@ -246,6 +251,15 @@ impl StepOutcome {
     /// [`Bypassed`](StepStatus::Bypassed).
     #[must_use]
     pub const fn source(&self) -> Option<&SourceLocation> { self.source.as_ref() }
+
+    /// Borrow where the supplied `DocString` was written, when the plan supplied
+    /// one.
+    ///
+    /// Distinct from [`source`](Self::source): a step and its `DocString` can sit
+    /// at different lines, and both identities stay inspectable. Available for
+    /// every status, including [`Bypassed`](StepStatus::Bypassed).
+    #[must_use]
+    pub const fn argument_source(&self) -> Option<&SourceLocation> { self.argument_source.as_ref() }
 
     /// Return what happened to this invocation.
     #[must_use]

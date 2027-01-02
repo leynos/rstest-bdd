@@ -38,7 +38,7 @@ use super::async_wrapper::{StepInvocationParams, wrap_sync_step_as_async};
 /// // fn my_step_async<'ctx>(
 /// //     ctx: &'ctx mut StepContext<'_>,
 /// //     text: &'ctx str,
-/// //     docstring: Option<&'ctx str>,
+/// //     docstring: Option<rstest_bdd::DocStringRef<'ctx>>,
 /// //     table: Option<&'ctx [&'ctx [&'ctx str]]>,
 /// // ) -> StepFuture<'ctx> {
 /// //     let params = StepInvocationParams {
@@ -55,7 +55,7 @@ macro_rules! async_wrapper {
         fn $async_name<'ctx>(
             ctx: &'ctx mut StepContext<'_>,
             text: &'ctx str,
-            docstring: Option<&'ctx str>,
+            docstring: Option<rstest_bdd::DocStringRef<'ctx>>,
             table: Option<&'ctx [&'ctx [&'ctx str]]>,
         ) -> StepFuture<'ctx> {
             let params = StepInvocationParams {
@@ -79,7 +79,7 @@ macro_rules! async_wrapper {
 fn wrapper(
     _ctx: &mut StepContext<'_>,
     _text: &str,
-    _docstring: Option<&str>,
+    _docstring: Option<rstest_bdd::DocStringRef<'_>>,
     _table: Option<&[&[&str]]>,
 ) -> Result<StepExecution, StepError> {
     Ok(StepExecution::from_value(None))
@@ -102,7 +102,7 @@ step!(
 fn failing_wrapper(
     _ctx: &mut StepContext<'_>,
     _text: &str,
-    _docstring: Option<&str>,
+    _docstring: Option<rstest_bdd::DocStringRef<'_>>,
     _table: Option<&[&[&str]]>,
 ) -> Result<StepExecution, StepError> {
     Err(StepError::ExecutionError {
@@ -129,7 +129,7 @@ step!(
 fn panicking_wrapper(
     _ctx: &mut StepContext<'_>,
     _text: &str,
-    _docstring: Option<&str>,
+    _docstring: Option<rstest_bdd::DocStringRef<'_>>,
     _table: Option<&[&[&str]]>,
 ) -> Result<StepExecution, StepError> {
     let panic_payload = catch_unwind(AssertUnwindSafe(|| panic!("snap")))
@@ -178,7 +178,7 @@ fn fixture_present_or_error(
 fn needs_fixture_wrapper(
     ctx: &mut StepContext<'_>,
     _text: &str,
-    _docstring: Option<&str>,
+    _docstring: Option<rstest_bdd::DocStringRef<'_>>,
     _table: Option<&[&[&str]]>,
 ) -> Result<StepExecution, StepError> {
     fixture_present_or_error(
@@ -203,7 +203,7 @@ step!(
 fn needs_harness_context_wrapper(
     ctx: &mut StepContext<'_>,
     _text: &str,
-    _docstring: Option<&str>,
+    _docstring: Option<rstest_bdd::DocStringRef<'_>>,
     _table: Option<&[&[&str]]>,
 ) -> Result<StepExecution, StepError> {
     fixture_present_or_error(
@@ -255,7 +255,7 @@ submit! {
 fn auto_async_wrapper(
     _ctx: &mut StepContext<'_>,
     _text: &str,
-    _docstring: Option<&str>,
+    _docstring: Option<rstest_bdd::DocStringRef<'_>>,
     _table: Option<&[&[&str]]>,
 ) -> Result<StepExecution, StepError> {
     Ok(StepExecution::from_value(None))
@@ -280,7 +280,7 @@ step!(
 fn value_returning_wrapper(
     _ctx: &mut StepContext<'_>,
     _text: &str,
-    _docstring: Option<&str>,
+    _docstring: Option<rstest_bdd::DocStringRef<'_>>,
     _table: Option<&[&[&str]]>,
 ) -> Result<StepExecution, StepError> {
     Ok(StepExecution::from_value(Some(Box::new(42i32))))
@@ -313,7 +313,7 @@ fn create_skip_execution(message: Option<&str>) -> StepExecution {
 fn skip_wrapper(
     _ctx: &mut StepContext<'_>,
     _text: &str,
-    _docstring: Option<&str>,
+    _docstring: Option<rstest_bdd::DocStringRef<'_>>,
     _table: Option<&[&[&str]]>,
 ) -> Result<StepExecution, StepError> {
     Ok(create_skip_execution(None))
@@ -336,7 +336,7 @@ step!(
 fn skip_with_message_wrapper(
     _ctx: &mut StepContext<'_>,
     _text: &str,
-    _docstring: Option<&str>,
+    _docstring: Option<rstest_bdd::DocStringRef<'_>>,
     _table: Option<&[&[&str]]>,
 ) -> Result<StepExecution, StepError> {
     Ok(create_skip_execution(Some("test skip reason")))

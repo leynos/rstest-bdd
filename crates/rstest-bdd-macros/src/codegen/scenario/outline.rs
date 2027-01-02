@@ -75,6 +75,7 @@ where
     Q: Iterator<Item = TokenStream2>,
 {
     let step_lines = helpers::process_step_lines(&config.step_lines);
+    let docstring_lines = helpers::process_docstring_lines(&config.steps);
     debug_assert_eq!(
         step_lines.len(),
         config.steps.len(),
@@ -84,6 +85,7 @@ where
         let outline_config = OutlineTestTokensConfig {
             all_rows_steps: substituted_outline_steps(config, examples),
             step_lines,
+            docstring_lines,
             metadata,
         };
         generate_test_tokens(

@@ -80,6 +80,7 @@ pub fn build_arguments() -> Vec<Arg> {
         },
         Arg::DocString {
             pat: parse_quote!(doc),
+            binding: crate::codegen::wrapper::args::DocStringBinding::Legacy,
         },
     ]
 }

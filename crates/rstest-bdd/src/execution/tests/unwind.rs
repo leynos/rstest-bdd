@@ -63,7 +63,7 @@ use crate::{
 fn unreachable_async<'ctx>(
     ctx: &'ctx mut StepContext<'_>,
     text: &'ctx str,
-    docstring: Option<&'ctx str>,
+    docstring: Option<crate::DocStringRef<'ctx>>,
     table: Option<&'ctx [&'ctx [&'ctx str]]>,
 ) -> crate::StepFuture<'ctx> {
     Box::pin(std::future::ready(unreachable(ctx, text, docstring, table)))
@@ -73,7 +73,7 @@ fn unreachable_async<'ctx>(
 fn unreachable(
     _ctx: &mut StepContext<'_>,
     _text: &str,
-    _docstring: Option<&str>,
+    _docstring: Option<crate::DocStringRef<'_>>,
     _table: Option<&[&[&str]]>,
 ) -> Result<StepExecution, StepError> {
     panic!("guarded must call the closure it was given, not the step's own handler");

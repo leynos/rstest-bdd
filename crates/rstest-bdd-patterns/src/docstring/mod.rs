@@ -2,8 +2,8 @@
 //! language server.
 //!
 //! `gherkin` 0.16 exposes the dedented text of a DocString but no byte span
-//! for it. Both the procedural macros (which normalize a media-type annotation
-//! away before parsing) and the language server (which highlights the block)
+//! for it. Both the procedural macros (which split the opaque annotation off
+//! the body and lower it) and the language server (which highlights the block)
 //! must locate the opening fence, body, closing fence and annotation in the
 //! original source. This module owns those decisions once, as pure functions
 //! over a source string and a half-open byte range that the caller derives
@@ -12,8 +12,7 @@
 //! The scan never reads outside the supplied range, including a truncated
 //! opening line whose suffix continues past the range end. A missing closer
 //! is reported, never recovered from a later step, scenario, rule or table.
-//! Coordinates are byte offsets into the original source; the rewrite removes
-//! only the annotation bytes and leaves every other byte in place.
+//! Coordinates are byte offsets into the parsed source.
 //!
 //! The fence rule follows the pinned `gherkin` grammar: an opening fence is
 //! `"""` or ```` ``` ```` at the start of the trimmed line, and the rest of
@@ -26,7 +25,9 @@
 //! table, `Examples:` keyword or a tag list); otherwise the pinned parser
 //! rejects the DocString and [`DocStringScanError::InvalidClosingFence`] is
 //! reported. A same-line DocString (`"""json"""`) has its content on the
-//! opener line and no annotation.
+//! opener line and no annotation. A multiline opener's trimmed suffix is
+//! reported verbatim as an opaque annotation (`annotation`), whatever it
+//! spells: the locator does not validate a media-type grammar.
 
 use std::ops::Range;
 
@@ -146,12 +147,15 @@ pub struct LocatedDocString {
     /// The opening suffix: text between the opener and the end of its line,
     /// excluding the line ending.
     pub suffix: Range<usize>,
-    /// The annotation text inside the suffix when one is recognized.
+    /// The opaque annotation: the trimmed opening-line suffix when a
+    /// multiline opener carries a non-blank suffix. `None` for a blank suffix
+    /// or a same-line DocString.
     pub annotation: Option<Range<usize>>,
 }
 
 impl LocatedDocString {
-    /// The annotation text, when one is recognized.
+    /// The opaque annotation text, trimmed, when the multiline opening suffix
+    /// is non-blank.
     ///
     /// # Examples
     ///
@@ -181,8 +185,8 @@ impl LocatedDocString {
         source.get(self.annotation.as_ref()?.clone())
     }
 
-    /// The exact byte range removed to make the DocString bare, when an
-    /// annotation is recognized.
+    /// The annotation's byte range, which [`Self::rewrite`] removes to make
+    /// the DocString bare.
     #[must_use]
     pub const fn deletion(&self) -> Option<&Range<usize>> { self.annotation.as_ref() }
 

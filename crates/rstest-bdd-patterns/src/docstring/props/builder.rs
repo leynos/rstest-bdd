@@ -120,8 +120,6 @@ fn annotation_range(suffix: &str, suffix_start: usize) -> Option<Range<usize>> {
     if trimmed.is_empty() {
         return None;
     }
-    let offset = suffix
-        .find(trimmed)
-        .expect("the trimmed annotation is a substring of the suffix");
-    Some(suffix_start + offset..suffix_start + offset + trimmed.len())
+    let leading = suffix.len() - suffix.trim_start().len();
+    Some(suffix_start + leading..suffix_start + leading + trimmed.len())
 }

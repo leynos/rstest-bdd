@@ -3442,12 +3442,12 @@ reusable without rewriting their business logic.
 
 ```rust,no_run
 use rstest_bdd::async_step::sync_to_async;
-use rstest_bdd::{StepContext, StepError, StepExecution, StepFuture};
+use rstest_bdd::{DocStringRef, StepContext, StepError, StepExecution, StepFuture};
 
 fn sync_step(
     _ctx: &mut StepContext<'_>,
     _text: &str,
-    _docstring: Option<&str>,
+    _docstring: Option<DocStringRef<'_>>,
     _table: Option<&[&[&str]]>,
 ) -> Result<StepExecution, StepError> {
     Ok(StepExecution::from_value(None))
@@ -3456,7 +3456,7 @@ fn sync_step(
 fn async_wrapper<'ctx>(
     ctx: &'ctx mut StepContext<'_>,
     text: &'ctx str,
-    docstring: Option<&'ctx str>,
+    docstring: Option<DocStringRef<'ctx>>,
     table: Option<&'ctx [&'ctx [&'ctx str]]>,
 ) -> StepFuture<'ctx> {
     sync_to_async(sync_step)(ctx, text, docstring, table)
@@ -3469,14 +3469,14 @@ For shorter signatures, use the exported aliases: `StepCtx<'ctx, '_>`,
 ```rust,no_run
 use rstest_bdd::async_step::sync_to_async;
 use rstest_bdd::{
-    StepContext, StepCtx, StepDoc, StepError, StepExecution, StepFuture,
-    StepTable, StepTextRef,
+    DocStringRef, StepContext, StepCtx, StepDoc, StepError, StepExecution,
+    StepFuture, StepTable, StepTextRef,
 };
 
 fn sync_step(
     _ctx: &mut StepContext<'_>,
     _text: &str,
-    _docstring: Option<&str>,
+    _docstring: Option<DocStringRef<'_>>,
     _table: Option<&[&[&str]]>,
 ) -> Result<StepExecution, StepError> {
     Ok(StepExecution::from_value(None))
@@ -4297,6 +4297,60 @@ text and passes them to the step function. It reports an execution error if the
 step declares `datatable` or `docstring` but the feature omits the content.
 These doc strings may be delimited by triple double-quotes or triple backticks.
 
+### Attributed doc strings
+
+The existing `docstring: String` parameter continues to receive only the body
+text. Two explicit markers expose the full attributed argument, which carries
+the body, an optional opaque annotation after the opening delimiter, and the
+opening-fence source location:
+
+- `#[docstring] document: DocString` binds an owned value.
+- `#[docstring(with = decode)] value: T` calls `decode` once per executed step
+  with a `DocStringRef<'_>` and binds its `Ok` output. The callable returns
+  `Result<T, E>` where `E: Display`; its output must not borrow from the view.
+
+The framework never interprets the annotation. Applications decide whether the
+annotation selects a JSON parser, rejects unknown labels, or is ignored, and
+they own any format dependency such as `serde_json`.
+
+<!-- tested-example: docstring-attributed-steps -->
+```rust,no_run
+# use rstest_bdd::{given, DocString, DocStringRef};
+#
+fn decode_json(document: DocStringRef<'_>) -> Result<serde_json::Value, String> {
+    match document.media_type() {
+        Some("json" | "application/json") => {
+            serde_json::from_str(document.content()).map_err(|e| e.to_string())
+        }
+        _ => Err("expected json or application/json".into()),
+    }
+}
+
+#[given("the owned docstring is captured")]
+fn capture_owned(#[docstring] document: DocString) {
+    let _ = (document.content(), document.media_type(), document.source());
+}
+
+#[given("the request payload")]
+fn request_payload(#[docstring(with = decode_json)] payload: serde_json::Value) {
+    let _ = payload.get("id");
+}
+```
+
+Only one DocString parameter is allowed per step. `#[docstring]` may be used
+with any parameter name and cannot be combined with `#[from]`, `#[datatable]`,
+`#[step_args]`, or `#[harness_context]`. A missing DocString keeps the existing
+missing-argument failure; a decoder rejection produces
+`StepError::DocStringDecode` and is classified as `FailureKind::Argument`. The
+failure text names the pattern, function, and decoder; the framework adds no
+body text, though a decoder that returns the body in its own error message
+places that text in the failure. Decoder errors should therefore exclude body
+content. When the definition supplies a DocString location, a decoder failure's
+panic reports both the owning step line and the opening-fence line, while
+`ScenarioFailure::diagnostic_source()` selects the opening-fence location and
+`ScenarioFailure::step_source()` keeps pointing at the step. Decoders are not
+called for steps that are filtered out or bypassed by a skip.
+
 ### Debugging data table errors
 
 `Rows<T>` propagates [`DataTableError`] variants unchanged, making it easy to
@@ -4380,30 +4434,30 @@ assert!(
 
 ### Doc string media types
 
-A doc string may name its media type after the opening delimiter, as in
+A doc string may name its annotation after the opening delimiter, as in
 `"""json` or ```` ```application/json ````. The annotation is not part of the
-text the step receives: an annotated doc string yields exactly the same string
-as the same doc string with a bare delimiter, including its leading and
-trailing newlines. When the text after the opening delimiter is a single
-media-type token (an ASCII letter or digit followed by ASCII letters and
-digits, plus `.`, `+`, `-`, `_` and `/`), that text is removed. The token may
-carry parameters, as in `"""application/json; charset=utf-8`; the whole
-annotation, parameters included, is removed. Everything after the first `;` is
-removed whether or not it forms valid parameters, so do not place content after
-a semicolon on the opening line. A token on its own body line is content and is
-preserved. A same-line docstring such as `"""json"""` is content too: the step
-receives `json`. Annotation removal applies to the multiline form, where the
-media type sits on the opening delimiter line; the closing delimiter may be on
-its own line or directly after the body. If a step previously stripped the
-annotation itself, see
+text a `docstring: String` step receives: an annotated doc string yields
+exactly the same string as the same doc string with a bare delimiter, including
+its leading and trailing newlines. For a multiline doc string, the trimmed text
+after the opening delimiter on that line is the annotation, whatever it spells.
+This includes parameters such as `"""application/json; charset=utf-8` and any
+other opaque label; the framework does not validate it. Body lines that happen
+to resemble a label stay in the body, and a same-line doc string such as
+`"""json"""` has no annotation: the step receives `json`. The closing delimiter
+may be on its own line or directly after the body.
+
+The annotation is available only through `#[docstring]` bindings and their
+`DocString::media_type()` or `DocStringRef::media_type()` accessors; see
+[Attributed doc strings](#attributed-doc-strings). If a step previously
+stripped the annotation itself, see
 [Stop stripping doc string media types by hand][docstring-media-types-migration]
 in the v0.8.0 migration guide.
 
-Feature files without a media-type annotation are parsed once; an annotated
-file is rewritten and parsed a second time only to remove the annotation. In
-the language server, the reported DocString range covers the opening delimiter
-line through the closing delimiter, excluding the closing line's line ending,
-and is computed from the unmodified source text.
+Every feature file is parsed once; an annotated doc string is lowered from the
+same snapshot rather than re-parsed. In the language server, the reported
+DocString range covers the opening delimiter line through the closing
+delimiter, excluding the closing line's line ending, and is computed from the
+unmodified source text.
 
 A doc string needs a closing delimiter inside its own step's parsed bounds,
 before the next parsed step, table, `Examples` block or enclosing Rule or

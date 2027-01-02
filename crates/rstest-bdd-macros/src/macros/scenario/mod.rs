@@ -70,7 +70,7 @@ struct ScenarioTagFilter {
 #[derive(Copy, Clone)]
 struct ScenarioLookup<'a> {
     /// Stores the internal `feature` value.
-    feature: &'a gherkin::Feature,
+    feature: &'a crate::parsing::feature::FeatureSnapshot,
     /// Stores the internal `candidate_indices` value.
     candidate_indices: &'a [usize],
     /// Stores the internal `tag_filter` value.

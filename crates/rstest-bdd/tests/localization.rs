@@ -132,6 +132,48 @@ fn localizations_embed_resources() {
 }
 
 #[test]
+fn every_locale_defines_the_docstring_failure_context_keys() {
+    // `Localizations` is the shared harness catalogue that the runtime
+    // re-exports; every maintained locale must define both DocString-related
+    // failure-context messages so a decoder failure never falls back mid-block.
+    let catalogues: Vec<_> = Localizations::iter()
+        .filter(|path| path.ends_with("/rstest-bdd.ftl"))
+        .collect();
+    assert!(
+        catalogues.len() >= 35,
+        "all maintained locales must be embedded, found {}",
+        catalogues.len()
+    );
+    for path in catalogues {
+        let Some(locale) = path.strip_suffix("/rstest-bdd.ftl") else {
+            panic!("unexpected catalogue path {path}");
+        };
+        let language = match locale.parse::<unic_langid::LanguageIdentifier>() {
+            Ok(language) => language,
+            Err(error) => panic!("catalogue path {path} names an invalid locale: {error}"),
+        };
+        // A loader whose fallback is the locale itself loads only that
+        // catalogue, so a missing message cannot be satisfied by English.
+        let loader = rstest_bdd::FluentLanguageLoader::new("rstest-bdd", language.clone());
+        if let Err(error) =
+            i18n_embed::select(&loader, &Localizations, std::slice::from_ref(&language))
+        {
+            panic!("failed to load {path}: {error}");
+        }
+        for key in [
+            "failure-context-docstring-at",
+            "failure-context-docstring-relative",
+            "step-error-docstring-decode",
+        ] {
+            let has_value = loader
+                .with_fluent_message(key, |message| message.value().is_some())
+                .unwrap_or(false);
+            assert!(has_value, "{path} must define a message value for {key}");
+        }
+    }
+}
+
+#[test]
 fn message_helpers_use_active_locale() {
     let guard = ScopedLocalization::new(&[langid!("fr")]).expect("failed to scope French locale");
     let plain = strip_directional_isolates(&message("assert-step-err-success"));

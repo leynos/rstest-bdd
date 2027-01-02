@@ -9,13 +9,34 @@
 
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{ToTokens, quote};
-use rstest_bdd_patterns::find_outline_placeholders;
 
-use super::cell_to_lit;
-use crate::codegen::scenario::domain::{Docstring, ExampleHeaders, ExampleRow, StepText};
+use super::{cell_to_lit, substitution::substitute_step_content};
+use crate::{
+    codegen::scenario::domain::{ExampleHeaders, ExampleRow, StepText},
+    parsing::feature::ParsedDocString,
+};
 
-/// Result type for substituted step content: (text, docstring, table).
-type SubstitutedStepContent = (String, Option<String>, Option<Vec<Vec<String>>>);
+/// `DocString` value with attribution after optional outline substitution.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct SubstitutedDocString {
+    /// Normalized body text.
+    pub(super) content: String,
+    /// Opaque opening annotation, when present.
+    pub(super) annotation: Option<String>,
+    /// One-based opening-fence location, when known.
+    pub(super) source: Option<(u32, u32)>,
+}
+
+impl SubstitutedDocString {
+    /// Build substituted docstring data from a parsed step's metadata.
+    fn from_parsed(parsed: &ParsedDocString) -> Self {
+        Self {
+            content: parsed.content().to_owned(),
+            annotation: parsed.annotation().map(str::to_owned),
+            source: parsed.source,
+        }
+    }
+}
 
 /// Tokens for one step's value, docstring, and data table, in that order.
 type StepContentTokens = (TokenStream2, TokenStream2, TokenStream2);
@@ -36,19 +57,21 @@ pub(crate) struct ProcessedStepTokens {
     pub(crate) tables: Vec<TokenStream2>,
     /// One `(authored keyword, executed text)` tuple literal per step.
     pub(crate) step_sources: Vec<TokenStream2>,
+    /// One `Option<u32>` token per step: the `DocString` opening line, if any.
+    pub(crate) docstring_lines: Vec<TokenStream2>,
 }
 
 /// Context for placeholder substitution containing headers and row values.
-pub(crate) struct SubstitutionContext<'a> {
+pub(super) struct SubstitutionContext<'a> {
     /// Column headers from the Examples table.
-    pub(crate) headers: &'a ExampleHeaders,
+    pub(super) headers: &'a ExampleHeaders,
     /// Row values aligned with headers.
-    pub(crate) row: &'a ExampleRow,
+    pub(super) row: &'a ExampleRow,
 }
 
 impl<'a> SubstitutionContext<'a> {
     /// Creates a new substitution context.
-    pub(crate) fn new(headers: &'a ExampleHeaders, row: &'a ExampleRow) -> Self {
+    pub(super) fn new(headers: &'a ExampleHeaders, row: &'a ExampleRow) -> Self {
         Self { headers, row }
     }
 }
@@ -99,12 +122,49 @@ pub(crate) fn generate_table_tokens(table: Option<&[Vec<String>]>) -> TokenStrea
     )
 }
 
+/// Build the `DocStringRef` literal for one attributed `DocString`.
+///
+/// The expression uses only `const` constructors so it is valid inside the
+/// `const` step arrays emitted for outlines and precondition slices. The
+/// annotation and source are attached with `Option::map` over a compile-time
+/// literal, so a synthetic step without a source still emits valid code.
+fn docstring_ref_tokens(docstring: &SubstitutedDocString) -> TokenStream2 {
+    let path = crate::codegen::rstest_bdd_path();
+    let content_lit = syn::LitStr::new(&docstring.content, proc_macro2::Span::call_site());
+    let mut expr = quote! { #path::DocStringRef::new(#content_lit) };
+    if let Some(annotation) = docstring.annotation.as_deref() {
+        let annotation_lit = syn::LitStr::new(annotation, proc_macro2::Span::call_site());
+        expr = quote! { #expr.with_media_type(#annotation_lit) };
+    }
+    if let Some((line, column)) = docstring.source {
+        let line_lit = syn::LitInt::new(&line.to_string(), proc_macro2::Span::call_site());
+        let column_lit = syn::LitInt::new(&column.to_string(), proc_macro2::Span::call_site());
+        // Both the location and the view are named constants, so the borrow
+        // inside the view has `'static` lifetime and the value can sit in a
+        // `const` step array without borrowing a statement temporary.
+        expr = quote! {
+            {
+                static __RSTEST_BDD_DOCSTRING_SOURCE: #path::runner::SourceLocation =
+                    #path::runner::SourceLocation::new_static(
+                        __RSTEST_BDD_FEATURE_PATH,
+                        #line_lit,
+                        ::core::option::Option::Some(#column_lit),
+                    );
+                const __RSTEST_BDD_DOCSTRING_VALUE: #path::DocStringRef<'static> =
+                    #expr.at(&__RSTEST_BDD_DOCSTRING_SOURCE);
+                __RSTEST_BDD_DOCSTRING_VALUE
+            }
+        };
+    }
+    expr
+}
+
 /// Convert one step's content into value, docstring, and table tokens.
 ///
 /// This is the single place step literals are built, so a regular scenario and
 /// a scenario outline cannot disagree about their shape. The value is always a
-/// string literal; the docstring is `None` or `Some("…")`; the table is `None`,
-/// `Some(&[])`, or `Some(&[&[…] as &[&str]] as &[&[&str]])`.
+/// string literal; the docstring is `None` or `Some(DocStringRef::...)`; the
+/// table is `None`, `Some(&[])`, or `Some(&[&[…] as &[&str]] as &[&[&str]])`.
 ///
 /// # Examples
 ///
@@ -124,15 +184,15 @@ pub(crate) fn generate_table_tokens(table: Option<&[Vec<String>]>) -> TokenStrea
 /// ```
 fn step_content_to_tokens(
     text: &str,
-    docstring: Option<&str>,
+    docstring: Option<&SubstitutedDocString>,
     table: Option<&[Vec<String>]>,
 ) -> StepContentTokens {
     let value_lit = cell_to_lit(text);
     let docstring_tokens = docstring.map_or_else(
         || quote! { None },
-        |content| {
-            let lit = syn::LitStr::new(content, proc_macro2::Span::call_site());
-            quote! { Some(#lit) }
+        |docstring| {
+            let reference = docstring_ref_tokens(docstring);
+            quote! { Some(#reference) }
         },
     );
     (
@@ -174,8 +234,12 @@ fn step_to_tokens(
     context: Option<&SubstitutionContext<'_>>,
 ) -> StepTokens {
     let Some(context) = context else {
+        let docstring = step
+            .docstring
+            .as_ref()
+            .map(SubstitutedDocString::from_parsed);
         let body_tokens =
-            step_content_to_tokens(&step.text, step.docstring.as_deref(), step.table.as_deref());
+            step_content_to_tokens(&step.text, docstring.as_ref(), step.table.as_deref());
         return (body_tokens, step_source_tokens(step, &step.text));
     };
 
@@ -183,7 +247,7 @@ fn step_to_tokens(
     let step_docstring = step
         .docstring
         .as_ref()
-        .map(|doc| Docstring::new(doc.clone()));
+        .map(SubstitutedDocString::from_parsed);
     let (text, docstring, table) = substitute_step_content(
         &step_text,
         step_docstring.as_ref(),
@@ -191,7 +255,7 @@ fn step_to_tokens(
         context,
     );
 
-    let body_tokens = step_content_to_tokens(&text, docstring.as_deref(), table.as_deref());
+    let body_tokens = step_content_to_tokens(&text, docstring.as_ref(), table.as_deref());
     (body_tokens, step_source_tokens(step, &text))
 }
 
@@ -200,7 +264,7 @@ fn step_to_tokens(
 ///
 /// Resolving keywords is a cross-step pass: `And` and `But` inherit the
 /// previous primary keyword, so it cannot be folded into the per-step loop.
-fn process_steps_with_context(
+pub(super) fn process_steps_with_context(
     steps: &[crate::parsing::feature::ParsedStep],
     context: Option<&SubstitutionContext<'_>>,
 ) -> ProcessedStepTokens {
@@ -218,6 +282,7 @@ fn process_steps_with_context(
         tables.push(table);
         step_sources.push(source);
     }
+    let docstring_lines = process_docstring_lines(steps);
 
     ProcessedStepTokens {
         keyword_tokens,
@@ -225,6 +290,7 @@ fn process_steps_with_context(
         docstrings,
         tables,
         step_sources,
+        docstring_lines,
     }
 }
 
@@ -272,95 +338,20 @@ pub(crate) fn process_step_lines(lines: &[Option<u32>]) -> Vec<TokenStream2> {
         .collect()
 }
 
-/// Substitutes declared Examples references in one text value.
+/// Render each parsed step's `DocString` opening line as an `Option<u32>` token.
 ///
-/// Matches come from the original text only, and each row value is copied
-/// once, so a value that itself looks like a reference stays verbatim.
-fn substitute_text(text: &str, context: &SubstitutionContext<'_>) -> String {
-    let references = find_outline_placeholders(text, context.headers.as_slice());
-    if references.is_empty() {
-        return text.to_owned();
-    }
-
-    let mut rendered = String::with_capacity(text.len());
-    let mut cursor = 0;
-    for reference in references {
-        push_source_range(&mut rendered, text, cursor, reference.range.start);
-        let Some(value) = context.row.as_slice().get(reference.header_index) else {
-            panic!("row length must match headers length; this indicates a parsing bug");
-        };
-        rendered.push_str(value);
-        cursor = reference.range.end;
-    }
-    push_source_range(&mut rendered, text, cursor, text.len());
-    rendered
-}
-
-/// Copies `text[start..end]` into `output`.
-///
-/// The offsets come from the reference matcher over the same text, so they
-/// always fall on character boundaries.
-fn push_source_range(output: &mut String, text: &str, start: usize, end: usize) {
-    let Some(fragment) = text.get(start..end) else {
-        unreachable!("outline reference ranges are valid character boundaries");
-    };
-    output.push_str(fragment);
-}
-
-/// Provides the internal `substitute_table_placeholders` operation.
-fn substitute_table_placeholders(
-    table: &[Vec<String>],
-    context: &SubstitutionContext<'_>,
-) -> Vec<Vec<String>> {
-    table
-        .iter()
-        .map(|table_row| {
-            table_row
-                .iter()
-                .map(|cell| substitute_text(cell, context))
-                .collect()
-        })
-        .collect()
-}
-
-/// Substitutes declared references in step text, docstring, and table cells.
-///
-/// Returns the substituted text, docstring, and table for a single step given
-/// the substitution context containing Examples table headers and row values.
-fn substitute_step_content(
-    text: &StepText,
-    docstring: Option<&Docstring>,
-    table: Option<&[Vec<String>]>,
-    context: &SubstitutionContext<'_>,
-) -> SubstitutedStepContent {
-    let substituted_text = substitute_text(text.as_str(), context);
-    let substituted_docstring = docstring.map(|d| substitute_text(d.as_str(), context));
-    let substituted_table = table.map(|t| substitute_table_placeholders(t, context));
-
-    (substituted_text, substituted_docstring, substituted_table)
-}
-
-/// Process steps with placeholder substitution for one Examples row.
-///
-/// Substitutes declared Examples references in step text, docstrings, and
-/// table cells with values from the given Examples row, then converts to token
-/// streams.
-///
-/// # Arguments
-///
-/// * `steps` - The parsed steps from the scenario
-/// * `headers` - Column headers from the Examples table
-/// * `row` - Values for the current row, aligned with headers
-///
-/// # Returns
-///
-/// The processed executor tokens and diagnostic source pairs with all declared
-/// references substituted.
-pub(crate) fn process_steps_substituted(
+/// The array runs parallel to the step arrays so the failure context can
+/// report a conversion failure at the `DocString` rather than the step text.
+pub(crate) fn process_docstring_lines(
     steps: &[crate::parsing::feature::ParsedStep],
-    headers: &ExampleHeaders,
-    row: &ExampleRow,
-) -> ProcessedStepTokens {
-    let context = SubstitutionContext::new(headers, row);
-    process_steps_with_context(steps, Some(&context))
+) -> Vec<TokenStream2> {
+    let lines: Vec<Option<u32>> = steps
+        .iter()
+        .map(|step| {
+            step.docstring
+                .as_ref()
+                .and_then(|docstring| docstring.source.map(|(line, _)| line))
+        })
+        .collect();
+    process_step_lines(&lines)
 }

@@ -1,0 +1,8 @@
+error: invalid step function signature: `#[docstring]` parameter `count` conflicts with a step placeholder
+
+         = help: Use a step attribute (such as `#[given]`) on `fn name(...args...)` with supported step arguments/fixtures (step attributes include `#[given]`, `#[when]`, and `#[then]`); remove `self` if present.
+
+ --> tests/ui_macros/docstring_on_placeholder.rs:8:5
+  |
+8 |     count: rstest_bdd::DocString,
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^

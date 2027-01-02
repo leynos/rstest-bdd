@@ -78,6 +78,12 @@ const _: fn(&StepError) -> &'static str = |error| match error {
         function: _,
         message: _,
     } => "panic_error",
+    StepError::DocStringDecode {
+        pattern: _,
+        function: _,
+        decoder: _,
+        message: _,
+    } => "doc_string_decode",
     StepError::Skipped { message: _ } => "skipped",
 };
 

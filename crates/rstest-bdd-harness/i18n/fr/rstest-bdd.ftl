@@ -1,6 +1,7 @@
 step-error-missing-fixture = La fixture « { $name } » de type « { $ty } » est introuvable pour la fonction « { $step } »
 step-error-execution = Erreur lors de l'exécution de l'étape « { $pattern } » via la fonction « { $function } » : { $message }
 step-error-panic = Panique dans l'étape « { $pattern } », fonction « { $function } » : { $message }
+step-error-docstring-decode = Échec du décodage du docstring pour l'étape « { $pattern } » via la fonction « { $function } » avec le décodeur « { $decoder } » : { $message }
 step-keyword-parse-error = mot-clé d'étape invalide : { $keyword }
 unsupported-step-type = type d'étape non pris en charge : { $step_type }
 placeholder-pattern-mismatch = le motif ne correspond pas
@@ -33,7 +34,10 @@ execution-error-missing-fixtures = L'étape « { $step_pattern } » (définie à
 execution-error-handler-failed = Étape échouée à l'index { $index } : { $keyword } { $text } - { $error } (feature : { $feature_path }, scénario : { $scenario_name })
 
 failure-context-at = à { $location }
+failure-context-docstring-at = à { $location } (docstring)
+
 failure-context-rule = règle : { $rule }
 failure-context-scenario = scénario : { $scenario }
 failure-context-example = exemple : { $example }
 failure-context-step = étape : { $keyword } { $step }
+failure-context-docstring-relative = remarque : la ligne et la colonne du décodeur, lorsqu'elles sont signalées, sont relatives au corps normalisé et substitué du docstring

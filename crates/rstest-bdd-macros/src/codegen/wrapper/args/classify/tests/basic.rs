@@ -13,6 +13,7 @@ fn context_new_links_borrows() {
         ctx.placeholders.clear();
         ctx.extracted.push(Arg::DocString {
             pat: ident("docstring"),
+            binding: DocStringBinding::Legacy,
         });
     }
     assert!(placeholders.is_empty());

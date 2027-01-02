@@ -1,6 +1,7 @@
 step-error-missing-fixture = Fixtura „{ $name }” de tip „{ $ty }” lipsește pentru funcția de pas „{ $step }”
 step-error-execution = Eroare la executarea pasului „{ $pattern }” prin funcția „{ $function }”: { $message }
 step-error-panic = Panicǎ în pasul „{ $pattern }”, funcția „{ $function }”: { $message }
+step-error-docstring-decode = Decodificarea docstring-ului a eșuat pentru pasul „{ $pattern }” prin funcția „{ $function }” cu decodorul „{ $decoder }”: { $message }
 step-keyword-parse-error = cuvânt cheie de pas invalid: { $keyword }
 unsupported-step-type = tip de pas neacceptat: { $step_type }
 placeholder-pattern-mismatch = șablonul nu se potrivește
@@ -33,7 +34,10 @@ execution-error-missing-fixtures = Pasul „{ $step_pattern }” (definit la { $
 execution-error-handler-failed = Pas eșuat la indexul { $index }: { $keyword } { $text } - { $error } (feature: { $feature_path }, scenariu: { $scenario_name })
 
 failure-context-at = la { $location }
+failure-context-docstring-at = la { $location } (docstring)
+
 failure-context-rule = regulă: { $rule }
 failure-context-scenario = scenariu: { $scenario }
 failure-context-example = exemplu: { $example }
 failure-context-step = pas: { $keyword } { $step }
+failure-context-docstring-relative = notă: linia și coloana decodorului, când sunt raportate, se referă la corpul normalizat și substituit al docstring-ului

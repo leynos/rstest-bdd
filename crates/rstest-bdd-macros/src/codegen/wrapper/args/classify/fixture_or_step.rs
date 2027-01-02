@@ -1,7 +1,7 @@
 //! Terminal classifier: step-argument (placeholder) or fixture binding.
 //!
-//! Runs after the DataTable/DocString/step-struct classifiers have declined a
-//! parameter. Consumes any `#[from(...)]` attribute to determine the lookup
+//! Runs after the `DataTable`/`DocString`/step-struct classifiers have declined
+//! a parameter. Consumes any `#[from(...)]` attribute to determine the lookup
 //! name, claims a matching step-pattern placeholder where possible, and
 //! otherwise records the parameter as a fixture injection.
 

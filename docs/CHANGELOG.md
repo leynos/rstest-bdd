@@ -2,12 +2,33 @@
 
 ## Unreleased
 
+- Step functions can receive the whole Gherkin DocString argument with
+  `#[docstring] document: DocString`: the normalized body, the opaque opening
+  annotation (`media_type()`), and the opening-fence `SourceLocation`
+  (`source()`). `#[docstring(with = decode)] value: T` calls a caller-provided
+  `decode(DocStringRef<'_>) -> Result<T, E>` once per executed step and binds
+  its output, so applications parse payloads with their own format crates; the
+  framework adds no Serde or deserializer dependency and never interprets the
+  annotation. The annotation is the trimmed opening-line suffix, opaque and
+  unvalidated. Decoder failures produce `StepError::DocStringDecode` and
+  `FailureKind::Argument`, and their diagnostics report the DocString opening
+  location while preserving the step's own location. Existing
+  `docstring: String` bindings and body-only plan conveniences are unchanged.
+  The low-level optional doc string argument on `StepFn`, `AsyncStepFn`,
+  `StepDoc`, `StepExecutionRequest`, and generated wrappers changed from
+  `Option<&str>` to `Option<DocStringRef<'_>>`; see the v0.8.0 migration guide.
+  `StepError` is exported from the prelude, so `use rstest_bdd::prelude::*;`
+  now also reaches `StepError::DocStringDecode` through the enum. The recorded
+  `rstest-bdd` surface under `tools/public-api/rstest-bdd.api` was refreshed
+  with the new items and the changed signatures, and
+  `tools/public-api/rstest-bdd-patterns.api` with the shared `docstring`
+  module. See ADR-0032 and issue #1017.
 - DocString source location is now a shared, step-bounded utility in
   `rstest_bdd_patterns::docstring`: both the procedural macros and the language
-  server locate the fence, body and legacy annotation inside one AST-derived
-  range per owning step, so a missing closing fence is reported rather than
-  recovered from a later step. The macro feature loader parses an ordinary
-  feature once and rewrites/reparses only when an annotation is removed, and
+  server locate the fence, body and opaque opening annotation inside one
+  AST-derived range per owning step, so a missing closing fence is reported
+  rather than recovered from a later step. The macro feature loader parses each
+  feature once and lowers annotated doc strings from the same snapshot, and
   cache hits reuse the same source snapshot and AST. The arithmetic kernel is
   verified with Verus. See issue 1139.
 
@@ -19,12 +40,12 @@
   parsed. The language server carries one owned source buffer through parsing,
   span scanning, and its cached line index, appending the synthetic terminal
   newline in place, and supplied save text moves into that buffer without a
-  second copy. The macro loader shares one `Arc<FeatureEntry>` snapshot and AST
-  across canonical and requested path aliases, reuses its first parse when no
-  docstring media type needs rewriting, and takes only the read lock for a
-  lookup before registering any missing alias key explicitly. Feature sources
-  larger than 1 MiB that previously indexed are now rejected with
-  `FeatureIndexError::SourceTooLarge` in the language server, and
+  second copy. The macro loader shares one `Arc<FeatureSnapshot>` snapshot and
+  AST across canonical and requested path aliases, parses each feature source
+  once while lowering any docstring annotations from that snapshot, and takes
+  only the read lock for a lookup before registering any missing alias key
+  explicitly. Feature sources larger than 1 MiB that previously indexed are now
+  rejected with `FeatureIndexError::SourceTooLarge` in the language server, and
   `#[scenario]`/`scenarios!` reject such files at compile time with a
   `failed to parse feature file <path>: source is too large` diagnostic; crates
   with previously accepted large feature files must reduce or split them before

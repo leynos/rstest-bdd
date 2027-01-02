@@ -1,6 +1,7 @@
 step-error-missing-fixture = הקיבוע "{ $name }" מסוג "{ $ty }" חסר עבור פונקציית הצעד "{ $step }"
 step-error-execution = שגיאה בעת ביצוע הצעד "{ $pattern }" דרך הפונקציה "{ $function }": { $message }
 step-error-panic = פאניקה בצעד "{ $pattern }", פונקציה "{ $function }": { $message }
+step-error-docstring-decode = פענוח ה-docstring נכשל בצעד "{ $pattern }" באמצעות פונקציה "{ $function }" עם מפענח "{ $decoder }": { $message }
 step-keyword-parse-error = מילת צעד לא תקינה: { $keyword }
 unsupported-step-type = סוג צעד לא נתמך: { $step_type }
 placeholder-pattern-mismatch = התבנית אינה תואמת
@@ -33,7 +34,10 @@ execution-error-missing-fixtures = הצעד "{ $step_pattern }" (מוגדר ב-{
 execution-error-handler-failed = הצעד נכשל באינדקס { $index }: { $keyword } { $text } - { $error } (תכונה: { $feature_path }, תרחיש: { $scenario_name })
 
 failure-context-at = ב { $location }
+failure-context-docstring-at = ב { $location } (docstring)
+
 failure-context-rule = כלל: { $rule }
 failure-context-scenario = תרחיש: { $scenario }
 failure-context-example = דוגמה: { $example }
 failure-context-step = צעד: { $keyword } { $step }
+failure-context-docstring-relative = הערה: השורה והעמודה של המפענח, כאשר דווחו, יחסיות לגוף ה-docstring המנורמל והמוחלף

@@ -7,7 +7,7 @@
 
 use quote::format_ident;
 
-use super::super::args::{Arg, DataTableArg, FixtureArg, StepArg, StepStructArg};
+use super::super::args::{Arg, DataTableArg, DocStringBinding, FixtureArg, StepArg, StepStructArg};
 
 /// Wrapper-local argument bindings avoid leading underscores to keep Clippy happy.
 #[derive(Copy, Clone)]
@@ -50,6 +50,8 @@ pub(in crate::codegen::wrapper) struct BoundDataTableArg<'a> {
 pub(in crate::codegen::wrapper) struct BoundDocStringArg<'a> {
     /// Stores the internal `binding` value.
     pub(super) binding: &'a syn::Ident,
+    /// How the `DocString` argument is bound.
+    pub(super) kind: &'a DocStringBinding,
 }
 
 /// Provides the internal `wrapper_binding_ident` operation.
@@ -153,8 +155,8 @@ fn record_bound_arg<'a>(bound: &mut BoundArguments<'a>, arg: &'a Arg, binding: &
             let view = DataTableArg { ty };
             bound.datatable = Some(BoundDataTableArg { arg: view, binding });
         }
-        Arg::DocString { .. } => {
-            bound.docstring = Some(BoundDocStringArg { binding });
+        Arg::DocString { binding: kind, .. } => {
+            bound.docstring = Some(BoundDocStringArg { binding, kind });
         }
     }
 }

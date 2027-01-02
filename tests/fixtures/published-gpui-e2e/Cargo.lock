@@ -4967,6 +4967,7 @@ dependencies = [
  "rstest-bdd-policy",
  "rustc_version",
  "syn 3.0.5",
+ "textwrap",
  "walkdir",
 ]
 

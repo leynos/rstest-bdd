@@ -17,7 +17,7 @@ pub struct StepInvocationParams<'ctx, 'fixtures> {
     /// Text passed to the step wrapper.
     pub text: &'ctx str,
     /// Optional docstring fixture passed to the step wrapper.
-    pub docstring: Option<&'ctx str>,
+    pub docstring: Option<rstest_bdd::DocStringRef<'ctx>>,
     /// Optional data table fixture passed to the step wrapper.
     pub table: Option<&'ctx [&'ctx [&'ctx str]]>,
 }

@@ -1,10 +1,10 @@
 //! Reading a feature file and wording its loader diagnostics.
 //!
-//! The loader parses a rewritten source, so a read failure and a parse failure
-//! reach users as compiler errors raised here rather than by `gherkin`'s own
-//! path-based entry points. Both diagnostics name the requested path, and the
-//! parse diagnostic prefers the more specific Examples validation when that
-//! feature is enabled.
+//! The loader parses the original source, so a read failure, a parse failure
+//! and a `DocString` location failure reach users as compiler errors raised
+//! here rather than by `gherkin`'s own path-based entry points. Each
+//! diagnostic names the requested path, and the parse diagnostic prefers the
+//! more specific Examples validation when that feature is enabled.
 
 use std::path::Path;
 
@@ -89,15 +89,16 @@ pub(super) fn read_diagnostic(
     error_to_tokens(&syn::Error::new(proc_macro2::Span::call_site(), msg))
 }
 
-/// Build the diagnostic for a source whose DocString annotations could not be
-/// normalized.
+/// Build the diagnostic for a source whose `DocString`s could not be lowered
+/// from the parsed snapshot.
 ///
-/// A source that reparses after the rewrite fails through the ordinary parse
-/// diagnostic, not here; this reports only the step-bounded location or splice
-/// refusal, naming the feature path so the failure is actionable.
+/// This reports a bounded-location failure or an AST/source disagreement,
+/// naming the feature path so the failure is actionable. The pinned parser
+/// rejected the original source before lowering ran, so an ordinary invalid
+/// feature still reaches the parse diagnostic instead.
 pub(super) fn docstring_diagnostic(
     feature_path: &Path,
-    error: &super::docstring::StripError,
+    error: &super::docstring::LowerError,
 ) -> proc_macro2::TokenStream {
     let msg = format!(
         "failed to normalize DocString annotations in feature file {}: {error}",

@@ -1,6 +1,7 @@
 step-error-missing-fixture = Фікстура « { $name } » типу « { $ty } » відсутня для функції кроку « { $step } »
 step-error-execution = Помилка виконання кроку « { $pattern } » через функцію « { $function } »: { $message }
 step-error-panic = Паніка у кроці « { $pattern } », функція « { $function } »: { $message }
+step-error-docstring-decode = Не вдалося декодувати docstring кроку « { $pattern } » через функцію « { $function } » з декодером « { $decoder } »: { $message }
 step-keyword-parse-error = некоректне ключове слово кроку: { $keyword }
 unsupported-step-type = непідтримуваний тип кроку: { $step_type }
 placeholder-pattern-mismatch = невідповідність шаблону
@@ -33,7 +34,10 @@ execution-error-missing-fixtures = Крок « { $step_pattern } » (визна�
 execution-error-handler-failed = Крок завершився помилкою за індексом { $index }: { $keyword } { $text } - { $error } (feature: { $feature_path }, сценарій: { $scenario_name })
 
 failure-context-at = у { $location }
+failure-context-docstring-at = у { $location } (docstring)
+
 failure-context-rule = правило: { $rule }
 failure-context-scenario = сценарій: { $scenario }
 failure-context-example = приклад: { $example }
 failure-context-step = крок: { $keyword } { $step }
+failure-context-docstring-relative = примітка: рядок і стовпець, що їх повідомляє декодер, відраховуються від нормалізованого тексту docstring після підстановок

@@ -241,7 +241,7 @@ fn rule_tags_merge_into_examples_row_tags() {
     );
     let feature = gherkin::Feature::parse(source, gherkin::GherkinEnv::default())
         .expect("tag fixture should parse");
-    let data = crate::parsing::feature::extract_scenario_steps(&feature, Some(0))
+    let data = crate::parsing::feature::extract_scenario_steps_from_feature(&feature, Some(0))
         .expect("rule outline should extract");
     let examples = data.examples.expect("rule outline should carry examples");
     let row_tags: Vec<Vec<String>> = examples

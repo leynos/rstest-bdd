@@ -3,7 +3,7 @@
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{format_ident, quote};
 
-use super::args::Arg;
+use super::args::{Arg, DocStringBinding};
 
 mod bindings;
 mod declarations;
@@ -108,23 +108,66 @@ where
 
 /// Generate declaration for a doc string argument.
 ///
-/// Step functions require an owned `String`, so the wrapper copies the block.
+/// The binding kind chooses how the wrapper materializes the value:
+///
+/// - [`DocStringBinding::Legacy`] copies the body into the caller's `String`.
+/// - [`DocStringBinding::Owned`] detaches the borrowed view into an owned `DocString`.
+/// - [`DocStringBinding::Decoded`] calls the caller-provided decoder once with the borrowed view
+///   and binds its `Ok` output, mapping `Err` to
+///   [`StepError::DocStringDecode`](rstest_bdd::StepError::DocStringDecode).
+///
+/// Decoder overrides such as `type_name` are deliberately not generated here;
+/// the caller's own parameter type names the binding.
 pub(super) fn gen_docstring_decl(
     docstring: Option<BoundDocStringArg<'_>>,
     pattern: &syn::LitStr,
     ident: &syn::Ident,
 ) -> Option<TokenStream2> {
-    gen_optional_decl(
-        docstring,
-        StepMeta { pattern, ident },
-        "requires a doc string",
-        |arg: BoundDocStringArg<'_>| {
-            let pat = arg.binding.clone();
-            let ty = quote! { String };
-            let expr = quote! { docstring.map(|s| s.to_owned()) };
-            (pat, ty, expr)
-        },
-    )
+    let arg = docstring?;
+    let pat = arg.binding.clone();
+    let path = crate::codegen::rstest_bdd_path();
+    let missing_err = step_error_tokens(
+        &format_ident!("ExecutionError"),
+        pattern,
+        ident,
+        &quote! { format!("Step '{}' requires a doc string", #pattern) },
+    );
+    match arg.kind {
+        DocStringBinding::Legacy => gen_optional_decl(
+            Some(arg),
+            StepMeta { pattern, ident },
+            "requires a doc string",
+            |arg| {
+                let pat = arg.binding.clone();
+                let ty = quote! { String };
+                let expr = quote! { docstring.map(|document| document.content().to_owned()) };
+                (pat, ty, expr)
+            },
+        ),
+        DocStringBinding::Owned => Some(quote! {
+            let #pat: #path::DocString = docstring
+                .ok_or_else(|| #missing_err)?
+                .to_owned();
+        }),
+        DocStringBinding::Decoded { decoder } => Some(quote! {
+            let #pat = match docstring {
+                ::core::option::Option::Some(__rstest_bdd_document) => {
+                    #path::__rstest_bdd_decode_doc_string(
+                        #decoder,
+                        #path::docstring::DocStringDecodeContext {
+                            decoder: stringify!(#decoder),
+                            pattern: #pattern,
+                            function: stringify!(#ident),
+                        },
+                        __rstest_bdd_document,
+                    )?
+                }
+                ::core::option::Option::None => {
+                    return ::core::result::Result::Err(#missing_err);
+                }
+            };
+        }),
+    }
 }
 
 /// Placeholder metadata and generated identifiers a wrapper needs.

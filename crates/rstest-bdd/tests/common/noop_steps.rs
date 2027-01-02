@@ -15,7 +15,7 @@ use rstest_bdd::{StepContext, StepError, StepExecution, StepFuture};
 pub fn noop_wrapper(
     ctx: &mut StepContext<'_>,
     _text: &str,
-    _docstring: Option<&str>,
+    _docstring: Option<rstest_bdd::DocStringRef<'_>>,
     _table: Option<&[&[&str]]>,
 ) -> Result<StepExecution, StepError> {
     let _ = ctx;
@@ -26,7 +26,7 @@ pub fn noop_wrapper(
 pub fn noop_async_wrapper<'ctx>(
     ctx: &'ctx mut StepContext<'_>,
     text: &'ctx str,
-    docstring: Option<&'ctx str>,
+    docstring: Option<rstest_bdd::DocStringRef<'ctx>>,
     table: Option<&'ctx [&'ctx [&'ctx str]]>,
 ) -> StepFuture<'ctx> {
     Box::pin(std::future::ready(noop_wrapper(

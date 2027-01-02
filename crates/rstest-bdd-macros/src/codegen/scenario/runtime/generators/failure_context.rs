@@ -5,7 +5,9 @@
 //! owning rule and scenario, outline example values, and authored keyword and
 //! executed text. Each line is resolved through the shared Fluent catalogue at
 //! the panic boundary, so the block is built only on failure and cannot affect
-//! normal execution.
+//! normal execution. A decoder failure reports both the owning step line and
+//! the `DocString` opening line, while every other failure reports only the
+//! step line.
 
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
@@ -60,52 +62,130 @@ fn rendered_line(id: &str, args: &TokenStream2) -> TokenStream2 {
     }
 }
 
-/// Emits the failure-context data constants and the
-/// `__rstest_bdd_failure_context` helper used by the deferred panic.
-pub(in crate::codegen::scenario::runtime) fn generate_failure_context(
-    spec: FailureContextSpec<'_>,
-) -> TokenStream2 {
-    let rule_lit = optional_lit(spec.rule_name);
-    let example_tokens = example_pairs_tokens(spec.example_pairs);
-    let example_const = if spec.has_case_index {
-        quote! {
-            const __RSTEST_BDD_FAILURE_EXAMPLE_PAIRS: ::core::option::Option<&[&str]> = #example_tokens;
+/// Localized line renderers used by the generated failure-context helper.
+struct FailureLines {
+    /// The step location line.
+    at: TokenStream2,
+    /// The `DocString` opening location line for decoder failures.
+    docstring_at: TokenStream2,
+    /// The owning rule line.
+    rule: TokenStream2,
+    /// The scenario line.
+    scenario: TokenStream2,
+    /// The outline example line.
+    example: TokenStream2,
+    /// The authored keyword and executed text line.
+    step: TokenStream2,
+    /// The note about decoder-relative positions.
+    relative_note: TokenStream2,
+}
+
+impl FailureLines {
+    /// Build every localized line renderer the context block can emit.
+    fn new() -> Self {
+        Self {
+            at: rendered_line(
+                "failure-context-at",
+                &quote! { args.set("location", location); },
+            ),
+            docstring_at: rendered_line(
+                "failure-context-docstring-at",
+                &quote! { args.set("location", location); },
+            ),
+            rule: rendered_line(
+                "failure-context-rule",
+                &quote! { args.set("rule", __rstest_bdd_rule.to_owned()); },
+            ),
+            scenario: rendered_line(
+                "failure-context-scenario",
+                &quote! { args.set("scenario", scenario_name.to_owned()); },
+            ),
+            example: rendered_line(
+                "failure-context-example",
+                &quote! { args.set("example", __rstest_bdd_pairs.to_owned()); },
+            ),
+            step: rendered_line(
+                "failure-context-step",
+                &quote! {
+                    args.set("keyword", __rstest_bdd_keyword.to_owned());
+                    args.set("step", __rstest_bdd_text.to_owned());
+                },
+            ),
+            relative_note: rendered_line(
+                "failure-context-docstring-relative",
+                &quote! { args.set("path", feature_path.to_owned()); },
+            ),
         }
-    } else {
-        TokenStream2::new()
-    };
+    }
+}
 
-    let at_line = rendered_line(
-        "failure-context-at",
-        &quote! { args.set("location", location); },
-    );
-    let rule_line = rendered_line(
-        "failure-context-rule",
-        &quote! { args.set("rule", __rstest_bdd_rule.to_owned()); },
-    );
-    let scenario_line = rendered_line(
-        "failure-context-scenario",
-        &quote! { args.set("scenario", scenario_name.to_owned()); },
-    );
-    let example_line = rendered_line(
-        "failure-context-example",
-        &quote! { args.set("example", __rstest_bdd_pairs.to_owned()); },
-    );
-    let step_line = rendered_line(
-        "failure-context-step",
-        &quote! {
-            args.set("keyword", __rstest_bdd_keyword.to_owned());
-            args.set("step", __rstest_bdd_text.to_owned());
-        },
-    );
-
+/// Tokens that push the location and decoder note lines into `context`.
+fn location_lines(lines: &FailureLines) -> TokenStream2 {
+    let FailureLines {
+        at,
+        docstring_at,
+        relative_note,
+        ..
+    } = lines;
     quote! {
-        const __RSTEST_BDD_FAILURE_RULE_NAME: ::core::option::Option<&str> = #rule_lit;
-        #example_const
+        let __rstest_bdd_line = if is_argument_failure {
+            step_line.or(docstring_line)
+        } else {
+            step_line
+        };
+        if let ::core::option::Option::Some(line) = __rstest_bdd_line {
+            let location = format!("{feature_path}:{line}");
+            #at
+        }
+        let __rstest_bdd_docstring_line = if is_argument_failure && step_line.is_some() {
+            docstring_line
+        } else {
+            ::core::option::Option::None
+        };
+        if let ::core::option::Option::Some(line) = __rstest_bdd_docstring_line {
+            let location = format!("{feature_path}:{line}");
+            #docstring_at
+        }
+        if is_argument_failure {
+            #relative_note
+        }
+    }
+}
 
+/// Tokens defining the generated argument-failure detector.
+fn argument_failure_helper() -> TokenStream2 {
+    let path = crate::codegen::rstest_bdd_path();
+    quote! {
+        fn __rstest_bdd_is_argument_failure(error: &dyn ::core::any::Any) -> bool {
+            matches!(
+                error.downcast_ref::<#path::ExecutionError>(),
+                ::core::option::Option::Some(#path::ExecutionError::HandlerFailed { error, .. })
+                    if matches!(error.as_ref(), #path::StepError::DocStringDecode { .. })
+            )
+        }
+    }
+}
+
+/// Tokens defining the generated `__rstest_bdd_failure_context` helper.
+fn context_helper(lines: &FailureLines) -> TokenStream2 {
+    let FailureLines {
+        rule,
+        scenario,
+        example,
+        step,
+        ..
+    } = lines;
+    let locations = location_lines(lines);
+    quote! {
+        #[expect(
+            clippy::too_many_arguments,
+            reason = "generated failure-context helper bridges macro data to the localized rendering",
+        )]
         fn __rstest_bdd_failure_context(
             feature_path: &str,
             step_line: ::core::option::Option<u32>,
+            docstring_line: ::core::option::Option<u32>,
+            is_argument_failure: bool,
             scenario_name: &str,
             step_sources: &[(&str, &str)],
             failing_index: usize,
@@ -113,24 +193,46 @@ pub(in crate::codegen::scenario::runtime) fn generate_failure_context(
             example_pairs: ::core::option::Option<&str>,
         ) -> ::std::string::String {
             let mut context = ::std::string::String::new();
-            if let ::core::option::Option::Some(line) = step_line {
-                let location = format!("{feature_path}:{line}");
-                #at_line
-            }
+            #locations
             if let ::core::option::Option::Some(__rstest_bdd_rule) = rule_name {
-                #rule_line
+                #rule
             }
-            #scenario_line
+            #scenario
             if let ::core::option::Option::Some(__rstest_bdd_pairs) = example_pairs {
-                #example_line
+                #example
             }
             let (__rstest_bdd_keyword, __rstest_bdd_text) = step_sources
                 .get(failing_index)
                 .copied()
                 .unwrap_or(("", ""));
-            #step_line
+            #step
             context
         }
+    }
+}
+
+/// Emits the failure-context data constants and the
+/// `__rstest_bdd_failure_context` helper used by the deferred panic.
+pub(in crate::codegen::scenario::runtime) fn generate_failure_context(
+    spec: FailureContextSpec<'_>,
+) -> TokenStream2 {
+    let rule_lit = optional_lit(spec.rule_name);
+    let example_const = if spec.has_case_index {
+        let example_tokens = example_pairs_tokens(spec.example_pairs);
+        quote! {
+            const __RSTEST_BDD_FAILURE_EXAMPLE_PAIRS: ::core::option::Option<&[&str]> = #example_tokens;
+        }
+    } else {
+        TokenStream2::new()
+    };
+    let lines = FailureLines::new();
+    let argument_failure = argument_failure_helper();
+    let context_helper = context_helper(&lines);
+    quote! {
+        const __RSTEST_BDD_FAILURE_RULE_NAME: ::core::option::Option<&str> = #rule_lit;
+        #example_const
+        #argument_failure
+        #context_helper
     }
 }
 

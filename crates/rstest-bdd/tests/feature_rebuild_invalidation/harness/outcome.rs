@@ -52,16 +52,27 @@ impl DepInfoOutcome {
 }
 
 /// Outcome of the edit-and-rebuild slice of the experiment: the baseline full
-/// run must pass, then only the captured expectation in the `.feature` file
-/// changes and the next run must recompile and fail against the new
-/// expectation.
+/// run must pass; then only the `DocString` opening annotation in the
+/// `.feature` file changes and the next run must recompile and fail naming the
+/// new annotation; then the pristine feature is restored and rebuilt to a
+/// passing baseline; then only the captured expectation changes and the next
+/// run must recompile and fail against the new expectation. Each edit starts
+/// from a just-compiled pristine baseline, so each run differs from the last
+/// compiled input in exactly one place.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct RebuildOutcome {
     /// Whether the pre-edit `cargo test` run succeeded.
     pub(crate) baseline_passed: bool,
     /// The pre-edit run's full output when it failed, for failure reporting.
     pub(crate) baseline_output: String,
-    /// The post-edit run's status and output.
+    /// The annotation-only run's status and output.
+    pub(crate) annotation: AnnotationRun,
+    /// Whether the restored-baseline `cargo test` run succeeded.
+    pub(crate) restored_baseline_passed: bool,
+    /// The restored-baseline run's full output when it failed, for failure
+    /// reporting.
+    pub(crate) restored_baseline_output: String,
+    /// The post-expectation-edit run's status and output.
     pub(crate) second: SecondRun,
 }
 
@@ -69,12 +80,15 @@ impl RebuildOutcome {
     /// The observation of a run that never reached the baseline.
     ///
     /// The baseline is reported as failed — because it did not run — and the
-    /// second run as an unobserved default, so no rebuild assertion can pass
+    /// later runs as unobserved defaults, so no rebuild assertion can pass
     /// on a run that never happened.
     pub(crate) fn abandoned(reason: String) -> Self {
         Self {
             baseline_passed: false,
             baseline_output: reason,
+            annotation: AnnotationRun::unobserved(),
+            restored_baseline_passed: false,
+            restored_baseline_output: String::new(),
             second: SecondRun::unobserved(),
         }
     }
@@ -101,6 +115,32 @@ impl SecondRun {
             failed: false,
             recompiled: false,
             names_new_expectation: false,
+            output: String::new(),
+        }
+    }
+}
+
+/// The annotation-only run: its status, whether it recompiled, whether its
+/// output names the new annotation, and its full output for failure reporting.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(crate) struct AnnotationRun {
+    /// Whether the annotation-only run failed.
+    pub(crate) failed: bool,
+    /// Whether the annotation-only run's output contains the `Compiling` line.
+    pub(crate) recompiled: bool,
+    /// Whether the annotation-only run's output names the new annotation.
+    pub(crate) names_new_annotation: bool,
+    /// The annotation-only run's full output, for failure reporting.
+    pub(crate) output: String,
+}
+
+impl AnnotationRun {
+    /// The annotation-only run that never happened.
+    pub(crate) fn unobserved() -> Self {
+        Self {
+            failed: false,
+            recompiled: false,
+            names_new_annotation: false,
             output: String::new(),
         }
     }

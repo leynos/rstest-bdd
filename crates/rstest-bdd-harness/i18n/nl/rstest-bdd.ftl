@@ -1,6 +1,7 @@
 step-error-missing-fixture = Ontbrekende fixture « { $name } » van type « { $ty } » voor stapfunctie « { $step } »
 step-error-execution = Fout bij uitvoeren van stap « { $pattern } » via functie « { $function } »: { $message }
 step-error-panic = Paniek in stap « { $pattern } », functie « { $function } »: { $message }
+step-error-docstring-decode = Decoderen van docstring mislukt voor stap « { $pattern } » via functie « { $function } » met decoder « { $decoder } »: { $message }
 step-keyword-parse-error = ongeldig stap-trefwoord: { $keyword }
 unsupported-step-type = niet-ondersteund staptype: { $step_type }
 placeholder-pattern-mismatch = patroon komt niet overeen
@@ -33,7 +34,10 @@ execution-error-missing-fixtures = Stap « { $step_pattern } » (gedefinieerd in
 execution-error-handler-failed = Stap gefaald op index { $index }: { $keyword } { $text } - { $error } (feature: { $feature_path }, scenario: { $scenario_name })
 
 failure-context-at = op { $location }
+failure-context-docstring-at = op { $location } (docstring)
+
 failure-context-rule = regel: { $rule }
 failure-context-scenario = scenario: { $scenario }
 failure-context-example = voorbeeld: { $example }
 failure-context-step = stap: { $keyword } { $step }
+failure-context-docstring-relative = opmerking: regel en kolom van de decoder, indien gemeld, zijn relatief ten opzichte van de genormaliseerde, vervangen docstring-tekst

@@ -1,6 +1,7 @@
 step-error-missing-fixture = Fixture « { $name } » bertipe « { $ty } » hilang untuk fungsi langkah « { $step } »
 step-error-execution = Galat saat menjalankan langkah « { $pattern } » melalui fungsi « { $function } »: { $message }
 step-error-panic = Panik pada langkah « { $pattern } », fungsi « { $function } »: { $message }
+step-error-docstring-decode = Dekode docstring gagal untuk langkah « { $pattern } » melalui fungsi « { $function } » dengan dekoder « { $decoder } »: { $message }
 step-keyword-parse-error = kata kunci langkah tidak valid: { $keyword }
 unsupported-step-type = jenis langkah tidak didukung: { $step_type }
 placeholder-pattern-mismatch = pola tidak cocok
@@ -33,7 +34,10 @@ execution-error-missing-fixtures = Langkah « { $step_pattern } » (didefinisika
 execution-error-handler-failed = Langkah gagal pada indeks { $index }: { $keyword } { $text } - { $error } (fitur: { $feature_path }, skenario: { $scenario_name })
 
 failure-context-at = di { $location }
+failure-context-docstring-at = di { $location } (docstring)
+
 failure-context-rule = aturan: { $rule }
 failure-context-scenario = skenario: { $scenario }
 failure-context-example = contoh: { $example }
 failure-context-step = langkah: { $keyword } { $step }
+failure-context-docstring-relative = catatan: baris dan kolom dekoder, jika dilaporkan, relatif terhadap isi docstring yang dinormalisasi dan disubstitusi

@@ -1591,10 +1591,10 @@ their behaviour.
 This phase first delivers usable metadata access, then caller-owned conversion,
 and finally evidence across the interacting public surfaces. It tracks
 [#1017](https://github.com/leynos/rstest-bdd/issues/1017). The design is
-proposed under
-[ADR-0032](adrs/adr-0032-attributed-docstrings-and-caller-owned-decoding.md);
-implementation tasks remain unchecked until their criteria pass. The phase does
-not promise a release date or place this change in the imminent release.
+accepted under
+[ADR-0032](adrs/adr-0032-attributed-docstrings-and-caller-owned-decoding.md)
+and implemented; tasks are checked only once their criteria pass. The phase
+does not promise a release date or place this change in the imminent release.
 
 ### 15.1. Expose faithful metadata without changing plain-text steps
 
@@ -1603,7 +1603,7 @@ one explicit argument while retaining the existing body contract. Its outcome
 settles the representation and compatibility boundary for typed conversion. See
 `docs/rstest-bdd-design.md` §§2.8.1-2.8.3 and 2.8.5.
 
-- [ ] 15.1.1. Ratify ADR-0032 and record the breaking-release boundary for
+- [x] 15.1.1. Ratify ADR-0032 and record the breaking-release boundary for
   metadata-bearing low-level handler signatures.
   - Requires 13.1.1.
   - Success: the accepted ADR identifies the preserved macro and plan
@@ -1611,7 +1611,16 @@ settles the representation and compatibility boundary for typed conversion. See
     and the retained bare-body whitespace contract.
   - See `docs/adrs/adr-0032-attributed-docstrings-and-caller-owned-decoding.md`
     and `docs/rstest-bdd-design.md` §§2.8.2 and 2.8.5.
-- [ ] 15.1.2. Deliver the owned DocString binding and metadata-bearing runtime
+
+  Shipped: ADR-0032 is accepted. The breaking boundary is the coordinated
+  release after the current v0.7.0 line, migrating `StepFn`, `AsyncStepFn`,
+  `StepDoc`, `StepExecutionRequest::docstring`, the registry handler fields, the
+  `step!` macro's auto-async wrapper, `sync_to_async`, and generated macro
+  wrappers to `Option<DocStringRef>` in one change. Preserved surfaces are
+  `docstring: String` bindings, `StepInvocation::with_docstring` and
+  `docstring()`, and the bare-body whitespace and boundary-newline contract.
+  Roadmap 13.2.1 preserves the contract without gating it.
+- [x] 15.1.2. Deliver the owned DocString binding and metadata-bearing runtime
   argument to directly constructed plans and existing macro steps.
   - Requires 15.1.1.
   - Include the synchronous/asynchronous handler migration and preserve
@@ -1621,7 +1630,7 @@ settles the representation and compatibility boundary for typed conversion. See
     plain-text macro fixtures compile and execute unchanged. Low-level
     migration fixtures compile against the new argument signatures.
   - See `docs/rstest-bdd-design.md` §§2.8.2, 2.8.4-2.8.5, and 2.8.7.
-- [ ] 15.1.3. Deliver source-backed Gherkin annotations to the owned binding
+- [x] 15.1.3. Deliver source-backed Gherkin annotations to the owned binding
   through both macro entry points.
   - Requires 15.1.2.
   - Include the shared bounded source utility, source/AST cache ownership,
@@ -1632,11 +1641,11 @@ settles the representation and compatibility boundary for typed conversion. See
     content, annotations, and source. Bare/attributed fixtures have equal
     bodies; bounded properties reject cross-step recovery, and snapshot
     ownership checks reject stale-buffer offsets.
-  - Progress (issue #1139): the reusable source-location portion is delivered
-    — `rstest_bdd_patterns::docstring` owns the step-bounded scan, annotation
-    range and splice for the macros and the language server, and the macro
-    loader parses an ordinary feature once. The owned `DocString` binding and
-    attributed arguments remain open under this step.
+  - Progress (issues #1139 and #1017): `rstest_bdd_patterns::docstring` owns
+    the step-bounded scan, opaque annotation range and splice for the macros
+    and the language server; the macro loader parses each feature once and
+    lowers annotated doc strings from the same snapshot; and the owned
+    `DocString` binding and attributed arguments are delivered.
   - See `docs/rstest-bdd-design.md` §§2.8.2-2.8.3 and 2.8.7.
 
 ### 15.2. Decode application types through an explicit callable
@@ -1646,7 +1655,7 @@ framework's dependencies and media-type policy. Its result defines the API and
 error contract exercised by the adoption suite. See `docs/rstest-bdd-design.md`
 §§2.8.4 and 2.8.6.
 
-- [ ] 15.2.1. Add `#[docstring(with = decode)]` with caller-owned fallible
+- [x] 15.2.1. Add `#[docstring(with = decode)]` with caller-owned fallible
   conversion and source-aware diagnostics.
   - Requires 15.1.3.
   - Success: a Serde JSON consumer and a non-Serde consumer compile and execute
@@ -1668,19 +1677,20 @@ outlines, backgrounds, runtime modes, and editor analysis. Its evidence gates
 the advertised support and keeps later runner migration honest. See
 `docs/rstest-bdd-design.md` §§2.8.5-2.8.8.
 
-- [ ] 15.3.1. Extend language-server indexing and parameter classification for
+- [x] 15.3.1. Extend language-server indexing and parameter classification for
   explicit DocString bindings using the shared bounded source utility.
   - Requires 15.1.3 and 15.2.1.
   - Success: owned and decoded parameters are not mistaken for fixtures;
     feature/Rule backgrounds retain unique source identities; non-ASCII and
     CRLF fixtures yield correct protocol ranges.
-  - Handoff (issue #1139): the language server now indexes DocString blocks
-    through the shared bounded utility (`rstest_bdd_patterns::docstring::locate`
-    with `step_search_in_sequence`), reporting original-source block spans and
-    preserving the raw `gherkin` value. Classification of explicit DocString
-    bindings remains open under this step.
+  - Handoff (issues #1139 and #1017): the language server indexes DocString
+    blocks through the shared bounded utility
+    (`rstest_bdd_patterns::docstring::locate` with `step_search_in_sequence`),
+    reporting original-source block spans and preserving the raw `gherkin`
+    value. Classification of explicit DocString bindings is delivered under
+    this step.
   - See `docs/rstest-bdd-design.md` §§2.8.3-2.8.4 and 2.8.7.
-- [ ] 15.3.2. Deliver the cross-surface conformance suite and documented
+- [x] 15.3.2. Deliver the cross-surface conformance suite and documented
   migration for attributed DocStrings.
   - Requires 15.2.1 and 15.3.1. External prerequisite:
     [#1016](https://github.com/leynos/rstest-bdd/issues/1016) must provide

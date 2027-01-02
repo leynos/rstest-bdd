@@ -223,7 +223,7 @@ pub(crate) struct Unmatched;
 fn observes_probe(
     ctx: &mut StepContext<'_>,
     text: &str,
-    _docstring: Option<&str>,
+    _docstring: Option<rstest_bdd::DocStringRef<'_>>,
     _table: Option<&[&[&str]]>,
 ) -> Result<StepExecution, StepError> {
     let observer = placeholder_index(text)?;
@@ -279,7 +279,7 @@ const _: () = {
     fn observer_async<'ctx>(
         ctx: &'ctx mut StepContext<'_>,
         text: &'ctx str,
-        docstring: Option<&'ctx str>,
+        docstring: Option<rstest_bdd::DocStringRef<'ctx>>,
         table: Option<&'ctx [&'ctx [&'ctx str]]>,
     ) -> StepFuture<'ctx> {
         Box::pin(std::future::ready(observes_probe(

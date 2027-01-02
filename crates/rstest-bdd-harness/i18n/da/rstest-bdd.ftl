@@ -1,6 +1,7 @@
 step-error-missing-fixture = Mangler fixturen "{ $name }" af typen "{ $ty }" til trinfunktionen "{ $step }"
 step-error-execution = Fejl under udførelse af trinnet "{ $pattern }" via funktionen "{ $function }": { $message }
 step-error-panic = Panik i trinnet "{ $pattern }", funktionen "{ $function }": { $message }
+step-error-docstring-decode = Afkodning af docstring mislykkedes for trinnet "{ $pattern }" via funktionen "{ $function }" med dekoder "{ $decoder }": { $message }
 step-keyword-parse-error = ugyldigt trinnøgleord: { $keyword }
 unsupported-step-type = trintypen understøttes ikke: { $step_type }
 placeholder-pattern-mismatch = mønsteret matcher ikke
@@ -33,7 +34,10 @@ execution-error-missing-fixtures = Trinnet '{ $step_pattern }' (defineret ved { 
 execution-error-handler-failed = Trin fejlede ved indeks { $index }: { $keyword } { $text } - { $error } (feature: { $feature_path }, scenarie: { $scenario_name })
 
 failure-context-at = ved { $location }
+failure-context-docstring-at = ved { $location } (docstring)
+
 failure-context-rule = regel: { $rule }
 failure-context-scenario = scenarie: { $scenario }
 failure-context-example = eksempel: { $example }
 failure-context-step = trin: { $keyword } { $step }
+failure-context-docstring-relative = bemærk: dekoderens linje og kolonne, når de rapporteres, er relative til den normaliserede, substituerede docstring-tekst

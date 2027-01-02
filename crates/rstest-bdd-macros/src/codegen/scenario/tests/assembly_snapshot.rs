@@ -173,7 +173,11 @@ fn regular_scenario_item_is_stable() {
         steps: || {
             vec![
                 ParsedStep {
-                    docstring: Some("a note".to_owned()),
+                    docstring: Some(crate::parsing::feature::ParsedDocString {
+                        content: "a note".to_owned(),
+                        annotation: None,
+                        source: None,
+                    }),
                     table: Some(vec![vec!["cell".to_owned(), "value".to_owned()]]),
                     ..step(crate::StepKeyword::Given, "a precondition")
                 },

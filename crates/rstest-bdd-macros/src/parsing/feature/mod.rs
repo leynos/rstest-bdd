@@ -1,43 +1,33 @@
 //! Feature file loading and scenario extraction.
 //!
 //! [`parse_and_load_feature`] loads a `.feature` file named by a macro
-//! attribute and returns the shared `Arc<FeatureEntry>`: the exact source
-//! snapshot its spans refer to plus the parsed `gherkin::Feature`. The `io`
-//! module performs the bounded read through `rstest_bdd_patterns::source`
-//! under `FEATURE_SOURCE_LIMITS`, so oversized and non-UTF-8 files fail with
-//! typed `AdmissionError` diagnostics naming the requested path. After
-//! appending a terminal line feed when missing, the loader parses once and
-//! reparses only when an annotated docstring opener needs derived text.
-//! Cache lookups take only the read lock; explicit alias registration then
-//! records missing keys so aliases share one snapshot without a query writing.
-//! `scenario_view` resolves scenario indices and background composition for
-//! `extract_scenario_steps`.
+//! attribute and returns the shared `Arc<FeatureSnapshot>`: the exact source
+//! snapshot its spans refer to, the parsed `gherkin::Feature`, and the
+//! `DocString` metadata lowered from that source. The `io` module performs the
+//! bounded read through `rstest_bdd_patterns::source` under
+//! `FEATURE_SOURCE_LIMITS`, so oversized and non-UTF-8 files fail with typed
+//! `AdmissionError` diagnostics naming the requested path. After appending a
+//! terminal line feed when missing, the loader parses once and lowers every
+//! `DocString` from the same snapshot. Cache lookups take only the read lock;
+//! explicit alias registration then records missing keys so aliases share one
+//! snapshot without a query writing. `scenario_view` resolves scenario indices
+//! and background composition for `extract_scenario_steps`.
 
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-};
-
-use gherkin::{Feature, Step};
-use rstest_bdd_patterns::source::ensure_feature_terminal_lf;
+#[cfg(test)]
+use gherkin::Feature;
+use gherkin::Step;
 
 mod cache;
 mod docstring;
 mod io;
+mod snapshot;
 
 pub(crate) mod scenario_view;
 
 #[cfg(test)]
 pub(crate) use cache::count_parser_calls;
-use cache::{
-    FeatureEntry,
-    cache_keys,
-    lookup_cached_feature,
-    parse_feature_source as parse_source_seam,
-    register_feature_aliases,
-};
-use io::{docstring_diagnostic, parse_diagnostic, read_diagnostic, read_feature_source};
 use scenario_view::{ScenarioEntry, scenario_at, scenario_count};
+pub(crate) use snapshot::{FeatureSnapshot, parse_and_load_feature};
 
 use crate::{
     parsing::{examples::ExampleTable, tags::TagExpression},
@@ -54,6 +44,12 @@ pub(crate) struct StepSource {
     pub(crate) line: Option<u32>,
 }
 
+/// `DocString` metadata lowered from the feature source.
+///
+/// Alias of the lowerer's type so extraction and source recovery share one
+/// representation.
+pub(crate) type ParsedDocString = docstring::LoweredDocString;
+
 /// Step extracted from a scenario with optional arguments (data table and doc string).
 #[derive(Debug, Clone)]
 pub(crate) struct ParsedStep {
@@ -63,8 +59,8 @@ pub(crate) struct ParsedStep {
     pub(crate) source: StepSource,
     /// Stores the internal `text` value.
     pub text: String,
-    /// Stores the internal `docstring` value.
-    pub docstring: Option<String>,
+    /// Lowered doc string metadata, when the step carries one.
+    pub(crate) docstring: Option<ParsedDocString>,
     /// Stores the internal `table` value.
     pub table: Option<Vec<Vec<String>>>,
     #[cfg(feature = "compile-time-validation")]
@@ -115,14 +111,13 @@ pub(crate) struct ScenarioData {
     pub(crate) line: u32,
 }
 
-/// Convert a Gherkin step to a `ParsedStep`.
-///
-/// Uses the textual keyword when present to honour conjunctions
-/// (And/But). Falls back to the typed step when not a conjunction.
-impl TryFrom<&Step> for ParsedStep {
-    type Error = syn::Error;
-
-    fn try_from(step: &Step) -> Result<Self, Self::Error> {
+/// Convert a Gherkin step to a `ParsedStep` from a source-backed snapshot.
+impl ParsedStep {
+    /// Convert `step` using its recovered `DocString` metadata, when present.
+    fn from_step_with_docstring(
+        step: &Step,
+        docstring: Option<ParsedDocString>,
+    ) -> Result<Self, syn::Error> {
         // The Gherkin parser exposes both a textual keyword (e.g. "And") and a
         // typed variant (Given/When/Then). We prioritize the textual value so
         // that conjunctions are preserved and can be used to improve
@@ -135,7 +130,6 @@ impl TryFrom<&Step> for ParsedStep {
             )
         })?;
         let table = step.table.as_ref().map(|t| t.rows.clone());
-        let docstring = step.docstring.clone();
         Ok(Self {
             keyword,
             source: StepSource {
@@ -150,138 +144,32 @@ impl TryFrom<&Step> for ParsedStep {
         })
     }
 }
-/// Validate that the feature path exists and points to a file.
-fn validate_feature_file_exists(feature_path: &Path) -> Result<(), syn::Error> {
-    match std::fs::metadata(feature_path) {
-        Ok(meta) if meta.is_file() => Ok(()),
-        Ok(_) => {
-            let msg = format!("feature path is not a file: {}", feature_path.display());
-            Err(syn::Error::new(proc_macro2::Span::call_site(), msg))
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            let msg = format!("feature file not found: {}", feature_path.display());
-            Err(syn::Error::new(proc_macro2::Span::call_site(), msg))
-        }
-        Err(e) => {
-            let msg = format!(
-                "failed to access feature file ({}): {}",
-                feature_path.display(),
-                e
-            );
-            Err(syn::Error::new(proc_macro2::Span::call_site(), msg))
-        }
+
+impl TryFrom<&Step> for ParsedStep {
+    type Error = syn::Error;
+
+    /// Convert a synthetic step with no source-backed `DocString` metadata.
+    fn try_from(step: &Step) -> Result<Self, Self::Error> {
+        let docstring = step.docstring.as_ref().map(|content| ParsedDocString {
+            content: content.clone(),
+            annotation: None,
+            source: None,
+        });
+        Self::from_step_with_docstring(step, docstring)
     }
-}
-
-/// Feature path resolved for cache lookup, diagnostics, and reading.
-struct ResolvedFeaturePath {
-    /// Path named by the macro attribute, joined to the manifest directory.
-    requested_path: PathBuf,
-    /// Canonical path when the file exists, used for reading and cache keys.
-    canonical: Option<PathBuf>,
-    /// Cache keys, canonical first when it differs from the requested path.
-    keys: Vec<PathBuf>,
-}
-
-impl ResolvedFeaturePath {
-    /// Resolve `path` against the caller-supplied manifest directory lookup.
-    fn resolve(path: &Path, manifest_dir: Option<&Path>) -> Self {
-        let requested_path = manifest_dir.map_or_else(|| PathBuf::from(path), |dir| dir.join(path));
-        // std::fs::canonicalize stays here because a symlink target outside
-        // the parent directory must still resolve, while capability
-        // canonicalization rejects that escape. Diagnostics keep the request.
-        let canonical = std::fs::canonicalize(&requested_path).ok();
-        let keys = cache_keys(&requested_path, canonical.as_deref());
-        Self {
-            requested_path,
-            canonical,
-            keys,
-        }
-    }
-
-    /// Path to read the admitted source from.
-    fn read_path(&self) -> &Path { self.canonical.as_deref().unwrap_or(&self.requested_path) }
-}
-
-/// Read the admitted feature source, naming the requested path on failure.
-fn read_feature_source_for(
-    resolved: &ResolvedFeaturePath,
-) -> Result<String, proc_macro2::TokenStream> {
-    read_feature_source(resolved.read_path())
-        .map_err(|err| read_diagnostic(&resolved.requested_path, &err))
-}
-
-/// Parse an admitted feature source, rewriting docstrings when required.
-///
-/// The authored text before any synthetic terminal line feed is the input to
-/// the Examples validation and parse diagnostics. An unchanged source keeps
-/// the first parse and the prepared text as its snapshot; only a genuine
-/// annotation rewrite allocates and parses a derived buffer.
-fn parse_feature_source(
-    requested_path: &Path,
-    mut source: String,
-) -> Result<Arc<FeatureEntry>, proc_macro2::TokenStream> {
-    let edited_source = ensure_feature_terminal_lf(&mut source);
-    let original_source = source.get(..edited_source).unwrap_or(source.as_str());
-    let initial = Arc::new(
-        parse_source_seam(source.as_str())
-            .map_err(|err| parse_diagnostic(requested_path, original_source, &err))?,
-    );
-    let entry = match docstring::rewrite_source_if_needed(source.as_str(), &initial)
-        .map_err(|err| docstring_diagnostic(requested_path, &err))?
-    {
-        None => Arc::new(FeatureEntry::new(source, initial)),
-        Some(rewritten) => {
-            // Derived text is temporary; spans from this parse are interpreted
-            // only against this derived text, never against authored offsets.
-            let feature = Arc::new(
-                parse_source_seam(&rewritten)
-                    .map_err(|err| parse_diagnostic(requested_path, original_source, &err))?,
-            );
-            Arc::new(FeatureEntry::new(rewritten, feature))
-        }
-    };
-    Ok(entry)
-}
-
-/// Parse and load a feature file from the given path.
-///
-/// Emits a compile-time error (as tokens) when the feature path does not exist
-/// or is not a regular file.
-///
-/// On parse errors, attempts to surface validation diagnostics for Examples
-/// tables where possible.
-pub(crate) fn parse_and_load_feature(
-    path: &Path,
-) -> Result<Arc<FeatureEntry>, proc_macro2::TokenStream> {
-    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").ok().map(PathBuf::from);
-    let resolved = ResolvedFeaturePath::resolve(path, manifest_dir.as_deref());
-    if let Some(entry) = lookup_cached_feature(&resolved.keys) {
-        // A hit under one alias registers the other keys explicitly, so a later
-        // lookup after the file is removed still finds the shared snapshot.
-        let _registration = register_feature_aliases(&resolved.keys, &entry);
-        return Ok(entry);
-    }
-
-    if let Err(err) = validate_feature_file_exists(&resolved.requested_path) {
-        return Err(error_to_tokens(&err));
-    }
-
-    let source = read_feature_source_for(&resolved)?;
-    let entry = parse_feature_source(&resolved.requested_path, source)?;
-    let _registration = register_feature_aliases(&resolved.keys, &entry);
-    Ok(entry)
 }
 
 /// Extract the scenario data for the given feature and flattened index.
 ///
 /// The index addresses the selection order documented by
 /// `scenario_view::iter_scenarios`: feature-level scenarios first, then
-/// rule-owned scenarios.
+/// rule-owned scenarios. `snapshot` supplies the source-backed `DocString`
+/// metadata recovered when the feature was parsed.
 pub(crate) fn extract_scenario_steps(
-    feature: &Feature,
+    snapshot: &FeatureSnapshot,
     index: Option<usize>,
 ) -> Result<ScenarioData, proc_macro2::TokenStream> {
+    let feature = snapshot.feature();
     let idx = index.unwrap_or(0);
     let Some(entry) = scenario_at(feature, idx) else {
         let msg = format!(
@@ -303,7 +191,8 @@ pub(crate) fn extract_scenario_steps(
         error_to_tokens(&syn::Error::new(proc_macro2::Span::call_site(), msg))
     })?;
 
-    let steps = iter_parsed_steps_with_background(entry)
+    let steps = iter_parsed_steps_with_background(entry, snapshot)
+        .into_iter()
         .collect::<Result<Vec<_>, _>>()
         .map_err(|err| error_to_tokens(&err))?;
     let step_lines: Vec<Option<u32>> = steps.iter().map(|step| step.source.line).collect();
@@ -327,6 +216,17 @@ pub(crate) fn extract_scenario_steps(
     })
 }
 
+/// Extract the scenario data from a bare parsed feature with no source
+/// snapshot, used by tests that construct fixtures directly.
+#[cfg(test)]
+pub(crate) fn extract_scenario_steps_from_feature(
+    feature: &Feature,
+    index: Option<usize>,
+) -> Result<ScenarioData, proc_macro2::TokenStream> {
+    let snapshot = FeatureSnapshot::synthetic(feature.clone());
+    extract_scenario_steps(&snapshot, index)
+}
+
 #[cfg(test)]
 mod tests;
 
@@ -339,12 +239,14 @@ mod tests;
 /// itself rather than the scenario it precedes.
 fn iter_parsed_steps_with_background(
     entry: ScenarioEntry<'_>,
-) -> impl Iterator<Item = Result<ParsedStep, syn::Error>> + '_ {
+    snapshot: &FeatureSnapshot,
+) -> Vec<Result<ParsedStep, syn::Error>> {
     let mut last_primary = None;
     entry
         .background_steps()
         .chain(entry.scenario().steps.iter())
-        .map(move |step| parsed_step_with_resolved_keyword(step, &mut last_primary))
+        .map(|step| parsed_step_with_resolved_keyword(step, snapshot, &mut last_primary))
+        .collect()
 }
 
 /// Return a step's one-based source line when the parser recorded one.
@@ -367,9 +269,19 @@ fn step_source_line(step: &Step) -> Option<u32> {
 /// takes the resolved primary type.
 fn parsed_step_with_resolved_keyword(
     step: &Step,
+    snapshot: &FeatureSnapshot,
     last_primary: &mut Option<gherkin::StepType>,
 ) -> Result<ParsedStep, syn::Error> {
-    let mut parsed = ParsedStep::try_from(step)?;
+    let docstring = snapshot.docstring_for(step).or_else(|| {
+        // Synthetic fixtures carry no source snapshot, so fall back to the
+        // parser's own value as an unannotated body.
+        step.docstring.as_ref().map(|content| ParsedDocString {
+            content: content.clone(),
+            annotation: None,
+            source: None,
+        })
+    });
+    let mut parsed = ParsedStep::from_step_with_docstring(step, docstring)?;
     let effective = rstest_bdd_patterns::resolve_step_type(&step.keyword, step.ty, last_primary);
     if !matches!(
         parsed.keyword,

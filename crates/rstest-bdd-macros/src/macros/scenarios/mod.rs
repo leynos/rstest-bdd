@@ -104,8 +104,8 @@ fn resolve_manifest_directory() -> Result<PathBuf, TokenStream2> {
 
 /// Per-file state for processing the flattened scenarios of one feature.
 struct ScenarioProcessor<'feature, 'ctx> {
-    /// The parsed feature whose cases are processed.
-    feature: &'feature gherkin::Feature,
+    /// The parsed feature and source snapshot whose cases are processed.
+    feature: &'feature crate::parsing::feature::FeatureSnapshot,
     /// Generation settings shared by every case in the file.
     ctx: &'ctx ScenarioTestContext<'ctx>,
     /// Names already used by the whole expansion.
@@ -140,7 +140,7 @@ impl ScenarioProcessor<'_, '_> {
 
 /// Provides the internal `process_scenarios` operation.
 fn process_scenarios(
-    feature: &gherkin::Feature,
+    feature: &crate::parsing::feature::FeatureSnapshot,
     ctx: &ScenarioTestContext<'_>,
     used_names: &mut HashSet<String>,
     reserved_names: &[Option<String>],
@@ -154,7 +154,7 @@ fn process_scenarios(
         reserved_names,
     };
 
-    for index in 0..scenario_count(feature) {
+    for index in 0..scenario_count(feature.feature()) {
         match processor.process(index) {
             Ok(Some(test)) => tests.push(test),
             Ok(None) => {}
@@ -174,7 +174,7 @@ fn process_feature_file(
     let rel_path = manifest_relative_path(abs_path, ctx.manifest_dir);
 
     let feature = match parse_and_load_feature(rel_path.as_path()) {
-        Ok(entry) => entry.feature.clone(),
+        Ok(snapshot) => snapshot,
         Err(err) => return (Vec::new(), vec![err]),
     };
 

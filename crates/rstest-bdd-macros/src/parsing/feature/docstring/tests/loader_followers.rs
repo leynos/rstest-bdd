@@ -2,27 +2,37 @@
 //! step or an attached table.
 //!
 //! The pinned parser accepts these shapes because `nl_eof()` consumes the
-//! separating space; the loader must rewrite only the annotation bytes and
-//! keep the following token and the parsed body.
+//! separating space; the loader must parse once, keep the following token,
+//! and lower the body from the original snapshot.
 
 use super::loader_fixture::LoaderFixture;
 
-/// The loader accepts and rewrites a closing fence followed on the same line
+/// An annotated DocString closed on the same line as another step.
+const CLOSER_BEFORE_NEXT_STEP_SOURCE: &str = concat!(
+    "Feature: f\n",
+    "  Scenario: s\n",
+    "    Given a step\n",
+    "      \"\"\"json\n",
+    "      body\"\"\" And another step\n",
+);
+
+/// An annotated DocString closed before an attached table on the closing line.
+const CLOSER_BEFORE_TABLE_SOURCE: &str = concat!(
+    "Feature: f\n",
+    "  Scenario: s\n",
+    "    Given a step\n",
+    "      \"\"\"json\n",
+    "      body\"\"\" | a |\n",
+);
+
+/// The loader accepts and lowers a closing fence followed on the same line
 /// by another step or an attached table, both accepted by the pinned parser.
 #[test]
-fn a_same_line_closer_before_a_following_step_or_table_is_rewritten() -> std::io::Result<()> {
+fn a_same_line_closer_before_a_following_step_or_table_is_lowered() -> std::io::Result<()> {
     let fixture = LoaderFixture::new()?;
-    for (name, source, after_fence) in [
-        (
-            "next-step.feature",
-            super::super::support::CLOSER_BEFORE_NEXT_STEP_SOURCE,
-            "\"\"\" And another step\n",
-        ),
-        (
-            "table.feature",
-            super::super::support::CLOSER_BEFORE_TABLE_SOURCE,
-            "\"\"\" | a |\n",
-        ),
+    for (name, source) in [
+        ("next-step.feature", CLOSER_BEFORE_NEXT_STEP_SOURCE),
+        ("table.feature", CLOSER_BEFORE_TABLE_SOURCE),
     ] {
         let path = fixture.write(name, source)?;
         let (entry, calls) = crate::parsing::feature::count_parser_calls(|| {
@@ -30,30 +40,26 @@ fn a_same_line_closer_before_a_following_step_or_table_is_rewritten() -> std::io
                 .expect("the parser-accepted closing shape must load")
         });
         assert_eq!(
-            calls, 2,
-            "an annotated feature parses, rewrites, and parses the rewritten form"
+            calls, 1,
+            "an annotated feature parses once and is lowered from the snapshot"
         );
-        let without_annotation = source.replace("\"\"\"json", "\"\"\"");
+        let Some(scenario) = entry.feature.scenarios.first() else {
+            panic!("{name} must parse to a scenario");
+        };
+        let Some(step) = scenario.steps.first() else {
+            panic!("{name} must parse to a step");
+        };
+        let lowered = entry
+            .docstring_for(step)
+            .expect("the annotated step carries lowered metadata");
         assert_eq!(
-            entry.source(),
-            without_annotation.as_str(),
-            "only the annotation bytes are removed from the snapshot"
+            lowered.content, "\nbody",
+            "the lowered body is the dedented bare form"
         );
-        assert!(
-            entry.source().contains(after_fence),
-            "the bytes from the closing fence onward are preserved: {:?}",
-            entry.source()
-        );
-        let body = entry
-            .feature
-            .scenarios
-            .first()
-            .and_then(|scenario| scenario.steps.first())
-            .and_then(|step| step.docstring.as_deref());
         assert_eq!(
-            body,
-            Some("\nbody"),
-            "the rewritten source parses to the dedented body"
+            lowered.annotation.as_deref(),
+            Some("json"),
+            "the opener suffix is the opaque annotation"
         );
     }
     Ok(())
