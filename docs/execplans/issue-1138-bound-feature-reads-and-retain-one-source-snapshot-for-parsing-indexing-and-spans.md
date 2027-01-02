@@ -64,7 +64,7 @@ are now rejected with a clear diagnostic.
 
 - Files: more than 30 non-ExecPlan files changed -> stop and escalate. The
   measured count on the merged tree against `origin/main` at `c3295a4c2` is 65
-  non-ExecPlan files, +7,305/-484 (6,821 net, 7,789 gross) on the branch-only
+  non-ExecPlan files, +7,306/-488 (6,818 net, 7,794 gross) on the branch-only
   diff `git diff c3295a4c2...HEAD` (38 code, 13 proof, 6 documentation, 8
   configuration/script/tooling files; this ExecPlan is excluded from the
   count); the breach and its disposition are recorded in `D10` and `D19`, not
@@ -73,7 +73,9 @@ are now rejected with a clear diagnostic.
   milestones; no fixed numeric cap is set because the proof tree and tests are
   substantial. Stop at any unreviewable growth.
 - Interface: any public API change beyond the source admission module in
-  `rstest-bdd-patterns` and its recorded surface requires escalation.
+  `rstest-bdd-patterns` and its recorded surface requires escalation. The
+  `RustStepIndexError` variant additions are escalated and dispositioned in
+  `D20`.
 - Dependencies: any new dependency requires escalation.
 - Proof: any Verus `admit()` or trusted item fails the trust audit and is
   escalated as an obstacle, not silenced.
@@ -103,13 +105,18 @@ are now rejected with a clear diagnostic.
       boundaries in `kernel_tests.rs`).
 - [x] (2026-12-31) `EP-M2` Server migration: `WorkspaceRoot` bounded read with
       capability-scoped open, owned buffer into `FeatureFileIndex`, Rust
-      indexing bounded admission with typed `InvalidData` payloads, owned save
-      text moved through immediate and deferred saves. Focused tests pending
-      compile queue in `cargo check --all-targets`.
+      indexing bounded admission with typed admission errors, owned save text
+      moved through immediate and deferred saves. The focused tests and compile
+      checks passed; later revision notes record the completed verification,
+      and the typed variants were refined to `SourceTooLarge`/`InvalidUtf8` in
+      `D18`.
 - [x] (2026-12-31) `EP-M3` Macro migration: capability bounded read, terminal
       LF appended in place before first parse with authored length retained,
-      first-parse reuse when no media-type rewrite, `Arc<Feature>` cache shared
-      by canonical and requested aliases; compile check pending.
+      first-parse reuse when no media-type rewrite, and the snapshot cache
+      shared by canonical and requested aliases (after the `D19` merge, main's
+      `FeatureEntry` behind the read-only lookup and explicit alias
+      registration). The compile check and focused tests passed; later
+      revision notes record the completed verification.
 - [x] (2026-12-31) `EP-M4` Verus proof root `verus/source_admission/` with
       independent model/contracts, arithmetic and transition lemmas, stream
       fold theorem, witnesses, four negative controls, bridge checker and
@@ -617,8 +624,41 @@ are now rejected with a clear diagnostic.
   counter; `lookup_cached_feature`/`register_feature_aliases` remain separate
   read and write commands around main's `FEATURE_CACHE`. The scope figures in
   `D10` are re-measured on the branch-only diff against `c3295a4c2` (65 files,
-  +7,305/-484; 6,821 net, 7,789 gross) because main's files are not branch
-  changes. Date/Author: 2027-01-02, implementer.
+  +7,306/-488; 6,818 net, 7,794 gross; 38 code +3,910/-365, 13 proof +1,889, 6
+  documentation +289/-108, 8 configuration/script/tooling +1,218/-15) because
+  main's files are not branch changes. Date/Author: 2027-01-02, implementer.
+- D20. Interface-tolerance escalation and post-merge assessment repairs
+  (2027-01-02): the reassessments on `512e25abf` raised no new runtime defect
+  and asked for three records. (1) Public API compatibility:
+  `RustStepIndexError` in `rstest-bdd-server` gains
+  `SourceTooLarge { len, max }` and `InvalidUtf8 { valid_up_to }` as
+  exhaustive-match variants, which the interface tolerance requires to be
+  escalated. Options: (a) keep the typed variants and document the migration,
+  relying on `rstest-bdd-server` being excluded from publication by
+  `lading.toml` and outside the recorded `tools/public-api` surfaces; (b)
+  revert to the earlier downcast-only `RustSourceAdmissionError` inside
+  `Read(InvalidData)`, which the pre-merge assessment had rejected as an
+  unstructured payload and which hides the distinction from callers; (c) mark
+  the enum `#[non_exhaustive]`, which is itself a breaking change for
+  downstream construction and matching and has no recorded surface to justify
+  it. (a) is chosen: the typed variants match
+  `FeatureIndexError::SourceTooLarge`, the crate is unpublished, and the v0.8.0
+  migration guide now records the required arms or wildcard in its table, §4.1,
+  §4.4 and the troubleshooting entry. The escalation is carried in PR #1173 for
+  maintainer review before merge. (2) Negative control N1: the
+  `VERUS_NEGATIVE_CONTROLS` entry previously named the whole `n1_kernel.rs`
+  file, so any diagnostic there would match; it now pins the postcondition
+  region `187-193`, the expected `admit_feature_contract` `ensures` block,
+  which the analyser reports as
+  `n1_kernel.rs:187:9: postcondition not satisfied`. The unseeded baseline is
+  the production kernel, which `make verus` verifies (28 obligations, 0
+  errors), and the seeded file differs from it only in `admit_feature_len`. (3)
+  Documentation: the developer guide now explains in the published-GPUI section
+  that staging extracts with `tar -xzmf` and why the `-m` flag must stay, naming
+  `scripts/tests/test_published_gpui_staging_mtime.py` as the guard; the
+  `EP-M2`/`EP-M3` progress bullets no longer say "pending". The merge-head diff
+  figures in `D10`/`D19` are corrected to the `512e25abf` tree (`+7,306/-488`).
+  Date/Author: 2027-01-02, implementer.
 
 ## Outcomes & retrospective
 
@@ -1093,7 +1133,12 @@ passes on `6593f9faa`. Hosted CI run `53230601054` on the earlier merge head
 `3b9160da7` failed only the `lint` job on that `C0302`, repaired in
 `6593f9faa`; the empty dispatch commit `5746b0d3d` starts CI run `53234630192`
 and Proofs run `53234630222` on the repaired tree. The scope figures are
-re-measured in `D10`/`D19` against `c3295a4c2`.
+re-measured in `D10`/`D19` against `c3295a4c2` (65 files, +7,306/-488; 6,818
+net, 7,794 gross). After the `512e25abf` reassessments the N1 negative-control
+region is pinned to `n1_kernel.rs:187-193` in the `Makefile`, the migration
+guide records the required `RustStepIndexError` arms, the developer guide
+explains the published-GPUI `tar -xzmf` mtime rationale, and the
+`EP-M2`/`EP-M3` bullets are reworded (`D20`).
 
 ## Revision note
 
@@ -1148,3 +1193,8 @@ re-measured in `D10`/`D19` against `c3295a4c2`.
   `kernel_bridge_source.py` bridge helpers and the `docstring_location` proof
   root; recorded the resolved conflicts, the merged-tree gate evidence, and the
   re-measured branch-only tolerance figures against the new merge base.
+- 2027-01-02: Recorded the post-merge reassessment repairs (`D20`): the
+  `RustStepIndexError` interface-tolerance escalation and migration-guide arms,
+  the pinned N1 negative-control region, the published-GPUI `tar -xzmf`
+  rationale in the developer guide, the reworded `EP-M2`/`EP-M3` bullets, and
+  the corrected merge-head diff figures (`+7,306/-488`).

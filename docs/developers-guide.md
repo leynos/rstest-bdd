@@ -3189,11 +3189,19 @@ The target packages `rstest-bdd-patterns`, `rstest-bdd-policy`,
 `rstest-bdd-harness`, `rstest-bdd-macros`, `rstest-bdd`,
 `rstest-bdd-harness-gpui`, `rstest-bdd-harness-tokio`, and `cargo-bdd` in
 dependency order, then extracts their normalized artefacts below
-`target/published-gpui-e2e/`. Cargo removes workspace path dependencies when
-packaging, so the staged GPUI harness manifest keeps `gpui = "0.2.2"` without
-the `vendor/gpui` path. The fixture's `[patch.crates-io]` table points only the
-rstest-bdd crates at those extracted artefacts; its own `gpui` dependency
-remains the crates.io package.
+`target/published-gpui-e2e/`. Each `.crate` archive is extracted with
+`tar -xzmf`, whose `-m` flag stamps the extracted files with the current time.
+`cargo package` writes every archive member with a fixed 2006 modification
+time, so without `-m` a restored fixture target cache can treat a previous
+revision's `rstest_bdd_patterns` rlib as fresh and link it against the newly
+staged macros (`E0432` unresolved import). Do not remove the `-m` flag; the
+behavioural guard `scripts/tests/test_published_gpui_staging_mtime.py` stages a
+stand-in archive with the 2006 mtime and fails if the staged files do not carry
+a fresh mtime. Cargo removes workspace path dependencies when packaging, so the
+staged GPUI harness manifest keeps `gpui = "0.2.2"` without the `vendor/gpui`
+path. The fixture's `[patch.crates-io]` table points only the rstest-bdd crates
+at those extracted artefacts; its own `gpui` dependency remains the crates.io
+package.
 
 The fixture has an empty `[workspace]` table and a local `rust-toolchain.toml`
 pinned to `nightly-2026-08-07`. The target changes into the fixture before
