@@ -121,9 +121,7 @@ def single_kernel_declaration(proof_root: Path, text: str) -> str:
         active=active,
         depths=brace_depths(structural),
     )
-    declared_paths = [
-        _kernel_declaration_path(source, match) for match in matches
-    ]
+    declared_paths = [_kernel_declaration_path(source, match) for match in matches]
     if len(matches) > 1:
         msg = f"{proof_root} has multiple kernel module declarations"
         raise BridgeError(msg)
