@@ -400,6 +400,24 @@ The ExecPlan for the prerequisite block-local work is
       empty-expansion test into `tests/empty_expansion.rs`, both below the
       budget. The appendix probe now uses `fresh_args` and explicit
       `eprintln!` arguments, and was compiled while wired in.
+- [x] (2027-01-02) Full `DEEP_QUEUE_PREPARE=1 make test` on the rebased tree
+      (`/tmp/issue1141/gate-test-rebased.out`, `REV_START 686067455`,
+      `REV_END b4bbea0e2`): the preparation pass (8 tests) passed; the timed
+      `local` pass ran 4474 tests, reporting 4368 passed, 23 skipped, and one
+      timeout: `rstest-bdd::trybuild_macros runner::step_macros_compile` was
+      terminated at the `profile.local` 120-minute compile-test budget
+      (7200.009 s) while its nested `cargo` waited on a compile-admission queue
+      of 400+ requests; 105 tests queued behind it in the serialized
+      `cargo-spawning` group were not run. The same test passed in 5063.774 s
+      on `a83670623` and in 4821.643 s in the no-default-features pass, and the
+      hosted `build-test` lanes are green on this head (`b4bbea0e2`). The test
+      is re-run in isolation on the same tree to record its outcome.
+- [x] (2027-01-02) Hosted CI on `b4bbea0e2` is green: `build-test` (linux
+      default features, windows default features, windows
+      strict-compile-time-validation), `lint`, `published-gpui`,
+      `MSRV (1.88.0)`, `MSRV (1.89.0)`, `Verus proofs`, `changes`, and
+      `CodeScene Code Health Review (main)`. The PR is `MERGEABLE`/`CLEAN`.
+      `cs delta c3295a4c2 b4bbea0e2 --error-on-warnings` exits 0 locally.
 - [ ] Push, assessments, review, merge.
 
 ## Surprises & discoveries
@@ -1086,3 +1104,10 @@ the appendix probe's explicit-argument and `fresh_args` repair. Remaining work:
 run the full `make test` and remaining `make lint` stages on the rebased tree,
 force-push, renew the three assessments on the new head, verify hosted CI, and
 merge.
+
+2027-01-02: recorded the hosted CI success on `b4bbea0e2`, the local `cs delta`
+exit 0, the full `make test` result on the rebased tree (4368 passed, one
+`step_macros_compile` 120 m local-profile timeout under compile-queue
+contention, 105 not run behind it), and the isolated re-run of that test.
+Remaining: report the isolated re-run and hosted CI to the three assessments,
+then readiness, formal review, and merge.
