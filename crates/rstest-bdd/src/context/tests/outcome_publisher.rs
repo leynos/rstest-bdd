@@ -59,24 +59,8 @@ fn outcome_of(plan: &ScenarioPlan, record: impl FnOnce(&mut MacroStepBridge)) ->
     bridge.into_outcome()
 }
 
-#[test]
-fn macro_plan_carries_step_source_lines_and_scenario_metadata() {
-    let tags: ScenarioTags = vec!["@fast".to_owned(), "@generated".to_owned()].into();
-    let steps = [
-        (StepKeyword::Given, "a passing step", None, None, Some(10)),
-        (StepKeyword::When, "a step without a line", None, None, None),
-        (StepKeyword::Then, "a trailing step", None, None, Some(12)),
-    ];
-    let plan = macro_plan(MacroPlanSpec {
-        scenario_name: "generated",
-        feature_path: "notes/generated.md",
-        scenario_line: 8,
-        scope: crate::StepScope::global(),
-        tags: &tags,
-        allow_skipped: true,
-        steps: &steps,
-    });
-
+/// The plan metadata a `MacroPlanSpec` declares, asserted field by field.
+fn assert_plan_metadata(plan: &ScenarioPlan) {
     assert_eq!(plan.name(), "generated", "the spec names the scenario");
     assert_eq!(
         plan.source(),
@@ -99,6 +83,10 @@ fn macro_plan_carries_step_source_lines_and_scenario_metadata() {
         crate::StepScope::global(),
         "the spec supplies the step-library scope"
     );
+}
+
+/// The source coordinates each plan step carries, checked as parallel rows.
+fn assert_step_source_rows(plan: &ScenarioPlan) {
     let lines: Vec<Option<u32>> = plan
         .steps()
         .iter()
@@ -130,6 +118,28 @@ fn macro_plan_carries_step_source_lines_and_scenario_metadata() {
         [None, None, None],
         "the generated step rows carry no column"
     );
+}
+
+#[test]
+fn macro_plan_carries_step_source_lines_and_scenario_metadata() {
+    let tags: ScenarioTags = vec!["@fast".to_owned(), "@generated".to_owned()].into();
+    let steps = [
+        (StepKeyword::Given, "a passing step", None, None, Some(10)),
+        (StepKeyword::When, "a step without a line", None, None, None),
+        (StepKeyword::Then, "a trailing step", None, None, Some(12)),
+    ];
+    let plan = macro_plan(MacroPlanSpec {
+        scenario_name: "generated",
+        feature_path: "notes/generated.md",
+        scenario_line: 8,
+        scope: crate::StepScope::global(),
+        tags: &tags,
+        allow_skipped: true,
+        steps: &steps,
+    });
+
+    assert_plan_metadata(&plan);
+    assert_step_source_rows(&plan);
 }
 
 #[test]

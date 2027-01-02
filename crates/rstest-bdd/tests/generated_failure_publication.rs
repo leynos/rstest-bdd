@@ -10,13 +10,15 @@
 //! the step row's line through), and exactly one publication.
 
 use std::{
+    any::Any,
     panic::{AssertUnwindSafe, catch_unwind},
     sync::atomic::{AtomicBool, Ordering},
 };
 
+use rstest::rstest;
 use rstest_bdd::{
     panic_message,
-    reporting::{self, ScenarioRecord, ScenarioStatus},
+    reporting::{self, FailedScenario, ScenarioRecord, ScenarioStatus, SkippedScenario},
     runner::FailureKind,
 };
 use rstest_bdd_macros::{given, scenario, then, when};
@@ -84,14 +86,14 @@ fn generated_trailing_failing_step_must_not_run() -> Result<(), &'static str> {
     path = "tests/features/generated_failure_publication.feature",
     name = "A generated step panic publishes one failed record"
 )]
-#[ignore = "driven by a_panicking_generated_step_publishes_one_failed_record"]
+#[ignore = "driven by a_failing_generated_step_publishes_one_failed_record"]
 fn panicking_generated_scenario() {}
 
 #[scenario(
     path = "tests/features/generated_failure_publication.feature",
     name = "A generated fallible step error publishes one failed record"
 )]
-#[ignore = "driven by a_fallible_generated_step_publishes_one_failed_record"]
+#[ignore = "driven by a_failing_generated_step_publishes_one_failed_record"]
 fn fallible_generated_scenario() {}
 
 #[scenario(
@@ -140,19 +142,10 @@ struct FailureExpectation {
     panic_text: &'static str,
 }
 
-/// Assert that `run` fails the harness after publishing one failed record.
-fn assert_failure_record(expectation: FailureExpectation, run: impl FnOnce()) {
-    let FailureExpectation {
-        name,
-        scenario_line,
-        terminal_line,
-        kind,
-        panic_text,
-    } = expectation;
-    let _ = reporting::drain();
-    TRAILING_RAN.store(false, Ordering::SeqCst);
-    let result = catch_unwind(AssertUnwindSafe(run));
-    let Err(payload) = result else {
+/// Assert the harness panic happened, carried the step error, and no trailing
+/// step ran afterwards.
+fn assert_harness_failed(name: &str, panic_text: &str, payload: Option<Box<dyn Any + Send>>) {
+    let Some(payload) = payload else {
         panic!("{name}: the generated scenario must fail the harness");
     };
     let message = panic_message(payload.as_ref());
@@ -164,36 +157,16 @@ fn assert_failure_record(expectation: FailureExpectation, run: impl FnOnce()) {
         !TRAILING_RAN.load(Ordering::SeqCst),
         "{name}: a trailing step must not run after the terminal step",
     );
-    let records = records_named(name);
-    assert_eq!(
-        records.len(),
-        1,
-        "{name}: the generated run must publish exactly one record",
-    );
-    let Some(record) = records.first() else {
-        panic!("{name}: the published record must exist");
-    };
-    assert_eq!(
-        record.feature_path(),
-        FEATURE_PATH,
-        "{name}: the record must keep the feature path",
-    );
-    assert_eq!(
-        record.line(),
-        Some(scenario_line),
-        "{name}: the record must keep the scenario's declared line",
-    );
-    let ScenarioStatus::Failed(details) = record.status() else {
-        panic!(
-            "{name}: a failing generated scenario must publish a failure, got {:?}",
-            record.status()
-        );
-    };
-    assert_eq!(
-        details.kind(),
-        kind,
-        "{name}: the failure kind must match the step error",
-    );
+}
+
+/// Assert one published failure keeps the scenario identity and terminal
+/// coordinates the runner produced.
+fn assert_failure_details(
+    name: &str,
+    scenario_line: u32,
+    terminal_line: u32,
+    details: &FailedScenario,
+) {
     assert_eq!(
         details.scenario_path(),
         Some(FEATURE_PATH),
@@ -221,39 +194,87 @@ fn assert_failure_record(expectation: FailureExpectation, run: impl FnOnce()) {
     );
 }
 
-/// A generated scenario whose step panics publishes one `Panic` failure.
-#[test]
-#[serial(generated_failure_publication)]
-fn a_panicking_generated_step_publishes_one_failed_record() {
-    assert_failure_record(
-        FailureExpectation {
-            name: PANIC_SCENARIO,
-            scenario_line: line_of("Scenario: A generated step panic publishes one failed record"),
-            terminal_line: line_of("When a generated panicking step runs"),
-            kind: FailureKind::Panic,
-            panic_text: "generated panicking step panicked",
-        },
-        panicking_generated_scenario,
+/// Assert the single published record is a failure with the expected kind.
+fn assert_failed_record(name: &str, expectation: FailureExpectation) {
+    let records = records_named(name);
+    assert_eq!(
+        records.len(),
+        1,
+        "{name}: the generated run must publish exactly one record",
+    );
+    let Some(record) = records.into_iter().next() else {
+        panic!("{name}: the published record must exist");
+    };
+    assert_eq!(
+        record.feature_path(),
+        FEATURE_PATH,
+        "{name}: the record must keep the feature path",
+    );
+    assert_eq!(
+        record.line(),
+        Some(expectation.scenario_line),
+        "{name}: the record must keep the scenario's declared line",
+    );
+    let ScenarioStatus::Failed(details) = record.status() else {
+        panic!(
+            "{name}: a failing generated scenario must publish a failure, got {:?}",
+            record.status()
+        );
+    };
+    assert_eq!(
+        details.kind(),
+        expectation.kind,
+        "{name}: the failure kind must match the step error",
+    );
+    assert_failure_details(
+        name,
+        expectation.scenario_line,
+        expectation.terminal_line,
+        details,
     );
 }
 
-/// A generated scenario whose fallible step returns `Err` publishes one
-/// `Assertion` failure.
-#[test]
+/// Assert that `run` fails the harness after publishing one failed record.
+fn assert_failure_record(expectation: FailureExpectation, run: impl FnOnce()) {
+    let name = expectation.name;
+    let panic_text = expectation.panic_text;
+    let _ = reporting::drain();
+    TRAILING_RAN.store(false, Ordering::SeqCst);
+    let payload = catch_unwind(AssertUnwindSafe(run)).err();
+    assert_harness_failed(name, panic_text, payload);
+    assert_failed_record(name, expectation);
+}
+
+/// A generated scenario whose step panics publishes one `Panic` failure.
+#[rstest]
+#[case::panicking_step(
+    FailureExpectation {
+        name: PANIC_SCENARIO,
+        scenario_line: line_of("Scenario: A generated step panic publishes one failed record"),
+        terminal_line: line_of("When a generated panicking step runs"),
+        kind: FailureKind::Panic,
+        panic_text: "generated panicking step panicked",
+    },
+    panicking_generated_scenario as fn()
+)]
+#[case::fallible_step(
+    FailureExpectation {
+        name: FALLIBLE_SCENARIO,
+        scenario_line: line_of(
+            "Scenario: A generated fallible step error publishes one failed record",
+        ),
+        terminal_line: line_of("When a generated fallible step returns an error"),
+        kind: FailureKind::Assertion,
+        panic_text: "generated fallible step returned an error",
+    },
+    fallible_generated_scenario as fn()
+)]
 #[serial(generated_failure_publication)]
-fn a_fallible_generated_step_publishes_one_failed_record() {
-    assert_failure_record(
-        FailureExpectation {
-            name: FALLIBLE_SCENARIO,
-            scenario_line: line_of(
-                "Scenario: A generated fallible step error publishes one failed record",
-            ),
-            terminal_line: line_of("When a generated fallible step returns an error"),
-            kind: FailureKind::Assertion,
-            panic_text: "generated fallible step returned an error",
-        },
-        fallible_generated_scenario,
-    );
+fn a_failing_generated_step_publishes_one_failed_record(
+    #[case] expectation: FailureExpectation,
+    #[case] run: fn(),
+) {
+    assert_failure_record(expectation, run);
 }
 
 /// Assert a generated skip records every later step as bypassed.
@@ -296,6 +317,69 @@ fn assert_bypassed_trailing_step(name: &str, scenario_line: u32) {
 #[cfg(not(feature = "diagnostics"))]
 fn assert_bypassed_trailing_step(_name: &str, _scenario_line: u32) {}
 
+/// Assert the skipped record keeps the skipping step's terminal coordinates
+/// and policy flags.
+fn assert_skip_details(name: &str, skip_line: u32, details: &SkippedScenario) {
+    assert_eq!(
+        details.message(),
+        Some(SKIP_REASON),
+        "{name}: the skip must carry the step's message",
+    );
+    assert!(
+        !details.allow_skipped(),
+        "{name}: an untagged plan does not permit skipping",
+    );
+    assert!(
+        !details.forced_failure(),
+        "{name}: a permitted skip is not a forced failure",
+    );
+    assert_eq!(
+        details.terminal_path(),
+        Some(FEATURE_PATH),
+        "{name}: the skip must name the skipping step's document",
+    );
+    assert_eq!(
+        details.terminal_line(),
+        Some(skip_line),
+        "{name}: the skip must carry the skipping step's own line",
+    );
+    assert_eq!(
+        details.terminal_column(),
+        None,
+        "{name}: the generated step rows carry no column",
+    );
+}
+
+/// Assert one published skip record survives with the expected identity.
+fn assert_skipped_record(name: &str, scenario_line: u32, skip_line: u32) {
+    let records = records_named(name);
+    assert_eq!(
+        records.len(),
+        1,
+        "{name}: the generated run must publish exactly one record",
+    );
+    let Some(record) = records.into_iter().next() else {
+        panic!("{name}: the published record must exist");
+    };
+    assert_eq!(
+        record.feature_path(),
+        FEATURE_PATH,
+        "{name}: the record must keep the feature path",
+    );
+    assert_eq!(
+        record.line(),
+        Some(scenario_line),
+        "{name}: the record must keep the scenario's declared line",
+    );
+    let ScenarioStatus::Skipped(details) = record.status() else {
+        panic!(
+            "{name}: a generated skip must publish a skip, got {:?}",
+            record.status()
+        );
+    };
+    assert_skip_details(name, skip_line, details);
+}
+
 /// A generated skip publishes one skipped record and bypasses the later step.
 #[test]
 #[serial(generated_failure_publication)]
@@ -308,60 +392,8 @@ fn a_generated_skip_publishes_one_skipped_record() {
         !TRAILING_RAN.load(Ordering::SeqCst),
         "{SKIP_SCENARIO}: the failing step after the skip must not run",
     );
-    let records = records_named(SKIP_SCENARIO);
-    assert_eq!(
-        records.len(),
-        1,
-        "{SKIP_SCENARIO}: the generated run must publish exactly one record",
-    );
-    let Some(record) = records.first() else {
-        panic!("{SKIP_SCENARIO}: the published record must exist");
-    };
     let scenario_line = line_of("Scenario: A generated skip bypasses a later failing step");
     let skip_line = line_of("When a generated skipping step runs");
-    assert_eq!(
-        record.feature_path(),
-        FEATURE_PATH,
-        "{SKIP_SCENARIO}: the record must keep the feature path",
-    );
-    assert_eq!(
-        record.line(),
-        Some(scenario_line),
-        "{SKIP_SCENARIO}: the record must keep the scenario's declared line",
-    );
-    let ScenarioStatus::Skipped(details) = record.status() else {
-        panic!(
-            "{SKIP_SCENARIO}: a generated skip must publish a skip, got {:?}",
-            record.status()
-        );
-    };
-    assert_eq!(
-        details.message(),
-        Some(SKIP_REASON),
-        "{SKIP_SCENARIO}: the skip must carry the step's message",
-    );
-    assert!(
-        !details.allow_skipped(),
-        "{SKIP_SCENARIO}: an untagged plan does not permit skipping",
-    );
-    assert!(
-        !details.forced_failure(),
-        "{SKIP_SCENARIO}: a permitted skip is not a forced failure",
-    );
-    assert_eq!(
-        details.terminal_path(),
-        Some(FEATURE_PATH),
-        "{SKIP_SCENARIO}: the skip must name the skipping step's document",
-    );
-    assert_eq!(
-        details.terminal_line(),
-        Some(skip_line),
-        "{SKIP_SCENARIO}: the skip must carry the skipping step's own line",
-    );
-    assert_eq!(
-        details.terminal_column(),
-        None,
-        "{SKIP_SCENARIO}: the generated step rows carry no column",
-    );
+    assert_skipped_record(SKIP_SCENARIO, scenario_line, skip_line);
     assert_bypassed_trailing_step(SKIP_SCENARIO, scenario_line);
 }
