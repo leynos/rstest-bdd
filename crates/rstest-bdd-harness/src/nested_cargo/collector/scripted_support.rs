@@ -88,22 +88,23 @@ impl ScriptedReader {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
         }
     }
-}
 
-impl Read for ScriptedReader {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        if let Some(mut chunk) = self.current.take() {
-            let count = chunk.len().min(buffer.len());
-            let Some(destination) = buffer.get_mut(..count) else {
-                return Ok(0);
-            };
-            destination.copy_from_slice(chunk.get(..count).expect("count is bounded"));
-            chunk.drain(..count);
-            if !chunk.is_empty() {
-                self.current = Some(chunk);
-            }
-            return Ok(count);
+    /// Serve the buffered remainder of the previous chunk, if any.
+    fn drain_chunk(&mut self, mut chunk: Vec<u8>, buffer: &mut [u8]) -> usize {
+        let count = chunk.len().min(buffer.len());
+        let Some(destination) = buffer.get_mut(..count) else {
+            return 0;
+        };
+        destination.copy_from_slice(chunk.get(..count).expect("count is bounded"));
+        chunk.drain(..count);
+        if !chunk.is_empty() {
+            self.current = Some(chunk);
         }
+        count
+    }
+
+    /// Serve the next scripted event, looping past empty byte chunks.
+    fn next_event(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         loop {
             let Some(event) = self.events.pop_front() else {
                 self.reached.store(true, Ordering::SeqCst);
@@ -114,18 +115,9 @@ impl Read for ScriptedReader {
                     return Err(io::Error::from(io::ErrorKind::Interrupted));
                 }
                 Script::Bytes(bytes) => {
-                    if bytes.is_empty() {
-                        continue;
+                    if let Some(count) = self.deliver_bytes(bytes, buffer) {
+                        return Ok(count);
                     }
-                    let count = bytes.len().min(buffer.len());
-                    let Some(destination) = buffer.get_mut(..count) else {
-                        return Ok(0);
-                    };
-                    destination.copy_from_slice(bytes.get(..count).expect("count is bounded"));
-                    if let Some(remainder) = bytes.get(count..).filter(|rest| !rest.is_empty()) {
-                        self.current = Some(remainder.to_vec());
-                    }
-                    return Ok(count);
                 }
                 Script::Eof => {
                     self.reached.store(true, Ordering::SeqCst);
@@ -142,5 +134,30 @@ impl Read for ScriptedReader {
                 }
             }
         }
+    }
+
+    /// Deliver one scripted byte chunk, returning `None` for an empty chunk.
+    fn deliver_bytes(&mut self, bytes: Vec<u8>, buffer: &mut [u8]) -> Option<usize> {
+        if bytes.is_empty() {
+            return None;
+        }
+        let count = bytes.len().min(buffer.len());
+        let Some(destination) = buffer.get_mut(..count) else {
+            return Some(0);
+        };
+        destination.copy_from_slice(bytes.get(..count).expect("count is bounded"));
+        if let Some(remainder) = bytes.get(count..).filter(|rest| !rest.is_empty()) {
+            self.current = Some(remainder.to_vec());
+        }
+        Some(count)
+    }
+}
+
+impl Read for ScriptedReader {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if let Some(chunk) = self.current.take() {
+            return Ok(self.drain_chunk(chunk, buffer));
+        }
+        self.next_event(buffer)
     }
 }

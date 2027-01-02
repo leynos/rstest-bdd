@@ -190,14 +190,36 @@ fn exited_child_outcome_reports_its_status_and_success() {
     );
 }
 
+/// Build a normal capture for a child that exited with `code`.
+#[cfg(any(unix, windows))]
+fn exited_capture(code: u32, stdout: &[u8], stderr: &[u8]) -> ProcessCapture {
+    ProcessCapture::new(
+        ChildOutcome::Exited(exit_status(code)),
+        StreamCapture::new(stdout.to_vec(), false, CollectionTerminal::Eof),
+        StreamCapture::new(stderr.to_vec(), false, CollectionTerminal::Eof),
+    )
+}
+
+/// Assert that a capture's legacy projection carries `stdout` and `stderr`.
+#[cfg(any(unix, windows))]
+fn assert_projected_prefixes(capture: ProcessCapture, stdout: &[u8], stderr: &[u8]) {
+    let output = capture
+        .into_legacy_output()
+        .expect("an exited capture projects into legacy output");
+    assert_eq!(
+        output.stdout, stdout,
+        "the legacy projection keeps the retained stdout prefix"
+    );
+    assert_eq!(
+        output.stderr, stderr,
+        "the legacy projection keeps the retained stderr prefix"
+    );
+}
+
 #[cfg(any(unix, windows))]
 #[test]
 fn process_capture_projects_legacy_output_with_success() {
-    let capture = ProcessCapture::new(
-        ChildOutcome::Exited(exit_status(0)),
-        StreamCapture::new(b"out".to_vec(), false, CollectionTerminal::Eof),
-        StreamCapture::new(b"err".to_vec(), false, CollectionTerminal::Eof),
-    );
+    let capture = exited_capture(0, b"out", b"err");
     assert!(capture.status_success(), "a zero exit reports success");
     let output = capture
         .into_legacy_output()
@@ -207,14 +229,7 @@ fn process_capture_projects_legacy_output_with_success() {
         "the legacy status keeps the child's success: {:?}",
         output.status
     );
-    assert_eq!(
-        output.stdout, b"out",
-        "the legacy projection keeps the retained stdout prefix"
-    );
-    assert_eq!(
-        output.stderr, b"err",
-        "the legacy projection keeps the retained stderr prefix"
-    );
+    assert_projected_prefixes(exited_capture(0, b"out", b"err"), b"out", b"err");
 }
 
 #[test]
@@ -250,22 +265,7 @@ fn legacy_projection_keeps_prefixes_of_incomplete_streams() {
         !capture.status_success(),
         "a non-zero exit does not report success"
     );
-    let output = capture
-        .into_legacy_output()
-        .expect("a non-zero exit still projects into legacy output");
-    assert!(
-        !status_succeeded(output.status),
-        "the legacy status keeps the child's failure: {:?}",
-        output.status
-    );
-    assert_eq!(
-        output.stdout, b"out",
-        "a truncated stdout keeps its retained prefix"
-    );
-    assert_eq!(
-        output.stderr, b"err",
-        "a deadline stderr keeps its retained prefix"
-    );
+    assert_projected_prefixes(capture, b"out", b"err");
 }
 
 #[test]

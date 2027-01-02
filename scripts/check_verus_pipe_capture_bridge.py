@@ -91,16 +91,33 @@ def _single_kernel_import(proof_root: Path) -> str:
     if len(matches) != 1:
         msg = f"{PROOF_ROOT} must import exactly one kernel module"
         raise BridgeError(msg)
-    depths = brace_depths(active)
-    if depths[matches[0].start()] != 0:
+    if brace_depths(active)[matches[0].start()] != 0:
         msg = f"{PROOF_ROOT} imports kernel inside a nested scope"
         raise BridgeError(msg)
-    prefix = active[: matches[0].start()]
+    return _kernel_path_attribute(active[: matches[0].start()])
+
+
+def _kernel_path_attribute(prefix: str) -> str:
+    """
+    Return the kernel `#[path]` attribute text immediately before an import.
+
+    Parameters
+    ----------
+    prefix : str
+        Comment-free proof-root text before the `mod kernel;` declaration.
+
+    Returns
+    -------
+    str
+        The declared module path.
+
+    Raises
+    ------
+    BridgeError
+        Raised when the attached attribute is absent or not a `#[path]`.
+    """
     attr_start = prefix.rfind("#[")
-    if attr_start < 0:
-        msg = f"{PROOF_ROOT} does not import a module named kernel by #[path]"
-        raise BridgeError(msg)
-    attribute = prefix[attr_start:].strip()
+    attribute = "" if attr_start < 0 else prefix[attr_start:].strip()
     match = re.fullmatch(r'#\[\s*path\s*=\s*"([^"]+)"\s*\]', attribute)
     if match is None:
         msg = f"{PROOF_ROOT} does not import a module named kernel by #[path]"
@@ -158,6 +175,60 @@ _CONTRACTS = {
 }
 
 
+def _unique_kernel_function(active: str, function: str) -> re.Match[str]:
+    """
+    Return the one top-level definition of *function* in the kernel.
+
+    Parameters
+    ----------
+    active : str
+        Comment-free kernel source.
+    function : str
+        Kernel function name to locate.
+
+    Returns
+    -------
+    re.Match[str]
+        The single top-level `pub(crate) fn` definition match.
+
+    Raises
+    ------
+    BridgeError
+        Raised when the definition is missing, duplicated, or nested.
+    """
+    depths = brace_depths(active)
+    matches = [
+        match
+        for match in re.finditer(rf"\bpub\(crate\)\s+fn\s+{function}\b", active)
+        if depths[match.start()] == 0
+    ]
+    if len(matches) != 1:
+        msg = f"{KERNEL_PATH} must define {function} exactly once"
+        raise BridgeError(msg)
+    return matches[0]
+
+
+def _attached_contract(active: str, position: int) -> str:
+    """
+    Return the attribute block immediately before *position*, if any.
+
+    Parameters
+    ----------
+    active : str
+        Comment-free kernel source.
+    position : int
+        Offset of the item the attribute would attach to.
+
+    Returns
+    -------
+    str
+        The attached attribute text, or an empty string when there is none.
+    """
+    prefix = active[:position].rstrip()
+    attr_start = prefix.rfind("#[")
+    return "" if attr_start < 0 else prefix[attr_start:]
+
+
 def _require_kernel_contracts(text: str) -> None:
     """
     Check the verified contracts attached to the shipped kernel functions.
@@ -175,18 +246,8 @@ def _require_kernel_contracts(text: str) -> None:
     """
     active = strip_comments(text)
     for function, contract in _CONTRACTS.items():
-        depths = brace_depths(active)
-        matches = [
-            match
-            for match in re.finditer(rf"\bpub\(crate\)\s+fn\s+{function}\b", active)
-            if depths[match.start()] == 0
-        ]
-        if len(matches) != 1:
-            msg = f"{KERNEL_PATH} must define {function} exactly once"
-            raise BridgeError(msg)
-        prefix = active[: matches[0].start()].rstrip()
-        attr_start = prefix.rfind("#[")
-        if attr_start < 0 or not contract.fullmatch(prefix[attr_start:]):
+        match = _unique_kernel_function(active, function)
+        if not contract.fullmatch(_attached_contract(active, match.start())):
             msg = f"{KERNEL_PATH} does not attach the verified contract to {function}"
             raise BridgeError(msg)
 
