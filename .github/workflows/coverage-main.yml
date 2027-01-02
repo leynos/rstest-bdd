@@ -175,12 +175,12 @@ jobs:
           # action wires a compiler-cache backend on Windows. That lane
           # therefore uses the local directory, which the cache step owns.
           # Only an Ubicloud runner has a GitHub Actions cache address that
-          # sccache can use: on a GitHub-hosted runner (a Dependabot or fork
-          # pull request, or the `UBICLOUD_RUNNERS=off` fallback) the same
-          # address is GitHub's retired v1 service and answers 400, so the
-          # server would not start. Those runners use the local directory,
-          # like Windows. It is cold unless `UBICLOUD_RUNNERS` is `off`,
-          # which also selects the archive steps that save and restore it.
+          # sccache can use: on a GitHub-hosted runner the same address is
+          # GitHub's retired v1 service and answers 400, so the server would not
+          # start. Those runners use the local directory, like Windows. That is
+          # the normal Linux path while `UBICLOUD_RUNNERS` is `off`, which also
+          # selects the archive steps that save and restore it. Dependabot and
+          # fork pull requests with the variable unset run without an archive.
           gha_enabled=false
           if [[ "$RUNNER_OS" != 'Windows' &&
             "$RUNNER_ENVIRONMENT" != 'github-hosted' &&
@@ -231,6 +231,12 @@ jobs:
           tool_pins="${tool_pins}-nixie${NIXIE_CLI_VERSION}"
           tool_pins="${tool_pins}-sccache${SCCACHE_VERSION}"
           tool_pins="${tool_pins}-whitaker${WHITAKER_INSTALLER_VERSION}"
+          # Linux is a generation ahead: its archive holds the nested fixture
+          # builds, and a key already saved without them is immutable.
+          sccache_generation=v2
+          if [[ "$RUNNER_OS" == 'Linux' ]]; then
+            sccache_generation=v3
+          fi
           {
             printf 'CARGO_CACHE_KEY=cargo-v1-%s-%s-%s\n' \
               "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"
@@ -239,10 +245,10 @@ jobs:
             printf 'CI_TOOLS_CACHE_KEY=ci-tools-v2-%s-%s\n' "$scope" "$tool_pins"
             printf 'WHITAKER_CACHE_KEY=whitaker-v1-%s-%s-%s\n' \
               "$scope" "$WHITAKER_INSTALLER_VERSION" "$DYLINT_HASH"
-            printf 'SCCACHE_CACHE_KEY=sccache-v2-%s-%s-debug-%s\n' \
-              "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"
-            printf 'SCCACHE_CACHE_RESTORE_PREFIX=sccache-v2-%s-%s-debug-\n' \
-              "$scope" "$TOOLCHAIN"
+            printf 'SCCACHE_CACHE_KEY=sccache-%s-%s-%s-debug-%s\n' \
+              "$sccache_generation" "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"
+            printf 'SCCACHE_CACHE_RESTORE_PREFIX=sccache-%s-%s-%s-debug-\n' \
+              "$sccache_generation" "$scope" "$TOOLCHAIN"
           } >> "$GITHUB_ENV"
 
       # Ubicloud's transparent cache intercepts `actions/cache` v6.1.0, so
@@ -463,8 +469,9 @@ jobs:
   # the pull-request coverage lane builds, without running them, so that
   # lane's compiler-cache reads hit. It depends on nothing, because a failing
   # test is no reason to leave the cache cold. The setup repeats the merge
-  # gate's; the compiler cache is written through sccache's backend on this
-  # runner, or the local directory when `UBICLOUD_RUNNERS` is `off`.
+  # gate's; the compiler cache is written to the local directory on GitHub's
+  # runners (`UBICLOUD_RUNNERS` is `off`), or through sccache's backend on
+  # Ubicloud.
   coverage-warmup:
     runs-on: ${{ vars.UBICLOUD_RUNNERS == 'off' && 'ubuntu-latest' || 'ubicloud-standard-2' }}
     # The watchdog below plus the job's measured non-coverage work; see
@@ -493,7 +500,10 @@ jobs:
       GITHUB_LINUX_VCPUS: '4'
       GITHUB_WINDOWS_VCPUS: '4'
       SCCACHE_DIR: ${{ github.workspace }}/.sccache
-      SCCACHE_CACHE_SIZE: 4G
+      # Bounds the archive saved on GitHub's runners: `restore-keys` carries
+      # older objects forward, and the repository has 10 GB of caches in all.
+      # One build with the nested fixtures fits; Ubicloud's backend ignores it.
+      SCCACHE_CACHE_SIZE: 2G
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v5
@@ -536,12 +546,12 @@ jobs:
             printf 'NEXTEST_TEST_THREADS=%s\n' "$vcpus"
           } >> "$GITHUB_ENV"
           # Only an Ubicloud runner has a GitHub Actions cache address that
-          # sccache can use: on a GitHub-hosted runner (a Dependabot or fork
-          # pull request, or the `UBICLOUD_RUNNERS=off` fallback) the same
-          # address is GitHub's retired v1 service and answers 400, so the
-          # server would not start. Those runners use the local directory,
-          # like Windows. It is cold unless `UBICLOUD_RUNNERS` is `off`,
-          # which also selects the archive steps that save and restore it.
+          # sccache can use: on a GitHub-hosted runner the same address is
+          # GitHub's retired v1 service and answers 400, so the server would not
+          # start. Those runners use the local directory, like Windows. That is
+          # the normal Linux path while `UBICLOUD_RUNNERS` is `off`, which also
+          # selects the archive steps that save and restore it. Dependabot and
+          # fork pull requests with the variable unset run without an archive.
           gha_enabled=false
           if [[ "$RUNNER_OS" != 'Windows' &&
             "$RUNNER_ENVIRONMENT" != 'github-hosted' &&
@@ -585,6 +595,12 @@ jobs:
           tool_pins="${tool_pins}-nixie${NIXIE_CLI_VERSION}"
           tool_pins="${tool_pins}-sccache${SCCACHE_VERSION}"
           tool_pins="${tool_pins}-whitaker${WHITAKER_INSTALLER_VERSION}"
+          # Linux is a generation ahead: its archive holds the nested fixture
+          # builds, and a key already saved without them is immutable.
+          sccache_generation=v2
+          if [[ "$RUNNER_OS" == 'Linux' ]]; then
+            sccache_generation=v3
+          fi
           {
             printf 'CARGO_CACHE_KEY=cargo-v1-%s-%s-%s\n' \
               "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"
@@ -593,10 +609,10 @@ jobs:
             printf 'CI_TOOLS_CACHE_KEY=ci-tools-v2-%s-%s\n' "$scope" "$tool_pins"
             printf 'WHITAKER_CACHE_KEY=whitaker-v1-%s-%s-%s\n' \
               "$scope" "$WHITAKER_INSTALLER_VERSION" "$DYLINT_HASH"
-            printf 'SCCACHE_CACHE_KEY=sccache-v2-%s-%s-debug-%s\n' \
-              "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"
-            printf 'SCCACHE_CACHE_RESTORE_PREFIX=sccache-v2-%s-%s-debug-\n' \
-              "$scope" "$TOOLCHAIN"
+            printf 'SCCACHE_CACHE_KEY=sccache-%s-%s-%s-debug-%s\n' \
+              "$sccache_generation" "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"
+            printf 'SCCACHE_CACHE_RESTORE_PREFIX=sccache-%s-%s-%s-debug-\n' \
+              "$sccache_generation" "$scope" "$TOOLCHAIN"
           } >> "$GITHUB_ENV"
 
       - name: Restore Cargo registry
@@ -742,7 +758,6 @@ jobs:
       # no-default-features preparations are left cold: warming them costs more
       # trunk minutes than it saves.
       - name: Warm the nested fixture builds
-        if: ${{ vars.UBICLOUD_RUNNERS != 'off' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -867,12 +882,12 @@ jobs:
           # action wires a compiler-cache backend on Windows. That lane
           # therefore uses the local directory, which the cache step owns.
           # Only an Ubicloud runner has a GitHub Actions cache address that
-          # sccache can use: on a GitHub-hosted runner (a Dependabot or fork
-          # pull request, or the `UBICLOUD_RUNNERS=off` fallback) the same
-          # address is GitHub's retired v1 service and answers 400, so the
-          # server would not start. Those runners use the local directory,
-          # like Windows. It is cold unless `UBICLOUD_RUNNERS` is `off`,
-          # which also selects the archive steps that save and restore it.
+          # sccache can use: on a GitHub-hosted runner the same address is
+          # GitHub's retired v1 service and answers 400, so the server would not
+          # start. Those runners use the local directory, like Windows. That is
+          # the normal Linux path while `UBICLOUD_RUNNERS` is `off`, which also
+          # selects the archive steps that save and restore it. Dependabot and
+          # fork pull requests with the variable unset run without an archive.
           gha_enabled=false
           if [[ "$RUNNER_OS" != 'Windows' &&
             "$RUNNER_ENVIRONMENT" != 'github-hosted' &&
@@ -923,6 +938,12 @@ jobs:
           tool_pins="${tool_pins}-nixie${NIXIE_CLI_VERSION}"
           tool_pins="${tool_pins}-sccache${SCCACHE_VERSION}"
           tool_pins="${tool_pins}-whitaker${WHITAKER_INSTALLER_VERSION}"
+          # Linux is a generation ahead: its archive holds the nested fixture
+          # builds, and a key already saved without them is immutable.
+          sccache_generation=v2
+          if [[ "$RUNNER_OS" == 'Linux' ]]; then
+            sccache_generation=v3
+          fi
           {
             printf 'CARGO_CACHE_KEY=cargo-v1-%s-%s-%s\n' \
               "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"
@@ -931,10 +952,10 @@ jobs:
             printf 'CI_TOOLS_CACHE_KEY=ci-tools-v2-%s-%s\n' "$scope" "$tool_pins"
             printf 'WHITAKER_CACHE_KEY=whitaker-v1-%s-%s-%s\n' \
               "$scope" "$WHITAKER_INSTALLER_VERSION" "$DYLINT_HASH"
-            printf 'SCCACHE_CACHE_KEY=sccache-v2-%s-%s-debug-%s\n' \
-              "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"
-            printf 'SCCACHE_CACHE_RESTORE_PREFIX=sccache-v2-%s-%s-debug-\n' \
-              "$scope" "$TOOLCHAIN"
+            printf 'SCCACHE_CACHE_KEY=sccache-%s-%s-%s-debug-%s\n' \
+              "$sccache_generation" "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"
+            printf 'SCCACHE_CACHE_RESTORE_PREFIX=sccache-%s-%s-%s-debug-\n' \
+              "$sccache_generation" "$scope" "$TOOLCHAIN"
           } >> "$GITHUB_ENV"
 
       # Ubicloud's transparent cache intercepts `actions/cache` v6.1.0, so

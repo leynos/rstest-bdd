@@ -246,12 +246,12 @@ jobs:
           # action wires a compiler-cache backend on Windows. That lane
           # therefore uses the local directory, which the cache step owns.
           # Only an Ubicloud runner has a GitHub Actions cache address that
-          # sccache can use: on a GitHub-hosted runner (a Dependabot or fork
-          # pull request, or the `UBICLOUD_RUNNERS=off` fallback) the same
-          # address is GitHub's retired v1 service and answers 400, so the
-          # server would not start. Those runners use the local directory,
-          # like Windows. It is cold unless `UBICLOUD_RUNNERS` is `off`,
-          # which also selects the archive steps that save and restore it.
+          # sccache can use: on a GitHub-hosted runner the same address is
+          # GitHub's retired v1 service and answers 400, so the server would not
+          # start. Those runners use the local directory, like Windows. That is
+          # the normal Linux path while `UBICLOUD_RUNNERS` is `off`, which also
+          # selects the archive steps that save and restore it. Dependabot and
+          # fork pull requests with the variable unset run without an archive.
           gha_enabled=false
           if [[ "$RUNNER_OS" != 'Windows' &&
             "$RUNNER_ENVIRONMENT" != 'github-hosted' &&
@@ -304,6 +304,12 @@ jobs:
           tool_pins="${tool_pins}-nixie${NIXIE_CLI_VERSION}"
           tool_pins="${tool_pins}-sccache${SCCACHE_VERSION}"
           tool_pins="${tool_pins}-whitaker${WHITAKER_INSTALLER_VERSION}"
+          # Linux is a generation ahead: its archive holds the nested fixture
+          # builds, and a key already saved without them is immutable.
+          sccache_generation=v2
+          if [[ "$RUNNER_OS" == 'Linux' ]]; then
+            sccache_generation=v3
+          fi
           {
             printf 'CARGO_CACHE_KEY=cargo-v1-%s-%s-%s\n' \
               "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"
@@ -312,10 +318,10 @@ jobs:
             printf 'CI_TOOLS_CACHE_KEY=ci-tools-v2-%s-%s\n' "$scope" "$tool_pins"
             printf 'WHITAKER_CACHE_KEY=whitaker-v1-%s-%s-%s\n' \
               "$scope" "$WHITAKER_INSTALLER_VERSION" "$DYLINT_HASH"
-            printf 'SCCACHE_CACHE_KEY=sccache-v2-%s-%s-debug-%s\n' \
-              "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"
-            printf 'SCCACHE_CACHE_RESTORE_PREFIX=sccache-v2-%s-%s-debug-\n' \
-              "$scope" "$TOOLCHAIN"
+            printf 'SCCACHE_CACHE_KEY=sccache-%s-%s-%s-debug-%s\n' \
+              "$sccache_generation" "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"
+            printf 'SCCACHE_CACHE_RESTORE_PREFIX=sccache-%s-%s-%s-debug-\n' \
+              "$sccache_generation" "$scope" "$TOOLCHAIN"
           } >> "$GITHUB_ENV"
 
       # The publish dry run's compiler objects are a second archive family,
