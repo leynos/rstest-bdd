@@ -178,10 +178,10 @@ pre-rebase base `5327f0192`. Against the assigned rebased base `2165c66b0`, the
 lint-repaired tree (including the `module_max_lines` extraction into
 `crates/rstest-bdd-macros/src/parsing/feature/extract.rs` and the pylint split
 into `scripts/verus_kernel_bridge_proof_root.py`) is 66 non-ExecPlan files /
-7,073 net lines (`git diff --numstat 2165c66b0` excluding `docs/execplans/`):
+7,071 net lines (`git diff --numstat 2165c66b0` excluding `docs/execplans/`):
 code and tests 37 files / 3,650 net lines; proof 16 files / 2,942 net lines;
-configuration and scripts 9 files / 310 net lines (proof, configuration and
-scripts together 3,252); documentation 4 files / 171 net lines
+configuration and scripts 9 files / 308 net lines (proof, configuration and
+scripts together 3,250); documentation 4 files / 171 net lines
 (`docs/developers-guide.md` 103, `docs/repository-layout.md` 9,
 `docs/rstest-bdd-design.md` 42, `docs/testing-strategy.md` 17). The earlier
 revised limits (62 / 3,600 / 3,200 / 140) were set before the rebase and the
@@ -190,8 +190,8 @@ against the rebased base and supersede those limits:
 
 - Files: 66 non-ExecPlan files (actual 66).
 - Code and tests: 3,700 net lines (actual 3,650).
-- Proof, configuration and scripts: 3,300 net lines (actual 3,252: 2,942 proof
-  and 310 configuration/scripts).
+- Proof, configuration and scripts: 3,300 net lines (actual 3,250: 2,942 proof
+  and 308 configuration/scripts).
 - Documentation: 180 net lines (actual 171).
 - Proof trust: unchanged — zero admissions and zero trusted items.
 
@@ -483,9 +483,10 @@ so no scope expansion or proof weakening is introduced.
   (test 391). Local validation: targeted clippy on `rstest-bdd-macros` passed;
   `make typecheck` passed on `f7e38431f` (RC 0); Ruff, pylint, the df12 plugin
   checks, interrogate (100%), ambrleaks, and the 39 bridge/Makefile contract
-  tests passed; tolerances were updated to 66 files / 3,650 code / 3,252
+  tests passed; tolerances were updated to 66 files / 3,650 code / 3,250
   proof+configuration+scripts / 171 documentation. Hosted CI and local
-  `make lint` on the new head are pending.
+  `make lint` on the new head were pending at the time of this entry; both
+  passed on `226e4456d` (see the fifth-revision entry above).
 - [ ] Seek equilibrium (assessments, CodeRabbit review) and merge.
 - [x] 2027-01-01: Full local `make test` completed on head `5bad154b5` (exit 0;
   log `/tmp/issue1142/make-test-5bad154.log`, run detached so it outlived the
@@ -1248,3 +1249,16 @@ post results to #1134, and shepherd to merge.
   (actual 3,252), documentation 180 (actual 171). Local typecheck (on
   `f7e38431f`), Python lint, and the 39 bridge tests pass; local `make lint`
   and hosted CI on the new head remain to be recorded.
+- 2027-01-02 (fifth revision): Head `226e4456d` is green on hosted CI run
+  `53328531715` and Proofs run `53328531713`, including `lint` (`make lint`,
+  `make typecheck`, `make public-api`), the Linux and Windows `build-test`
+  lanes, MSRV, `published-gpui`, `Verus proofs`, `CodeQL`, and `CodeScene`.
+  Local `make lint` passed on `226e4456d` (exit 0, log
+  `/tmp/issue1142/gates-226e4456d-lint.log`). Reassessment `1142-EP-20270102-5`
+  and `1142-ISSUE-20270102-5` found the implementation substantially covers the
+  plan/issue with no production correctness defect, and asked for the two-line
+  tolerance reporting correction: the actual figures are 66 files / 7,071 net
+  lines, with 3,250 proof/configuration/scripts (2,942 proof + 308
+  configuration/scripts), now recorded in the tolerance section. The
+  `make test` local gate on the current tree remains open and the hosted lanes
+  are recorded as the current-tree suite evidence.
