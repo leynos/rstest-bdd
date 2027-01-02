@@ -35,7 +35,7 @@ pub use registry::{CompiledStepDefinition, StepDefinitionRegistry, StepPatternCo
 pub(crate) use rust::{
     RustSourceIndexResult,
     index_rust_file_with_bindings,
-    index_rust_source_with_bindings,
+    index_rust_source_for_save,
 };
 pub use rust::{index_rust_file, index_rust_source};
 pub use workspace::WorkspaceRoot;
@@ -186,12 +186,17 @@ pub enum FeatureIndexError {
     /// be located in the source text.
     #[error("failed to locate doc string span for step at {0:?}")]
     DocstringSpanNotFound(Span),
-    /// The normalized feature source is too large for the line index.
+    /// The feature source exceeded the raw cap or the line-index ceiling.
     #[error("feature source is too large to index: {len} bytes (maximum {max})")]
     SourceTooLarge {
-        /// Length of the normalized source in bytes.
+        /// Observed length in the domain identified by `max`: the full raw or
+        /// normalized length for an in-memory source or a disk stream rejected
+        /// at the normalized ceiling, or the first rejected length (the raw
+        /// cap plus one) when a disk stream exceeded the raw cap during
+        /// reading.
         len: usize,
-        /// Largest source length the line index accepts.
+        /// Inclusive raw cap or exclusive normalized line-index ceiling
+        /// (`u32::MAX`).
         max: usize,
     },
 }
@@ -336,6 +341,11 @@ pub struct IndexedStepParameter {
 }
 
 /// Errors that can occur during Rust step definition indexing.
+///
+/// The enum keeps its original `Read` and `Parse` variants: admission
+/// rejections (raw excess and malformed UTF-8) are carried as typed payloads
+/// inside [`RustStepIndexError::Read`] with an `InvalidData` kind, so existing
+/// exhaustive matches stay valid.
 #[derive(Debug, thiserror::Error)]
 pub enum RustStepIndexError {
     /// Failed to read the Rust source file.

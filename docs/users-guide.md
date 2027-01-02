@@ -3192,6 +3192,13 @@ union of feature, rule, scenario, and example tags described above. Scenarios
 that do not match simply do not generate a test, and outline examples drop
 unmatched rows.
 
+`#[scenario]` and `scenarios!` reject a bound `.feature` file whose raw byte
+length exceeds 1 MiB (1,048,576 bytes, inclusive): the file may contain at most
+1,048,576 bytes before the loader appends a missing terminal newline. A file
+larger than that, malformed UTF-8, or an unreadable file fails macro expansion
+with a `failed to parse feature file` diagnostic that names the requested path
+and the reason. Reduce or split an oversized feature file.
+
 The generated Rust test identifier comes from the feature file stem and the
 declaration title. Outline rows are `#[case::<label>]` values of that
 identifier, not separate functions; their runtime display names are rendered
@@ -4956,22 +4963,39 @@ The language server provides the following capabilities:
   `gherkin` parser and records steps, doc strings, data tables, and Examples
   header columns with byte offsets. Parse failures are logged, and a doc string
   whose span cannot be located fails indexing with a doc string span failure
-  outcome. Feature sources of `u32::MAX` bytes or more (just under 4 GiB) are
-  not indexed; the rejection is logged and no index is retained for that file,
-  so navigation and diagnostics do not apply to it. A non-zero column on a
-  final empty line clamps to the end of the text, and a column past a line's
-  content clamps before its `\n` or `\r\n` terminator.
+  outcome. Feature sources are admitted before parsing: the raw file or
+  supplied text may contain at most 1 MiB (1,048,576 bytes), and the normalized
+  length (raw length plus one when the source is empty or does not already end
+  in `\n`) must stay below the `line-index` ceiling of `u32::MAX` bytes. A
+  source over the raw cap, at or over that ceiling, malformed UTF-8, or
+  unreadable is rejected with a distinct error
+  (`FeatureIndexError::SourceTooLarge` for the size rejections,
+  `FeatureIndexError::Read` for malformed UTF-8 or a read failure); the
+  rejection is logged and no truncated prefix is parsed. A `SourceTooLarge`
+  rejection drops any retained index and its diagnostics for that file so
+  navigation cannot resolve stale steps; a `Read` failure leaves the previous
+  index in place, so navigation may still resolve steps from the file's last
+  successfully indexed revision until a later save replaces or drops it. Files
+  that were previously accepted between 1 MiB and just under 4 GiB are now
+  rejected and must be reduced. A non-zero column on a final empty line clamps
+  to the end of the text, and a column past a line's content clamps before its
+  `\n` or `\r\n` terminator.
 - **Rust step indexing (on save)**: Parses saved `.rs` files with `syn` and
   records `#[given]`, `#[when]`, and `#[then]` functions, including the step
   keyword, pattern string (including inferred patterns when the attribute has
   no arguments), the parameter list, and whether the step expects a data table
   or doc string. The `RustStepIndexResult` API owns the file index and any
   recoverable per-function diagnostics. Invalid functions are reported without
-  discarding valid neighbouring step definitions. Both Rust indexing entry
+  discarding valid neighbouring step definitions. Rust sources are admitted
+  before parsing under an inclusive raw cap of 2 MiB (2,097,152 bytes) with no
+  newline normalization; excess is reported as `RustStepIndexError::Read` with
+  `InvalidData` carrying a typed payload, while malformed UTF-8 and other
+  file-read failures keep their own `ErrorKind`. A failed save removes the
+  file's stale step index and scenario bindings. Both Rust indexing entry
   points return this result after a successful read and whole-source parse;
-  file-read and parse failures remain `RustStepIndexError` values. Disk-backed
+  read and parse failures remain `RustStepIndexError` values. Disk-backed
   feature saves read through the validated workspace root using a root-relative
-  path, while saves that supply source text use `index_feature_source` without
+  path, while saves that supply source text use the owned input buffer without
   rereading the file from disk.
 - **Step pattern registry (on save)**: Compiles the indexed step patterns with
   `rstest-bdd-patterns` and caches compiled regex matchers in a keyword-keyed
@@ -5178,6 +5202,15 @@ reflect the new text immediately.
 `#[scenario]` tracks its single bound file. `scenarios!` tracks every
 `.feature` file it discovers in the bound directory — including files whose
 scenarios are excluded by a `tags =` filter.
+
+A bound `.feature` file whose raw byte length exceeds 1 MiB (1,048,576 bytes,
+inclusive) is rejected at compile time before parsing. `#[scenario]` reports a
+`failed to parse feature file <path>` diagnostic whose message is
+`source is too large: <len> bytes exceeds the raw limit 1048576`, and
+`scenarios!` reports the same diagnostic for each oversized file it discovers.
+Malformed UTF-8 and unreadable files also fail expansion through the same
+path-bearing diagnostic. Reduce or split an oversized file; the cap counts raw
+bytes, so a missing terminal newline does not change the limit.
 
 Generated scenario metadata renders feature paths as manifest-relative paths
 with `/` separators when the file is inside the consuming crate's manifest

@@ -275,6 +275,40 @@ pub(crate) fn normalize_caret_underline(input: NormalizerInput<'_>) -> String {
     output
 }
 
+/// Replaces the byte counts in source-admission diagnostics with placeholders.
+///
+/// The compile-fail snapshot for an oversized feature must not encode the
+/// current `MAX_FEATURE_RAW_BYTES` value, because a limit change would break
+/// the snapshot even though the diagnostic contract is unchanged. Only the
+/// concrete numbers are hidden; exact-value assertions live in the macro unit
+/// tests.
+pub(crate) fn normalize_source_size_limits(input: NormalizerInput<'_>) -> String {
+    map_normalized_lines(input, |line| {
+        normalize_source_size_limit_line(line).map_or(Cow::Borrowed(line), Cow::Owned)
+    })
+}
+
+fn normalize_source_size_limit_line(line: &str) -> Option<String> {
+    const MARKER: &str = "source is too large: ";
+    const LIMIT_MARKER: &str = " bytes exceeds the raw limit ";
+    let start = line.find(MARKER)?;
+    let after_marker = start + MARKER.len();
+    let rest = line.get(after_marker..)?;
+    let (len, after_len) = rest.split_once(LIMIT_MARKER)?;
+    if len.is_empty() || !len.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let limit_len = after_len.bytes().take_while(u8::is_ascii_digit).count();
+    if limit_len == 0 {
+        return None;
+    }
+    let suffix = after_len.get(limit_len..)?;
+    let prefix = line.get(..start)?;
+    Some(format!(
+        "{prefix}{MARKER}<len>{LIMIT_MARKER}<limit>{suffix}"
+    ))
+}
+
 /// Normalizes stable compiler wording for conditional trait implementations.
 pub(crate) fn normalize_conditional_trait_help(input: NormalizerInput<'_>) -> String {
     let text = input.as_ref();

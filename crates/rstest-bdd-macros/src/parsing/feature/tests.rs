@@ -2,6 +2,9 @@
 
 #[path = "missing_examples_tests.rs"]
 mod missing_examples_tests;
+#[cfg(unix)]
+#[path = "requested_path_tests.rs"]
+mod requested_path_tests;
 #[path = "source_context_tests.rs"]
 mod source_context_tests;
 #[path = "step_extraction_tests.rs"]
@@ -187,25 +190,18 @@ Scenario: demo
         first.feature.name, second.feature.name,
         "cached feature name differs"
     );
-    assert_eq!(
-        first.feature.scenarios.len(),
-        second.feature.scenarios.len(),
-        "cached feature scenarios differ",
-    );
-    assert_eq!(
-        first
+    let names = |entry: &super::FeatureSnapshot| -> Vec<String> {
+        entry
             .feature
             .scenarios
             .iter()
-            .map(|s| &s.name)
-            .collect::<Vec<_>>(),
-        second
-            .feature
-            .scenarios
-            .iter()
-            .map(|s| &s.name)
-            .collect::<Vec<_>>(),
-        "cached feature scenario names differ",
+            .map(|s| s.name.clone())
+            .collect()
+    };
+    assert_eq!(
+        names(&first),
+        names(&second),
+        "cached feature scenario names differ"
     );
 }
 
@@ -397,3 +393,6 @@ fn tag_filter_retains_whole_example_records() {
         "the retained display name must belong to the retained row",
     );
 }
+
+#[path = "cache_tests.rs"]
+mod cache_tests;

@@ -1,4 +1,17 @@
 //! Feature file loading and scenario extraction.
+//!
+//! [`parse_and_load_feature`] loads a `.feature` file named by a macro
+//! attribute and returns the shared `Arc<FeatureSnapshot>`: the exact source
+//! snapshot its spans refer to, the parsed `gherkin::Feature`, and the
+//! `DocString` metadata lowered from that source. The `io` module performs the
+//! bounded read through `rstest_bdd_patterns::source` under
+//! `FEATURE_SOURCE_LIMITS`, so oversized and non-UTF-8 files fail with typed
+//! `AdmissionError` diagnostics naming the requested path. After appending a
+//! terminal line feed when missing, the loader parses once and lowers every
+//! `DocString` from the same snapshot. Cache lookups take only the read lock;
+//! explicit alias registration then records missing keys so aliases share one
+//! snapshot without a query writing. `scenario_view` resolves scenario indices
+//! and background composition for `extract_scenario_steps`.
 
 #[cfg(test)]
 use gherkin::Feature;

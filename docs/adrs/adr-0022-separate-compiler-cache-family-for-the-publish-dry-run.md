@@ -135,6 +135,14 @@ contracts make that exception exact:
 - The strict Windows leg also restores the publish family on a push, because
   its dry run builds the same packages, but it never writes it.
 
+## Addendum, 2027-01-02
+
+The family is now `sccache-publish-v2`. The workflows had exported the registry
+cache key, which carries the lockfile hash, under a `CARGO_` name, and sccache
+hashes every such variable into each Rust compile key. Renaming it left the
+saved archives matching no compile, so every compiler cache family moved up one
+generation. The decision above is unchanged.
+
 ## References
 
 - Pull request [#796][pr-796]: move CodeScene publication and the Windows

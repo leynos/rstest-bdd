@@ -26,9 +26,9 @@ use crate::{
         FeatureIndexError,
         RustSourceIndexResult,
         RustStepIndexError,
-        index_feature_source,
+        index_feature_source_owned,
         index_rust_file_with_bindings,
-        index_rust_source_with_bindings,
+        index_rust_source_for_save,
     },
     server::ServerState,
 };
@@ -64,39 +64,28 @@ pub fn handle_did_save_text_document(state: &mut ServerState, params: DidSaveTex
 
 /// Route a saved document to the appropriate indexing pipeline.
 pub(super) fn index_saved_document(state: &mut ServerState, params: DidSaveTextDocumentParams) {
-    let uri = params.text_document.uri;
+    let DidSaveTextDocumentParams {
+        text_document,
+        text,
+    } = params;
+    let uri = text_document.uri;
     let Ok(path) = uri.to_file_path() else {
         debug!(%uri, "ignoring didSave for non-file URI");
         return;
     };
 
     if has_extension(&path, "feature") {
-        handle_feature_file_save(state, &path, params.text.as_deref());
+        handle_feature_file_save(state, &path, text);
     } else if has_extension(&path, "rs") {
-        handle_rust_file_save(state, &path, params.text.as_deref());
+        handle_rust_file_save(state, &path, text);
     }
 }
 
-/// Index either supplied document text or the file on disk.
-fn index_saved_source<T, E>(
-    path: &std::path::Path,
-    text: Option<&str>,
-    index_file: impl FnOnce(&std::path::Path) -> Result<T, E>,
-    index_source: impl FnOnce(std::path::PathBuf, &str) -> Result<T, E>,
-) -> Result<T, E> {
-    text.map_or_else(
-        || index_file(path),
-        |source| index_source(path.to_path_buf(), source),
-    )
-}
-
 /// Index a saved feature file and publish its resulting diagnostics.
-fn handle_feature_file_save(state: &mut ServerState, path: &std::path::Path, text: Option<&str>) {
-    let index_result = index_saved_source(
-        path,
-        text,
-        |path| state.index_feature_file(path),
-        index_feature_source,
+fn handle_feature_file_save(state: &mut ServerState, path: &std::path::Path, text: Option<String>) {
+    let index_result = text.map_or_else(
+        || state.index_feature_file(path),
+        |source| index_feature_source_owned(path.to_path_buf(), source),
     );
 
     apply_feature_index_result(
@@ -155,12 +144,10 @@ pub(super) fn apply_feature_index_result(
 }
 
 /// Index a saved Rust file and publish its resulting diagnostics.
-fn handle_rust_file_save(state: &mut ServerState, path: &std::path::Path, text: Option<&str>) {
-    let index_result = index_saved_source(
-        path,
-        text,
-        index_rust_file_with_bindings,
-        index_rust_source_with_bindings,
+fn handle_rust_file_save(state: &mut ServerState, path: &std::path::Path, text: Option<String>) {
+    let index_result = text.map_or_else(
+        || index_rust_file_with_bindings(path),
+        |source| index_rust_source_for_save(path.to_path_buf(), &source),
     );
 
     apply_rust_source_index_result(

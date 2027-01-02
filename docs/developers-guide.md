@@ -194,15 +194,15 @@ references can choose a job's runner. Their scope and re-use policy:
 Ubicloud destroys each runner's disk at the end of the job, so there is no
 persistent volume and every cache is an archive. Each mutable path therefore
 has exactly one owner and one explainable key. Every key carries an explicit
-schema generation (`v1`, and `v2` for the compiler cache) plus the operating
-system, architecture, and `runner.environment`, so a self-hosted Ubicloud
-archive can never be restored onto a GitHub-hosted image with a different GNU C
-Library baseline. The one key that carries only `runner.os` is the
-published-GPUI fixture cache, because its job always runs on the one
-GitHub-hosted `ubuntu-24.04` image and no Ubicloud archive can reach it. The
-one recorded exception is `.sccache`, which the two compiler-cache families
-share for the reason given in the "Compiler cache" section;
-`runner_cache_test.py` names that pair and that path and nothing else.
+schema generation (the compiler cache is at `v4` on Linux, `v3` on Windows and
+`v2` for the publish dry run) plus the operating system, architecture, and
+`runner.environment`, so a self-hosted Ubicloud archive can never be restored
+onto a GitHub-hosted image with a different GNU C Library baseline. The one key
+that carries only `runner.os` is the published-GPUI fixture cache, because its
+job always runs on the one GitHub-hosted `ubuntu-24.04` image and no Ubicloud
+archive can reach it. The one recorded exception is `.sccache`, which the two
+compiler-cache families share for the reason given in the "Compiler cache"
+section; `runner_cache_test.py` names that pair and that path and nothing else.
 
 | Cache                          | Paths                                                                                                                         | Key inputs                                                                                                 |
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
@@ -214,13 +214,13 @@ share for the reason given in the "Compiler cache" section;
 | Published-GPUI fixtures        | `~/.cargo/registry`, `~/.cargo/git`, `tests/fixtures/published-gpui-0-2-2/target`, `tests/fixtures/published-gpui-e2e/target` | `published-gpui-v3`, `runner.os`, both toolchain pins, both fixture lockfiles, `Cargo.lock`, crate sources |
 
 The published-GPUI fixture cache moved to its `v3` generation when the
-`rstest-bdd-patterns` `docstring` module was added: a pull request restored a
-`v2` archive through the prefix `restore-keys`, whose stale
-`rstest_bdd_patterns` rlib lacked the module and failed the packaged
-`rstest-bdd-macros` build with `E0432`. The archive is written only by a push to
-`main`, so the stale `v2` prefix is never replaced; bumping the generation
-keeps a pre-`docstring` archive from being restored again, and trunk seeds the
-new generation.
+`rstest-bdd-patterns` `docstring` and `source` modules were added: a pull
+request restored a `v2` archive through the prefix `restore-keys`, whose stale
+`rstest_bdd_patterns` rlib lacked the new modules and failed the packaged
+`rstest-bdd-macros` and `rstest-bdd` builds with `E0432`. The archive is
+written only by a push to `main`, so the stale `v2` prefix is never replaced;
+bumping the generation keeps a pre-`docstring` archive from being restored
+again, and trunk seeds the new generation.
 
 sccache is installed by the shared `install-tool` action, pinned to a full
 shared-actions commit SHA, with `tool: sccache`,
@@ -491,17 +491,18 @@ the parallelism step, the three `ACTIONS_*` credentials from the re-export, and
 `SCCACHE_SERVER_UDS`, which the step exports in its own shell as well as to
 `GITHUB_ENV`. A variable set by a later step never reaches that server.
 
-That backend exists only on Ubicloud runners. A GitHub-hosted Linux runner (a
-Dependabot or fork pull request, or the `UBICLOUD_RUNNERS=off` fallback) holds
-GitHub's retired v1 cache address in the same variables, which answers 400 and
-stops the server from starting. On `runner.environment == 'github-hosted'` the
-configure step therefore sets `SCCACHE_GHA_ENABLED=false` and skips the
-credential re-export, so sccache uses the local `.sccache` directory like the
-Windows lanes, bounded by `SCCACHE_CACHE_SIZE`. Those runs are cold and the
-store counts against the runner's disk, because nothing archives it, unless
-`UBICLOUD_RUNNERS` is `off`: `coverage-warmup` then saves `.sccache` and later
-jobs restore it, which uses repository cache quota. The same step gives a
-GitHub-hosted Linux runner its 4 vCPUs instead of Ubicloud's 2.
+That backend exists only on Ubicloud runners. A GitHub-hosted Linux runner
+(every Linux lane while `UBICLOUD_RUNNERS` is `off`, and Dependabot and fork
+pull requests at any time) holds GitHub's retired v1 cache address in the same
+variables, which answers 400 and stops the server from starting. On
+`runner.environment == 'github-hosted'` the configure step therefore sets
+`SCCACHE_GHA_ENABLED=false` and skips the credential re-export, so sccache uses
+the local `.sccache` directory like the Windows lanes, bounded by
+`SCCACHE_CACHE_SIZE`. Those runs are cold and the store counts against the
+runner's disk, because nothing archives it, unless `UBICLOUD_RUNNERS` is `off`:
+`coverage-warmup` then saves `.sccache` and later jobs restore it, which uses
+repository cache quota. The same step gives a GitHub-hosted Linux runner its 4
+vCPUs instead of Ubicloud's 2.
 
 Exporting `ACTIONS_RESULTS_URL` instead does not work, and the workflow must
 not: that variable addresses GitHub's own results service rather than the
@@ -526,9 +527,10 @@ The Windows lane has no backend of that kind because nothing else wires one. It
 uses the workspace directory, restored by the cache action with a
 `restore-keys` prefix. Setting the `UBICLOUD_RUNNERS` repository variable to
 `off` moves the Linux lanes onto that same local directory, on GitHub-hosted
-runners. That is also the fallback if the backend ever stops reaching Ubicloud.
-The compiler-cache step is guarded so that exactly one mechanism owns the
-directory on any given lane.
+runners. The repository runs that way to save money, so it is the normal Linux
+path; unsetting the variable returns the lanes to Ubicloud. The compiler-cache
+step is guarded so that exactly one mechanism owns the directory on any given
+lane.
 
 Linux trunk coverage is split three ways, because Ubicloud keeps its own cache
 store and nothing a GitHub-hosted job saves reaches an Ubicloud lane. The
@@ -551,14 +553,16 @@ unchanged: it already runs on a GitHub-hosted runner, whose store its
 pull-request lanes read.
 
 The instrumented build alone leaves out what the suite compiles from inside its
-own tests: the trybuild, fixture and macro-expansion crates. On Ubicloud,
-`coverage-warmup` therefore also runs the `nested_fixture_preparation` tests as
-the pull-request coverage step runs them (`cargo llvm-cov nextest`, all
-features). Those tests build fixtures and assert no behaviour; a failed
-experiment is recorded, not raised. The no-default-features preparations are
-left out, because warming them costs more trunk minutes than it saves. The step
-is skipped when `UBICLOUD_RUNNERS` is `off`. Judge it by the compiler-cache hit
-rate of a new pull request's first run against that of its later runs.
+own tests: the trybuild, fixture and macro-expansion crates. `coverage-warmup`
+therefore also runs the `nested_fixture_preparation` tests as the pull-request
+coverage step runs them (`cargo llvm-cov nextest`, all features). Those tests
+build fixtures and assert no behaviour; a failed experiment is recorded, not
+raised. The no-default-features preparations are left out, because warming them
+costs more trunk minutes than it saves. The step runs on both kinds of runner.
+On GitHub's runners the archive it saves is capped at 2 GB
+(`SCCACHE_CACHE_SIZE` on that job), and the Linux key is at generation `v4` and
+the Windows key at `v3`. Judge it by the compiler-cache hit rate of a new pull
+request's first run against that of its later runs.
 
 The first run after the split measured the shape. On Ubicloud,
 `coverage-warmup` took 4 minutes and `coverage-baseline` 14 seconds, against
@@ -568,14 +572,22 @@ baseline cache key now carries the interpreter (`py3.14-`), so the first
 publication started from zero and seeded itself from the measured figures.
 
 That directory archive is written by `coverage-main.yml`, not by `ci.yml`:
-`coverage-baseline-windows` for Windows, and `coverage-warmup` for Linux in the
-fallback mode. Once the merge gate stopped running coverage on a push, its
-trunk run built only the publish dry run, and an archive written there would
-have left every pull-request coverage build to start cold. The publisher jobs
-run the instrumented all-targets build the pull-request lanes read. The key
-moved to a `v2` schema generation with the change, because a `v1` archive
-already saved for the current lockfile is immutable and the new writer would
-otherwise never replace it.
+`coverage-baseline-windows` for Windows, and `coverage-warmup` for Linux while
+`UBICLOUD_RUNNERS` is `off`. Once the merge gate stopped running coverage on a
+push, its trunk run built only the publish dry run, and an archive written
+there would have left every pull-request coverage build to start cold. The
+publisher jobs run the instrumented all-targets build the pull-request lanes
+read. The key moved to a `v2` schema generation with the change, because a `v1`
+archive already saved for the current lockfile is immutable and the new writer
+would otherwise never replace it.
+
+Environment variables a job exports must not start `CARGO_` unless Cargo itself
+reads them. sccache hashes every such variable into each Rust compile key,
+apart from the few it skips. The registry cache key was once exported as
+`CARGO_CACHE_KEY`, which carries the lockfile hash, so any lockfile change made
+every crate miss. It is now `REGISTRY_CACHE_KEY`. Removing it moved every
+compiler cache family up one schema generation, because the archives saved
+before the change match no compile.
 
 The instrumented archive holds nothing the publish dry run can reuse: the dry
 run's package-verification builds are not instrumented, so every object hashes
@@ -583,7 +595,7 @@ differently. While it was the only Windows archive, the pull-request Windows
 `Publish dry run` step averaged 862 seconds over four legs, against 678 seconds
 over six legs before, about 184 seconds more per leg and six minutes per pull
 request (rstest-bdd#803, read from the jobs API). The publish dry run therefore
-has an archive family of its own, `sccache-publish-v1`, keyed like the
+has an archive family of its own, `sccache-publish-v2`, keyed like the
 instrumented one:
 
 - `ci.yml`'s Windows default-features lane writes it on a push to `main`,
@@ -1505,6 +1517,10 @@ The core `rstest-bdd` staging has five rules for a new compile-fail case.
   `INVALID_UTF8_SOURCE` and `INVALID_UTF8_STAGED` in `staging/fixtures.rs`.
   Staging reads every staged `*.feature` as text, and the spelling gate decodes
   the files it checks, so neither can see the raw fixture.
+- A feature fixture that is too large to commit, such as the one-byte-over
+  `oversized.feature` fixture for the raw cap, is generated in
+  `stage_trybuild_support_files` beside the staged fixture sources so the
+  binary-sized input never enters the repository.
 - Feature fixtures are committed with LF line endings and staged as LF on every
   platform: `collect_feature_files` in `staging/filesystem.rs` reads through
   `read_normalized_fixture` in `trybuild_macros/text_io.rs`, which folds CRLF
@@ -1520,7 +1536,14 @@ The core `rstest-bdd` staging has five rules for a new compile-fail case.
   `normalize_gherkin_expected_tokens`: registration lives in
   `trybuild_macros/normalized.rs` and the normalizer in `wrappers.rs`.
   `gherkin::ParseError` renders a `HashSet`, so the raw token order varies
-  between calls.
+  between calls. Loader diagnostics that underline a whole macro invocation
+  also use that normalized path, whose `normalize_caret_underline` folds
+  platform-dependent underline widths. The `scenario_oversized` snapshot
+  additionally passes `normalize_source_size_limits`, which replaces the
+  concrete `source is too large: <len> bytes exceeds the raw limit <limit>`
+  byte counts with `<len>` and `<limit>` placeholders so a change to
+  `MAX_FEATURE_RAW_BYTES` does not break the snapshot; the exact counts stay
+  pinned by macro unit tests.
 - A fixture whose diagnostic names the trybuild target root can move with a
   wrapper's target redirection: `mbx` and similar wrappers leave `target` as a
   symlink to a cache directory, so the nested compiler reports the physical
@@ -1531,9 +1554,11 @@ The core `rstest-bdd` staging has five rules for a new compile-fail case.
   `<effective root>/tests/trybuild` back to `$WORKSPACE/target`, using forward
   slashes on every host. Path-only diagnostics use
   `compile_fail_with_normalized_output` with `target_path_normalizer`;
-  `scenario_missing_file`, `scenarios_autodiscovery_invalid_path`,
-  `scenarios_missing_dir`, `scenario_parse_error`, `scenario_invalid_utf8`, and
-  `docstring_invalid_closing_fence` are registered in
+  `scenario_missing_file`, `scenarios_autodiscovery_invalid_path`, and
+  `scenarios_missing_dir` are registered as path-only fixtures, while
+  `scenario_parse_error`, `scenario_invalid_utf8`, and
+  `docstring_invalid_closing_fence` use the shared normalizer set, and
+  `scenario_oversized` adds `normalize_source_size_limits`, in
   `trybuild_macros/normalized.rs`. Relative paths, unrelated absolute paths,
   already-normalized output, and an ordinary external `--target-dir` keep their
   existing behaviour.
@@ -3178,14 +3203,20 @@ The target packages `rstest-bdd-patterns`, `rstest-bdd-policy`,
 `rstest-bdd-harness`, `rstest-bdd-macros`, `rstest-bdd`,
 `rstest-bdd-harness-gpui`, `rstest-bdd-harness-tokio`, and `cargo-bdd` in
 dependency order, then extracts their normalized artefacts below
-`target/published-gpui-e2e/`. The `.crate` archives carry a fixed 2006
-modification time, so the recipe touches the extracted files after unpacking;
-otherwise a restored fixture target tree can look newer than changed
-first-party sources and Cargo reuses stale compiled crates. Cargo removes
-workspace path dependencies when packaging, so the staged GPUI harness manifest
-keeps `gpui = "0.2.2"` without the `vendor/gpui` path. The fixture's
-`[patch.crates-io]` table points only the rstest-bdd crates at those extracted
-artefacts; its own `gpui` dependency remains the crates.io package.
+`target/published-gpui-e2e/`. Each `.crate` archive is extracted with
+`tar -xzmf`, whose `-m` flag stamps the extracted files with the current time,
+and the recipe also touches the staged files after unpacking. `cargo package`
+writes every archive member with a fixed 2006 modification time, so without
+`-m` a restored fixture target cache can treat a previous revision's
+`rstest_bdd_patterns` rlib as fresh and link it against the newly staged macros
+(`E0432` unresolved import). Do not remove the `-m` flag or the touch; the
+behavioural guard `scripts/tests/test_published_gpui_staging_mtime.py` stages a
+stand-in archive with the 2006 mtime and fails if the staged files do not carry
+a fresh mtime. Cargo removes workspace path dependencies when packaging, so the
+staged GPUI harness manifest keeps `gpui = "0.2.2"` without the `vendor/gpui`
+path. The fixture's `[patch.crates-io]` table points only the rstest-bdd crates
+at those extracted artefacts; its own `gpui` dependency remains the crates.io
+package.
 
 The fixture has an empty `[workspace]` table and a local `rust-toolchain.toml`
 pinned to `nightly-2026-08-07`. The target changes into the fixture before
@@ -4760,7 +4791,11 @@ line's line ending.
 (`"""json`, ```` ```application/json ````) as the first content line of its
 value and then dedents the whole captured body; because the annotation usually
 sits at the fence column rather than the body indentation, dedent removes
-little or nothing. The loader parses the original source once and calls
+little or nothing. The loader reads the source through the shared bounded
+reader under `FEATURE_SOURCE_LIMITS` (an inclusive raw cap of 1 MiB, with no
+normalized ceiling) and appends a terminal line feed in place with
+`ensure_feature_terminal_lf`, keeping the authored length for diagnostics over
+the original source. It parses the original source once and calls
 `parsing::feature::docstring::lower_feature_docstrings` with the parsed feature
 and that same source text: the shared `rstest_bdd_patterns::docstring` locator
 finds each AST-confirmed DocString within its step-bounded search range, the
@@ -4768,7 +4803,8 @@ lowerer splits the opaque annotation off the opening line, reconstructs the
 equivalent bare-fence payload, and applies `textwrap::dedent` once. The lowered
 body is byte-identical to the parse of the same docstring with a bare
 delimiter. An AST/source disagreement (no opener in the bounded range, or a
-bounded-scan error) is reported, never silently lowered.
+bounded-scan error) is reported, never silently lowered. A rejection during the
+single parse is returned unchanged, before any lowering.
 
 - **Ownership:** the loader-side adapter lives in
   `crates/rstest-bdd-macros/src/parsing/feature/docstring.rs`; fence
@@ -4778,12 +4814,13 @@ bounded-scan error) is reported, never silently lowered.
 - **Permitted call-sites:** only `parse_and_load_feature` in
   `crates/rstest-bdd-macros/src/parsing/feature/snapshot.rs` calls the lowerer,
   once per feature source immediately after the single parse. `FeatureSnapshot`
-  stores the parsed `Arc<Feature>` with its lowered DocString metadata and the
-  source came from the same read; the cache shares one `Arc<FeatureSnapshot>`
-  per path alias, so a cache hit reuses both without parsing or rereading.
-  Every consumer of `ParsedStep::docstring` therefore sees the lowered metadata
-  (bare-equivalent body, opaque annotation, opening-fence location); do not
-  re-normalize parsed docstrings in codegen or validation modules.
+  stores the parsed `Arc<Feature>`, the source snapshot it came from and its
+  lowered DocString metadata together; the cache shares one
+  `Arc<FeatureSnapshot>` per path alias, so a cache hit reuses all three
+  without parsing or rereading. Every consumer of `ParsedStep::docstring`
+  therefore sees the lowered metadata (bare-equivalent body, opaque annotation,
+  opening-fence location); do not re-normalize parsed docstrings in codegen or
+  validation modules.
 - **Composition rules:** lower from the source snapshot, not from the parsed
   value. The parser has already emptied whitespace-only lines whose content
   influenced its dedent prefix, so a second dedent cannot recover them. Only
@@ -4798,9 +4835,9 @@ bounded-scan error) is reported, never silently lowered.
   every variant through `docstring_diagnostic` as a compile error naming the
   feature path. The single parse's `gherkin::ParseError` is mapped by
   `parse_and_load_feature` to the feature-path diagnostic after giving the
-  Examples validator the original source when `compile-time-validation` is
-  enabled, so the more specific diagnostic still wins; without that feature the
-  parser error is reported directly.
+  Examples validator the original authored source when
+  `compile-time-validation` is enabled, so the more specific diagnostic still
+  wins; without that feature the parser error is reported directly.
 - **Removal condition:** delete the lowerer and its call site once the pinned
   `gherkin` release exposes the opening annotation itself. Keep the annotation
   opaque; do not add format-specific grammar without first checking whether
@@ -4819,8 +4856,15 @@ by the compile-fail fixtures `scenario_parse_error`, `scenario_invalid_utf8` and
 `parse_and_load_feature` resolves the requested path with
 `std::fs::canonicalize` when one exists, then reads the source through
 `read_feature_source`. That helper opens the resolved file's parent directory
-as a `cap_std::fs_utf8::Dir` capability and reads the file name through it, so
-the read never falls back to ambient filesystem access.
+as a `cap_std::fs_utf8::Dir` capability, opens the file name through it, and
+reads it with the shared bounded reader in `rstest_bdd_patterns::source` under
+`FEATURE_SOURCE_LIMITS` (an inclusive raw cap of 1 MiB, no normalized ceiling).
+The reader retries `Interrupted`, reads through a fixed scratch buffer limited
+to the remaining raw budget, and requires an observed zero-byte read while the
+source is stable before accepting the complete source; appending data after
+that observation is outside the admitted revision, and completion is not an
+atomic filesystem snapshot. Over the cap, malformed UTF-8, and I/O failures are
+distinct `AdmissionError` values; the loader never parses a truncated prefix.
 
 Resolution happens before the parent capability is chosen: a feature symlink
 whose target lies outside the link's own directory remains readable, because
@@ -4828,11 +4872,22 @@ the capability is opened on the target's directory. The requested path is kept
 for diagnostics regardless. Read failures are mapped through `read_diagnostic`
 and parse failures through `parse_diagnostic`; both name the requested feature
 path, and `parse_diagnostic` runs the Examples validation over the original
-source when `compile-time-validation` is enabled.
+authored source (before the synthetic terminal line feed) when
+`compile-time-validation` is enabled.
 
-The loader no longer calls `Feature::parse_path`: it parses the original source
-with `Feature::parse` through its parser seam, so the parser and the lowerer
-see the same text and a parse error can be reported with the feature path.
+The loader no longer calls `Feature::parse_path`. It appends the synthetic
+terminal `\n` in place when absent before the single `Feature::parse`, so the
+parser never allocates a newline copy, and it keeps the authored length so
+diagnostics and Examples validation observe the original text. `cache.rs` owns
+the shared `Arc<FeatureSnapshot>` cache. `lookup_cached_feature` takes only the
+read lock and never mutates the cache; `parse_and_load_feature` calls the
+explicit `register_feature_aliases` command after a hit or a parse, which
+inserts any missing canonical and requested keys and reports the inserted
+count. Both aliases therefore share one snapshot and AST allocation without a
+lookup writing to the cache. `parse_and_load_feature` orchestrates
+`ResolvedFeaturePath::resolve`, `validate_feature_file_exists`,
+`read_feature_source_for`, `parse_feature_source`, and alias registration as
+named units.
 
 ## Staged `#[scenario]` expansion
 
@@ -5080,11 +5135,12 @@ Verus owns the pure decision over every sequence length, and the classifier,
 code generation, and run-time contract stay covered by tables, snapshots,
 compile tests, and behavioural tests.
 
-`make verus` must report zero errors for both proof roots, and each root's
+`make verus` must report zero errors for all proof roots, and each root's
 verified-function count is a revision measurement recorded in the ExecPlan's
 transcripts: a silent drop means part of the proof stopped being checked. The
-two roots are named by `VERUS_PROOF_FILE` (`verus/harness_borrow/main.rs`) and
-`VERUS_DOCSTRING_PROOF_FILE` (`verus/docstring_location/main.rs`), which
+roots are named by `VERUS_PROOF_FILE` (`verus/harness_borrow/main.rs`),
+`VERUS_DOCSTRING_PROOF_FILE` (`verus/docstring_location/main.rs`), and
+`VERUS_EXTRA_PROOF_FILES` (`verus/source_admission/main.rs`), which
 `VERUS_PROOF_FILES` combines for `make verus` and `make verus-trust-audit`.
 `VERUS_NEGATIVE_CONTROLS` lists every seeded control root and its named
 diagnostic region, and `VERUS_TRUST_ROOTS` is `VERUS_PROOF_FILES` plus each
@@ -5110,6 +5166,24 @@ control root.
 - `verus/harness_borrow/negative/` holds six committed roots: five replace one
   item with a seeded fault, and N0 adds a vacuity probe. N0–N5 must each be
   rejected at its named region.
+- `verus/source_admission/main.rs` is the second proof root. It imports the
+  production admission kernel `crates/rstest-bdd-patterns/src/source/kernel.rs`
+  by `#[path]`. `spec.rs` restates the admissible lengths, limits and reader
+  transitions; `kernel_lemmas.rs` proves their consequences; `model_lemmas.rs`
+  proves a count-and-EOF stream-fold theorem over read events; `witnesses.rs`
+  exhibits satisfiable and falsifiable cases; and `negative/` holds four
+  controls (N0 vacuity probe over the real proof tree, N1 accepts one byte over
+  the inclusive raw limit in `admit_feature_len`, N2 completes a positive read
+  without an observed EOF, and N3 saturating addition accepts an overflowing
+  count at a maximal raw limit). `scripts/check_source_admission_bridge.py`
+  pins the kernel import, the eight unconditional contract attributes, and the
+  paired `cfg(verus_keep_ghost)` type declarations. The root and the bridge
+  checker do not verify the production reader loop in `source/mod.rs`
+  (`observe_reading`, `finish`, UTF-8 decoding, normalized post-decode checks)
+  and the fold model counts bytes without modelling their contents; byte
+  preservation and reader refinement are recorded as outstanding claims in the
+  ExecPlan, with the whole-buffer `proptest` oracle, boundary tests, mutation
+  sweeps and code inspection as compensating evidence.
 
 The five properties are:
 
@@ -6778,13 +6852,37 @@ together.
 
 - **Dependency:** `line-index` 0.1.2, the rust-analyzer line index. It asserts
   that the indexed text is shorter than `u32::MAX` bytes.
-- **Size boundary:** `MAX_LINE_INDEX_SOURCE_LEN` records that limit. The
-  entry points compute the normalized length without copying and reject sources
-  at or above it with `FeatureIndexError::SourceTooLarge` before normalization
-  or parsing; `index_feature_text` re-checks before parsing. On that error the
-  save pipeline calls `ServerState::remove_feature_index` and
-  `clear_feature_index_diagnostics` from `handlers/text_document.rs`, dropping
-  the stale index and its diagnostics so navigation cannot resolve stale steps.
+- **Size boundary and admission:** the shared source-admission module in
+  `crates/rstest-bdd-patterns/src/source/` owns the single checked admission
+  rule and bounded reader used by the macro loader, workspace reads, supplied
+  save text, and Rust indexing. Feature limits are an inclusive raw cap of 1 MiB
+  (`MAX_FEATURE_RAW_BYTES`) and, in the language server, the exclusive
+  normalized ceiling `MAX_LINE_INDEX_SOURCE_LEN` (`u32::MAX`); Rust indexing
+  uses an independent inclusive raw cap of 2 MiB (`MAX_RUST_RAW_BYTES`) with no
+  newline policy. The pure arithmetic and completion functions in
+  `source/kernel.rs` carry Verus contracts; the reader loop, byte retention and
+  UTF-8 decoding in `source/mod.rs` are not proved, and the proof boundary and
+  compensating evidence are recorded in the ExecPlan. Entry points check
+  in-memory text before copying or reserving; stream reads require an observed
+  zero-byte read while the source is stable and reject raw excess before UTF-8
+  validation, with the normalized ceiling checked after decode. For feature
+  indexing, excess maps to `FeatureIndexError::SourceTooLarge { len, max }`
+  (`len` is the observed raw or normalized length, except that a disk stream
+  exceeding its raw cap reports the first rejected length, the cap plus one;
+  `max` is the inclusive raw cap or exclusive ceiling), malformed UTF-8 to
+  `FeatureIndexError::Read(InvalidData)`, and other read failures keep their
+  `ErrorKind`. Rust indexing reports excess and malformed UTF-8 through
+  `RustStepIndexError::Read(InvalidData)` with typed `RustSourceAdmissionError`
+  payloads and keeps other I/O error kinds, as documented on `index_rust_file`
+  and `index_rust_source` in `indexing/rust/entry.rs`. Owned save text moves
+  into the index and a missing terminal LF is appended in place; the parser,
+  span scanners, and `FeatureFileIndex` constructor borrow or move the same
+  buffer, and `FeatureFileIndex::new` builds the line index once from it. On
+  `SourceTooLarge` the save pipeline calls `ServerState::remove_feature_index`
+  and `clear_feature_index_diagnostics` from `handlers/text_document.rs`,
+  dropping the stale index and its diagnostics so navigation cannot resolve
+  stale steps; a `Read` failure only logs, so the previously indexed revision
+  stays available until a later save succeeds or is rejected as too large.
 - **Fallbacks:** the source-taking adapters (`gherkin_span_to_lsp_range`,
   `lsp_position_to_byte_offset`) build a temporary index for conforming
   sources, and use a linear scan for larger sources. Both paths count UTF-16
@@ -7267,13 +7365,19 @@ MiB of combined URI and source text. A save that would exceed either limit is
 dropped and recorded as a deferred-save outcome; the queue therefore cannot
 retain unbounded editor input while preparation is blocked.
 
-`ServerState::index_feature_file` owns the disk boundary: it reads through
-`WorkspaceRoot` and then passes the resulting text to `index_feature_source`.
-The feature indexer therefore parses source text and does not perform
-filesystem access. A save notification that includes source text goes directly
-to `index_feature_source`, avoiding a second read and a race with the editor's
-on-disk write. `index_feature_source` applies the canonical trailing-newline
-normalization before parsing.
+`ServerState::index_feature_file` delegates the disk boundary to
+`WorkspaceRoot::index_feature_file`, the single server-side disk adapter shared
+by immediate saves and deferred replay. It validates the workspace-relative
+path, opens the file through the retained directory capability, reads it with
+the shared bounded reader, and passes the owned buffer to
+`index_feature_source_owned`. The feature indexer therefore parses source text
+and does not perform filesystem access. A save notification that includes
+source text moves that `String` directly to the owned indexer, avoiding a
+second read and a race with the editor's on-disk write; the borrowed public
+`index_feature_source` admits before copying and allocates one buffer with room
+for the optional terminal line feed. Both owned paths append the synthetic line
+feed in place after admission and move the buffer into `FeatureFileIndex::new`
+without a post-parse clone.
 
 Navigation reads must use the retained index rather than the filesystem.
 `FeatureFileIndex::source()` returns the same normalized text the indexer
