@@ -229,13 +229,12 @@ the actual callers.
   `crates/rstest-bdd-macros/src/validation/steps/tests/shared_corpus.rs`, and
   editor diagnostics in
   `handlers/diagnostics/tests/shared_corpus_resolution.rs` inside the server
-  crate.
-  The corpus has nine scoped and nine global scenarios covering exact priority,
-  typed vs generic, more literals, a tie, raw exact whose regex rejects its
-  text, absence, keyword mismatch, global vocabulary and docstring attachment;
-  the scoped binding reverses library order and the runtime test repeats the
-  scope path in forward, reversed and repeated library order. All three tests
-  pass and the three crates pass Clippy with `-D warnings`.
+  crate. The corpus has nine scoped and nine global scenarios covering exact
+  priority, typed vs generic, more literals, a tie, raw exact whose regex
+  rejects its text, absence, keyword mismatch, global vocabulary and docstring
+  attachment; the scoped binding reverses library order and the runtime test
+  repeats the scope path in forward, reversed and repeated library order. All
+  three tests pass and the three crates pass Clippy with `-D warnings`.
 - [x] (2027-01-02) Disposition prerequisite #1135 against the original issue.
   PR #1165 is open, not draft, head `c2c28243a`, base `b70efb1a`, merge state
   `DIRTY`/`CONFLICTING`; it is not merged and is not a base of this branch. Its
@@ -248,10 +247,10 @@ the actual callers.
   (scratch worktree, in-place, warm target, `-p rstest-bdd-patterns --lib`,
   `--all-features`): 43 mutants, 33 caught, 9 unviable, 1 timeout, 0 missed.
   The timeout is `resolution.rs:255:18` (`+=` mutated to `*=` in
-  `best_candidate`, a non-terminating loop-counter mutation caught by the
-  600 s test timeout); the nine unviable mutants are type-invalid or
-  `Default::default()` replacements that do not compile. No survivor required
-  a new test; the earlier fold run's three missed `cmp_score` boundary mutants
+  `best_candidate`, a non-terminating loop-counter mutation caught by the 600 s
+  test timeout); the nine unviable mutants are type-invalid or
+  `Default::default()` replacements that do not compile. No survivor required a
+  new test; the earlier fold run's three missed `cmp_score` boundary mutants
   are now all caught by the property tests.
 - [x] (2027-01-02) Adapter `cargo-mutants` campaign at head `46f0f40d8`
   (changed adapter logic, 95 in-diff mutants across 12 files) in the detached
@@ -272,21 +271,21 @@ the actual callers.
 - [x] (2027-01-02) Filtered macro re-run at head `700ec672d` for the six
   survivors of the `46f0f40d8` macros chunk. The macro adapter now has 30
   mutants in `registration.rs` (the `format_location` split adds four: two for
-  `format_location`, two for `format_span_location`); the re-run filtered to
-  the `is_empty`, `matching_unselected` keyword and raw-exact conditions, and
-  the `format_location`/`format_span_location` mutants: 8 mutants, 8 caught,
-  0 missed. Every `46f0f40d8` macro survivor is killed by the `700ec672d`
+  `format_location`, two for `format_span_location`); the re-run filtered to the
+  `is_empty`, `matching_unselected` keyword and raw-exact conditions, and the
+  `format_location`/`format_span_location` mutants: 8 mutants, 8 caught, 0
+  missed. Every `46f0f40d8` macro survivor is killed by the `700ec672d`
   regressions, and no survivor remains to disposition.
 
 ## Surprises & discoveries
 
 - At branch base `1bf8d5eab`, the #1135 worktree exists but has no committed
-  changes, and no PR for #1135 is merged or open. As of 2027-01-02, #1135 is
-  PR #1165 (open, not draft, head `c2c28243a`, base `b70efb1a`);
+  changes, and no PR for #1135 is merged or open. As of 2027-01-02, #1135 is PR
+  #1165 (open, not draft, head `c2c28243a`, base `b70efb1a`);
   `mergeStateStatus` is `DIRTY` with a conflict against main, so it is not yet
   landed. Its `CompiledPattern` performs a single lex pass that computes
-  specificity, placeholder occurrences and the compiled regex together, and
-  its macro validation still uses capture counting; it does not include
+  specificity, placeholder occurrences and the compiled regex together, and its
+  macro validation still uses capture counting; it does not include
   `resolution.rs`/`score.rs` from this branch. The evidence revision in the
   issue (`5fb1b5fca`) is an ancestor of main and predates only dependency bumps
   and test-warming changes; the selection code is unchanged.
@@ -451,12 +450,12 @@ the actual callers.
   fold's property and proof evidence instead.
 - D13 (2027-01-02): Supersede D12's corpus gap with a shared fixture
   directory rather than a shared fixture crate. The corpus lives under
-  `crates/rstest-bdd/tests/fixtures/step-resolution-corpus/` inside the
-  existing `rstest-bdd` crate (no new workspace member, no new dependency
-  edge); the macro and server tests embed the same files with `include_str!`
-  and `#[path]`. This follows the existing macro-crate pattern of reading
-  runtime fixtures through relative paths and lets all three production entry
-  points consume one vocabulary and one outcome table.
+  `crates/rstest-bdd/tests/fixtures/step-resolution-corpus/` inside the existing
+  `rstest-bdd` crate (no new workspace member, no new dependency edge); the
+  macro and server tests embed the same files with `include_str!` and
+  `#[path]`. This follows the existing macro-crate pattern of reading runtime
+  fixtures through relative paths and lets all three production entry points
+  consume one vocabulary and one outcome table.
 - D14 (2027-01-02): Keep #1137 additive with respect to #1135 (PR #1165).
   #1137 does not introduce a second pattern lexer or specificity calculator;
   each adapter still obtains `SpecificityScore` and regex eligibility from its
@@ -481,12 +480,17 @@ twelve seeded negative controls (including reversed exact priority and a
 strengthened S0 probe); mutations prompted two property-test commits.
 Cross-layer fixtures compare strict validation, executed steps (including usage
 tracking), raw-exact execution failure, and editor diagnostics and navigation;
-the shared corpus under `crates/rstest-bdd/tests/fixtures/step-resolution-corpus/`
-now drives all three production entry points with one vocabulary and one
-outcome table. The prerequisite #1135 (PR #1165) is dispositioned as additive
-(D14); its single-lex `CompiledPattern` remains its own scope. The focused
-adapter mutation campaign remains outstanding with its obstacle and follow-up
-recorded above.
+the shared corpus under
+`crates/rstest-bdd/tests/fixtures/step-resolution-corpus/` now drives all three
+production entry points with one vocabulary and one outcome table. The
+prerequisite #1135 (PR #1165) is dispositioned as additive (D14); its single-lex
+`CompiledPattern` remains its own scope. The focused mutation campaigns are
+complete: fold 43 mutants (33 caught, 9 unviable, 1 timeout, 0 missed), macros
+44 (25 caught, 13 unviable, 6 missed), server 35 (29 caught, 6 unviable, 0
+missed), runtime 16 (11 caught, 5 unviable, 0 missed). The six macro survivors
+were specification gaps covered by commit `700ec672d`; the filtered re-run at
+that head caught all eight selected mutants (0 missed), leaving no survivor to
+disposition.
 
 Remaining work is the PR review/merge flow; the `pytest` timing flake is a
 host-contention artefact of an unchanged test, recorded above with its rerun
@@ -532,18 +536,18 @@ Obligations:
    evidence (including the raw-exact execution failure), and production editor
    diagnostics and navigation; keep all-match navigation intact. The shared
    corpus at `crates/rstest-bdd/tests/fixtures/step-resolution-corpus/` now
-   drives all three production entry points from one vocabulary and one
-   outcome table; the per-layer fixtures remain as additional targeted cases.
+   drives all three production entry points from one vocabulary and one outcome
+   table; the per-layer fixtures remain as additional targeted cases.
 
 3. Negative controls and hygiene: run focused `cargo-mutants` over the fold and
    changed adapter logic, disposition survivors, run Verus proof, negative
    controls and trust audit (paired with #1147 multi-root support where
    available), and run repository formatting, lint, typecheck, test and
    documentation gates. Status: the fold campaign is complete at head
-   `46f0f40d8` (43 mutants: 33 caught, 9 unviable, 1 timeout, 0 missed) and
-   the adapter campaigns are complete at the same head (macros 44: 25 caught,
-   13 unviable, 6 missed; server 35: 29 caught, 6 unviable, 0 missed; runtime
-   16: 11 caught, 5 unviable, 0 missed). The six macro survivors were real
+   `46f0f40d8` (43 mutants: 33 caught, 9 unviable, 1 timeout, 0 missed) and the
+   adapter campaigns are complete at the same head (macros 44: 25 caught, 13
+   unviable, 6 missed; server 35: 29 caught, 6 unviable, 0 missed; runtime 16:
+   11 caught, 5 unviable, 0 missed). The six macro survivors were real
    specification gaps; commit `700ec672d` adds the regressions and a filtered
    re-run at that head catches all eight selected mutants (0 missed).
 
@@ -599,17 +603,17 @@ moved unchanged to the sibling `resolution_rank_props.rs`, leaving
 `resolution_props.rs` at 301 lines; committed as `bf693d680`. The plan revision
 changed only to record this repair.
 
-2027-01-02: Added the shared cross-layer corpus (commit `0a3a03c81`, superseding
-D12 with D13) and recorded the #1135 disposition as D14: PR #1165 is open,
-non-draft, head `c2c28243a` and conflicting; its single-lex `CompiledPattern`
-remains its own scope and #1137 stays additive. The detached mutation
-worktree's warm `target/` was removed by the host `rust-cleanup` pressure sweep
-at 01:18, so the fold and adapter mutation campaigns were re-run from a fresh
-warm build at head `46f0f40d8`. Fold: 43 mutants, 33 caught, 9 unviable, 1
-timeout, 0 missed. Macros: 44 mutants, 25 caught, 13 unviable, 6 missed.
-Server: 35 mutants, 29 caught, 6 unviable, 0 missed. Runtime: 16 mutants, 11
-caught, 5 unviable, 0 missed. The six macro survivors exposed real gaps in
-registry skip, unselected-hint filtering and span-location rendering; commit
-`700ec672d` adds `registry_hints.rs` and splits `format_location`; a filtered
-re-run of those mutants at that head caught all eight selected mutants (0
-missed).
+2027-01-02: Added the shared cross-layer corpus (commit `0a3a03c81`,
+superseding D12 with D13) and recorded the #1135 disposition as D14: PR #1165
+is open, non-draft, head `c2c28243a` and conflicting; its single-lex
+`CompiledPattern` remains its own scope and #1137 stays additive. The detached
+mutation worktree's warm `target/` was removed by the host `rust-cleanup`
+pressure sweep at 01:18, so the fold and adapter mutation campaigns were re-run
+from a fresh warm build at head `46f0f40d8`. Fold: 43 mutants, 33 caught, 9
+unviable, 1 timeout, 0 missed. Macros: 44 mutants, 25 caught, 13 unviable, 6
+missed. Server: 35 mutants, 29 caught, 6 unviable, 0 missed. Runtime: 16
+mutants, 11 caught, 5 unviable, 0 missed. The six macro survivors exposed real
+gaps in registry skip, unselected-hint filtering and span-location rendering;
+commit `700ec672d` adds `registry_hints.rs` and splits `format_location`; a
+filtered re-run of those mutants at that head caught all eight selected mutants
+(0 missed).

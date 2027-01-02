@@ -120,31 +120,31 @@ production entry points. The runtime test
 `crates/rstest-bdd-macros/src/validation/steps/tests/shared_corpus.rs` and the
 language-server diagnostics test
 `handlers/diagnostics/tests/shared_corpus_resolution.rs` read the same
-`steps.rs`, `scenarios.feature`, `scenarios_global.feature`,
-`binding.rs`, `binding_global.rs` and `outcomes.tsv`, so equivalent definitions
-and the same scenario are compared across strict validation, executed handler
-evidence and editor diagnostics. The corpus covers overlapping literal, typed
-and generic definitions, reversed library order, repeated library references, a
-tie, misses, keyword mismatch, global-only vocabulary, raw exact text whose
-regex rejects itself and a docstring attachment. The per-layer fixtures in
+`steps.rs`, `scenarios.feature`, `scenarios_global.feature`, `binding.rs`,
+`binding_global.rs` and `outcomes.tsv`, so equivalent definitions and the same
+scenario are compared across strict validation, executed handler evidence and
+editor diagnostics. The corpus covers overlapping literal, typed and generic
+definitions, reversed library order, repeated library references, a tie,
+misses, keyword mismatch, global-only vocabulary, raw exact text whose regex
+rejects itself and a docstring attachment. The per-layer fixtures in
 `crates/rstest-bdd/tests/scoped_resolution_parity.rs` and
 `crates/rstest-bdd-server/src/handlers/diagnostics/tests/resolution_parity*.rs`
 remain as additional targeted cases for usage tracking, all-match navigation
-and raw-exact execution. Strict compile-time validation is exercised through the
-macro crate's unit tests rather than a compiled `trybuild` fixture because of
-the feature-wiring limitation recorded as D8 in the ExecPlan; the shared-corpus
-macro test runs under `--all-features` and asserts the strict scoped and global
-diagnostics. The shared fold itself is covered directly by the property tests
-and Verus proof in `rstest-bdd-patterns`.
+and raw-exact execution. Strict compile-time validation is exercised through
+the macro crate's unit tests rather than a compiled `trybuild` fixture because
+of the feature-wiring limitation recorded as D8 in the ExecPlan; the
+shared-corpus macro test runs under `--all-features` and asserts the strict
+scoped and global diagnostics. The shared fold itself is covered directly by
+the property tests and Verus proof in `rstest-bdd-patterns`.
 
 The focused mutation campaign at head `46f0f40d8` covered the fold (43 mutants:
 33 caught, 9 unviable, 1 timeout, 0 missed), the macro adapter (44 mutants: 25
 caught, 13 unviable, 6 missed), the server adapter (35 mutants: 29 caught, 6
 unviable, 0 missed) and the runtime adapter (16 mutants: 11 caught, 5 unviable,
 0 missed). All six macro survivors exposed under-specified validation paths: an
-empty local registry skipping non-strict validation, the keyword and
-match filters on unselected-library hints, and the span-location rendering.
-Commit `700ec672d` adds `registry_hints.rs` regressions and splits
-`format_location`; a filtered re-run at that head caught all eight selected
-mutants (0 missed), so no survivor remains to disposition. Full dispositions
-are recorded in the ExecPlan and under #1134.
+empty local registry skipping non-strict validation, the keyword and match
+filters on unselected-library hints, and the span-location rendering. Commit
+`700ec672d` adds `registry_hints.rs` regressions and splits `format_location`;
+a filtered re-run at that head caught all eight selected mutants (0 missed), so
+no survivor remains to disposition. Full dispositions are recorded in the
+ExecPlan and under #1134.
