@@ -345,8 +345,13 @@ and normalization" section.
       host compile-queue contention, not a test failure, and the same test
       passed in the workspace leg at 6535 s.
 - [x] 2027-01-02: `make nixie` passed on the rebased branch.
-- [ ] Milestone M4 remaining: #1134 evidence note, draft PR readiness and
-      merge after the #1135 base lands.
+- [x] 2027-01-02: the #1134 evidence note was posted as
+      [issue comment 8305127495](https://github.com/leynos/rstest-bdd/issues/1134#issuecomment-8305127495),
+      recording the owners, migrated callers, corrected editor behaviour,
+      proof and model-checking bounds, mutation dispositions, post-rebase
+      gates and the outstanding evidence-classifier mutation claim.
+- [ ] Milestone M4 remaining: draft PR readiness and merge after the #1135
+      base lands.
 
 ### Milestone M1 detail
 
