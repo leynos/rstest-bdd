@@ -65,7 +65,14 @@ onto `c3295a4c2`, the pull request's accepted base and merge base is
 only on `main` between the two bases. A later `main` advance moves the merge
 base but not the accepted base: the second rebase onto `63fc5c5a1` keeps the
 same 51 non-ExecPlan file entries because the new target changes only files
-this branch does not edit. File counts use Git's default rename detection
+this branch does not edit, and the third rebase onto `2165c66b0` also had 51
+non-ExecPlan entries at the replay commit. Against the live merge base
+`2165c66b0` at head `0042c6b9f`,
+`git diff --name-status -M 2165c66b0 0042c6b9f` lists 53 non-ExecPlan entries
+(10 added, 1 deleted, 40 modified, 2 renamed): the replayed 51 plus
+`docs/roadmap.md` from the review-repair follow-up and
+`scripts/tests/test_published_gpui_staging_mtime.py` from the staging-test
+repair. File counts use Git's default rename detection
 (`git diff --name-status -M`), so a detected rename is one changed file.
 
 The initial survey covers the root and shim manifests, the two published
@@ -506,7 +513,11 @@ All results below were produced on the rebased head
   fixtures for the rewritten `#[gpui::test]` expansion, ADR-0044, and the
   migration guide updates, so the work continues under accepted scope; the
   trybuild fixtures and the graph regression are the new files that tip the
-  count over the trigger.
+  count over the trigger. At head `0042c6b9f` against merge base `2165c66b0`,
+  the count is 53 non-ExecPlan entries: the replayed 51 plus `docs/roadmap.md`
+  from the review-repair follow-up and
+  `scripts/tests/test_published_gpui_staging_mtime.py` from the staging-test
+  repair, both within the accepted scope, so the exception still stands.
 - Raise only `rstest-bdd-harness-gpui` to `rust-version = "1.100"`; keep the
   non-GPUI library baseline at 1.88 and `cargo-bdd` at 1.89, since those own
   checks still pass. The 1.88 MSRV leg excludes the GPUI adapter, and a 1.100.0
@@ -812,3 +823,14 @@ no-op shim methods. Local `make check-fmt`, `make markdownlint` (0 errors),
 `scripts/check_users_guide_links.py`, and `scripts/check_doc_examples.py`
 passed. The third rebase keeps the same 51 non-ExecPlan file entries against
 the new target.
+
+2027-01-02: recorded the hosted CI failure on `c8bfb23fe` and its repair
+`0042c6b9f`. The Linux `build-test` job failed two pytest cases in
+`scripts/tests/test_published_gpui_staging_mtime.py` because the test's Cargo
+stand-in returned a handwritten `gpui 0.2.2` harness manifest that the new
+staged-manifest check rejects; the stand-in now derives the
+`[dependencies.gpui]` table from the workspace manifest. Hosted CI on
+`0042c6b9f` passed every required and expected check, and the local CodeScene
+delta was clean. The non-ExecPlan file count against merge base `2165c66b0` is
+now 53 (10 added, 1 deleted, 40 modified, 2 renamed), recorded in Tolerances
+and the Decision log.
