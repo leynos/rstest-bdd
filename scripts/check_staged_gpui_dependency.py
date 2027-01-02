@@ -165,7 +165,9 @@ def staged_manifest_errors(
 
 def _version_errors(version: object) -> list[str]:
     """Return version-requirement errors for *version*."""
-    non_caret = isinstance(version, str) and version.startswith(("=", "~"))
+    if not isinstance(version, str):
+        return [f"expected a caret 0.3.0 requirement, found {version!r}"]
+    non_caret = version.startswith(("=", "~"))
     if non_caret or version not in EXPECTED_VERSIONS:
         return [f"expected a caret 0.3.0 requirement, found {version!r}"]
     return []

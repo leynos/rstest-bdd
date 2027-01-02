@@ -34,9 +34,12 @@ def test_caret_forms_are_accepted(version: str) -> None:
     assert not errors, f"{version!r} should be a valid caret requirement: {errors}"
 
 
-@pytest.mark.parametrize("version", ["=0.3.0", "~0.3.0", "0.2.2", "0.4.0", None])
+@pytest.mark.parametrize(
+    "version",
+    ["=0.3.0", "~0.3.0", "0.2.2", "0.4.0", None, [], {}],
+)
 def test_non_caret_versions_are_rejected(version: object) -> None:
-    """Pinned, tilde, wrong-major, and missing versions fail."""
+    """Pinned, tilde, wrong-major, missing, and non-string versions fail."""
     requirement = {**VALID_REQUIREMENT, "version": version}
     errors = staged_manifest_errors(manifest(requirement))
     assert any("caret 0.3.0 requirement" in error for error in errors), errors

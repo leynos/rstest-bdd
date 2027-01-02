@@ -69,12 +69,28 @@ impl TestDispatcher {
     ///
     /// The shim has no task queue to drain, so this is a no-op retained for
     /// source compatibility with the GPUI 0.3 `#[gpui::test]` expansion.
+    ///
+    /// # Examples
+    ///
+    /// ```rust,ignore
+    /// let dispatcher = gpui::TestDispatcher::new(1);
+    /// dispatcher.drain_tasks();
+    /// assert_eq!(dispatcher.seed(), 1);
+    /// ```
     pub fn drain_tasks(&self) {}
 
     /// Forbids parking, matching the GPUI 0.3 `TestDispatcher` entry point.
     ///
     /// The shim's executor already guards this no-op; the method exists so
     /// code written against GPUI 0.3's dispatcher surface compiles unchanged.
+    ///
+    /// # Examples
+    ///
+    /// ```rust,ignore
+    /// let dispatcher = gpui::TestDispatcher::new(1);
+    /// dispatcher.forbid_parking();
+    /// assert_eq!(dispatcher.seed(), 1);
+    /// ```
     pub fn forbid_parking(&self) {}
 }
 
@@ -139,6 +155,14 @@ impl TestAppContext {
     /// Waits until the context's dispatcher has no queued work.
     ///
     /// Mirrors the GPUI 0.3 `TestAppContext::run_until_parked` signature.
+    ///
+    /// # Examples
+    ///
+    /// ```rust,ignore
+    /// let context = gpui::TestAppContext::single();
+    /// context.run_until_parked();
+    /// assert!(context.windows().is_empty());
+    /// ```
     pub fn run_until_parked(&self) { self.dispatcher.run_until_parked(); }
 
     /// Returns the background executor associated with this context.

@@ -748,8 +748,9 @@ source-neutral message format is scheduled for roadmap item 13.3.1.
       written during the grace period and may stop before the direct child's
       output ended. A parser that requires a complete final line or terminator
       needs to handle a truncated capture.
-- [ ] Install Rust 1.89 or newer to build `cargo-bdd`; the library crates still
-  build with Rust 1.88 under a resolution that honours their own floors.
+- [ ] Install Rust 1.89 or newer to build `cargo-bdd`; the library crates other
+  than the GPUI adapter still build with Rust 1.88 under a resolution that
+  honours their own floors.
 - [ ] If the suite uses `rstest-bdd-harness-gpui`, move to GPUI 0.3.x with
   `default-features = false, features = ["test-support"]` and keep `stacker`
   disabled, so the graph drops the `stacksafe` and `proc-macro-error2` chain.

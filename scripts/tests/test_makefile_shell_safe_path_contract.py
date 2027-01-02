@@ -112,9 +112,9 @@ def _expected_posix(path: str) -> str:
 
 
 def _tool_environment() -> dict[str, str]:
-    """Return the ambient environment without inherited UV or UVX overrides."""
+    """Return the ambient environment without inherited tool overrides."""
     environment = os.environ.copy()
-    for key in ("UV", "UVX"):
+    for key in ("UV", "UVX", "MAKEFLAGS", "MAKEOVERRIDES"):
         environment.pop(key, None)
     return environment
 

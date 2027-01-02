@@ -2365,7 +2365,9 @@ functions above unchanged. Replace the vendored `#[given]`, `#[when]`, and
 `#[then]` call sites with the variants below. The published methods used here
 come from the `AppContext` and `VisualContext` traits, so both traits must be
 in scope. Anonymous imports keep their names from colliding with application
-types.
+types. Projects still on the v0.6.x harness, which requires `gpui 0.2.2`,
+should use the
+[GPUI 0.2.2 variants for v0.6.1](https://github.com/leynos/rstest-bdd/blob/v0.6.1/docs/users-guide.md#published-gpui-022-stateful-step-variants).
 
 The published `#[given]` passes the window and view context to the view
 constructor. `add_window_view` binds `visual_context` as
