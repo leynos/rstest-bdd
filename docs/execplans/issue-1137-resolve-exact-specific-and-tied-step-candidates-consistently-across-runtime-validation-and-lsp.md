@@ -619,15 +619,15 @@ filtered re-run of those mutants at that head caught all eight selected mutants
 (0 missed).
 
 2027-01-02: Rebased again onto `origin/main` at `2165c66b0` (after #1186 and
-#1173/#1138). Overlapping main changes were reconciled: the Makefile,
-workflow filters, Verus README, developers' guide, and public-API recording now
-carry both the `source_admission` root and the `step_resolution` root, with
+#1173/#1138). Overlapping main changes were reconciled: the Makefile, workflow
+filters, Verus README, developers' guide, and public-API recording now carry
+both the `source_admission` root and the `step_resolution` root, with
 `VERUS_EXTRA_PROOF_FILES` and `VERUS_STEP_RESOLUTION_PROOF_FILE` both included
 in `VERUS_PROOF_FILES`; the `source` module's public items were added to the
 `rstest-bdd-patterns` API recording in generator order. The duplicate
-`find ... -exec touch` staging stamp from the earlier repair was removed because
-main's `tar -xzmf` already stamps mtimes and the second touch defeated the
-negative control in `scripts/tests/test_published_gpui_staging_mtime.py`.
+`find ... -exec touch` staging stamp from the earlier repair was removed
+because main's `tar -xzmf` already stamps mtimes and the second touch defeated
+the negative control in `scripts/tests/test_published_gpui_staging_mtime.py`.
 Commit hashes cited in this plan were remapped to the replayed history:
 `72e4f30b1` (shared corpus), `704be2e64` (mutation campaign head) and
 `eeb6f91e6` (registry-hints repair). Earlier hashes in older revision notes

@@ -92,8 +92,8 @@ and inspection as compensating evidence.
 `read_transition` separates the two transition shapes into the proved
 `zero_transition` and `positive_transition` helpers so the dispatch ladder
 stays within the repository's cyclomatic-complexity gate. The root proves 28
-functions across these contracts; `make verus` runs every registered root,
-one `--proof-file` argument per root.
+functions across these contracts; `make verus` runs every registered root, one
+`--proof-file` argument per root.
 
 The step-resolution proof root imports
 `crates/rstest-bdd-patterns/src/score.rs` and `resolution.rs`, which hold the
