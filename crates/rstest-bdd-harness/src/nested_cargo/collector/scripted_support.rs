@@ -89,8 +89,9 @@ impl ScriptedReader {
         }
     }
 
-    /// Serve the buffered remainder of the previous chunk, if any.
-    fn drain_chunk(&mut self, mut chunk: Vec<u8>, buffer: &mut [u8]) -> usize {
+    /// Copy up to `buffer.len()` bytes out of `chunk`, keeping the unserved
+    /// tail for the next read, and return the number of bytes copied.
+    fn serve_chunk(&mut self, mut chunk: Vec<u8>, buffer: &mut [u8]) -> usize {
         let count = chunk.len().min(buffer.len());
         let Some(destination) = buffer.get_mut(..count) else {
             return 0;
@@ -115,8 +116,8 @@ impl ScriptedReader {
                     return Err(io::Error::from(io::ErrorKind::Interrupted));
                 }
                 Script::Bytes(bytes) => {
-                    if let Some(count) = self.deliver_bytes(bytes, buffer) {
-                        return Ok(count);
+                    if !bytes.is_empty() {
+                        return Ok(self.serve_chunk(bytes, buffer));
                     }
                 }
                 Script::Eof => {
@@ -135,28 +136,12 @@ impl ScriptedReader {
             }
         }
     }
-
-    /// Deliver one scripted byte chunk, returning `None` for an empty chunk.
-    fn deliver_bytes(&mut self, bytes: Vec<u8>, buffer: &mut [u8]) -> Option<usize> {
-        if bytes.is_empty() {
-            return None;
-        }
-        let count = bytes.len().min(buffer.len());
-        let Some(destination) = buffer.get_mut(..count) else {
-            return Some(0);
-        };
-        destination.copy_from_slice(bytes.get(..count).expect("count is bounded"));
-        if let Some(remainder) = bytes.get(count..).filter(|rest| !rest.is_empty()) {
-            self.current = Some(remainder.to_vec());
-        }
-        Some(count)
-    }
 }
 
 impl Read for ScriptedReader {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         if let Some(chunk) = self.current.take() {
-            return Ok(self.drain_chunk(chunk, buffer));
+            return Ok(self.serve_chunk(chunk, buffer));
         }
         self.next_event(buffer)
     }
