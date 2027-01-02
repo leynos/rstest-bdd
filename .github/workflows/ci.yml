@@ -293,9 +293,9 @@ jobs:
           # be invalidated deliberately, and `runner.environment` so a
           # self-hosted Ubicloud archive is never restored onto a
           # GitHub-hosted image with a different glibc baseline. The compiler
-          # cache is at `v2`: its writer moved to coverage-main.yml, and an
-          # existing `v1` archive is immutable, so the new writer would
-          # otherwise never replace what the old one saved.
+          # cache is at `v3`: a saved key is immutable, and what was saved
+          # under `v2` matches no compile now that the registry key's variable
+          # has left the `CARGO_` names.
           # The tool cache is at `v2`: its sccache is now installed by the
           # shared install-tool action, and a warm hit is only a version
           # probe, so entries an earlier installer wrote are not trusted.
@@ -306,14 +306,17 @@ jobs:
           tool_pins="${tool_pins}-whitaker${WHITAKER_INSTALLER_VERSION}"
           # Linux is a generation ahead: its archive holds the nested fixture
           # builds, and a key already saved without them is immutable.
-          sccache_generation=v2
+          sccache_generation=v3
           if [[ "$RUNNER_OS" == 'Linux' ]]; then
-            sccache_generation=v3
+            sccache_generation=v4
           fi
+          # The registry key's variables must not start `CARGO_`: sccache hashes
+          # every such variable into each Rust compile key, so a lockfile hash
+          # there made a changed lockfile miss on every crate.
           {
-            printf 'CARGO_CACHE_KEY=cargo-v1-%s-%s-%s\n' \
+            printf 'REGISTRY_CACHE_KEY=cargo-v1-%s-%s-%s\n' \
               "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"
-            printf 'CARGO_CACHE_RESTORE_PREFIX=cargo-v1-%s-%s-\n' \
+            printf 'REGISTRY_CACHE_RESTORE_PREFIX=cargo-v1-%s-%s-\n' \
               "$scope" "$TOOLCHAIN"
             printf 'CI_TOOLS_CACHE_KEY=ci-tools-v2-%s-%s\n' "$scope" "$tool_pins"
             printf 'WHITAKER_CACHE_KEY=whitaker-v1-%s-%s-%s\n' \
@@ -346,9 +349,9 @@ jobs:
           fi
           scope="${RUNNER_OS}-${RUNNER_ARCH}-${RUNNER_ENVIRONMENT_NAME}"
           {
-            printf 'SCCACHE_PUBLISH_CACHE_KEY=sccache-publish-v1-%s-%s-%s\n' \
+            printf 'SCCACHE_PUBLISH_CACHE_KEY=sccache-publish-v2-%s-%s-%s\n' \
               "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"
-            printf 'SCCACHE_PUBLISH_CACHE_RESTORE_PREFIX=sccache-publish-v1-%s-%s-\n' \
+            printf 'SCCACHE_PUBLISH_CACHE_RESTORE_PREFIX=sccache-publish-v2-%s-%s-\n' \
               "$scope" "$TOOLCHAIN"
           } >> "$GITHUB_ENV"
 
@@ -363,8 +366,8 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-          key: ${{ env.CARGO_CACHE_KEY }}
-          restore-keys: ${{ env.CARGO_CACHE_RESTORE_PREFIX }}
+          key: ${{ env.REGISTRY_CACHE_KEY }}
+          restore-keys: ${{ env.REGISTRY_CACHE_RESTORE_PREFIX }}
 
       # uv reports a tool as installed from its environment store alone, so
       # the download store, the environment store, and the shim directory
@@ -978,7 +981,7 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-          key: ${{ env.CARGO_CACHE_KEY }}
+          key: ${{ env.REGISTRY_CACHE_KEY }}
 
       - name: Save CI tool binaries (Linux)
         if: >-
@@ -1071,7 +1074,7 @@ jobs:
               "$RUNNER_LABEL" "$RUNNER_OS" "$RUNNER_ARCH" \
               "$RUNNER_ENVIRONMENT_NAME"
             printf -- '- registry key: %s hit: %s\n' \
-              "${CARGO_CACHE_KEY:-unset}" "${CARGO_CACHE_HIT:-skipped}"
+              "${REGISTRY_CACHE_KEY:-unset}" "${CARGO_CACHE_HIT:-skipped}"
             printf -- '- tool key: %s hit: %s\n' \
               "${CI_TOOLS_CACHE_KEY:-unset}" "${CI_TOOLS_CACHE_HIT:-skipped}"
             printf -- '- sccache key: %s hit: %s gha-backend: %s\n' \

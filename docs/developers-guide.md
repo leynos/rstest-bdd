@@ -581,13 +581,21 @@ read. The key moved to a `v2` schema generation with the change, because a `v1`
 archive already saved for the current lockfile is immutable and the new writer
 would otherwise never replace it.
 
+Environment variables a job exports must not start `CARGO_` unless Cargo itself
+reads them. sccache hashes every such variable into each Rust compile key,
+apart from the few it skips. The registry cache key was once exported as
+`CARGO_CACHE_KEY`, which carries the lockfile hash, so any lockfile change made
+every crate miss. It is now `REGISTRY_CACHE_KEY`. Removing it moved every
+compiler cache family up one schema generation, because the archives saved
+before the change match no compile.
+
 The instrumented archive holds nothing the publish dry run can reuse: the dry
 run's package-verification builds are not instrumented, so every object hashes
 differently. While it was the only Windows archive, the pull-request Windows
 `Publish dry run` step averaged 862 seconds over four legs, against 678 seconds
 over six legs before, about 184 seconds more per leg and six minutes per pull
 request (rstest-bdd#803, read from the jobs API). The publish dry run therefore
-has an archive family of its own, `sccache-publish-v1`, keyed like the
+has an archive family of its own, `sccache-publish-v2`, keyed like the
 instrumented one:
 
 - `ci.yml`'s Windows default-features lane writes it on a push to `main`,
