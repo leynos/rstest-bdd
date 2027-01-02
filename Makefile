@@ -3,6 +3,7 @@ VALE ?= vale
 .PHONY: help all clean test build build-python release lint lint-python update-users-guide-links yamllint actionlint
 .PHONY: lint-whitaker typecheck fmt check-fmt markdownlint spellcheck spelling interrogate
 .PHONY: nixie publish-check check-published-workspace-dependencies
+.PHONY: release-qualify release-admit release-publish release-qualify-registry
 .PHONY: check-published-gpui stage-published-gpui-e2e e2e-published-gpui
 .PHONY: check-published-gpui-e2e-lock
 .PHONY: forbid-async-trait vale update-ui-lints-lock update-published-gpui-api-lock update-published-gpui-e2e-lock
@@ -439,6 +440,36 @@ check-published-workspace-dependencies: stage-published-gpui-e2e ## Check intern
 # the staged package artefacts during the publish dry run.
 publish-check: build-python check-published-workspace-dependencies ## Package crates in release order to validate publish readiness
 	$(UV_ENV) $(UV) run --with "$(LADING_SPEC)" lading publish --workspace-root . --allow-unpublished-workspace-deps
+
+# The v0.7.0 release gate. `release-qualify` packages the eight crates once into
+# `$(RELEASE_INVENTORY_DIR)`, inspects their normalized manifests, and runs the
+# fresh resolver-2 consumer matrix at the declared floors (1.88 for the
+# non-GPUI libraries and adapters, 1.89 for `cargo-bdd`, and 1.100 for the GPUI
+# adapter), writing a digest-bound report. `release-admit` re-checks the report
+# against the retained archives and refuses a mismatch. `release-publish`
+# uploads only an admitted candidate, in `lading.toml` order, and
+# `release-qualify-registry` repeats the representative checks against the exact
+# crates.io versions after publication. Packaging, admission and upload stay
+# separate: admit and publish never repackage the candidate they check.
+RELEASE_TRAIN := scripts/rc_release_train.py
+RELEASE_INVENTORY_DIR := target/release-candidate
+RELEASE_REPORT := $(RELEASE_INVENTORY_DIR)/report.json
+# Consumers build outside the checkout so Cargo never reads the repository's
+# `.cargo/config.toml` (nightly-only -Z flags) for a stable floor toolchain.
+RELEASE_SCRATCH_DIR := $(or $(XDG_CACHE_HOME),$(HOME)/.cache)/rstest-bdd-release-qualification
+RELEASE_TRAIN_FLAGS = --candidate-dir $(RELEASE_INVENTORY_DIR) --report $(RELEASE_REPORT) --scratch '$(RELEASE_SCRATCH_DIR)'
+
+release-qualify: build-python ## Package and qualify the retained v0.7.0 candidate
+	$(PROJECT_PYTHON) $(RELEASE_TRAIN) qualify $(RELEASE_TRAIN_FLAGS)
+
+release-admit: build-python ## Admit the retained candidate against its report
+	$(PROJECT_PYTHON) $(RELEASE_TRAIN) admit --candidate-dir $(RELEASE_INVENTORY_DIR) --report $(RELEASE_REPORT)
+
+release-publish: build-python ## Upload only an admitted candidate in lading order
+	$(PROJECT_PYTHON) $(RELEASE_TRAIN) publish --candidate-dir $(RELEASE_INVENTORY_DIR) --report $(RELEASE_REPORT)
+
+release-qualify-registry: build-python ## Verify published crates at their floors from crates.io
+	$(PROJECT_PYTHON) $(RELEASE_TRAIN) verify-registry --report $(RELEASE_REPORT) --scratch '$(RELEASE_SCRATCH_DIR)'
 
 test-workflow-contracts: ## Validate the mutation-testing caller contract
 	$(CV005_CONTRACTS) check --repository .

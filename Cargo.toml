@@ -62,6 +62,11 @@ serial_test = "4"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 cargo_metadata = "0.23"
+# `cargo_metadata` accepts any `cargo-platform` from 0.3.0; 0.3.3 raises its
+# floor to Rust 1.91. Each crate that pulls it names it as a never-active target
+# dependency, so a fresh resolver-2 consumer selects a release its declared
+# floor builds without the crate compiling it as a direct edge.
+cargo-platform = "^0.3.0, <0.3.3"
 eyre = "0.6"
 ctor = "1.0.13"
 newt-hype = "0.2.0"

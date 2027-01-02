@@ -26,6 +26,13 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 rstest-bdd-harness.workspace = true
 
+# `cargo_metadata` accepts any `cargo-platform` from 0.3.0, and 0.3.3 raises its
+# floor to Rust 1.91, above this crate's 1.89 floor. The never-active target
+# requirement adds no compiled edge but constrains a fresh resolver-2 consumer
+# to a `cargo-platform` release this crate's floor builds.
+[target.'cfg(any())'.dependencies]
+cargo-platform.workspace = true
+
 [dev-dependencies]
 assert_cmd = "2"
 camino.workspace = true

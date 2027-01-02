@@ -630,6 +630,39 @@ after installing `sccache`, and the final step publishes `sccache --show-stats`
 in text and JSON to the job summary alongside every cache key, hit result, and
 the backend in use.
 
+#### The Rust floor release gate
+
+The v0.7.0 release adds a repository-local gate in
+`scripts/rc_release_train.py` (with `scripts/release_*.py` modules) that
+qualifies the retained `.crate` archives where a fresh downstream consumer
+meets them. The operator guide is
+[docs/releasing-crates.md](releasing-crates.md#rust-floor-qualification); the
+design lives in the issue 1115 ExecPlan.
+
+- `make release-qualify` packages the eight publishable crates once, inspects
+  each archive's normalized manifest, and runs the fresh resolver-2 consumer
+  matrix at the declared floors: 1.88 for the six non-GPUI library/adapter
+  crates, 1.89 for `cargo-bdd`, and 1.100 for `rstest-bdd-harness-gpui` (GPUI
+  0.3.0's measured stable floor). It writes a report bound to the archive
+  digests.
+- `make release-admit` re-checks that report against the retained archives,
+  the source revision, the target, the compiler versions and the required case
+  matrix before any credential is read.
+- `make release-publish` sends only admitted bytes through the crates.io
+  publish envelope in `lading.toml` order, waiting for each version to be
+  indexed with the expected checksum and resuming by skipping only
+  checksum-identical versions.
+- `make release-qualify-registry` repeats the representative checks against
+  the exact crates.io versions after publication.
+
+The gate reuses `scripts/check_published_workspace_dependencies.py` for the
+internal lower bounds and leaves `make publish-check`, the `msrv` job and the
+`published-gpui` job in place. Fresh consumers are built in
+`${XDG_CACHE_HOME:-$HOME/.cache}/rstest-bdd-release-qualification`, outside the
+checkout, with private `CARGO_HOME` and target directories; the generated
+lockfiles and the report are kept for diagnosis and are never reused as
+resolution inputs.
+
 #### What the release dry run does, and what it costs
 
 `make publish-check` runs `lading publish` against the workspace. Its phases,

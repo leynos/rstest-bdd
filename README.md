@@ -43,7 +43,8 @@ ______________________________________________________________________
 ## Installation
 
 `rstest-bdd` requires Rust 1.88 or newer; the `gherkin 0.16` parser dependency
-sets the workspace's minimum supported Rust version.
+sets the workspace's minimum supported Rust version. The `cargo-bdd` binary
+requires Rust 1.89.
 
 Add the crates to your **dev‑dependencies**:
 
