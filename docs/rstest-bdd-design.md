@@ -196,8 +196,9 @@ tag filtering, so a surviving row keeps its descriptive suffix even when rstest
 renumbers the `case_<n>` prefix. A row whose cells are all empty remains
 excluded from case generation and consumes no label. The hidden index that
 selects a row's substituted steps is computed after the same exclusions, which
-keeps the index and the step array referring to the same row. The full
-sanitization and collision rules are in the users' guide.
+keeps the index and the step array referring to the same row. Collision
+suffixes for outline rows come from the shared first-free allocator described
+in §2.9; the full sanitization and collision rules are in the users' guide.
 
 Each `Examples` row is also a separate Gherkin Pickle (one executable case):
 the scenario title is rendered against that row, exactly as placeholders in
@@ -581,9 +582,11 @@ case's own steps. Its effective tags are the feature tags, then the rule tags,
 then the scenario tags, deduplicated in first-seen order. Feature-level cases
 never inherit rule background steps or rule tags. `scenarios!` qualifies a
 rule-owned test identifier with the rule name, producing
-`{feature_stem}_{rule}_{scenario}`; feature-level identifiers stay
-`{feature_stem}_{scenario}`, and the existing numeric-suffix deduplication
-still applies.
+`{feature_stem}_{scenario}`; feature-level identifiers stay
+`{feature_stem}_{scenario}`. Collision suffixes come from the shared first-free
+allocator described in §2.9: the scenario adapter starts at `_1`, and all
+feature-level names across the discovered feature files are reserved before any
+rule-owned name, so a rule-owned collision cannot rename a feature-level test.
 
 Composition happens once per selected case. A rule-owned outline substitutes
 each Examples row into the same composed step sequence, so every row starts
@@ -3024,6 +3027,45 @@ adapters remain outside this extension.
 [attributed-gh-parser]: https://github.com/cucumber-rs/gherkin/blob/v0.16.0/src/parser.rs
 [attributed-gh-token-matcher]: https://github.com/cucumber/gherkin/blob/d79a93edacb4d595df1484fd8ea14c26cf2cd1aa/python/src/gherkin/token_matcher.py
 [attributed-gh-compiler]: https://github.com/cucumber/gherkin/blob/d79a93edacb4d595df1484fd8ea14c26cf2cd1aa/python/src/gherkin/pickles/compiler.py
+
+### 2.9 Shared deterministic name allocation
+
+Both `scenarios!` test identifiers and `Scenario Outline` row labels use one
+deterministic first-free allocator in
+`crates/rstest-bdd-macros/src/utils/name_allocation/`. The production kernel
+`kernel.rs` owns `NameAllocator`, a used-name set paired with a monotone
+per-stem cursor. Each macro entry point creates its own allocator, so the
+scenario namespace and the outline-row namespace never share an instance. The
+two thin adapters in `mod.rs` express their different policies:
+
+- `ScenarioNameAllocator` keeps the sanitized composite base and starts
+  collision suffixes at `_1`. `scenarios!` reserves every tag-eligible
+  feature-level name across all discovered feature files before any rule-owned
+  name, so feature-level reservations precede Rule-owned names.
+- `OutlineRowNameAllocator` starts collision suffixes at `_2` and trims a
+  keyword's trailing underscore from the collision stem. Labels are assigned
+  before tag filtering, and all-empty rows are excluded before allocation.
+
+An allocation first tries the complete unsuffixed base and then checks the
+candidates from the stem cursor against the global used set, so an occupied
+literal suffix blocks a candidate and no collision restarts at the first
+suffix. The cursor advances monotonically with checked arithmetic. When no free
+suffix remains in the eligible range `[initial_suffix, max_suffix]` (the
+production adapters pass `usize::MAX`), allocation returns the typed
+`NameAllocationError::Exhausted` and records the stem as terminally exhausted;
+it neither wraps a counter nor alters prior reservations.
+
+The kernel is the verified unit of the separate `verus/name_allocation/` proof
+root, which imports it with `#[path]` and proves freshness, preservation of
+prior reservations, and selection of the least eligible suffix under the
+allocator invariant. The [issue 1142 ExecPlan][execplan-1142] records the
+decision to share one allocator across both namespaces, the negative controls,
+and the proof limits; the developers' guide records its owner, callers, and
+reuse boundary. The adapters, sanitization, keyword handling, and reservation
+ordering remain covered by unit, property, compile, and behavioural tests
+rather than by the Verus proof.
+
+[execplan-1142]: execplans/issue-1142-share-deterministic-collision-allocation-for-generated-scenario-and-examples-case-names.md
 
 ## Part 3: Implementation and strategic analysis
 
