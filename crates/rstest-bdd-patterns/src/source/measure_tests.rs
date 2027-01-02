@@ -1,4 +1,8 @@
 //! Resource-characterization tests for the bounded reader.
+//!
+//! These assert the current `SCRATCH_BYTES` read counts and capacity growth
+//! ratios as deterministic characterization evidence, not as behavioural
+//! oracles; the behavioural contract lives in `tests.rs`.
 
 use std::io::{self, Cursor, Read};
 

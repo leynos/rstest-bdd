@@ -659,7 +659,7 @@ VERUS_NEGATIVE_CONTROLS ?= \
 	verus/docstring_location/negative/main_n2.rs:verus/docstring_location/negative/n2_kernel.rs:183-183 \
 	verus/docstring_location/negative/main_n3.rs:verus/docstring_location/negative/n3_kernel.rs:50-50 \
 	verus/source_admission/negative/main_n0.rs:verus/source_admission/negative/n0_probe.rs:16-16 \
-	verus/source_admission/negative/main_n1.rs:verus/source_admission/negative/n1_kernel.rs:187-193 \
+	verus/source_admission/negative/main_n1.rs:verus/source_admission/negative/n1_kernel.rs:191-197 \
 	verus/source_admission/negative/main_n2.rs:verus/source_admission/negative/n2_kernel.rs:314-314 \
 	verus/source_admission/negative/main_n3.rs:verus/source_admission/negative/n3_kernel.rs:314-314
 VERUS_TRUST_ROOTS ?= $(VERUS_PROOF_FILES) $(foreach control,$(VERUS_NEGATIVE_CONTROLS),$(firstword $(subst :, ,$(control))))

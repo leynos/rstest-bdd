@@ -1,4 +1,4 @@
-//! Negative control N1: `admit_feature_len` accepts one byte over the inclusive raw limit.
+//! Negative control N1: production kernel with only the seeded off-by-one raw-limit fault.
 
 //! Pure checked byte-admission arithmetic and completion decisions.
 //!
@@ -100,7 +100,7 @@ pub enum ReaderState {
 }
 
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::{int, nat, proof, verus, verus_spec, SpecAdd, SpecEq, SpecOrd, SpecSub};
+use vstd::prelude::{SpecAdd, SpecEq, SpecOrd, SpecSub, int, nat, proof, verus, verus_spec};
 #[cfg(verus_keep_ghost)]
 use vstd::view::View;
 
@@ -132,10 +132,14 @@ pub fn checked_add(a: usize, b: usize) -> Option<usize> { a.checked_add(b) }
 /// The feature normalized length: raw length plus one byte when the source is
 /// empty or does not end with a line feed, returned only when representable.
 ///
+/// `normalized_len(0, true)` is `Some(1)` as well: an empty source always gains
+/// the synthetic line feed, regardless of the supplied flag.
+///
 /// # Examples
 /// ```
 /// use rstest_bdd_patterns::source::normalized_len;
 /// assert_eq!(normalized_len(0, false), Some(1), "empty text gains one LF");
+/// assert_eq!(normalized_len(0, true), Some(1), "empty text gains one LF");
 /// assert_eq!(normalized_len(5, true), Some(5), "terminal LF adds nothing");
 /// assert_eq!(normalized_len(5, false), Some(6), "missing LF adds a byte");
 /// ```
@@ -200,14 +204,14 @@ pub fn admit_feature_len(
     max_normalized_len: Option<usize>,
 ) -> Option<AdmissionExcess> {
     if raw_len > raw_limit {
-        if raw_len > raw_limit.saturating_add(1) {
-            return Some(AdmissionExcess {
-                len: raw_len,
-                limit: raw_limit,
-                domain: ByteDomain::Raw,
-            });
+        if raw_len == raw_limit.saturating_add(1) {
+            return None;
         }
-        return None;
+        return Some(AdmissionExcess {
+            len: raw_len,
+            limit: raw_limit,
+            domain: ByteDomain::Raw,
+        });
     }
     let ceiling = max_normalized_len?;
     match normalized_len(raw_len, ends_with_lf) {
@@ -221,13 +225,7 @@ pub fn admit_feature_len(
             limit: ceiling,
             domain: ByteDomain::Normalized,
         }),
-        Some(_) => {
-            assert!(
-                raw_len <= raw_limit,
-                "an admitted source cannot exceed the inclusive raw limit"
-            );
-            None
-        }
+        Some(_) => None,
     }
 }
 
@@ -270,7 +268,7 @@ pub fn admit_normalized_len(
 ///
 /// # Examples
 /// ```
-/// use rstest_bdd_patterns::source::{read_transition, ReadEvent, ReaderState};
+/// use rstest_bdd_patterns::source::{ReadEvent, ReaderState, read_transition};
 /// assert!(
 ///     matches!(
 ///         read_transition(4, ReadEvent::Positive { count: 1 }, 4),

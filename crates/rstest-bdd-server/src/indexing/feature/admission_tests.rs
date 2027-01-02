@@ -35,14 +35,14 @@ fn normalized_length_counts_the_appended_newline(#[case] source: &str, #[case] e
 }
 
 #[rstest]
-fn oversized_source_is_rejected_before_parsing() {
+fn owned_exact_raw_fit_is_admitted_before_parsing() {
     let source = "Feature: demo";
-    let error = index_feature_source_owned_with_limits(
+    let result = index_feature_source_owned_with_limits(
         camino::Utf8PathBuf::from("oversized.feature").into_std_path_buf(),
         source.to_owned(),
         SourceLimits::new(source.len(), None),
     );
-    assert!(error.is_ok(), "exact raw fit must be admitted: {error:?}");
+    assert!(result.is_ok(), "exact raw fit must be admitted: {result:?}");
 }
 
 #[rstest]

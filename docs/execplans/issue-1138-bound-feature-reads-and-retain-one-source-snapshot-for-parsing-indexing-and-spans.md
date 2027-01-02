@@ -659,7 +659,22 @@ are now rejected with a clear diagnostic.
   `EP-M2`/`EP-M3` progress bullets no longer say "pending". The merge-head diff
   figures in `D10`/`D19` are updated to the final tree (`+7,347/-507`; the
   documentation category grew from the migration-guide, developer-guide and
-  plan edits of this repair). Date/Author: 2027-01-02, implementer.
+  plan edits of this repair). (4) Pre-merge refresh: the Testing (Overall)
+  check failed on a missing loader-level guard for the macro terminal-LF append
+  and a misleading test name. `n1_kernel.rs` was regenerated from the
+  production kernel so that, with only the seeded off-by-one fault removed, the
+  N1 root verifies 31 obligations with 0 errors (the seeded root reports the
+  single `admit_feature_contract` postcondition failure at
+  `n1_kernel.rs:191:9`, and the pinned region moves to `191-197`). The loader
+  test `missing_terminal_lf_is_appended_to_the_retained_source` writes a
+  feature without a final LF, calls `parse_and_load_feature`, asserts the
+  retained `entry.source()` equals the authored text plus one LF and that the
+  last step span lies within it; removing the `ensure_feature_terminal_lf` call
+  makes it fail (`left: "Feature: no lf\nScenario: demo\n  Given step"`).
+  `oversized_source_is_rejected_before_parsing` is renamed
+  `owned_exact_raw_fit_is_admitted_before_parsing`, and `measure_tests.rs` now
+  documents its assertions as deterministic characterization of the current
+  scratch and allocator growth. Date/Author: 2027-01-02, implementer.
 
 ## Outcomes & retrospective
 
@@ -1199,3 +1214,8 @@ explains the published-GPUI `tar -xzmf` mtime rationale, and the
   the pinned N1 negative-control region, the published-GPUI `tar -xzmf`
   rationale in the developer guide, the reworded `EP-M2`/`EP-M3` bullets, and
   the corrected merge-head diff figures (`+7,347/-507`).
+- 2027-01-02: Recorded the pre-merge refresh repairs in `D20`: regenerated the
+  N1 kernel from the production kernel (verified baseline 31/0; seeded failure
+  pinned at `191-197`), added the loader terminal-LF test and its mutation
+  control, renamed the exact-fit admission test, and documented
+  `measure_tests.rs` as characterization.

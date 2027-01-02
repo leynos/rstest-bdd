@@ -251,3 +251,48 @@ fn cache_keys_dedupe_a_canonical_requested_path() {
         "a missing canonical path must fall back to the requested path"
     );
 }
+
+#[test]
+fn missing_terminal_lf_is_appended_to_the_retained_source() {
+    use camino::Utf8Path;
+    use cap_std::{ambient_authority, fs_utf8::Dir};
+
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let root = Utf8Path::from_path(dir.path()).expect("temporary directory is UTF-8");
+    let capability = Dir::open_ambient_dir(root, ambient_authority()).expect("open temp dir");
+    let authored = "Feature: no lf\nScenario: demo\n  Given step";
+    capability
+        .write("no_lf.feature", authored)
+        .expect("write feature without a final LF");
+    let path = dir.path().join("no_lf.feature");
+
+    let entry = parse_and_load_feature(&path).expect("feature without a final LF loads");
+    assert_eq!(
+        entry.source(),
+        format!("{authored}\n"),
+        "the retained snapshot must be the authored text plus one terminal LF"
+    );
+    assert!(
+        entry.source().ends_with('\n'),
+        "the retained snapshot must end with the synthetic terminal LF: {:?}",
+        entry.source()
+    );
+    let Some(scenario) = entry.feature.scenarios.first() else {
+        panic!("the scenario must be present");
+    };
+    let Some(step) = scenario.steps.first() else {
+        panic!("the step must be present");
+    };
+    let source_len = entry.source().len();
+    assert!(
+        step.span.end <= source_len,
+        "the last step span {} must fall within the retained {} bytes",
+        step.span.end,
+        source_len
+    );
+    assert!(
+        entry.source().contains("  Given step"),
+        "the retained snapshot must keep the authored step text: {:?}",
+        entry.source()
+    );
+}
