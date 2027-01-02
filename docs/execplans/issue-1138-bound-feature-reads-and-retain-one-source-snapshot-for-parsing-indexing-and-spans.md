@@ -63,12 +63,12 @@ are now rejected with a clear diagnostic.
 ## Tolerances (exception triggers)
 
 - Files: more than 30 non-ExecPlan files changed -> stop and escalate. The
-  measured count on the pre-merge repair tree after rebasing onto `origin/main`
-  at `413032454` is 69 non-ExecPlan files, +7,356/-496 (6,860 net, 7,852 gross)
-  against that merge base (40 code, 13 proof, 6 documentation, 10
+  measured count on the merged tree against `origin/main` at `c3295a4c2` is 65
+  non-ExecPlan files, +7,305/-484 (6,821 net, 7,789 gross) on the branch-only
+  diff `git diff c3295a4c2...HEAD` (38 code, 13 proof, 6 documentation, 8
   configuration/script/tooling files; this ExecPlan is excluded from the
-  count); the breach and its disposition are recorded in `D10`, not waived
-  silently.
+  count); the breach and its disposition are recorded in `D10` and `D19`, not
+  waived silently.
 - Code: net lines over the whole workstream are bounded by reviewable
   milestones; no fixed numeric cap is set because the proof tree and tests are
   substantial. Stop at any unreviewable growth.
@@ -214,6 +214,30 @@ are now rejected with a clear diagnostic.
       errors); clippy `-D warnings` on patterns and macros; repository script
       checks; bridge pytest (19 passed); `make lint-whitaker`; and `cs review`
       10.0/10 on the five changed Rust files.
+- [x] (2027-01-02) Merge integration (`D19`): merged `origin/main` at
+      `c3295a4c2` (#1160 shared DocString location and unchanged-feature
+      parse-once cache, #1183 Whitaker 0.4.1) into the branch in
+      `4dd58335d`, with formatting follow-ups `4dd06d27d` and `62b363760`.
+      Resolved 13 conflicts across loader, cache, server indexing, trybuild
+      staging, proofs workflow, `Makefile` and documentation; adapted
+      `scripts/check_source_admission_bridge.py` to main's
+      `kernel_bridge_source.py` helpers; deleted the branch's
+      `indexing/feature/docstring.rs` in favour of the shared
+      `rstest_bdd_patterns::docstring` locator; retained the bounded reader,
+      terminal LF, owned-buffer indexing, read-only cache lookup, explicit
+      alias registration, `source_admission` proof root and 14 negative
+      controls. Merge-tree gates: `make verus` (43 + 19 + 28 verified, 0
+      errors), `make verus-negative` (14 controls matched),
+      `make verus-trust-audit` (0 trusted items), the eleven repository script
+      checks and bridge checks, `make check-fmt`, `make markdownlint` (212
+      files, 0 errors), `cargo +nightly-2026-08-07 fmt --all -- --check`,
+      clippy `-D warnings` all-targets on macros and server, macros
+      `parsing::feature` 100 passed, server `indexing::feature` 39 and
+      `indexing::` 94 passed, `handlers::text_document` 3 passed, patterns lib
+      261 passed, trybuild `helper_tests::gherkin_tokens` 11 passed, and
+      bridge pytest (54 passed). Remaining gates (rustdoc, `make lint-whitaker`,
+      `pytest scripts/tests`, `cs review`, filtered trybuild) are recorded in
+      the merge-gate evidence section below.
 - [ ] `EP-M6` Draft PR, CodeRabbit review milestones, merge through
       `$pr-babysitting`. Draft PR #1173 opened with head `cc02f9d76`; CodeRabbit
       review of the branch (19 findings) was cleared in the repair recorded
@@ -318,6 +342,27 @@ are now rejected with a clear diagnostic.
   column 9 and within the authored bytes; the replacement test pins both the
   CRLF and missing-LF cases.
 
+- Merging `origin/main` at `c3295a4c2` brought #1160, which had already
+  replaced the macro loader's first-parse reuse with a `FeatureEntry` cache
+  holding the parsed `Feature` and added a test-only parser-call counter, and
+  replaced the server's `indexing/feature/docstring.rs` scanner with the shared
+  `rstest_bdd_patterns::docstring` locator. The branch's bounded reader,
+  terminal-LF retention and owned-buffer indexing composed cleanly with both;
+  the branch's own CRLF `LineBounds` fix (`D9`) was superseded by the shared
+  locator, which already excludes a CR before LF from a closing delimiter span,
+  so the branch copy of the scanner was deleted rather than kept beside the
+  shared one. The branch's `parse_and_load_feature` now stores main's
+  `FeatureEntry { source, feature }` behind the branch's read-locked alias
+  cache, and the merged loader keeps main's parser-call seam for the parse-once
+  tests.
+- Main's Verus bridge refactor moved `attached_attributes`,
+  `comment_free_code` and `strip_comments` into
+  `scripts/kernel_bridge_source.py` and changed `attached_attributes` to take
+  both the comment-free structural view and the active (comments stripped)
+  view. The branch's `scripts/check_source_admission_bridge.py`, written
+  against the older `verus_kernel_bridge_declarations` exports, failed to
+  import after the merge and was updated to build both views through the shared
+  helpers; its pytest modules and the direct check then passed.
 - The proof assessment showed that the count-and-EOF fold model (`spec.rs`,
   `model_lemmas.rs`) cannot establish byte preservation (`INV-03` as first
   written) or refinement of `read_source_with`; the model carries byte counts
@@ -559,6 +604,21 @@ are now rejected with a clear diagnostic.
   because the existing requested-path read-diagnostic unit test already pins
   the message and path without a platform-specific staging fixture.
   Date/Author: 2027-01-01, implementer.
+- D19. Merge integration onto `origin/main` at `c3295a4c2` (#1160, #1183):
+  keep the branch's bounded feature reads, terminal-LF snapshot, owned-buffer
+  server indexing, read-only cache lookup, explicit alias registration,
+  `source_admission` proof root and 14 negative controls, and take main's
+  `FeatureEntry` snapshot-plus-AST cache, parser-call seam, shared
+  `rstest_bdd_patterns::docstring` locator, `kernel_bridge_source.py` helpers
+  and `docstring_location` proof root. The branch's
+  `indexing/feature/docstring.rs` is deleted because the shared locator
+  supersedes its CRLF span fix (`D9`); the loader's `parse_feature_source`
+  wraps main's `FeatureEntry::new` and the parser seam keeps its test-only
+  counter; `lookup_cached_feature`/`register_feature_aliases` remain separate
+  read and write commands around main's `FEATURE_CACHE`. The scope figures in
+  `D10` are re-measured on the branch-only diff against `c3295a4c2` (65 files,
+  +7,305/-484; 6,821 net, 7,789 gross) because main's files are not branch
+  changes. Date/Author: 2027-01-02, implementer.
 
 ## Outcomes & retrospective
 
@@ -578,8 +638,12 @@ and the staged oversized trybuild fixture. The pre-merge assessment on
 `58422a394` was repaired (`D18`): the read-only cache lookup and explicit alias
 registration with a lookup non-mutation test, named loader units, typed
 `RustStepIndexError` admission variants replacing the downcast payload, and the
-size-limit normalizer for the `scenario_oversized` snapshot. EP-M6 (draft PR,
-CodeRabbit review, merge) remains.
+size-limit normalizer for the `scenario_oversized` snapshot. On 2027-01-02 the
+branch merged `origin/main` at `c3295a4c2` (`D19`), integrating #1160's shared
+DocString locator and `FeatureEntry` cache with the branch's bounded reader,
+owned-buffer indexing and read-only lookup, and adapting the bridge checker to
+the shared `kernel_bridge_source` helpers. EP-M6 (draft PR, CodeRabbit review,
+merge) remains.
 
 ## Context and orientation
 
@@ -983,6 +1047,34 @@ family reported, and the prepared stamps were reused by the filtered
 `<len>`/`<limit>` placeholder text. Hosted CI run `53197328300` and Proofs run
 `53197328360` passed on `58422a394` before this repair.
 
+## Merge integration onto `c3295a4c2` (`D19`)
+
+The merge of `origin/main` (`c3295a4c2`, containing #1160 and #1183) was
+committed as `4dd58335d` with formatting follow-ups `4dd06d27d` and
+`62b363760`. Thirteen conflicted paths were resolved: the macro loader `mod.rs`,
+`cache.rs`, `io.rs`, `tests.rs`, `docstring.rs` (took main's `StripError` and
+shared locator), the server `indexing/feature/mod.rs` and `tests.rs` (bounded
+admission and owned-buffer entry points kept, docstring indexing switched to
+`rstest_bdd_patterns::docstring`, old `docstring.rs` removed), the trybuild
+staging and normalizer files, `.github/workflows/proofs.yml`, `Makefile`,
+`scripts/check_source_admission_bridge.py`,
+`scripts/tests/test_verus_makefile_contract.py`, and the user, developer,
+design and changelog documentation. The merged tree keeps both Verus extra
+roots: `make verus` runs `verus/harness_borrow/main.rs` (43 verified),
+`verus/docstring_location/main.rs` (19 verified) and
+`verus/source_admission/main.rs` (28 verified) with 0 errors;
+`make verus-negative` matches all 14 controls (6 harness, 4 docstring, 4 source
+admission); `make verus-trust-audit` reports 0 trusted items. `make check-fmt`
+(213 files) and `make markdownlint` (212 files, 0 errors) pass after the
+documentation resolves; `cargo +nightly-2026-08-07 fmt --all -- --check`
+passes; the eleven `make lint` script checks and all three Verus bridge checks
+pass; bridge pytest reports 54 passed; clippy `-D warnings` over
+`--all-targets --all-features` for the macros and server crates passes; macros
+`parsing::feature` 100 passed (1 ignored), server `indexing::feature` 39 and
+`indexing::` 94 passed, `handlers::text_document` 3 passed, patterns lib 261
+passed, and trybuild `helper_tests::gherkin_tokens` 11 passed. The Scope
+figures are re-measured in `D10`/`D19` against `c3295a4c2`.
+
 ## Revision note
 
 - 2026-12-31: Initial plan created from reconnaissance at `1bf8d5eab`.
@@ -1030,3 +1122,9 @@ family reported, and the prepared stamps were reused by the filtered
   `RustStepIndexError::{SourceTooLarge, InvalidUtf8}` variants replacing the
   downcast payload, the metrics and documentation updates, and the
   `normalize_source_size_limits` snapshot redaction for `scenario_oversized`.
+- 2027-01-02: Merged `origin/main` at `c3295a4c2` (#1160, #1183) (`D19`),
+  integrating the `FeatureEntry` snapshot-plus-AST cache and parser-call seam,
+  the shared DocString locator (deleting the server's old `docstring.rs`), the
+  `kernel_bridge_source.py` bridge helpers and the `docstring_location` proof
+  root; recorded the resolved conflicts, the merged-tree gate evidence, and the
+  re-measured branch-only tolerance figures against the new merge base.
