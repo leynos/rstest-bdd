@@ -837,3 +837,12 @@ shared-grammar-valid patterns and has no overlapping fixtures.
   generated escapes), the three named token-range controls, the qualified
   coverage scope, and the witness-wording correction. The pattern suite now has
   21 tests; no approved scope changed.
+- Updated 2027-01-02 after the rebase onto `origin/main` (`2165c66b0`): the 41
+  commits were replayed linearly with the Weave merge driver bypassed for the
+  unattended replay; conflicts in `.github/workflows/proofs.yml`, `Makefile`,
+  `docs/CHANGELOG.md`, `docs/repository-layout.md` and
+  `docs/v0-8-0-migration-guide.md` were resolved by union, keeping `main`'s
+  docstring and source proof roots alongside the separate step-pattern root.
+  Two staging-test commits became net zero against `main` because #1173 had
+  already landed the identical content. No approved scope changed; the new base
+  is `2165c66b0`.
