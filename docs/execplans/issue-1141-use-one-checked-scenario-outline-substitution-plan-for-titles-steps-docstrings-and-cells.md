@@ -1176,3 +1176,16 @@ remains the fourth root; `make verus` verifies 43 + 19 + 28 + 32 across the
 four roots with 16 controls, and the bridge/Makefile-contract pytest set is 70
 passed. Remaining: run the full gates on this tree, force-push, renew the three
 assessments, verify hosted CI, and merge.
+
+2027-01-02: recorded the hosted CI outcome on the second rebase. The first
+pushed head `807b672ce` failed `build-test (linux)` at Markdown line 1172
+(MD018 on a wrapped `#1186`, already fixed by `5b4a97a02`) and failed `lint` at
+Whitaker `module_max_lines` because the conflict resolution had restored main's
+`parse_feature_source` beside the branch's header-reference helpers in
+`parsing/feature/mod.rs` (438 lines). Repair `d4dd1a56b` moved the loader into
+`parsing/feature/loader.rs` and the title/step header predicates into
+`parsing/feature/header_references.rs`, leaving `mod.rs` at 267 lines. On
+`d4dd1a56b`, hosted CI run `53314656380` and Proofs run `53314656392` are
+green, local `make lint` and `make typecheck` exit 0, and `cs delta` exits 0.
+Remaining: renew the three assessments on `d4dd1a56b`, then readiness, formal
+review, and merge.
