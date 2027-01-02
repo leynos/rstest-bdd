@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use syn::spanned::Spanned;
 
 /// Why one scenario binding could not contribute a library scope.
+#[derive(Debug)]
 pub(super) enum BindingIndexFailure {
     /// The macro arguments did not match the supported binding grammar.
     Malformed,
@@ -13,6 +14,7 @@ pub(super) enum BindingIndexFailure {
 }
 
 /// Recoverable diagnostic emitted when one binding cannot select a scope.
+#[derive(Debug)]
 pub(crate) struct ScenarioBindingIndexDiagnostic {
     /// Rust source file containing the ignored binding.
     pub(super) source_path: PathBuf,

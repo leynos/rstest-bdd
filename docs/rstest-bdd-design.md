@@ -2799,13 +2799,17 @@ importing `gherkin` or supplying a filesystem path.
 #### 2.8.3 Source recovery and lowering
 
 Read a feature once, retain its source, and parse and scan that same snapshot.
-The cache must hold the source and abstract syntax tree (AST) together. If a
-trailing newline is necessary for the parser, prepare the common buffer before
-both operations and record the original length. Do not reread a file while
-resolving positions from an older AST or report a synthetic byte as original
-source. Convert byte-based Gherkin positions to the runtime's one-based
-Unicode-scalar columns explicitly; do not copy byte columns into
-`SourceLocation`.
+The language-server cache holds the retained source and the line index derived
+from it together in `FeatureFileIndex`, and the proc-macro cache holds one
+shared `Arc<Feature>` AST per feature for both canonical and requested path
+aliases. If a trailing newline is necessary for the parser, prepare the common
+buffer before both operations and record the original length; the server
+appends it in place at the end of the authorized buffer so authored byte
+offsets never shift, and the macro loader records the authored length before
+appending. Do not reread a file while resolving positions from an older AST or
+report a synthetic byte as original source. Convert byte-based Gherkin
+positions to the runtime's one-based Unicode-scalar columns explicitly; do not
+copy byte columns into `SourceLocation`.
 
 Extract the language server's existing fence-location logic into a small
 `rstest-bdd-patterns::docstring` source utility. Both macros and the language
@@ -4131,11 +4135,17 @@ usually sits at column zero, its dedent removes little or nothing (padding
 before the token changes the common prefix), so steps receive the annotation
 followed by the body with much of its source indentation.
 
-Rstest-bdd therefore parses the original feature source once, rewrites the
-feature source to remove a media-type annotation when one is located, and
-parses the rewritten text again only when a rewrite happened (see the loader
-description below). The shared `rstest_bdd_patterns::docstring` utility owns
-the source decision both adapters use: `locate(source, search)` accepts a
+Rstest-bdd therefore reads the feature source through the shared bounded reader
+in `rstest_bdd_patterns::source` under `FEATURE_SOURCE_LIMITS` (an inclusive
+raw cap of 1 MiB, with no normalized ceiling), appends a terminal line feed in
+place with `ensure_feature_terminal_lf` when one is missing, and keeps the
+authored length for diagnostics over the original source. The reader reports
+distinct `AdmissionError` outcomes for raw excess, malformed UTF-8, and I/O
+failures and never parses a truncated prefix. The loader parses the prepared
+source once, rewrites it to remove a media-type annotation when one is located,
+and parses the rewritten text again only when a rewrite happened (see the
+loader description below). The shared `rstest_bdd_patterns::docstring` utility
+owns the source decision both adapters use: `locate(source, search)` accepts a
 half-open byte range derived from the parsed AST for the owning step and
 returns the fence family, opener/closer token ranges, raw body range, complete
 block, indentation, opening suffix and optional annotation range, all in
@@ -4168,7 +4178,7 @@ the closing line's follower, not the block. The arithmetic kernel
 `verus/docstring_location/`; the kernel takes no source text, so
 `splice_removals` keeps the source-bound and UTF-8 boundary checks itself.
 
-In the macro loader, `parse_and_load_feature` parses the original source once
+In the macro loader, `parse_and_load_feature` parses the prepared source once
 to locate the annotated openers, so invalid original Gherkin fails there,
 before any rewrite, and the rewrite cannot repair it. Through
 `parsing::feature::docstring::rewrite_source_if_needed` it then removes the
@@ -4185,14 +4195,13 @@ as well (`json`), matching `gherkin`'s parse of the same-line form.
 
 Normalizing the already-parsed value is not equivalent: `gherkin` has already
 emptied whitespace-only lines, so a second dedent cannot reproduce the prefix
-the parser computed from their original content. The rewrite returns the parser
-error rather than a silently unchanged string; the loader maps it to the
-diagnostic that names the feature file, after running the Examples validation
-over the original source. When that validation fails, the loader returns the
-validation error instead of the path-bearing parse diagnostic, so the more
-specific message wins. The validation is compiled only under the
-`compile-time-validation` feature, which the crate's development dependency
-enables for the macro test suite.
+the parser computed from their original content. A parse failure before or
+after a rewrite maps to the diagnostic that names the feature file, after
+running the Examples validation over the original authored source. When that
+validation fails, the loader returns the validation error instead of the
+path-bearing parse diagnostic, so the more specific message wins. The
+validation is compiled only under the `compile-time-validation` feature, which
+the crate's development dependency enables for the macro test suite.
 
 The loader resolves the requested path before reading it and opens the resolved
 file's parent as a `cap_std::fs_utf8::Dir` capability, so a symlink whose
@@ -4206,13 +4215,18 @@ feature path, never silently treated as unannotated.
 `parse_and_load_feature` keeps the first parse when no annotation is removed;
 only a genuine rewrite collects the annotation deletion ranges, splices them
 into one buffer (`docstring::splice_removals`) and parses that buffer once
-more. The cache stores the source snapshot and the `Arc<Feature>` AST together,
-so a cache hit reuses the same snapshot without parsing; the loader tests count
-parser calls (1 for an ordinary feature, 2 for an annotated one, 0 for a cache
-hit). The language server indexes with the same locator: its DocString block
-span covers the opening fence line through the closing line's fence (including
-any trailing comment on that line), excludes the closing line ending, and is
-reported in UTF-16 protocol coordinates over the unmodified source snapshot.
+more. Parsed features are cached as `Arc<FeatureEntry>` under both the
+canonical and requested paths, with the source snapshot and the `Arc<Feature>`
+AST together, so a cache hit reuses the same snapshot without parsing. Cache
+lookups take only the read lock; `parse_and_load_feature` calls the explicit
+`register_feature_aliases` command after a hit or parse to record any missing
+alias key, so alias lookups share one snapshot without a lookup writing to the
+cache. The loader tests count parser calls (1 for an ordinary feature, 2 for an
+annotated one, 0 for a cache hit). The language server indexes with the same
+locator: its DocString block span covers the opening fence line through the
+closing line's fence (including any trailing comment on that line), excludes
+the closing line ending, and is reported in UTF-16 protocol coordinates over
+the unmodified source snapshot.
 
 The alternative — fixing `gherkin` upstream — is preferable, but it cannot
 correct the parser version this workspace pins. The workaround is deliberately

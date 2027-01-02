@@ -30,6 +30,7 @@ SUMS_FILE = REPO_ROOT / "tools/verus/SHA256SUMS"
 WORKFLOW = REPO_ROOT / ".github/workflows/proofs.yml"
 PROOF_ROOT = "verus/harness_borrow/main.rs"
 DOCSTRING_PROOF_ROOT = "verus/docstring_location/main.rs"
+EXTRA_PROOF_ROOT = "verus/source_admission/main.rs"
 
 
 # Make hands recipe words to its recipe shell, which on MinGW/MSYS is a POSIX
@@ -59,6 +60,8 @@ EXPECTED_VERUS_ARGUMENTS: list[tuple[str, ...]] = [
         PROOF_ROOT,
         "--proof-file",
         DOCSTRING_PROOF_ROOT,
+        "--proof-file",
+        EXTRA_PROOF_ROOT,
     )
 ]
 
@@ -201,7 +204,7 @@ def test_pin_files_are_well_formed() -> None:
 
 
 def test_verus_runs_the_registered_proof(tmp_path: Path) -> None:
-    """The proof target runs the registered root with the pinned solver."""
+    """The proof target runs every registered root with the pinned solver."""
     invocation = run_make("verus", tmp_path)
 
     assert invocation.result.returncode == 0, invocation.result.stdout
@@ -244,10 +247,7 @@ def test_verus_negative_runs_and_locates_every_control(tmp_path: Path) -> None:
 
 def test_verus_negative_fails_when_a_control_verifies(tmp_path: Path) -> None:
     """A control that passes verification fails the target."""
-    fake = write_executable(
-        tmp_path / "prover-tools-ok",
-        FAKE,
-    )
+    fake = write_executable(tmp_path / "prover-tools-ok", FAKE)
     # Rewrite every proof-file branch to succeed, simulating a missed fault.
     fake.write_text(
         FAKE.replace(

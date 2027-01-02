@@ -11,6 +11,7 @@ mod hint;
 mod keyword;
 mod outline;
 pub mod pattern;
+pub mod source;
 mod specificity;
 mod sync;
 
