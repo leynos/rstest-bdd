@@ -17,6 +17,7 @@ if typ.TYPE_CHECKING:
 
 from makefile_contract_support import (
     is_native_windows_path,
+    make_variable_with_continuations,
     msys_unix_path,
     recipe_shell_environment,
     shell_safe_executable_reference,
@@ -103,18 +104,6 @@ if [ "$1" = "audit" ]; then
 fi
 exit 0
 """
-
-
-def make_variable_with_continuations(name: str) -> str:
-    """Return a Makefile variable value, joining continuation lines."""
-    text = MAKEFILE.read_text(encoding="utf-8")
-    match = re.search(
-        rf"^{re.escape(name)}\s*(?:\?=|:=|=)\s*(?P<value>(?:.*\\\n)*.*)$",
-        text,
-        flags=re.MULTILINE,
-    )
-    assert match is not None, f"{name} should be assigned in the Makefile"
-    return " ".join(match.group("value").replace("\\\n", " ").split())
 
 
 @dc.dataclass(frozen=True, slots=True)

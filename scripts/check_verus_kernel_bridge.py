@@ -31,7 +31,6 @@ Exit codes
     A check failed; each failure is reported on standard error.
 """
 
-import dataclasses
 import re
 import sys
 import typing as typ
@@ -42,129 +41,16 @@ from kernel_bridge_source import attached_attributes, comment_free_code, strip_c
 from verus_kernel_bridge_declarations import (
     BridgeError,
     DeclarationSet,
-    brace_depths,
     check_declaration_pair,
     parse_declarations,
 )
+from verus_kernel_bridge_proof_root import single_kernel_declaration
 from verus_kernel_bridges import BRIDGES, KernelBridge
 
 PROOF_ROOT = Path("verus/harness_borrow/main.rs")
 KERNEL_PATH = Path(
     "crates/rstest-bdd-macros/src/codegen/wrapper/args/harness_borrow/kernel.rs"
 )
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class _DeclarationSource:
-    """Proof-root source views used to inspect one kernel declaration.
-
-    Attributes
-    ----------
-    proof_root : Path
-        Repository-relative proof root naming this declaration, for errors.
-    structural : str
-        Comment-free, literal-blanked source text used for attribute scanning.
-    active : str
-        Comment-free source text with literals kept, used for attribute text.
-    depths : list[int]
-        Brace depth at each offset, so a nested declaration is refused.
-    """
-
-    proof_root: Path
-    structural: str
-    active: str
-    depths: list[int]
-
-
-def _kernel_declaration_path(
-    source: _DeclarationSource,
-    declaration: re.Match[str],
-) -> str | None:
-    """
-    Return the `#[path]` of one kernel module declaration.
-
-    Parameters
-    ----------
-    source : _DeclarationSource
-        Proof-root source views for the declaration.
-    declaration : re.Match[str]
-        The `mod kernel;` declaration match.
-
-    Returns
-    -------
-    str | None
-        The declared path, or `None` when the declaration has none.
-
-    Raises
-    ------
-    BridgeError
-        Raised when the declaration is conditional or not top-level.
-    """
-    attributes = attached_attributes(
-        source.structural[: declaration.start()],
-        source.active[: declaration.start()],
-    )
-    if any(
-        re.match(r"#\[\s*cfg(?:_attr)?\s*\(", attribute) for attribute in attributes
-    ):
-        msg = (
-            f"{source.proof_root} imports kernel conditionally; the proof build "
-            "import must be unconditional"
-        )
-        raise BridgeError(msg)
-    if source.depths[declaration.start()] != 0:
-        msg = f"{source.proof_root} imports kernel inside a nested scope"
-        raise BridgeError(msg)
-    for attribute in attributes:
-        candidate = re.fullmatch(r'#\[\s*path\s*=\s*"([^"]+)"\s*\]', attribute)
-        if candidate is not None:
-            return candidate.group(1)
-    return None
-
-
-def _single_kernel_declaration(proof_root: Path, text: str) -> str:
-    """
-    Return the declared path of the proof root's one kernel import.
-
-    Parameters
-    ----------
-    proof_root : Path
-        Repository-relative proof root, for error messages.
-    text : str
-        Raw proof root source text.
-
-    Returns
-    -------
-    str
-        The `#[path]` value of the single top-level kernel declaration.
-
-    Raises
-    ------
-    BridgeError
-        Raised when the proof root lacks exactly one valid top-level kernel
-        declaration or its `#[path]` attribute is absent.
-    """
-    structural = comment_free_code(text)
-    active = strip_comments(text)
-    matches = list(re.finditer(r"\bmod\s+kernel\s*;", structural))
-    if not matches:
-        msg = f"{proof_root} does not import a module named kernel by #[path]"
-        raise BridgeError(msg)
-    source = _DeclarationSource(
-        proof_root=proof_root,
-        structural=structural,
-        active=active,
-        depths=brace_depths(structural),
-    )
-    declared_paths = [_kernel_declaration_path(source, match) for match in matches]
-    if len(matches) > 1:
-        msg = f"{proof_root} has multiple kernel module declarations"
-        raise BridgeError(msg)
-    declared_path = declared_paths[0]
-    if declared_path is None:
-        msg = f"{proof_root} does not import a module named kernel by #[path]"
-        raise BridgeError(msg)
-    return declared_path
 
 
 def proof_module_path(root: Path, bridge: KernelBridge) -> Path:
@@ -196,7 +82,7 @@ def proof_module_path(root: Path, bridge: KernelBridge) -> Path:
     if not proof_root.is_file():
         msg = f"proof root does not exist: {bridge.proof_root}"
         raise BridgeError(msg)
-    declared_path = _single_kernel_declaration(
+    declared_path = single_kernel_declaration(
         Path(bridge.proof_root), proof_root.read_text(encoding="utf-8")
     )
     return (proof_root.parent / declared_path).resolve()
