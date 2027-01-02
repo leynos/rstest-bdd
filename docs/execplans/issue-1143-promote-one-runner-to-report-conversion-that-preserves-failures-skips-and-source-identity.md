@@ -7,7 +7,7 @@ and `Outstanding claims` must be kept up to date as work proceeds.
 
 Status: IN PROGRESS. Branch
 `issue-1143-promote-one-runner-to-report-conversion-that-preserves-failures-skips-and-source-identity`,
-rebased onto `c3295a4c2` (main owns ADRs 0042 and 0043, so this change's ADR
+rebased onto `2165c66b0` (main owns ADRs 0042 and 0043, so this change's ADR
 is ADR-0044). Approved by the user implicitly through the issue prompt; the
 issue's acceptance and verification criteria are the working specification.
 
