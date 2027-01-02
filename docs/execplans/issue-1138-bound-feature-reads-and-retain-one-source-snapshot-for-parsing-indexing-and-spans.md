@@ -64,11 +64,11 @@ are now rejected with a clear diagnostic.
 
 - Files: more than 30 non-ExecPlan files changed -> stop and escalate. The
   measured count on the final tree against `origin/main` at `c3295a4c2` is 64
-  non-ExecPlan files, +7,522/-504 (7,018 net, 8,026 gross) on the branch-only
-  diff `git diff c3295a4c2...HEAD` (37 code, 13 proof, 6 documentation, 8
+  non-ExecPlan files, +7,572/-510 (7,062 net, 8,082 gross) on the branch-only
+  diff `git diff c3295a4c2...HEAD` (35 code, 13 proof, 7 documentation, 9
   configuration/script/tooling files; this ExecPlan is excluded from the
-  count); the breach and its disposition are recorded in `D10`, `D19` and
-  `D21`, not waived silently.
+  count); the breach and its disposition are recorded in `D10`, `D19`, `D21` and
+  `D22`, not waived silently.
 - Code: net lines over the whole workstream are bounded by reviewable
   milestones; no fixed numeric cap is set because the proof tree and tests are
   substantial. Stop at any unreviewable growth.
@@ -489,11 +489,12 @@ are now rejected with a clear diagnostic.
   the verification tree is a single root) and every commit remains a coherent
   plateau. Escalated here for review per the tolerance's "stop and escalate".
   After the `D21` interface restore, `indexing_metrics.rs` matches the base
-  again and the branch-only diff measures 64 files, +7,522/-504 (7,018 net,
-  8,026 gross): 37 code files (+4,117/-376, 3,741 net), 13 verification files
-  (+1,887 net), 6 documentation files (+300/-113, 187 net), and 8
-  configuration/script/tooling files (+1,218/-15, 1,203 net). Date/Author:
-  2027-01-01, implementer.
+  again and the branch-only diff measured 64 files, +7,522/-504 (7,018 net,
+  8,026 gross); after the `D22` formal-review repair the same count measures
+  +7,572/-510 (7,062 net, 8,082 gross): 35 code files (+4,133/-378, 3,755 net),
+  13 verification files (+1,895 net), 7 documentation files (+350/-117, 233
+  net), and 9 configuration/script/tooling files (+1,194/-15, 1,179 net).
+  Date/Author: 2027-01-01, implementer.
 - D11. Proof scope and outstanding claim: the Verus root proves the pure
   kernel contracts (`admit_feature_len`, `admit_normalized_len`,
   `read_transition`, transitions, arithmetic) and a count-and-EOF stream-fold
@@ -643,8 +644,8 @@ are now rejected with a clear diagnostic.
   +7,394/-507; 6,887 net, 7,901 gross; 38 code +3,959/-365, 13 proof +1,887, 6
   documentation +330/-127, 8 configuration/script/tooling +1,218/-15) because
   main's files are not branch changes; `D21` re-measures the final tree at 64
-  files, +7,522/-504 (7,018 net, 8,026 gross). Date/Author: 2027-01-02,
-  implementer.
+  files, +7,522/-504 (7,018 net, 8,026 gross), and `D22` re-measures it at
+  +7,572/-510 (7,062 net, 8,082 gross). Date/Author: 2027-01-02, implementer.
 - D20. Interface-tolerance escalation and post-merge assessment repairs
   (2027-01-02): the reassessments on `512e25abf` raised no new runtime defect
   and asked for three records. (1) Public API compatibility:
@@ -724,11 +725,10 @@ are now rejected with a clear diagnostic.
   `replacement_ranges.rs`; the earlier local review's remaining capability
   findings in `workspace.rs` and `rust_step_indexing_on_save/cases.rs` were
   repaired in the same pass. With `indexing_metrics.rs` matching base again,
-  the branch-only diff against `c3295a4c2` measures 64 non-ExecPlan files,
-  +7,522/-504 (7,018 net, 8,026 gross): 37 code files (+4,117/-376, 3,741 net),
-  13 verification files (+1,887 net), 6 documentation files (+300/-113, 187
-  net), and 8 configuration/script/tooling files (+1,218/-15, 1,203 net).
-  Date/Author: 2027-01-02, implementer.
+  the branch-only diff against `c3295a4c2` measured 64 non-ExecPlan files,
+  +7,522/-504 (7,018 net, 8,026 gross); the `D22` repair re-measures the same
+  64 files at +7,572/-510 (7,062 net, 8,082 gross). Date/Author: 2027-01-02,
+  implementer.
 
 - D22. Formal-review repair on `8ea9ed5ff` (2027-01-02): CodeRabbit's formal
   review (review `6589523525`, pre-merge warning on the Out of Scope Changes
@@ -772,7 +772,13 @@ are now rejected with a clear diagnostic.
   but its `Makefile` still extracts with `tar -xzf`, and the branch is the only
   place that fixes the stale-rlib failure observed for this branch's own
   `published-gpui` check; the change stays here for the required check to pass
-  and the PR body records the rationale. Date/Author: 2027-01-02, implementer.
+  and the PR body records the rationale. With that repair committed, the
+  branch-only diff against `c3295a4c2` measures 64 non-ExecPlan files,
+  +7,572/-510 (7,062 net, 8,082 gross): 35 code files (+4,133/-378, 3,755 net),
+  13 verification files (+1,895/-0, 1,895 net), 7 documentation files
+  (+350/-117, 233 net), and 9 configuration/script/tooling files (+1,194/-15,
+  1,179 net); the ExecPlan itself is excluded. Date/Author: 2027-01-02,
+  implementer.
 
 ## Outcomes & retrospective
 
@@ -1268,10 +1274,11 @@ passes on `6593f9faa`. Hosted CI run `53230601054` on the earlier merge head
 and Proofs run `53234630222` on the repaired tree. The scope figures are
 re-measured in `D10`/`D19` against `c3295a4c2` (65 files, +7,394/-507; 6,887
 net, 7,901 gross), and re-measured again in `D10`/`D21` after the interface
-restore (64 files, +7,522/-504; 7,018 net, 8,026 gross). After the `512e25abf`
-reassessments the N1 negative-control region is pinned to
-`n1_kernel.rs:187-193` in the `Makefile`, the migration guide records the
-required `RustStepIndexError` arms, the developer guide explains the
+restore (64 files, +7,522/-504; 7,018 net, 8,026 gross), and one final time in
+`D22` for the formal-review repair (64 files, +7,572/-510; 7,062 net, 8,082
+gross). After the `512e25abf` reassessments the N1 negative-control region is
+pinned to `n1_kernel.rs:187-193` in the `Makefile`, the migration guide records
+the required `RustStepIndexError` arms, the developer guide explains the
 published-GPUI `tar -xzmf` mtime rationale, and the `EP-M2`/`EP-M3` bullets are
 reworded (`D20`).
 
