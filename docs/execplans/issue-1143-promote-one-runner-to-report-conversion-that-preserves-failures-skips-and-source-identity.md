@@ -819,9 +819,13 @@ canonical fold used by the skip and failure handlers.
   its detection window and accepts a branch or commit through
   `workflow_dispatch` across shards; after merge the daily run covers this
   diff, and a dispatched run on the merged commit can be requested for the same
-  scope. The completed slices, their survivor dispositions, and the
-  scheduled/dispatched runs are linked from the evidence comment on #1134; any
-  survivor found there is dispositioned in a follow-up rather than waived. The
-  dispatch itself is not performed from this PR because the scheduled lane
-  already fails its unmutated baseline on `variant_admission`'s missing
-  preparation record (see #1177), and a failing baseline does not test mutants.
+  scope. The scheduled workflow detects changes within a 25-hour window, so a
+  later successful run does not by itself guarantee coverage of this diff;
+  after #1177 is fixed, the follow-up run's mutant list must be compared with
+  the 335-mutant scope above and its survivor dispositions recorded. The
+  completed slices, their survivor dispositions, and the scheduled/dispatched
+  runs are linked from the evidence comment on #1134; any survivor found there
+  is dispositioned in a follow-up rather than waived. The dispatch itself is
+  not performed from this PR because the scheduled lane already fails its
+  unmutated baseline on `variant_admission`'s missing preparation record (see
+  #1177), and a failing baseline does not test mutants.
