@@ -4784,8 +4784,13 @@ dependency. The reusable library crates retain their Rust 1.88 minimum, except
 
 Projects that need to persist scenario results outside the CLI can rely on the
 runtime reporting modules. `rstest_bdd::reporting::json` offers helper
-functions that serialize the collector snapshot into a predictable schema with
-lowercase status labels:
+functions that serialize the collector snapshot into a predictable schema whose
+`status` field carries a lowercase label: `passed`, `skipped` or `failed`.
+Skipped scenarios include a `skip` object with the optional message, the
+`allow_skipped` and `forced_failure` flags and any terminal coordinates; failed
+scenarios include a `failure` object with a lowercase failure kind (`undefined`,
+`missing_fixture`, `assertion`, `panic`, `other` or `empty_plan`) and any
+terminal coordinates:
 
 ```rust,no_run
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -4797,7 +4802,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 The companion `rstest_bdd::reporting::junit` module renders the same snapshot
 as JUnit XML. Each skipped scenario emits a `<skipped>` element with an optional
-`message` attribute so continuous integration (CI) servers surface the reason:
+`message` attribute so continuous integration (CI) servers surface the reason;
+a skip that `fail_on_skipped` turns into a failure also emits a
+`<failure type="fail_on_skipped">` element. Each failed scenario emits a
+`<failure>` element whose `type` is the failure kind and whose text is the
+terminal location when known, and the suite's `tests`, `failures` and `skipped`
+attributes count one test per scenario:
 
 ```rust,no_run
 fn main() -> Result<(), Box<dyn std::error::Error>> {

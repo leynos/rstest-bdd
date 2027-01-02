@@ -767,6 +767,30 @@ canonical fold used by the skip and failure handlers.
     that the reporting prerequisite (issue #1143) is delivered while replacing
     the generated step loop with the runtime runner remains open for #1144.
 
+- 2027-01-02: cleared the one failing row of the `d408f179b` pre-merge summary
+  (`Testing (Compile-Time / Ui)`) and its advisory notes.
+  - **Compile-time trybuild coverage.** `reporting_status_compile.rs` is a
+    compile-pass fixture matching `ScenarioStatus` with the wildcard a
+    downstream crate needs, reading every `SkippedScenario` and
+    `FailedScenario` accessor, binding `ScenarioRecord::line()` to
+    `Option<u32>`, and matching every `FailureKind` variant. Two compile-fail
+    fixtures pin the breaking changes: `scenario_status_exhaustive.rs` (E0004,
+    an exhaustive downstream match rejected because the enum is
+    `#[non_exhaustive]`) and `scenario_record_line_not_u32.rs` (E0308,
+    `record.line()` used as `u32`). The `.stderr` snapshots were generated with
+    trybuild 1.0.122 in a stand-in crate whose `src/reporting/status.rs` is
+    copied verbatim from this worktree, using normal compiler output rather
+    than `TRYBUILD=overwrite`, and their wording matches a direct probe under
+    the pinned `nightly-2026-12-03` toolchain. The pass fixture is registered
+    in `run_passing_ui_tests` and both fail fixtures at the head of
+    `run_failing_ui_tests` in `tests/trybuild_macros/catalogues.rs`.
+  - **Advisory documentation gaps closed.** `docs/users-guide.md` now names the
+    `failed` JSON status label and describes the `skip` and `failure` objects,
+    and its JUnit paragraph covers the `<failure>` element for failed scenarios
+    and fails-on-skip skips plus the suite counts. `docs/developers-guide.md`
+    names `runner::scope::resolve_fail_on_skipped` and the `pub(crate)`
+    `runner::SkipPolicy` in the publication-seam passage.
+
 ## Decision log
 
 - D1–D6 above were fixed before implementation; see the issue body for the

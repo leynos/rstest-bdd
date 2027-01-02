@@ -7759,12 +7759,12 @@ labels. The extraction and validation checks live in
 `reporting/conversion/validate.rs`.
 
 `decide` records `plan.allow_skipped()`, not the outcome's effective permission
-(which folds in `fail_on_skipped`), and rejects a forced skip that is
-permitted, a forced skip or forced-skip failure under a permissive plan, a skip
-the plan permits but the outcome denies, a zero-step pass, a step failure whose
-index is outside the plan, and any payload its status contradicts.
-`ConversionError` names each rejection so a caller can act on it rather than
-receiving a partial record.
+(which the `pub(crate)` `runner::SkipPolicy` folds in from `fail_on_skipped`),
+and rejects a forced skip that is permitted, a forced skip or forced-skip
+failure under a permissive plan, a skip the plan permits but the outcome
+denies, a zero-step pass, a step failure whose index is outside the plan, and
+any payload its status contradicts. `ConversionError` names each rejection so a
+caller can act on it rather than receiving a partial record.
 
 The generated-test publication seam is split by responsibility under
 `crates/rstest-bdd/src/context/`: `step_bridge.rs` owns `MacroStepBridge` and
@@ -7777,16 +7777,19 @@ runner's decision is single-sourced, and assembling with `assemble`),
 completion boundary and the generated skip handler. All are re-exported hidden
 through `context/__macro_support.rs`. Generated code builds a plan once with
 `macro_plan`, resolves `fail_on_skipped` once at run start
-(`scenario_fail_on_skipped`, the same `config::fail_on_skipped` read as
-`ScenarioScope::new`), hands that value to `MacroStepBridge::new`, and
-publishes once through `publish_outcome` (or `publish_skip`, which also renders
-the forced-skip panic). The `skip_unless` precondition path resolves the same
-run-start `fail_on_skipped` value (`scenario_fail_on_skipped`), hands it to
-`finish_precondition` as an explicit argument (so no command path calls
-`ScenarioScope::new` or reads `config::fail_on_skipped`), records every planned
-step as bypassed through `__macro_support::record_precondition_bypassed`
+(`scenario_fail_on_skipped` delegates to the `pub(crate)`
+`runner::scope::resolve_fail_on_skipped`, the one place that reads
+`config::fail_on_skipped`, which `ScenarioScope::new` also calls), hands that
+value to `MacroStepBridge::new`, and publishes once through `publish_outcome`
+(or `publish_skip`, which also renders the forced-skip panic). The
+`skip_unless` precondition path resolves the same run-start `fail_on_skipped`
+value (`scenario_fail_on_skipped`), hands it to `finish_precondition` as an
+explicit argument (so no command path calls `ScenarioScope::new` or reads
+`config::fail_on_skipped`), records every planned step as bypassed through
+`__macro_support::record_precondition_bypassed`
 (`context/precondition_bypassed.rs`), and assembles through the runner's
-explicit-policy `precondition_skip_outcome` rather than a `ScenarioScope`.
+explicit-policy `precondition_skip_outcome` (which builds a
+`runner::SkipPolicy` from that value) rather than a `ScenarioScope`.
 `finish_precondition` therefore reads no process-global configuration and is
 unit-tested in `src/context/tests/precondition_policy.rs` with the global held
 at the opposite value. The publication view is the process-global collector
