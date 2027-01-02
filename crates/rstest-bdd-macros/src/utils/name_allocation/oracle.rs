@@ -128,33 +128,6 @@ impl LegacyScenarioProbeModel {
     pub(super) fn suffix_probes(&self) -> usize { self.suffix.probes }
 }
 
-#[cfg(test)]
-mod probe_table_tests {
-    //! Regression tests for the memoized probe table's suffix indexing.
-
-    use super::ProbeTable;
-
-    #[test]
-    fn probe_returns_the_candidate_at_the_requested_suffix_after_a_restart() {
-        let mut table = ProbeTable::default();
-        assert_eq!(
-            table.probe("same", 1),
-            "same_1",
-            "the first probe at suffix 1 must return the cached `same_1`",
-        );
-        assert_eq!(
-            table.probe("same", 2),
-            "same_2",
-            "the probe at suffix 2 must return the cached `same_2`",
-        );
-        assert_eq!(
-            table.probe("same", 1),
-            "same_1",
-            "restarting at suffix 1 must return `same_1`, not the last cached candidate",
-        );
-    }
-}
-
 /// The original outline-row allocator (`CaseNamer`) from before issue 1142.
 ///
 /// It shares the monotone cursor policy with the outline adapter, so its
@@ -379,4 +352,31 @@ pub(super) fn outline_with_ceiling(max_suffix: usize) -> OutlineRowNameAllocator
         "outline with_max_suffix must retain the requested ceiling",
     );
     allocator
+}
+
+#[cfg(test)]
+mod probe_table_tests {
+    //! Regression tests for the memoized probe table's suffix indexing.
+
+    use super::ProbeTable;
+
+    #[test]
+    fn probe_returns_the_candidate_at_the_requested_suffix_after_a_restart() {
+        let mut table = ProbeTable::default();
+        assert_eq!(
+            table.probe("same", 1),
+            "same_1",
+            "the first probe at suffix 1 must return the cached `same_1`",
+        );
+        assert_eq!(
+            table.probe("same", 2),
+            "same_2",
+            "the probe at suffix 2 must return the cached `same_2`",
+        );
+        assert_eq!(
+            table.probe("same", 1),
+            "same_1",
+            "restarting at suffix 1 must return `same_1`, not the last cached candidate",
+        );
+    }
 }
