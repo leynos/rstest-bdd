@@ -70,12 +70,12 @@ from fixture_lockfile_reporting import (
 #: * ``ui_lints`` builds through ``CARGO_TARGET_DIR=target/tests/ui_lints_clippy``
 #:   (``trybuild_macros.rs``) so lint runs cannot pollute the shared target
 #:   directory. Its artefacts are isolated by construction.
-#: * ``published-gpui-0-2-2`` exists to resolve ``gpui`` from crates.io rather
+#: * ``published-gpui-api`` exists to resolve ``gpui`` from crates.io rather
 #:   than the workspace's vendored path dependency, which is the opposite of the
 #:   alignment requirement.
 EXEMPT_FIXTURES = frozenset({
     "crates/rstest-bdd/tests/ui_lints",
-    "tests/fixtures/published-gpui-0-2-2",
+    "tests/fixtures/published-gpui-api",
 })
 
 #: Fixtures a refresh must resolve from their own lockfile, by root-relative
@@ -83,13 +83,13 @@ EXEMPT_FIXTURES = frozenset({
 #:
 #: Seeding a lockfile from the root ``Cargo.lock`` is what keeps a refresh
 #: aligned, and it is exactly wrong for a fixture that resolves outside the
-#: workspace on purpose: ``published-gpui-0-2-2`` exists to prove the published
-#: ``gpui`` 0.2.2 resolves from crates.io rather than the vendored path
-#: dependency. Seeding it replaced its 568 crates.io-only packages with the
-#: workspace's resolution, so the fixture silently stopped testing what it was
-#: written to test. Its ``make update-published-gpui-0-2-2-lock`` target owns
-#: that lockfile instead.
-SEED_EXCLUDED_FIXTURES = frozenset({"tests/fixtures/published-gpui-0-2-2"})
+#: workspace on purpose: ``published-gpui-api`` exists to prove the published
+#: ``gpui`` 0.3.0 resolves from crates.io rather than the vendored path
+#: dependency. Seeding replaces its crates.io-only packages with the workspace's
+#: resolution, so the fixture silently stops testing what it was written to
+#: test. Its ``make update-published-gpui-api-lock`` target owns that lockfile
+#: instead.
+SEED_EXCLUDED_FIXTURES = frozenset({"tests/fixtures/published-gpui-api"})
 
 # Re-exported: the alignment comparison, its reading, and the report of its
 # result are one concept to a caller, so a comparison consumer needs one import

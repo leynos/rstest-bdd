@@ -19,7 +19,7 @@ if typ.TYPE_CHECKING:
 TABLE = "\n".join([
     (
         "> | Operation | Vendored gpui (regression suite + these snippets) | "
-        "Published `gpui 0.2.2` (downstream adopters) |"
+        "Published `gpui 0.3.0` (downstream adopters) |"
     ),
     "> | --- | --- | --- |",
     (

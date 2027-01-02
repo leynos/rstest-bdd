@@ -69,7 +69,7 @@ def test_discovery_includes_every_committed_standalone_lockfile() -> None:
         REPO_ROOT / "crates/rstest-bdd/tests/fixtures/feature_addition/Cargo.lock",
         REPO_ROOT / "crates/rstest-bdd/tests/fixtures/rebuild_invalidation/Cargo.lock",
         REPO_ROOT / "crates/rstest-bdd/tests/ui_lints/Cargo.lock",
-        REPO_ROOT / "tests/fixtures/published-gpui-0-2-2/Cargo.lock",
+        REPO_ROOT / "tests/fixtures/published-gpui-api/Cargo.lock",
     ):
         assert lockfile in lockfiles, (
             f"{lockfile.relative_to(REPO_ROOT)} must stay inside the "
@@ -107,8 +107,8 @@ def test_staged_fixture_is_excluded_from_discovery() -> None:
         "the staged e2e fixture must be excluded from discovery"
     )
     assert not is_staged_fixture(
-        REPO_ROOT / "tests/fixtures/published-gpui-0-2-2/Cargo.toml", REPO_ROOT
-    ), "the published 0.2.2 fixture stays inside the gate"
+        REPO_ROOT / "tests/fixtures/published-gpui-api/Cargo.toml", REPO_ROOT
+    ), "the published GPUI API fixture stays inside the gate"
 
 
 def test_discovery_does_not_follow_directory_symlinks(tmp_path: Path) -> None:

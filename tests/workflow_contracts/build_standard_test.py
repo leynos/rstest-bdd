@@ -142,9 +142,12 @@ def test_whitaker_route_takes_no_development_flags() -> None:
 
 
 #: The exact command `make lint-whitaker` must run: warnings denied, the
-#: aggregated suite named, and the workspace selection taken from CARGO_FLAGS.
+#: aggregated suite named, the workspace selection taken from CARGO_FLAGS, and
+#: `--ignore-rust-version` so the suite's older pinned nightly can lint a crate
+#: whose declared MSRV is newer.
 LINT_WHITAKER_RECIPE = (
-    'RUSTFLAGS="$(RUST_FLAGS)" $(WHITAKER) --lib whitaker_suite -- $(CARGO_FLAGS)'
+    'RUSTFLAGS="$(RUST_FLAGS)" $(WHITAKER) --lib whitaker_suite'
+    " -- $(CARGO_FLAGS) --ignore-rust-version"
 )
 
 

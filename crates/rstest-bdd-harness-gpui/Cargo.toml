@@ -9,7 +9,7 @@ repository.workspace = true
 readme = "README.md"
 keywords.workspace = true
 categories.workspace = true
-rust-version.workspace = true
+rust-version = "1.100"
 
 [lints]
 workspace = true

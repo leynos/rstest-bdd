@@ -1,0 +1,5 @@
+error: gpui::test does not support generic functions in this workspace
+ --> tests/fixtures_macros/gpui_test_generic_rejected.rs:9:21
+  |
+9 | fn gpui_test_generic<T>() {}
+  |                     ^^^

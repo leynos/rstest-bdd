@@ -8,6 +8,51 @@ design rationale.
 
 ## Breaking changes
 
+### GPUI harness adopts GPUI 0.3
+
+`rstest-bdd-harness-gpui` 0.7.0 requires `gpui ^0.3.0` instead of
+`gpui ^0.2.2`. GPUI 0.3.0 makes `stacksafe` optional behind its non-default
+`stacker` feature, so a consumer that enables only `test-support` no longer
+resolves the `stacksafe` 0.1 line, `stacksafe-macro`, or the unmaintained
+`proc-macro-error2` crate and its future-incompatibility warning. Projects that
+also use `gpui-component` 1.0.0 can now share one crates.io `gpui` node with
+the harness instead of being held on GPUI 0.2.2.
+
+Use the matching 0.7.0 crates together and declare GPUI with `test-support`:
+
+```toml
+[dependencies]
+gpui = { version = "0.3.0", default-features = false, features = ["test-support"] }
+rstest-bdd = "0.7.0"
+rstest-bdd-harness = "0.7.0"
+rstest-bdd-harness-gpui = "0.7.0"
+rstest-bdd-macros = "0.7.0"
+```
+
+Leave the `stacker` feature off unless the application needs it: enabling it
+brings `stacksafe` 1.x back into the graph. A consumer that also depends on
+`gpui-component` 1.0.0 gets its default `gpui-pre` feature, which selects
+`gpui =0.3.0`; the harness's caret requirement unifies with that pin.
+
+The generated scenario tests keep the same `#[rstest::rstest]` followed by
+`#[gpui::test]` attribute order, and `GpuiHarness` keeps its single-iteration,
+zero-retry execution with `TestAppContext` built before the runner and a drain,
+forbid-parking, quit, drain cleanup. The workspace still develops the ordinary
+suite against the `vendor/gpui` shim aligned to the GPUI 0.3.0 test surface, so
+the vendored-to-published mapping table in the users' guide remains accurate
+for the window and entity helpers. See
+[ADR-0044](adrs/adr-0044-retain-vendored-gpui-test-shims.md).
+
+GPUI 0.3.0 declares no `rust-version`, but its dependencies and source set a
+higher stable floor than the rest of the workspace. A clean library consumer
+with the staged 0.7.0 artefacts and registry GPUI fails on Rust 1.88 because
+`smol_str` and `uuid` require 1.89, and fails on Rust 1.89 through 1.99 because
+`gpui-macros` uses the unstable `trim_prefix_suffix` and `gpui_util` uses the
+unstable `slice_as_array`. Rust 1.100.0 compiles the consumer, so
+`rstest-bdd-harness-gpui` declares `rust-version = "1.100"`; the other library
+crates retain Rust 1.88 and `cargo-bdd` retains Rust 1.89. Use Rust 1.100 or
+newer for any consumer that depends on the GPUI adapter.
+
 ### Registry lookups are fallible
 
 Every public lookup returns `Result<Option<_>, StepLookupError>`.
@@ -457,14 +502,16 @@ stops `steps` before it runs. The
 [users' guide](users-guide.md#diagnostic-tooling) states the merged rule.
 
 Building `cargo-bdd` now requires Rust 1.89 because its configuration
-dependency raises the floor. The reusable library crates keep the 1.88 minimum,
-so a workspace build needs 1.89 only when it builds the binary. A default build
-of `rstest-bdd-harness` no longer reaches `cargo-platform`: the harness's
-`cargo_metadata` dependency is optional behind its `test-support` feature. A
-workspace that enables that feature reaches `cargo-platform` through
-`cargo_metadata`; this repository's lockfile pins v0.3.2, which satisfies 1.88,
-while an independent consumer lockfile may instead resolve a newer release
-whose higher floor applies to that consumer. See
+dependency raises the floor. `rstest-bdd-harness-gpui` requires Rust 1.100
+because GPUI 0.3.0's resolved dependencies and source set that stable floor.
+The other reusable library crates keep the 1.88 minimum, so a workspace build
+needs 1.89 only when it builds the binary and 1.100 only when it builds the
+GPUI adapter. A default build of `rstest-bdd-harness` no longer reaches
+`cargo-platform`: the harness's `cargo_metadata` dependency is optional behind
+its `test-support` feature. A workspace that enables that feature reaches
+`cargo-platform` through `cargo_metadata`; this repository's lockfile pins
+v0.3.2, which satisfies 1.88, while an independent consumer lockfile may
+instead resolve a newer release whose higher floor applies to that consumer. See
 [ADR 0026](adrs/adr-0026-adopt-ortho-config-for-the-cargo-bdd-cli.md).
 
 ## A public prelude for integration tests
@@ -701,8 +748,14 @@ source-neutral message format is scheduled for roadmap item 13.3.1.
       written during the grace period and may stop before the direct child's
       output ended. A parser that requires a complete final line or terminator
       needs to handle a truncated capture.
-- [ ] Install Rust 1.89 or newer to build `cargo-bdd`; the library crates still
-  build with Rust 1.88 under a resolution that honours their own floors.
+- [ ] Install Rust 1.89 or newer to build `cargo-bdd`; the library crates other
+  than the GPUI adapter still build with Rust 1.88 under a resolution that
+  honours their own floors.
+- [ ] If the suite uses `rstest-bdd-harness-gpui`, move to GPUI 0.3.x with
+  `default-features = false, features = ["test-support"]` and keep `stacker`
+  disabled, so the graph drops the `stacksafe` and `proc-macro-error2` chain.
+  Building that adapter needs Rust 1.100 or newer.
+  [Details](#gpui-harness-adopts-gpui-03).
 - [ ] Review the `cargo_bdd` configuration files and `CARGO_BDD_` variables on
   any machine that runs `cargo bdd`, then remove local wrappers that emulated
   the Cargo-dispatched form.

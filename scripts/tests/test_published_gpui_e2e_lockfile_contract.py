@@ -11,6 +11,7 @@ keeps that fixture inside the aggregate lockfile gates instead: a dedicated
 bump can never stale the fixture's `cargo test --locked` run.
 """
 
+import json
 import os
 import re
 import shutil
@@ -19,6 +20,8 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from public_api_bounded import run_bounded
+from published_gpui_graph import component_graph_violations
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MAKEFILE_PATH = REPO_ROOT / "Makefile"
@@ -224,6 +227,32 @@ def test_update_target_depends_on_the_staged_fixture_refresh() -> None:
     )
 
 
+def test_update_target_repins_component_baseline() -> None:
+    """The refresh target repins the component graph after regenerating."""
+    makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
+    recipe = target_text(makefile, "update-published-gpui-e2e-lock")
+    generate = recipe.index("$(CARGO) generate-lockfile")
+    repin = recipe.index("$(CARGO) update -p gpui-component --precise 1.0.0")
+    assert repin > generate, (
+        "the refresh target must repin gpui-component to the 1.0.0 baseline "
+        "after cargo generate-lockfile upgrades it"
+    )
+
+
+def test_committed_lockfile_pins_component_baseline() -> None:
+    """The committed lockfile records the component 1.0.0 baseline."""
+    lock = tomllib.loads(E2E_LOCKFILE.read_text(encoding="utf-8"))
+    versions = [
+        package["version"]
+        for package in lock["package"]
+        if package["name"] == "gpui-component"
+    ]
+    assert versions == ["1.0.0"], (
+        "the committed lockfile must pin gpui-component at the 1.0.0 baseline, "
+        f"found {versions}"
+    )
+
+
 def test_staged_fixture_gate_stages_before_locked_metadata() -> None:
     """The staged fixture gate stages first, then validates with --locked."""
     makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
@@ -316,3 +345,31 @@ def test_staged_fixture_gate_fails_when_the_lockfile_is_stale(
     assert gate_recipe_line.endswith(
         "$(CARGO) metadata --locked --format-version 1 >/dev/null"
     ), "the gate must keep validating through Cargo's --locked metadata check"
+
+
+def test_component_consumer_graph_unifies_gpui_and_excludes_stacker(
+    staged_fixture: None,
+) -> None:
+    """The staged harness and gpui-component 1.0 share one registry GPUI node."""
+    assert staged_fixture is None, "the staged fixture prepares the offline graph"
+    cargo = shutil.which("cargo") or "cargo"
+    result = run_bounded(
+        [
+            cargo,
+            "metadata",
+            "--locked",
+            "--offline",
+            "--format-version",
+            "1",
+            "--features",
+            "component-compat",
+        ],
+        cwd=REPO_ROOT / E2E_FIXTURE_DIR,
+        env={**os.environ, "CARGO_NET_OFFLINE": "true"},
+    )
+    assert result.returncode == 0, (
+        "the component compatibility graph must resolve offline with the "
+        f"committed lockfile; stderr:\n{result.stderr}"
+    )
+    violations = component_graph_violations(json.loads(result.stdout))
+    assert not violations, "\n".join(violations)

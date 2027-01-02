@@ -923,6 +923,11 @@ changing the public trait contracts.
   leynos/rstest-bdd#575 and leynos/rstest-bdd#610 while following the packaged
   dependency-isolation approach from leynos/rstest-bdd#482. Validation: run
   `make e2e-published-gpui` alongside the existing stable quality gates.
+  Follow-up 2027-01-02 (issue #1094): the fixture is now
+  `tests/fixtures/published-gpui-api/`, the published snippets and both
+  fixtures target `gpui 0.3.0`, and the component graph regression plus the
+  `stacker`-free contract cover the upgrade path recorded in the v0.7.0
+  migration guide.
 
 **Note (dual-track maintenance):** items 10.2.4 and 10.2.5 introduce a
 vendored-to-published mapping table that must be kept in sync with any future

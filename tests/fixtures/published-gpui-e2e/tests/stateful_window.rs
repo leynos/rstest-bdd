@@ -2,7 +2,7 @@
 //!
 //! The root workspace resolves GPUI through a stable-compatible vendored shim.
 //! This standalone nightly fixture instead runs packaged rstest-bdd artefacts
-//! against crates.io `gpui 0.2.2`, proving the executable harness boundary and
+//! against crates.io `gpui 0.3.0`, proving the executable harness boundary and
 //! the documented stateful call shapes together.
 
 use std::cell::RefCell;

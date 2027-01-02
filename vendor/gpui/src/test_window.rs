@@ -1,5 +1,12 @@
 //! Window and entity handles for the local GPUI test support shim.
 //!
+//! The shim mirrors the GPUI 0.3.0 test surface that `rstest-bdd-harness-gpui`
+//! and the generated `#[gpui::test]` wrapper use: `TestDispatcher`,
+//! `run_test`, `TestAppContext`, and the attribute macro. The window and entity
+//! types deliberately keep the shim's own validating API instead of upstream's
+//! `Render`-bound `add_window_view` and borrowed `VisualTestContext`; see
+//! ADR-0044 for the documented shape differences.
+//!
 //! This module models the subset of GPUI test-window behaviour that the
 //! rstest-bdd GPUI harness needs for stateful BDD scenarios. `TestAppContext`
 //! owns a `WindowRegistry`, creates windows through `add_window_view`, and
@@ -215,6 +222,10 @@ pub struct VisualTestContext {
 
 impl VisualTestContext {
     /// Reconstructs a visual context from a durable window handle.
+    ///
+    /// This is the shim-specific shape: it returns `None` when the handle
+    /// belongs to another test context, whereas the published GPUI 0.3.0 method
+    /// takes `&TestAppContext` and always returns a `VisualTestContext`.
     #[must_use]
     pub fn from_window(window: AnyWindowHandle, context: &mut TestAppContext) -> Option<Self> {
         context

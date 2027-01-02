@@ -33,6 +33,7 @@ _CHECK = "make check-published-gpui"
 _E2E = "make e2e-published-gpui"
 _REAL = "published-gpui"
 _SHIM = "published-gpui-config-only"
+_SETUP_UV = "astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951"
 
 
 def _run_lines(job_name: str) -> list[str]:
@@ -107,6 +108,37 @@ def test_the_job_and_its_shim_split_on_the_classifier() -> None:
     assert shim["needs"] == "changes", "the shim must wait for the classifier"
 
 
+def test_the_job_installs_the_pinned_uv_the_staging_step_needs() -> None:
+    """Staging resolves the manifest through ``$(PROJECT_PYTHON)``, which needs uv."""
+    steps = _steps(_job("ci.yml", _REAL))
+    installs = [
+        step for step in steps if str(step.get("uses", "")).startswith("astral-sh/")
+    ]
+    assert len(installs) == 1, (
+        f"published-gpui must install uv exactly once: {installs!r}"
+    )
+    assert installs[0].get("uses") == _SETUP_UV, (
+        f"published-gpui must pin setup-uv to {_SETUP_UV!r}"
+    )
+    inputs = installs[0].get("with")
+    assert isinstance(inputs, dict), "Install uv must declare its inputs"
+    assert inputs.get("enable-cache") is False, (
+        "the published-gpui cache set is the fixture trees only; uv must not cache"
+    )
+    install_index = next(
+        index for index, step in enumerate(steps) if step is installs[0]
+    )
+    check_index = next(
+        index
+        for index, step in enumerate(steps)
+        if str(step.get("run", "")).strip() == _CHECK
+    )
+    assert install_index < check_index, (
+        "the pinned setup-uv action must precede the staging check, "
+        "regardless of step display names"
+    )
+
+
 #: The two pin files the toolchain step reads, relative to the repository root.
 _PINS = (
     "rust-toolchain.toml",
@@ -114,7 +146,7 @@ _PINS = (
 )
 #: The lockfiles the fixture cache key must cover besides the pins.
 _LOCKFILES = (
-    "tests/fixtures/published-gpui-0-2-2/Cargo.lock",
+    "tests/fixtures/published-gpui-api/Cargo.lock",
     "tests/fixtures/published-gpui-e2e/Cargo.lock",
     "Cargo.lock",
 )
