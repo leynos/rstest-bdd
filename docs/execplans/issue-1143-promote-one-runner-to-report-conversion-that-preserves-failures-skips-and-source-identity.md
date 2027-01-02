@@ -622,11 +622,11 @@ canonical fold used by the skip and failure handlers.
   `tests/features/generated_failure_publication.feature`, parsed by the macro
   and read with `include_str!` so no test reads the filesystem) drives real
   `#[scenario]` tests whose steps panic, return a fallible `Err`, or skip; each
-  drains the records and asserts one publication, the `FailureKind`
-  (`Panic`, `Assertion`), the scenario path and line, and the terminal line
-  taken from the step row (`terminal_column` absent), and the skip case also
-  checks the bypassed trailing step in the registry dump. The direct unit tests
-  in `src/context/tests/outcome_publisher.rs` cover `macro_plan` (five-tuple
+  drains the records and asserts one publication, the `FailureKind` (`Panic`,
+  `Assertion`), the scenario path and line, and the terminal line taken from
+  the step row (`terminal_column` absent), and the skip case also checks the
+  bypassed trailing step in the registry dump. The direct unit tests in
+  `src/context/tests/outcome_publisher.rs` cover `macro_plan` (five-tuple
   source lines, `scenario_line == 0`, tags, scope, skip permission, absent
   column) and `MacroStepBridge` (`record_step` terminal source, bypassing later
   steps without running insertion, `mark_skipped`, and out-of-range index
