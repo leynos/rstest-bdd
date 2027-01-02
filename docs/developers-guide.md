@@ -3649,8 +3649,9 @@ must not verify the specific SHA value.
 - Do assert the workflow references the correct reusable workflow path.
 - Do assert the ref is pinned to a full 40-character commit SHA, not a
   mutable branch such as `main` or `rolling`.
-- Do assert the expected `on:` triggers, least-privilege `permissions:`, and
-  the inputs the caller relies on.
+- Do assert the expected `on:` triggers and least-privilege `permissions:`.
+- Do not restate a caller's `with:` values in a test; the workflow's own run
+  is what shows that they work.
 - Do not hard-code the current SHA value as an expected string. Match it with
   a pattern instead.
 - Do not fail a test purely because Dependabot bumped the pinned SHA.
