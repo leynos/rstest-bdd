@@ -256,13 +256,16 @@ canonical fold used by the skip and failure handlers.
       and compensating evidence are recorded below and in the developers'
       guide.
 - [ ] `cargo-mutants` over the changed runner/conversion/reporting files with
-      survivor dispositions. The one completed run on `reporting/junit.rs`
-      caught 4 of its 4 `counts` mutants (`(0,0,0)`, `(0,0,1)`, `(0,1,0)`,
-      `(0,1,1)`); the run was interrupted by its wall-time cap while compiling
-      its fifth mutant because other jobs held the shared compile queue. The
-      per-mutant costs (about 7 minutes each) put a full run over the
-      conversion, status and runner files out of reach on this host; the
-      one-off mutation checks of the two Kani harnesses are recorded below.
+      survivor dispositions: partially completed, with an explicit alternative
+      for the remainder (see Outstanding claims). The completed run on
+      `reporting/junit.rs` caught 4 of its 4 `counts` mutants (`(0,0,0)`,
+      `(0,0,1)`, `(0,1,0)`, `(0,1,1)`); the run was interrupted by its wall-time
+      cap while compiling its fifth mutant because other jobs held the shared
+      compile queue. A diff-scoped sweep (`cargo mutants --list -D` against the
+      PR diff with the scheduled workflow's exclusions) lists 335 mutants
+      across 35 changed production files; the reduction of that run's
+      `conversion/decision.rs` slice is recorded in Progress and the remainder
+      is covered by the alternative in Outstanding claims.
 - [x] Docs: design §2.6.5 reporting, ADR-0044 (renumbered from ADR-0042 after
       the rebase; the documentation-examples ADR on main keeps 0042),
       developers' guide, users' guide, v0.8.0 migration guide, crate
@@ -633,6 +636,36 @@ canonical fold used by the skip and failure handlers.
   ignored). All 6 unit and 3 integration tests pass with default and
   `--no-default-features` features.
 
+- 2027-01-02: the diff-scoped `cargo-mutants` list on the PR diff against
+  `c3295a4c2` is 335 mutants in 35 changed production files once the scheduled
+  workflow's `exclude-globs` are applied (largest files: `reporting/status.rs`
+  41, `reporting/conversion/kani/expected.rs` 38, `runner/plan_labels.rs` 24,
+  `context/outcome_publisher.rs` 23, `reporting/junit.rs` 20,
+  `reporting/conversion/validate.rs` 18, `reporting/conversion/decision.rs`
+  14). The in-place `crates/rstest-bdd/src/reporting/conversion/decision.rs`
+  slice (14 mutants, `--baseline skip --timeout 300`,
+  `cargo test -p rstest-bdd --lib --all-features` with `reporting::conversion`)
+  is recorded below with its outcome and survivor disposition. The 2027-01-02
+  scheduled mutation run (#1177) failed its unmutated baseline because
+  `crates/rstest-bdd-harness/tests/variant_admission.rs` requires a prepared
+  variant-admission record and `make prefetch-fixture-deps` does not create it,
+  so a `workflow_dispatch` run on this branch would fail the same baseline
+  before testing any mutant; the remaining sweep is delegated to the scheduled
+  workflow post-merge as recorded in Outstanding claims.
+
+- 2027-01-02: an in-place `cargo mutants --no-config --in-place` run on
+  `reporting/conversion/decision.rs` with `--baseline skip --timeout 300` and
+  the conversion unit tests
+  (`cargo test -p rstest-bdd --lib --all-features -- reporting::conversion`,
+  passed as `-- --lib --quiet`) on the restored tree: 14 mutants tested in 73
+  m, 8 caught, 6 unviable, 0 missed, 0 timeout. The 6 unviable mutants are
+  cargo-mutants' function-level `replace … with Ok(Default::default())`
+  replacements; `Decision` implements no `Default`, so the mutant does not
+  compile and is reported unviable rather than missed. Every viable mutant
+  (condition and negation changes in `decide_passed`, `decide_skipped`,
+  `decide_step_failure` and `decide_forced_skip_failure`, plus `==` and `>=`
+  flips) was caught by the conversion unit tests. No survivor in this slice.
+
 ## Decision log
 
 - D1–D6 above were fixed before implementation; see the issue body for the
@@ -728,9 +761,26 @@ canonical fold used by the skip and failure handlers.
   correspondence between the modelled table and production `junit::counts`
   rests on the case-table test in `reporting_reporter.rs` and the Kani count
   harness rather than a proof of the Rust writer.
-- **`cargo-mutants` sweep incomplete.** A full mutation sweep over the changed
-  runner, conversion and reporting files could not complete on this host
-  because each mutant costs about seven minutes behind the shared compile
-  queue; the completed `reporting/junit.rs` run caught 4 of 4 `counts` mutants,
-  and the three Kani harnesses are checked with one-off mutations recorded in
-  Progress.
+- **`cargo-mutants` sweep incomplete, with an explicit alternative.**
+  **Obstacle:** the diff-scoped sweep (`cargo mutants --list -D`, 335 mutants
+  over 35 changed production files after the scheduled workflow's exclusions)
+  costs about seven minutes per mutant on this host behind the shared compile
+  queue; the isolated `git`-free copy-mode build of a single
+  `conversion/decision.rs` mutant took over 13 minutes before its first
+  outcome, so the full set would need roughly 40 host-hours. **Completed
+  evidence:** `reporting/junit.rs` caught 4 of 4 `counts` mutants; the in-place
+  `conversion/decision.rs` slice caught all 8 viable mutants (6 unviable
+  `Decision::default()` compiles, 0 missed, 0 timeout, 73 m; see Progress
+  2027-01-02); the three Kani harnesses are checked with one-off mutations
+  recorded in Progress. **Alternative:** the remainder of the sweep is
+  delegated to the repository's scheduled `Mutation testing` workflow
+  (`.github/workflows/mutation-testing.yml`), which mutates files changed in
+  its detection window and accepts a branch or commit through
+  `workflow_dispatch` across shards; after merge the daily run covers this
+  diff, and a dispatched run on the merged commit can be requested for the same
+  scope. The completed slices, their survivor dispositions, and the
+  scheduled/dispatched runs are linked from the evidence comment on #1134; any
+  survivor found there is dispositioned in a follow-up rather than waived. The
+  dispatch itself is not performed from this PR because the scheduled lane
+  already fails its unmutated baseline on `variant_admission`'s missing
+  preparation record (see #1177), and a failing baseline does not test mutants.
