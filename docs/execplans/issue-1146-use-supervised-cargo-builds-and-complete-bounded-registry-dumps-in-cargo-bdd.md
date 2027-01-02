@@ -419,11 +419,18 @@ inventory below and include contingency.
       `cffe3e001`, and PR #1156 is `MERGEABLE` (head `b410702f5`, base
       `3b89a8822`). The only source change between the two #1145 heads is
       the #1145 ExecPlan; the `cargo-bdd` delta is unchanged.
-- [ ] M4 remaining: the pull request is still a draft stacked on the unopened
-      #1145 prerequisite; it must be retargeted and marked ready once #1145
-      merges, then merged under `$pr-babysitting`. The #1115 qualification
-      re-run also waits on #1115 landing. A fresh Lody automation wait is
-      registered for the next #1145 head move or PR.
+- [x] (2027-01-02) PR #1187 is now open for #1145 (draft, base `main` at
+      `63fc5c5a1`, head `3b89a8822`, `MERGEABLE`/blocked on required checks).
+      PR #1156's description now names #1187 as the prerequisite pull request.
+      A Lody wait `issue-1146-wait-1187-merged` (id
+      `0269c779-90af-44dd-a7d2-14bc89b3a64c`) resumes this session when #1187
+      merges or closes, or when the #1145 branch moves past `3b89a8822`; a
+      coordination message also asks the #1145 session to ping the landing
+      SHA.
+- [ ] M4 remaining: the pull request is still a draft stacked on #1187; it
+      must be retargeted onto `main`, rebased, marked ready once #1187 merges,
+      then merged under `$pr-babysitting`. The #1115 qualification re-run also
+      waits on #1115 landing.
 
 ## Deliverable inventory
 
