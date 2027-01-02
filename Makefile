@@ -374,10 +374,6 @@ stage-published-gpui-e2e: ## Package first-party crates for the published GPUI E
 		tar -xzmf "$(PUBLISHED_GPUI_E2E_PACKAGE_TARGET)/package/$$package-$(PUBLISHED_GPUI_E2E_VERSION).crate" \
 			-C $(PUBLISHED_GPUI_E2E_STAGE_DIR); \
 	done
-	# `.crate` archives carry a fixed 2006 mtime. A fixture target restored
-	# from another revision would otherwise treat the extracted sources as
-	# older than its compiled artefacts and reuse them, so mark them current.
-	find $(PUBLISHED_GPUI_E2E_STAGE_DIR) -type f -exec touch {} +
 	@sed -n '/^\[dependencies\.gpui\]/,/^\[/p' \
 		$(PUBLISHED_GPUI_E2E_STAGE_DIR)/rstest-bdd-harness-gpui-$(PUBLISHED_GPUI_E2E_VERSION)/Cargo.toml \
 		| grep -q 'version = "0.2.2"'
