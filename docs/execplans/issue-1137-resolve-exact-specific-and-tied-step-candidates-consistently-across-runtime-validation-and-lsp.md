@@ -618,10 +618,10 @@ commit `eeb6f91e6` adds `registry_hints.rs` and splits `format_location`; a
 filtered re-run of those mutants at that head caught all eight selected mutants
 (0 missed).
 
-2027-01-02: Rebased again onto `origin/main` at `2165c66b0` (after #1186 and
-#1173/#1138). Overlapping main changes were reconciled: the Makefile, workflow
-filters, Verus README, developers' guide, and public-API recording now carry
-both the `source_admission` root and the `step_resolution` root, with
+2027-01-02: Rebased again onto `origin/main` at `2165c66b0` (after PRs #1186
+and #1173/#1138). Overlapping main changes were reconciled: the Makefile,
+workflow filters, Verus README, developers' guide, and public-API recording now
+carry both the `source_admission` root and the `step_resolution` root, with
 `VERUS_EXTRA_PROOF_FILES` and `VERUS_STEP_RESOLUTION_PROOF_FILE` both included
 in `VERUS_PROOF_FILES`; the `source` module's public items were added to the
 `rstest-bdd-patterns` API recording in generator order. The duplicate
