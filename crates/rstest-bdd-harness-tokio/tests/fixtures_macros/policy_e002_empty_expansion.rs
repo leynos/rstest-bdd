@@ -1,8 +1,9 @@
-//! Pass fixture: the alias plus a harness over a feature with no scenarios.
+//! Compile-fail fixture: the alias plus a harness over a feature with no
+//! scenarios.
 //!
-//! `scenarios!` generates no test here, so nothing could have failed per
-//! scenario before the diagnostics existed. E002 must therefore not fire:
-//! this invocation compiled before and must keep compiling.
+//! `scenarios!` generates no test here, so E002 must not fire. The expected
+//! snapshot contains only the empty-expansion diagnostic; an E002 finding
+//! would add a second error and fail the snapshot.
 
 use rstest_bdd_macros::{given, scenarios, then, when};
 

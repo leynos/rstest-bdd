@@ -11,15 +11,11 @@ use quote::quote;
 use super::tests::{Block, block, extract, scenario_with};
 use crate::{
     StepKeyword,
-    codegen::scenario::{
-        ExampleHeaders,
-        ExampleRow,
-        generate_indexed_case_attrs,
-        process_steps_substituted,
-    },
+    codegen::scenario::{generate_indexed_case_attrs, process_outline_steps},
     parsing::{
         examples::{ExampleTable, format_example_pairs},
         feature::{ParsedStep, StepSource},
+        outline_substitution::SubstitutionPlan,
     },
 };
 
@@ -165,7 +161,13 @@ fn assert_indexed_case_attrs(
     table: &ExampleTable,
     retained: &[RetainedRow],
 ) -> Result<(), TestCaseError> {
-    let attrs = generate_indexed_case_attrs(table);
+    let columns = table
+        .blocks
+        .first()
+        .map_or_else(Vec::new, |block| block.headers.clone());
+    let attrs = generate_indexed_case_attrs(table, &columns).map_err(|error| {
+        TestCaseError::fail(format!("case attributes should generate: {error}"))
+    })?;
     prop_assert_eq!(
         attrs.len(),
         retained.len(),
@@ -203,10 +205,21 @@ fn assert_row_payload(
         #[cfg(feature = "compile-time-validation")]
         span: Span::call_site(),
     };
-    let headers = ExampleHeaders::new(table.headers.clone());
+    let Some((block, block_row)) = table.cases_with_headers().nth(index) else {
+        return Err(TestCaseError::fail(format!(
+            "case {index} should resolve to an Examples block"
+        )));
+    };
+    let local_row = block
+        .rows
+        .iter()
+        .position(|candidate| std::ptr::eq(candidate, block_row))
+        .map_or(2, |position| position + 2);
     let cells = vec![row.label.clone(), row.value.clone()];
-    let examples = ExampleRow::new(cells.clone());
-    let processed = process_steps_substituted(std::slice::from_ref(&step), &headers, &examples);
+    let mut plan = SubstitutionPlan::for_block(block);
+    let processed =
+        process_outline_steps(std::slice::from_ref(&step), &mut plan, &cells, local_row)
+            .map_err(|error| TestCaseError::fail(format!("case {index} should render: {error}")))?;
     let expected_text = format!("row {} and {}", row.label, row.value);
     let expected_value = syn::LitStr::new(&expected_text, Span::call_site());
     prop_assert_eq!(
@@ -224,7 +237,7 @@ fn assert_row_payload(
     );
     let expected_pairs = format!("label = {:?}, value = {:?}", row.label, row.value);
     prop_assert_eq!(
-        format_example_pairs(&table.headers, &cells),
+        format_example_pairs(&block.headers, &cells),
         expected_pairs,
         "case {} example pairs must describe the same row",
         index
@@ -243,7 +256,13 @@ proptest! {
         let table = build_generated_table(&blocks, filter.as_deref());
         let expected = expected_retained_rows(&blocks, filter.as_deref());
         let headers = vec!["label".to_owned(), "value".to_owned()];
-        prop_assert_eq!(&table.headers, &headers, "generated headers must match");
+        for block in &table.blocks {
+            prop_assert_eq!(
+                &block.headers,
+                &headers,
+                "generated headers must match on every block"
+            );
+        }
         let named: Vec<(Vec<String>, Vec<String>, String)> = table
             .cases_with_names()
             .map(|(cells, tags, display_name)| {

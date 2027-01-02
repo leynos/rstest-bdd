@@ -38,15 +38,16 @@ pub(super) fn scenario_metadata<'a>(
     let (cases, example_pairs) = config.examples.as_ref().map_or((None, None), |examples| {
         let mut cases = Vec::new();
         let mut example_pairs = Vec::new();
-        for (cells, tags, display_name) in examples.cases_with_names() {
+        for (block, row) in examples.cases_with_headers() {
+            let tags = block.tags.as_slice();
             cases.push(CaseMetadata {
                 tags: tags.to_vec(),
                 allow_skipped: scenario_allows_skip(tags),
-                display_name: display_name.to_owned(),
+                display_name: row.display_name().to_owned(),
             });
             example_pairs.push(crate::parsing::examples::format_example_pairs(
-                &examples.headers,
-                cells,
+                &block.headers,
+                row.cells(),
             ));
         }
         if cases.is_empty() {

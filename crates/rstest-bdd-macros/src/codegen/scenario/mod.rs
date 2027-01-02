@@ -22,13 +22,10 @@
 use std::borrow::Cow;
 
 use proc_macro2::TokenStream as TokenStream2;
-use rstest_bdd_patterns::find_outline_placeholders;
 
 mod adapters;
 
 mod boundary;
-
-mod domain;
 
 mod emit;
 
@@ -47,11 +44,12 @@ pub(crate) use self::skip::scenario_allows_skip;
 pub(crate) mod test_attrs;
 
 use adapters::resolve_scenario_adapters;
-pub(crate) use domain::*;
 use emit::{ScenarioEmit, emit_scenario_test, scenario_metadata};
+#[cfg(test)]
+pub(crate) use helpers::ProcessedStepTokens;
 pub(crate) use helpers::process_steps;
 #[cfg(test)]
-pub(crate) use helpers::{generate_indexed_case_attrs, process_steps_substituted};
+pub(crate) use helpers::{generate_indexed_case_attrs, process_outline_steps};
 pub(crate) use metadata::{FeaturePath, ScenarioName};
 use outline::assemble_outline_scenario;
 use runtime::{
@@ -149,35 +147,6 @@ pub(crate) struct ContextConfig<P, I, Q> {
     pub(crate) postlude: Q,
 }
 
-/// Returns whether `text` references a declared Examples header.
-fn text_references_headers(text: &str, headers: &[String]) -> bool {
-    !find_outline_placeholders(text, headers).is_empty()
-}
-
-/// Checks if any step content references a declared Examples header.
-///
-/// Undeclared angle-bracket text is literal, so it does not select the
-/// substitution path. An outline whose content has no references keeps the
-/// regular step-processing path and still emits one case per Examples row.
-fn steps_reference_headers(
-    steps: &[crate::parsing::feature::ParsedStep],
-    headers: &[String],
-) -> bool {
-    steps.iter().any(|step| {
-        text_references_headers(&step.text, headers)
-            || step
-                .docstring
-                .as_deref()
-                .is_some_and(|docstring| text_references_headers(docstring, headers))
-            || step.table.as_ref().is_some_and(|table| {
-                table.iter().any(|row| {
-                    row.iter()
-                        .any(|cell| text_references_headers(cell, headers))
-                })
-            })
-    })
-}
-
 /// The shape-specific materials for one generated scenario item.
 pub(super) struct ScenarioItem<'a> {
     /// The test signature, with any shape-specific parameters inserted.
@@ -235,10 +204,13 @@ pub(crate) fn generate_scenario_code(
     let outline_examples = config
         .examples
         .as_ref()
-        .filter(|examples| examples.cases().next().is_some());
+        .filter(|examples| examples.has_cases());
 
     let item = match outline_examples {
-        Some(examples) => assemble_outline_scenario(config, examples, metadata, ctx),
+        Some(examples) => match assemble_outline_scenario(config, examples, metadata, ctx) {
+            Ok(item) => item,
+            Err(error) => return error,
+        },
         None => assemble_regular_scenario(config, metadata, ctx),
     };
 

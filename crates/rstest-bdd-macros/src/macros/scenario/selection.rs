@@ -59,6 +59,42 @@ fn resolve_index_selector(
     }
 }
 
+/// Ensure a selected handwritten outline can produce a test or is the narrow
+/// compatibility case pinned by `#1026`.
+///
+/// A placeholder-free outline whose only blocks are header-only keeps the
+/// regular single-test shape. Any other empty outline would otherwise fall
+/// through to that same shape with no case values, so it is rejected with a
+/// named diagnostic before a signature or body is generated.
+pub(super) fn ensure_selected_outline_has_cases(
+    data: &ScenarioData,
+    path_lit: &syn::LitStr,
+) -> Result<(), TokenStream> {
+    let Some(examples) = data.examples.as_ref() else {
+        return Ok(());
+    };
+    if examples.has_cases() {
+        return Ok(());
+    }
+    // The merged #1026 compile-pass fixture pins exactly one placeholder-free,
+    // header-only block to the regular single-test shape. Do not widen this to
+    // tableless or multi-block empty outlines, and never apply it to `scenarios!`.
+    let is_placeholder_free_header_only = examples.blocks.len() == 1
+        && examples
+            .blocks
+            .iter()
+            .all(|block| !block.headers.is_empty() && block.rows.is_empty())
+        && !data.references_example_headers();
+    if is_placeholder_free_header_only {
+        return Ok(());
+    }
+    let message = format!(
+        "Examples for scenario '{}' contain no data rows; add at least one data row to an Examples block",
+        data.name,
+    );
+    Err(syn::Error::new(path_lit.span(), message).into_compile_error())
+}
+
 /// Provides the internal `select_scenario` operation.
 pub(super) fn select_scenario(
     lookup: ScenarioLookup<'_>,

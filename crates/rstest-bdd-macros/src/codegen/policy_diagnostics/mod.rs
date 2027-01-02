@@ -27,6 +27,7 @@ mod model;
 mod render;
 mod requests;
 mod resolution;
+mod warnings;
 
 #[cfg(test)]
 #[path = "tests/mod.rs"]
@@ -259,8 +260,8 @@ impl SharedPolicyDiagnostics {
 
     /// The unreadable-manifest error alone, if Cargo state could not be read.
     ///
-    /// `scenarios!` checks this before deciding whether an empty expansion may
-    /// keep compiling; a manifest failure is never excused by an empty result.
+    /// `scenarios!` checks this before deciding whether an expansion produced
+    /// any tests; a manifest failure is never excused by an empty result.
     pub(crate) fn manifest_error(&self) -> Option<TokenStream2> {
         let state = self.state.as_ref()?;
         let error = state.manifest_error.as_ref()?;
@@ -284,36 +285,6 @@ impl SharedPolicyDiagnostics {
             .then(|| render::rstest_error(&self.rstest))
             .flatten();
         rstest.or_else(|| self.state.as_ref().and_then(render::errors))
-    }
-
-    /// The warning tokens this boundary owns. Pure.
-    ///
-    /// Policy errors suppress warnings structurally: the boundary returns
-    /// before reaching either channel. Only a manifest failure is suppressed
-    /// defensively here, so an accepted empty `scenarios!` expansion keeps its
-    /// warnings even when `rstest` is missing and no E003 was reported.
-    pub(crate) fn warning_tokens(&self) -> TokenStream2 {
-        if self.manifest_error().is_some() {
-            return TokenStream2::new();
-        }
-        self.state.as_ref().map_or_else(TokenStream2::new, |state| {
-            emit::warning_tokens(&render::warnings(state))
-        })
-    }
-
-    /// Emit the native warnings this boundary owns.
-    ///
-    /// This is the command half: call it at most once per boundary, after the
-    /// boundary's last fallible step succeeds, because nightly emission is a
-    /// side effect. A manifest failure suppresses it defensively; policy
-    /// errors never reach it.
-    pub(crate) fn emit_native_warnings(&self) {
-        if self.manifest_error().is_some() {
-            return;
-        }
-        if let Some(state) = self.state.as_ref() {
-            emit::emit_native(&render::warnings(state));
-        }
     }
 }
 

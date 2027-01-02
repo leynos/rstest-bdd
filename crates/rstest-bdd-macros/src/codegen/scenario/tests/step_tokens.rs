@@ -1,6 +1,6 @@
 //! Pinning tests for the shared step-to-token builder.
 //!
-//! `process_steps` (regular scenarios) and `process_steps_substituted`
+//! `process_steps` (regular scenarios) and `process_outline_steps`
 //! (scenario outlines) must agree on the token shape of a step's value,
 //! docstring, and data table. These tests fix that shape so the two paths
 //! cannot drift while the literal construction is shared.
@@ -9,10 +9,30 @@ use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 
 use super::{ParsedStep, blank, process_steps};
-use crate::codegen::scenario::{
-    domain::{ExampleHeaders, ExampleRow},
-    helpers::{process_step_lines, process_steps_substituted},
+use crate::{
+    codegen::scenario::helpers::{process_outline_steps, process_step_lines},
+    parsing::{
+        examples::{ExampleBlock, single_block_table},
+        outline_substitution::SubstitutionPlan,
+    },
 };
+
+/// Build a one-block Examples fixture over `headers`.
+fn block_for(headers: &[&str]) -> ExampleBlock { single_block_table(headers, &[]).blocks.remove(0) }
+
+/// Render outline steps through the shared plan, panicking on failure.
+fn outline_steps(
+    steps: &[ParsedStep],
+    block: &ExampleBlock,
+    cells: &[&str],
+) -> crate::codegen::scenario::helpers::ProcessedStepTokens {
+    let cell_values: Vec<String> = cells.iter().map(|cell| (*cell).to_owned()).collect();
+    let mut plan = SubstitutionPlan::for_block(block);
+    let Ok(processed) = process_outline_steps(steps, &mut plan, &cell_values, 2) else {
+        panic!("outline steps should render");
+    };
+    processed
+}
 
 /// Build a step with the supplied content, keeping the shared blank defaults.
 fn step_with_content(
@@ -59,10 +79,8 @@ fn substituted_step_populates_value_docstring_and_table_tokens() {
         Some("subtotal: <count>"),
         Some(vec![vec!["<item>".to_owned(), "<count>".to_owned()]]),
     );
-    let headers = ExampleHeaders::new(vec!["count".to_owned(), "item".to_owned()]);
-    let row = ExampleRow::new(vec!["5".to_owned(), "apples".to_owned()]);
-
-    let processed = process_steps_substituted(&[step], &headers, &row);
+    let block = block_for(&["count", "item"]);
+    let processed = outline_steps(&[step], &block, &["5", "apples"]);
 
     assert_eq!(
         processed.keyword_tokens.len(),
@@ -105,11 +123,9 @@ fn placeholder_free_steps_share_tokens_across_both_processors() {
         Some("note: apples"),
         Some(vec![vec!["apples".to_owned(), "5".to_owned()]]),
     );
-    let headers = ExampleHeaders::new(vec!["count".to_owned(), "item".to_owned()]);
-    let row = ExampleRow::new(vec!["5".to_owned(), "apples".to_owned()]);
-
+    let block = block_for(&["count", "item"]);
     let plain = process_steps(std::slice::from_ref(&step));
-    let substituted = process_steps_substituted(&[step], &headers, &row);
+    let substituted = outline_steps(&[step], &block, &["5", "apples"]);
 
     assert_eq!(
         plain.keyword_tokens.len(),
@@ -156,10 +172,8 @@ fn undeclared_angle_bracket_text_survives_substitution() {
         Some("<message><item><label></item></message>"),
         Some(vec![vec!["<message>".to_owned(), "<label>".to_owned()]]),
     );
-    let headers = ExampleHeaders::new(vec!["label".to_owned()]);
-    let row = ExampleRow::new(vec!["apples".to_owned()]);
-
-    let processed = process_steps_substituted(&[step], &headers, &row);
+    let block = block_for(&["label"]);
+    let processed = outline_steps(&[step], &block, &["apples"]);
     let (values, docstrings, tables) =
         (&processed.values, &processed.docstrings, &processed.tables);
 
@@ -188,10 +202,8 @@ fn undeclared_angle_bracket_text_survives_substitution() {
 #[test]
 fn repeated_references_substitute_each_occurrence() {
     let step = step_with_content("<label> and <message><label>", None, None);
-    let headers = ExampleHeaders::new(vec!["label".to_owned()]);
-    let row = ExampleRow::new(vec!["x".to_owned()]);
-
-    let processed = process_steps_substituted(&[step], &headers, &row);
+    let block = block_for(&["label"]);
+    let processed = outline_steps(&[step], &block, &["x"]);
 
     let value = processed
         .values
@@ -207,10 +219,8 @@ fn repeated_references_substitute_each_occurrence() {
 #[test]
 fn substituted_values_are_never_rescanned() {
     let step = step_with_content("<first> <second>", None, None);
-    let headers = ExampleHeaders::new(vec!["first".to_owned(), "second".to_owned()]);
-    let row = ExampleRow::new(vec!["<second>".to_owned(), "x".to_owned()]);
-
-    let processed = process_steps_substituted(&[step], &headers, &row);
+    let block = block_for(&["first", "second"]);
+    let processed = outline_steps(&[step], &block, &["<second>", "x"]);
 
     let value = processed
         .values
@@ -235,10 +245,8 @@ fn diagnostic_sources_carry_authored_keywords_and_substituted_text() {
         keyword: "*".to_owned(),
         line: Some(8),
     };
-    let headers = ExampleHeaders::new(vec!["count".to_owned()]);
-    let row = ExampleRow::new(vec!["5".to_owned()]);
-
-    let processed = process_steps_substituted(&[first, second], &headers, &row);
+    let block = block_for(&["count"]);
+    let processed = outline_steps(&[first, second], &block, &["5"]);
 
     let mut rendered = processed.step_sources.iter().map(TokenStream2::to_string);
     assert_eq!(
@@ -256,6 +264,42 @@ fn diagnostic_sources_carry_authored_keywords_and_substituted_text() {
         None,
         "every step must produce exactly one source pair",
     );
+}
+
+#[test]
+fn outline_width_failure_names_the_failing_step_field() {
+    let mut block = block_for(&["count", "item"]);
+    block.line = 1;
+    let cases = [
+        (
+            step_with_content("I have <item>", None, None),
+            "step 1 text in Examples block 1 (line 1), row 2",
+        ),
+        (
+            step_with_content("plain step", Some("subtotal: <item>"), None),
+            "step 1 DocString in Examples block 1 (line 1), row 2",
+        ),
+        (
+            step_with_content(
+                "plain step",
+                None,
+                Some(vec![vec!["plain".to_owned(), "<item>".to_owned()]]),
+            ),
+            "step 1 table cell (row 1, column 2) in Examples block 1 (line 1), row 2",
+        ),
+    ];
+    for (step, expected_field) in cases {
+        let mut plan = SubstitutionPlan::for_block(&block);
+        let cell_values = vec!["5".to_owned()];
+        let Err(tokens) = process_outline_steps(&[step], &mut plan, &cell_values, 2) else {
+            panic!("a row missing a referenced column must not render: {expected_field}");
+        };
+        let message = tokens.to_string();
+        assert!(
+            message.contains(expected_field),
+            "the width diagnostic must name `{expected_field}`: {message}",
+        );
+    }
 }
 
 #[test]

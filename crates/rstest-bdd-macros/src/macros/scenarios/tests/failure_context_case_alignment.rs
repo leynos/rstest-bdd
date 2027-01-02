@@ -33,14 +33,30 @@ const ALIGNMENT_FEATURE: &str = concat!(
     "      | next  | 7     |\n",
 );
 
+const REORDERED_HEADERS_FEATURE: &str = concat!(
+    "Feature: reordered diagnostic rows\n",
+    "  Scenario Outline: reordered headers\n",
+    "    Given the row says <label>\n",
+    "    When the row value is <value>\n",
+    "    Examples: ordered\n",
+    "      | label | value |\n",
+    "      | alpha | 1     |\n",
+    "    Examples: reordered with extra\n",
+    "      | extra | value | label |\n",
+    "      | note  | 2     | beta  |\n",
+);
+
 /// Assert retained rows carry compact case indices in filter order.
+///
+/// `scenarios!` synthesizes no Examples-derived Rust parameters, so each case
+/// attribute carries only its compact index.
 fn assert_case_indices(tokens: &str) {
     assert!(
-        tokens.contains("# [case :: kept_show (0usize , \"show\" , \"42\")]"),
+        tokens.contains("# [case :: kept_show (0usize)]"),
         "the first surviving row must carry compact case index zero: {tokens}",
     );
     assert!(
-        tokens.contains("# [case :: kept_next (1usize , \"next\" , \"7\")]"),
+        tokens.contains("# [case :: kept_next (1usize)]"),
         "the second surviving row must carry compact case index one: {tokens}",
     );
 }
@@ -102,14 +118,7 @@ fn assert_example_pairs_and_filtered_text(tokens: &str) {
 #[cfg_attr(feature = "compile-time-validation", serial_test::serial)]
 fn filtered_examples_keep_case_index_step_text_and_example_pairs_aligned() -> Result<(), String> {
     #[cfg(feature = "compile-time-validation")]
-    let _guard = {
-        clear_registered_steps_for_tests();
-        let given = LitStr::new("the row says {label}", Span::call_site());
-        register_step(StepKeyword::Given, &given);
-        let when = LitStr::new("the row value is {value}", Span::call_site());
-        register_step(StepKeyword::When, &when);
-        RegistryGuard
-    };
+    let _guard = register_alignment_steps();
     let (temp, _feature_path) =
         write_feature(ALIGNMENT_FEATURE).map_err(|error| error.to_string())?;
     let mut args = scenarios_args(temp.path());
@@ -121,6 +130,41 @@ fn filtered_examples_keep_case_index_step_text_and_example_pairs_aligned() -> Re
     assert_row_sequences(&tokens);
     assert_example_pairs_and_filtered_text(&tokens);
     Ok(())
+}
+
+#[test]
+#[cfg_attr(feature = "compile-time-validation", serial_test::serial)]
+fn reordered_headers_keep_example_pairs_block_local() -> Result<(), String> {
+    #[cfg(feature = "compile-time-validation")]
+    let _guard = register_alignment_steps();
+    let (temp, _feature_path) =
+        write_feature(REORDERED_HEADERS_FEATURE).map_err(|error| error.to_string())?;
+    let args = scenarios_args(temp.path());
+
+    let tokens = expand_scenarios_tokens(args).to_string();
+
+    assert!(
+        tokens.contains(
+            r#"Some (& ["label = \"alpha\", value = \"1\"" , "extra = \"note\", value = \"2\", label = \"beta\""] as & [& str])"#
+        ),
+        "each diagnostic row must pair its own cells with its block's headers: {tokens}",
+    );
+    assert!(
+        tokens.contains("the row says beta") && tokens.contains("the row value is 2"),
+        "reordered columns must substitute by header name: {tokens}",
+    );
+    Ok(())
+}
+
+/// Register the step patterns used by the example-header fixtures.
+#[cfg(feature = "compile-time-validation")]
+fn register_alignment_steps() -> RegistryGuard {
+    clear_registered_steps_for_tests();
+    let given = LitStr::new("the row says {label}", Span::call_site());
+    register_step(StepKeyword::Given, &given);
+    let when = LitStr::new("the row value is {value}", Span::call_site());
+    register_step(StepKeyword::When, &when);
+    RegistryGuard
 }
 
 #[cfg(feature = "compile-time-validation")]

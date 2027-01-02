@@ -1,9 +1,9 @@
 //! The empty-expansion guarantee for the `rstest` dependency.
 //!
 //! `scenarios!` reports a missing `rstest` only when it generated at least one
-//! test. An invocation that emits nothing produces no attribute, so it must
-//! keep compiling even though the consuming manifest cannot resolve the
-//! package.
+//! test. An invocation that emits nothing produces no attribute, so its
+//! diagnostic must be the no-scenarios error rather than a dependency error
+//! from a manifest that cannot resolve `rstest`.
 
 use std::path::PathBuf;
 
@@ -58,14 +58,31 @@ fn an_empty_expansion_does_not_require_rstest() {
         resolutions: &resolutions,
     };
 
-    let generated = generate_and_diagnose(&[], &ctx, None)
+    let dir_lit = syn::LitStr::new("empty", Span::call_site());
+    let (tests, errors) = generate_and_diagnose(&[], &ctx, None, &dir_lit)
         .map_err(|tokens| tokens.to_string())
-        .map(|(tests, errors)| (tests.len(), errors.len()))
         .expect("an empty expansion generates no attribute and so needs no `rstest`");
+    let messages = errors
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
 
+    assert!(
+        tests.is_empty(),
+        "an empty expansion must generate no tests"
+    );
     assert_eq!(
-        generated,
-        (0, 0),
-        "an empty expansion must keep compiling with no `rstest` dependency"
+        errors.len(),
+        1,
+        "empty expansion should report one error: {messages}"
+    );
+    assert!(
+        messages.contains("no scenarios found in `empty`"),
+        "empty expansion should report the no-scenarios diagnostic: {messages}",
+    );
+    assert!(
+        !messages.contains("rstest") && !messages.contains("E003"),
+        "empty expansion must not report a missing rstest dependency: {messages}",
     );
 }

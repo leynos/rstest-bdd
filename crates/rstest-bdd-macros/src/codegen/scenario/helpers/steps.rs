@@ -9,13 +9,9 @@
 
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{ToTokens, quote};
-use rstest_bdd_patterns::find_outline_placeholders;
 
 use super::cell_to_lit;
-use crate::codegen::scenario::domain::{Docstring, ExampleHeaders, ExampleRow, StepText};
-
-/// Result type for substituted step content: (text, docstring, table).
-type SubstitutedStepContent = (String, Option<String>, Option<Vec<Vec<String>>>);
+use crate::parsing::outline_substitution::{RowView, SubstitutionPlan, TemplateSpec};
 
 /// Tokens for one step's value, docstring, and data table, in that order.
 type StepContentTokens = (TokenStream2, TokenStream2, TokenStream2);
@@ -36,21 +32,6 @@ pub(crate) struct ProcessedStepTokens {
     pub(crate) tables: Vec<TokenStream2>,
     /// One `(authored keyword, executed text)` tuple literal per step.
     pub(crate) step_sources: Vec<TokenStream2>,
-}
-
-/// Context for placeholder substitution containing headers and row values.
-pub(crate) struct SubstitutionContext<'a> {
-    /// Column headers from the Examples table.
-    pub(crate) headers: &'a ExampleHeaders,
-    /// Row values aligned with headers.
-    pub(crate) row: &'a ExampleRow,
-}
-
-impl<'a> SubstitutionContext<'a> {
-    /// Creates a new substitution context.
-    pub(crate) fn new(headers: &'a ExampleHeaders, row: &'a ExampleRow) -> Self {
-        Self { headers, row }
-    }
 }
 
 /// Provides the internal `resolve_keyword_tokens` operation.
@@ -161,38 +142,15 @@ fn step_source_tokens(step: &crate::parsing::feature::ParsedStep, text: &str) ->
     quote! { (#keyword_lit, #text_lit) }
 }
 
-/// Convert one parsed step into executor and diagnostic source tokens,
-/// optionally substituting placeholders.
+/// Convert one parsed step into executor and diagnostic source tokens.
 ///
-/// `context` is `None` for a regular scenario, where the step is used as
-/// parsed, and `Some` for a scenario outline, where the Examples row's values
-/// replace `<placeholder>` tokens in the step text, docstring, and table cells.
-/// The substituted text used for the executor is also captured in the returned
-/// source pair, so diagnostics cannot disagree with what ran.
-fn step_to_tokens(
-    step: &crate::parsing::feature::ParsedStep,
-    context: Option<&SubstitutionContext<'_>>,
-) -> StepTokens {
-    let Some(context) = context else {
-        let body_tokens =
-            step_content_to_tokens(&step.text, step.docstring.as_deref(), step.table.as_deref());
-        return (body_tokens, step_source_tokens(step, &step.text));
-    };
-
-    let step_text = StepText::new(step.text.clone());
-    let step_docstring = step
-        .docstring
-        .as_ref()
-        .map(|doc| Docstring::new(doc.clone()));
-    let (text, docstring, table) = substitute_step_content(
-        &step_text,
-        step_docstring.as_ref(),
-        step.table.as_deref(),
-        context,
-    );
-
-    let body_tokens = step_content_to_tokens(&text, docstring.as_deref(), table.as_deref());
-    (body_tokens, step_source_tokens(step, &text))
+/// A regular scenario renders the parsed text unchanged; an outline renders
+/// it through the shared substitution plan, so the text captured for the
+/// executor is also the text captured in the diagnostic source pair.
+fn step_to_tokens(step: &crate::parsing::feature::ParsedStep) -> StepTokens {
+    let body_tokens =
+        step_content_to_tokens(&step.text, step.docstring.as_deref(), step.table.as_deref());
+    (body_tokens, step_source_tokens(step, &step.text))
 }
 
 /// Process every step into parallel executor token vectors and diagnostic
@@ -200,10 +158,7 @@ fn step_to_tokens(
 ///
 /// Resolving keywords is a cross-step pass: `And` and `But` inherit the
 /// previous primary keyword, so it cannot be folded into the per-step loop.
-fn process_steps_with_context(
-    steps: &[crate::parsing::feature::ParsedStep],
-    context: Option<&SubstitutionContext<'_>>,
-) -> ProcessedStepTokens {
+fn process_steps_plain(steps: &[crate::parsing::feature::ParsedStep]) -> ProcessedStepTokens {
     let keyword_tokens = resolve_keyword_tokens(steps);
     debug_assert_eq!(keyword_tokens.len(), steps.len());
 
@@ -212,7 +167,7 @@ fn process_steps_with_context(
     let mut tables = Vec::with_capacity(steps.len());
     let mut step_sources = Vec::with_capacity(steps.len());
     for step in steps {
-        let ((value, docstring, table), source) = step_to_tokens(step, context);
+        let ((value, docstring, table), source) = step_to_tokens(step);
         values.push(value);
         docstrings.push(docstring);
         tables.push(table);
@@ -248,7 +203,7 @@ fn process_steps_with_context(
 /// assert_eq!(processed.values.len(), 1, "one step yields one value");
 /// ```
 pub(crate) fn process_steps(steps: &[crate::parsing::feature::ParsedStep]) -> ProcessedStepTokens {
-    process_steps_with_context(steps, None)
+    process_steps_plain(steps)
 }
 
 /// Convert each step's optional source line into an `Option<u32>` token.
@@ -272,95 +227,106 @@ pub(crate) fn process_step_lines(lines: &[Option<u32>]) -> Vec<TokenStream2> {
         .collect()
 }
 
-/// Substitutes declared Examples references in one text value.
+/// Substitute one row's cells into every step of an outline.
 ///
-/// Matches come from the original text only, and each row value is copied
-/// once, so a value that itself looks like a reference stays verbatim.
-fn substitute_text(text: &str, context: &SubstitutionContext<'_>) -> String {
-    let references = find_outline_placeholders(text, context.headers.as_slice());
-    if references.is_empty() {
-        return text.to_owned();
+/// The title, step text, docstring, and table cells all render through the
+/// one [`SubstitutionPlan`], so they share the declared-header matcher, the
+/// width check, and the ordered splice. `steps` is rendered in source order;
+/// the first failure is returned as one contextual compile-time error.
+///
+/// # Errors
+///
+/// Returns the diagnostic tokens for a row whose width disagrees with the
+/// block's headers, or for a splice whose emitted length overflows.
+pub(crate) fn process_outline_steps(
+    steps: &[crate::parsing::feature::ParsedStep],
+    plan: &mut SubstitutionPlan<'_>,
+    cells: &[String],
+    local_row: usize,
+) -> Result<ProcessedStepTokens, TokenStream2> {
+    let keyword_tokens = resolve_keyword_tokens(steps);
+    debug_assert_eq!(keyword_tokens.len(), steps.len());
+
+    let row = RowView::new(cells, local_row);
+    let mut rendered = Vec::with_capacity(steps.len());
+    for (index, step) in steps.iter().enumerate() {
+        let step_number = index + 1;
+        let text_field = format!("step {step_number} text");
+        let text = render_field(plan, &text_field, &step.text, row)?;
+        let docstring = step
+            .docstring
+            .as_deref()
+            .map(|content| {
+                let field = format!("step {step_number} DocString");
+                render_field(plan, &field, content, row)
+            })
+            .transpose()?;
+        let table = step
+            .table
+            .as_deref()
+            .map(|rows| render_outline_table(plan, step_number, rows, row))
+            .transpose()?;
+        rendered.push((step, text, docstring, table));
     }
 
-    let mut rendered = String::with_capacity(text.len());
-    let mut cursor = 0;
-    for reference in references {
-        push_source_range(&mut rendered, text, cursor, reference.range.start);
-        let Some(value) = context.row.as_slice().get(reference.header_index) else {
-            panic!("row length must match headers length; this indicates a parsing bug");
-        };
-        rendered.push_str(value);
-        cursor = reference.range.end;
+    let mut values = Vec::with_capacity(rendered.len());
+    let mut docstrings = Vec::with_capacity(rendered.len());
+    let mut tables = Vec::with_capacity(rendered.len());
+    let mut step_sources = Vec::with_capacity(rendered.len());
+    for (step, text, docstring, table) in rendered {
+        let (value, docstring_tokens, table_tokens) =
+            step_content_to_tokens(&text, docstring.as_deref(), table.as_deref());
+        values.push(value);
+        docstrings.push(docstring_tokens);
+        tables.push(table_tokens);
+        step_sources.push(step_source_tokens(step, &text));
     }
-    push_source_range(&mut rendered, text, cursor, text.len());
-    rendered
+
+    Ok(ProcessedStepTokens {
+        keyword_tokens,
+        values,
+        docstrings,
+        tables,
+        step_sources,
+    })
 }
 
-/// Copies `text[start..end]` into `output`.
-///
-/// The offsets come from the reference matcher over the same text, so they
-/// always fall on character boundaries.
-fn push_source_range(output: &mut String, text: &str, start: usize, end: usize) {
-    let Some(fragment) = text.get(start..end) else {
-        unreachable!("outline reference ranges are valid character boundaries");
-    };
-    output.push_str(fragment);
-}
-
-/// Provides the internal `substitute_table_placeholders` operation.
-fn substitute_table_placeholders(
-    table: &[Vec<String>],
-    context: &SubstitutionContext<'_>,
-) -> Vec<Vec<String>> {
-    table
-        .iter()
-        .map(|table_row| {
-            table_row
+/// Render one step's data table, cell by cell, for one outline row.
+fn render_outline_table(
+    plan: &mut SubstitutionPlan<'_>,
+    step_number: usize,
+    rows: &[Vec<String>],
+    row: RowView<'_>,
+) -> Result<Vec<Vec<String>>, TokenStream2> {
+    rows.iter()
+        .enumerate()
+        .map(|(row_index, cells)| {
+            cells
                 .iter()
-                .map(|cell| substitute_text(cell, context))
+                .enumerate()
+                .map(|(cell_index, cell)| {
+                    let field = format!(
+                        "step {step_number} table cell (row {}, column {})",
+                        row_index + 1,
+                        cell_index + 1,
+                    );
+                    render_field(plan, &field, cell, row)
+                })
                 .collect()
         })
         .collect()
 }
 
-/// Substitutes declared references in step text, docstring, and table cells.
-///
-/// Returns the substituted text, docstring, and table for a single step given
-/// the substitution context containing Examples table headers and row values.
-fn substitute_step_content(
-    text: &StepText,
-    docstring: Option<&Docstring>,
-    table: Option<&[Vec<String>]>,
-    context: &SubstitutionContext<'_>,
-) -> SubstitutedStepContent {
-    let substituted_text = substitute_text(text.as_str(), context);
-    let substituted_docstring = docstring.map(|d| substitute_text(d.as_str(), context));
-    let substituted_table = table.map(|t| substitute_table_placeholders(t, context));
-
-    (substituted_text, substituted_docstring, substituted_table)
-}
-
-/// Process steps with placeholder substitution for one Examples row.
-///
-/// Substitutes declared Examples references in step text, docstrings, and
-/// table cells with values from the given Examples row, then converts to token
-/// streams.
-///
-/// # Arguments
-///
-/// * `steps` - The parsed steps from the scenario
-/// * `headers` - Column headers from the Examples table
-/// * `row` - Values for the current row, aligned with headers
-///
-/// # Returns
-///
-/// The processed executor tokens and diagnostic source pairs with all declared
-/// references substituted.
-pub(crate) fn process_steps_substituted(
-    steps: &[crate::parsing::feature::ParsedStep],
-    headers: &ExampleHeaders,
-    row: &ExampleRow,
-) -> ProcessedStepTokens {
-    let context = SubstitutionContext::new(headers, row);
-    process_steps_with_context(steps, Some(&context))
+/// Render one text-bearing field through the plan.
+fn render_field(
+    plan: &mut SubstitutionPlan<'_>,
+    place: &str,
+    template: &str,
+    row: RowView<'_>,
+) -> Result<String, TokenStream2> {
+    let spec = TemplateSpec::new(template, place);
+    let slot = plan.register(&spec);
+    plan.render(slot, &spec, row)
+        .map(std::borrow::Cow::into_owned)
+        .map_err(crate::parsing::outline_substitution::SubstitutionFailure::into_tokens)
 }

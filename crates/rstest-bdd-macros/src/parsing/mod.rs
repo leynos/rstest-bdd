@@ -10,4 +10,5 @@
 pub(crate) mod case_names;
 pub(crate) mod examples;
 pub(crate) mod feature;
+pub(crate) mod outline_substitution;
 pub(crate) mod tags;

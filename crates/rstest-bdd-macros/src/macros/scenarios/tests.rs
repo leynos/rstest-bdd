@@ -15,12 +15,10 @@ use syn::LitStr;
 use tempfile::TempDir;
 
 use super::{
-    FeatureProcessingContext,
     GeneratedScenariosModule,
     ScenarioProcessor,
     ScenarioTestContext,
     expand_scenarios_tokens,
-    generate_and_diagnose,
     generate_scenarios_module,
     macro_args::ScenariosArgs,
     resolve_manifest_directory,
@@ -330,65 +328,11 @@ fn process_scenario_generates_a_test_when_validation_succeeds() -> Result<(), St
 }
 
 /// Diagnostic facts for a test scenario with no user attributes.
-fn scenario_facts() -> crate::codegen::ScenarioFacts {
+pub(super) fn scenario_facts() -> crate::codegen::ScenarioFacts {
     crate::codegen::ScenarioFacts {
         is_async: false,
         attributes: crate::codegen::UserAttributes::default(),
     }
-}
-
-/// A resolver whose Cargo reads cannot be answered.
-struct UnreadableManifest;
-
-impl crate::codegen::CrateResolver for UnreadableManifest {
-    fn resolved_root(
-        &self,
-        package: &str,
-    ) -> Result<Option<proc_macro2::Ident>, crate::codegen::ResolveError> {
-        Err(crate::codegen::ResolveError::new(package, "unreadable"))
-    }
-
-    fn is_direct_dependency(&self, package: &str) -> Result<bool, crate::codegen::ResolveError> {
-        Err(crate::codegen::ResolveError::new(package, "unreadable"))
-    }
-}
-
-#[test]
-fn an_empty_expansion_still_reports_an_unreadable_manifest() {
-    static RESOLVER: UnreadableManifest = UnreadableManifest;
-    let resolutions = SharedPolicyDiagnostics::for_scenarios_with(
-        crate::codegen::ScenariosRequest {
-            harness: None,
-            effective_harness: None,
-            attributes: None,
-            runtime_alias: false,
-        },
-        &RESOLVER,
-    );
-    let manifest_dir = PathBuf::from("/nonexistent");
-    let scope = quote!();
-    let ctx = FeatureProcessingContext {
-        manifest_dir: &manifest_dir,
-        tag_filter: None,
-        fixtures: &[],
-        runtime: RuntimeMode::Sync,
-        harness: None,
-        attributes: None,
-        effective_harness: None,
-        scope: &scope,
-        library_validation_names: None,
-        resolutions: &resolutions,
-    };
-
-    let error = generate_and_diagnose(&[], &ctx, None)
-        .err()
-        .map(|tokens| tokens.to_string())
-        .unwrap_or_default();
-
-    assert!(
-        error.contains("cannot read the Cargo manifest"),
-        "an empty expansion must not hide an unreadable manifest: {error}"
-    );
 }
 
 #[path = "tests/rstest_dependency.rs"]
@@ -396,3 +340,9 @@ mod rstest_dependency;
 
 #[path = "tests/failure_context_case_alignment.rs"]
 mod failure_context_case_alignment;
+
+#[path = "tests/outline_results.rs"]
+mod outline_results;
+
+#[path = "tests/empty_expansion.rs"]
+mod empty_expansion;

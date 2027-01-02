@@ -1,0 +1,7 @@
+error: Malformed Examples table at line 9: row 3 has 3 columns, expected 2
+ --> tests/fixtures_macros/scenario_malformed_later_block.rs:6:1
+  |
+6 | #[scenario(path = "../features/macros/outline_malformed_later_block.feature")]
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the attribute macro `scenario` (in Nightly builds, run with -Z macro-backtrace for more info)

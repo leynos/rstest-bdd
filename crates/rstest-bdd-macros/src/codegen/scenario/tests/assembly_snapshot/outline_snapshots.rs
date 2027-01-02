@@ -9,17 +9,40 @@ use gherkin::{Feature, GherkinEnv};
 
 use super::*;
 use crate::parsing::{
-    examples::{ExampleTable, OutlineRow},
+    examples::{BlockRow, ExampleBlock, ExampleTable, single_block_table, tagged_block_table},
     feature::{ScenarioData, extract_scenario_steps},
     tags::TagExpression,
 };
+
+/// A one-column table with two blocks that carry distinct per-block tags.
+fn two_tagged_rows() -> ExampleTable {
+    let block = |ordinal: usize, cell: &str, tags: &[&str]| ExampleBlock {
+        headers: vec!["provider".to_owned()],
+        rows: vec![BlockRow::new(
+            vec![cell.to_owned()],
+            Some(cell.to_owned()),
+            "outline without placeholders".to_owned(),
+            0,
+        )],
+        tags: tags.iter().map(|tag| (*tag).to_owned()).collect(),
+        ordinal,
+        line: 0,
+        name: None,
+    };
+    ExampleTable {
+        blocks: vec![
+            block(0, "preview", &["@optional", "@allow_skipped"]),
+            block(1, "stable", &["@required"]),
+        ],
+    }
+}
 
 #[test]
 fn outline_without_placeholders_selects_per_row_metadata() {
     let attrs = Vec::new();
     let vis: syn::Visibility = syn::parse_quote!();
     let sig: syn::Signature =
-        syn::parse_quote!(fn outline_without_placeholders(provider: &'static str));
+        syn::parse_quote!(fn outline_without_placeholders(#[case] provider: &'static str));
     let block: syn::Block = syn::parse_quote!({});
     let tags = Vec::new();
     let config = SnapshotScenario {
@@ -31,23 +54,9 @@ fn outline_without_placeholders_selects_per_row_metadata() {
         scenario_name: "outline without placeholders",
         steps: vec![step(crate::StepKeyword::Given, "a plain step")],
         step_lines: vec![Some(15)],
-        examples: Some(ExampleTable {
-            headers: vec!["provider".to_owned()],
-            rows: vec![
-                OutlineRow::new(
-                    vec!["preview".to_owned()],
-                    vec!["@optional".to_owned(), "@allow_skipped".to_owned()],
-                    Some("preview".to_owned()),
-                    "outline without placeholders".to_owned(),
-                ),
-                OutlineRow::new(
-                    vec!["stable".to_owned()],
-                    vec!["@required".to_owned()],
-                    Some("stable".to_owned()),
-                    "outline without placeholders".to_owned(),
-                ),
-            ],
-        }),
+        // Each row's block carries its own tags; the shared header row names
+        // the single `provider` column both blocks read.
+        examples: Some(two_tagged_rows()),
         line: 13,
         tags: &tags,
     }
@@ -74,14 +83,10 @@ fn outline_without_placeholders_selects_per_row_metadata() {
 
 #[test]
 fn outline_with_no_surviving_rows_keeps_the_regular_shape() {
-    for rows in [
-        Vec::new(),
-        vec![OutlineRow::new(
-            vec![String::new()],
-            vec!["@block".to_owned()],
-            None,
-            String::new(),
-        )],
+    for examples in [
+        ExampleTable { blocks: Vec::new() },
+        single_block_table(&["num"], &[]),
+        tagged_block_table(&["num"], &["@block"], &[(vec![String::new()], None)]),
     ] {
         let attrs = Vec::new();
         let vis: syn::Visibility = syn::parse_quote!();
@@ -97,10 +102,7 @@ fn outline_with_no_surviving_rows_keeps_the_regular_shape() {
             scenario_name: "empty examples",
             steps: vec![step(crate::StepKeyword::Given, "a plain step")],
             step_lines: vec![Some(17)],
-            examples: Some(ExampleTable {
-                headers: vec!["num".to_owned()],
-                rows,
-            }),
+            examples: Some(examples),
             line: 17,
             tags: &tags,
         }
@@ -161,7 +163,8 @@ fn filtered_rows_with_a_blank_separator_share_compact_indices() {
     } = data;
     let attrs = Vec::new();
     let vis: syn::Visibility = syn::parse_quote!();
-    let sig: syn::Signature = syn::parse_quote!(fn filtered_outline(provider: &'static str));
+    let sig: syn::Signature =
+        syn::parse_quote!(fn filtered_outline(#[case] provider: &'static str));
     let block: syn::Block = syn::parse_quote!({});
     let config = SnapshotScenario {
         attrs: &attrs,
@@ -206,5 +209,79 @@ fn assert_dense_case_tokens(tokens: &str) {
     assert!(
         !tokens.contains("@drop") && !tokens.contains("dropped"),
         "the removed block must not leak into any generated token: {tokens}",
+    );
+}
+
+#[test]
+fn filtered_outline_ties_title_and_steps_to_the_surviving_row() {
+    // The surviving row's `second` value looks like the `first` reference, so
+    // a double-substitution defect would change the emitted title or step.
+    // After the `@drop` block is pruned, the title, step, and case label must
+    // all describe the `@keep` row.
+    let feature = Feature::parse(
+        concat!(
+            "Feature: association\n",
+            "  Scenario Outline: echo <first> then <second>\n",
+            "    Given the pair <first> / <second>\n",
+            "    @drop\n",
+            "    Examples: dropped\n",
+            "      | first | second |\n",
+            "      | gone  | gone   |\n",
+            "    @keep\n",
+            "    Examples: kept\n",
+            "      | first | second |\n",
+            "      | x     | <first> |\n",
+        ),
+        GherkinEnv::default(),
+    )
+    .expect("fixture feature should parse");
+    let mut data =
+        extract_scenario_steps(&feature, Some(0)).expect("scenario extraction should succeed");
+    let expression = TagExpression::parse("@keep").expect("tag expression should parse");
+    assert!(
+        data.filter_by_tags(&expression),
+        "the kept block should survive the filter",
+    );
+
+    let ScenarioData {
+        name,
+        rule_name: _,
+        steps,
+        step_lines,
+        examples,
+        tags,
+        line,
+    } = data;
+    let attrs = Vec::new();
+    let vis: syn::Visibility = syn::parse_quote!();
+    let sig: syn::Signature = syn::parse_quote!(fn associated_outline(#[case] first: &'static str, #[case] second: &'static str));
+    let block: syn::Block = syn::parse_quote!({});
+    let config = SnapshotScenario {
+        attrs: &attrs,
+        vis: &vis,
+        sig: &sig,
+        block: &block,
+        feature_path: "tests/features/association.feature",
+        scenario_name: &name,
+        step_lines,
+        steps,
+        examples,
+        line,
+        tags: &tags,
+    }
+    .config();
+
+    let tokens = render(&config);
+    assert!(
+        tokens.contains("echo x then <first>"),
+        "the surviving row's title must keep the reference-looking value verbatim: {tokens}",
+    );
+    assert!(
+        tokens.contains("the pair x / <first>"),
+        "the surviving row's step must keep the reference-looking value verbatim: {tokens}",
+    );
+    assert!(
+        !tokens.contains("gone"),
+        "the dropped block's values must not appear in the generated tokens: {tokens}",
     );
 }

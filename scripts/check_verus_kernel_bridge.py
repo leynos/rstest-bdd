@@ -17,7 +17,11 @@ It verifies that:
   contract attribute attached directly to it;
 * the top-level `cfg(verus_keep_ghost)` and `cfg(not(verus_keep_ghost))`
   declarations of `HarnessAccess` and `BorrowConflict` agree on their derives,
-  variants, and fields.
+  variants, and fields;
+* the outline-substitution proof root `verus/outline_substitution/main.rs`
+  imports the production kernel, `render_active` carries the verified
+  row-width and emits contract, and the kernel's ghost `OutlinePlaceholder`
+  twin agrees with the shipped definition in `rstest-bdd-patterns`.
 
 Usage
 -----
@@ -45,6 +49,7 @@ from verus_kernel_bridge_declarations import (
     check_declaration_pair,
     parse_declarations,
 )
+from verus_outline_bridge import check_outline_bridge
 
 PROOF_ROOT = Path("verus/harness_borrow/main.rs")
 KERNEL_PATH = Path(
@@ -343,6 +348,7 @@ def check_bridge(root: Path) -> None:
     declarations: DeclarationSet = parse_declarations(text)
     for name in ("HarnessAccess", "BorrowConflict"):
         check_declaration_pair(declarations, name)
+    check_outline_bridge(root)
 
 
 #: The command-line application, following the scripting standards' Cyclopts

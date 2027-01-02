@@ -4583,29 +4583,31 @@ belongs in one of these helpers rather than in a shape function.
 - **Ownership.** `step_to_tokens` and `ProcessedStepTokens` live in
   `crates/rstest-bdd-macros/src/codegen/scenario/helpers/steps.rs` and are
   module-private. `ProcessedStepTokens` is the return type of `process_steps`
-  and `process_steps_substituted`; its `keyword_tokens`, `values`,
-  `docstrings`, and `tables` fields feed the executor, while `step_sources`
-  holds one `(authored keyword, executed text)` pair per step for failure
-  diagnostics. `scenario_metadata` and `emit_scenario_test` live in
+  and `process_outline_steps`; its `keyword_tokens`, `values`, `docstrings`, and
+  `tables` fields feed the executor, while `step_sources` holds one
+  `(authored keyword, executed text)` pair per step for failure diagnostics.
+  `scenario_metadata` and `emit_scenario_test` live in
   `crates/rstest-bdd-macros/src/codegen/scenario/emit.rs` and are `pub(super)`.
   All three are scoped to the scenario codegen layer; none is part of a public
   or crate-wide API.
 - **Permitted call-sites.** `step_to_tokens` may be called only from
-  `process_steps_with_context`, which serves both `process_steps` and
-  `process_steps_substituted`. `scenario_metadata` and `emit_scenario_test` may
-  be called only from `generate_scenario_code`; the shape-specific
-  `assemble_regular_scenario` and `assemble_outline_scenario` functions return a
-  `ScenarioItem` and must not emit the item themselves. New callers must
-  delegate to these helpers rather than reimplement the literals or the
-  `quote!` block.
-- **Composition rules.** `step_to_tokens` takes `None` for a regular scenario,
-  which uses the parsed step verbatim, and `Some(&SubstitutionContext)` for an
-  outline row, which substitutes declared Examples references first. It returns
-  the step's executor token set and its `(authored keyword, executed text)`
-  source pair; `process_steps` and `process_steps_substituted` return the
-  corresponding `ProcessedStepTokens` with `step_sources` populated. The two
-  assembly paths differ only in their step processing, their case attributes,
-  and whether the signature gains the hidden
+  `process_steps_plain`, which serves `process_steps`; `process_outline_steps`
+  renders each field through `render_field`, which registers and renders the
+  template on the `SubstitutionPlan`. `scenario_metadata` and
+  `emit_scenario_test` may be called only from `generate_scenario_code`; the
+  shape-specific `assemble_regular_scenario` and `assemble_outline_scenario`
+  functions return a `ScenarioItem` and must not emit the item themselves. New
+  callers must delegate to these helpers rather than reimplement the literals
+  or the `quote!` block.
+- **Composition rules.** `step_to_tokens` uses the parsed step verbatim for a
+  regular scenario; `process_outline_steps` renders each step's text,
+  DocString, and table cells through the one `SubstitutionPlan`, so the title,
+  step text, DocString, and cells share the declared-header matcher, the
+  pre-render width check, and the ordered splice. It returns the step's
+  executor token set and its `(authored keyword, executed text)` source pair;
+  both processors return `ProcessedStepTokens` with `step_sources` populated.
+  The two assembly paths differ only in their step processing, their case
+  attributes, and whether the signature gains the hidden
   `#[case] __rstest_bdd_case_idx: usize` parameter; the item envelope and its
   attribute order are fixed by `emit_scenario_test`.
 
@@ -4621,14 +4623,14 @@ Naming policy is private to the macro crate and separate from token emission,
 so a row's label and its `#[case::<label>(...)]` rendering can change
 independently. These seams are internal; the crate stores them as `pub(crate)`.
 
-- **Ownership.** `OutlineRow` in
-  `crates/rstest-bdd-macros/src/parsing/examples.rs` owns one data row: its
-  `cells`, its merged `tags`, and its `case_name` (an `Option<String>`, `None`
-  only for an all-empty row). `new` builds it, `tags()` exposes the inherited
-  tags, and `as_case()` yields `(label, cells)` for a retained row and `None`
-  otherwise. A row's cells, tags, and label must stay together in one record so
-  tag filtering cannot separate a row from its name.
-  `ExampleTable::retain_rows_by_tags` lives beside it and keeps whole records.
+- **Ownership.** `BlockRow` in
+  `crates/rstest-bdd-macros/src/parsing/examples/model.rs` owns one data row:
+  its `cells`, its allocated `case_name` (an `Option<String>`, `None` only for
+  an all-empty row), its rendered `display_name`, and its within-block
+  `ordinal`. `ExampleBlock` carries the block's own `headers`, `tags`, and
+  `rows`, so a row's cells, tags, label, and rendered title stay together in
+  one record and tag filtering cannot separate a row from its name.
+  `ExampleTable::retain_rows_by_tags` keeps whole records.
 - **Label allocation.** `CaseNamer` and `is_rust_keyword` live in
   `crates/rstest-bdd-macros/src/parsing/case_names.rs` and
   `crates/rstest-bdd-macros/src/utils/ident.rs`. `CaseNamer` joins the
@@ -4640,10 +4642,13 @@ independently. These seams are internal; the crate stores them as `pub(crate)`.
   set still catches a label such as `same_3` that another row took first. Keep
   those rules in that module only; `is_rust_keyword` stays a
   behaviour-preserving extraction from `sanitize_ident`'s catalogue.
-- **Validation.** `validate_row_width` in
-  `crates/rstest-bdd-macros/src/validation/examples.rs` replaces
-  `flatten_and_validate_rows`; it validates one row against the header width
-  and reports the same header-inclusive source row number.
+- **Validation.** In `crates/rstest-bdd-macros/src/validation/examples/mod.rs`,
+  `validate_row_width` replaces `flatten_and_validate_rows`; it validates one
+  row against its block's header width, using a `RowLocation` to report the
+  same header-inclusive source row number. `raw.rs` and its `source` child own
+  raw-source table checks for parsed spans and the parse-failure fallback;
+  `source.rs` keeps line classification and closed-`DocString` visibility
+  separate from table scanning.
 - **Invariants.** Labels are allocated before tag filtering, so a surviving row
   keeps its suffix. An all-empty row consumes no label.
   `codegen/scenario/mod.rs` builds the substituted step array and
@@ -4663,13 +4668,21 @@ outline content only: Rust step-definition captures use the `{name}` grammar in
 the same crate and have a different contract, so do not route step-pattern
 parsing through this matcher.
 
-The macro renderer in
-`crates/rstest-bdd-macros/src/codegen/scenario/helpers/steps.rs` copies the
-source spans between matches and appends the matched row values once. Never
-rescan rendered output: a value such as `<second>` must reach the step
-verbatim. The language server's `scenario_outline` diagnostics call the same
-matcher to decide which declared headers are surplus, which keeps editor
-warnings and macro behaviour aligned.
+The single production owner for turning a template and an Examples row into
+rendered text is `SubstitutionPlan` in
+`crates/rstest-bdd-macros/src/parsing/outline_substitution.rs`, executing the
+verified ordered-splice kernel in `outline_substitution/kernel.rs` and its child
+`kernel/fill.rs`. Titles, step text, DocStrings, and data-table cells all
+render through it: it calls `find_outline_placeholders` once per template,
+enforces the row width before rendering, computes the emitted byte length with
+checked arithmetic before reserving the output buffer, and copies each original
+gap exactly once and each reference's owning cell once. Never rescan rendered
+output: a value such as `<second>` must reach the step verbatim. The language
+server's `scenario_outline` diagnostics call the same matcher to decide which
+declared headers are surplus, which keeps editor warnings and macro behaviour
+aligned. Surplus-column reporting is deliberately separate from choosing a
+value to emit: the server inspects step content only, so a column referenced
+solely by a template the server does not read is still reported surplus there.
 
 ## Canonical macro-argument parsing: `set_once_arg` and `combined_conflict_error`
 
@@ -5133,11 +5146,12 @@ Verus owns the pure decision over every sequence length, and the classifier,
 code generation, and run-time contract stay covered by tables, snapshots,
 compile tests, and behavioural tests.
 
-`make verus` must report zero errors for all proof roots, and each root's
+`make verus` must report zero errors for every proof root, and each root's
 verified-function count is a revision measurement recorded in the ExecPlan's
 transcripts: a silent drop means part of the proof stopped being checked. The
 roots are named by `VERUS_PROOF_FILE` (`verus/harness_borrow/main.rs`),
-`VERUS_DOCSTRING_PROOF_FILE` (`verus/docstring_location/main.rs`), and
+`VERUS_DOCSTRING_PROOF_FILE` (`verus/docstring_location/main.rs`),
+`VERUS_OUTLINE_PROOF_FILE` (`verus/outline_substitution/main.rs`), and
 `VERUS_EXTRA_PROOF_FILES` (`verus/source_admission/main.rs`), which
 `VERUS_PROOF_FILES` combines for `make verus` and `make verus-trust-audit`.
 `VERUS_NEGATIVE_CONTROLS` lists every seeded control root and its named
@@ -5273,18 +5287,68 @@ failure in the named file and line region. The mapping lives in
 fails the target.
 
 The trust audit is `make verus-trust-audit`. It runs `prover-tools audit trust`
-over `VERUS_TRUST_ROOTS` (both proof roots and every control root) and requires
+over `VERUS_TRUST_ROOTS` (every proof root and every control root) and requires
 zero trusted items. It refuses wildcard imports, so the proof imports each
 `vstd` name explicitly, and the kernel declares `HarnessAccess` and
 `BorrowConflict` once per configuration branch rather than using
 `external_type_specification`, which the audit treats as trust. The bridge
 scripts check the two branches and the docstring contracts mechanically.
 
+### Scenario Outline substitution proof
+
+The single Scenario Outline substitution kernel in
+`crates/rstest-bdd-macros/src/parsing/outline_substitution/kernel.rs` and its
+child `kernel/fill.rs` is verified by the fourth registered proof root,
+`verus/outline_substitution/main.rs`, which imports the kernel with `#[path]`.
+`VERUS_PROOF_FILES` in the Makefile lists all four roots, and `make verus`
+passes each to `prover-tools verus run` as a repeated `--proof-file`.
+
+- `verus/outline_substitution/spec.rs` defines the ordered-splice model:
+  `well_formed` (each reference in bounds, on UTF-8 character boundaries, and
+  ordered after the previous end; each header index inside the declared
+  columns), `prefix_out`/`full_out` (each original gap copied once, each
+  reference replaced by its owning cell's encoded contents), and `accepted_len`
+  (template length minus replaced tokens plus inserted cells).
+- `verus/outline_substitution/lemmas.rs` proves the boundary-shift, step, tail,
+  and length lemmas the kernel body cites.
+- `verus/outline_substitution/witnesses.rs` instantiates the model on concrete
+  templates: empty, literal-only with an unknown angle token, one reference,
+  adjacent references with a zero-length gap, and a multibyte character before
+  a reference.
+- `verus/outline_substitution/negative/` holds two seeded controls. The
+  missing-cell control accepts a row one cell short, so its `accept_row`
+  postcondition fails; it is a sensitivity control for the width predicate and
+  does not itself render a missing cell as empty text. The double-substitution
+  control appends one `!` after a cell beginning with `<`; it checks
+  sensitivity to extra inserted output and is not a literal second placeholder
+  scan.
+
+The bridge check also compares the kernel's `new_output` configuration twins:
+the shipped body must reserve with `String::with_capacity(capacity)` and the
+ghost body must start from `String::new()` with its empty-buffer contract. That
+pair is the documented allocation boundary: the proof starts from an empty
+buffer because Verus has no allocator model, while the accepted-length capacity
+test pins the shipped reservation. The kernel's refusal path is outside the
+postcondition: an intermediate checked total that would exceed `usize::MAX`
+returns `LengthOverflow` instead of wrapping, and the proof states only that a
+successful checked length equals the emitted byte count. That refusal is
+conservative rather than a proof that the final mathematical length is
+unrepresentable, because a later replacement could reduce the running total.
+
+The verified properties are: each original gap appears exactly once, each
+reference selects its owning row's cell, inserted material is never revisited,
+and the accepted checked length equals the emitted byte count.
+
+`scripts/check_verus_kernel_bridge.py` also checks that the outline proof root
+imports the production kernel, that `render_active` carries its exact
+`verus_spec` contract, and that the kernel's ghost `OutlinePlaceholder` twin
+agrees with the shipped `rstest_bdd_patterns::OutlinePlaceholder`.
+
 The other targets are `make install-verus`, which installs the pinned Verus
 release and Z3, and `make verus`, which runs every proof file in
 `VERUS_PROOF_FILES`. The pins live in `tools/verus/VERSION`,
 `tools/verus/SHA256SUMS`, and `tools/rust-prover-tools/REF`. CI runs the same
-three proof targets in `.github/workflows/proofs.yml`; that workflow is not a
+proof targets in `.github/workflows/proofs.yml`; that workflow is not a
 required check, because a path-filtered workflow that does not run reports no
 status.
 

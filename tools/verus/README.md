@@ -19,7 +19,7 @@ installs it with `rustup` on first use.
 
 ```bash
 make install-verus      # download and verify the release and Z3
-make verus              # verify the registered proof root
+make verus              # verify every registered proof root
 make verus-negative     # run every seeded control and locate its failure
 make verus-trust-audit  # fail when the proof tree contains a trusted item
 ```
@@ -51,28 +51,29 @@ verus/harness_borrow/model_lemmas.rs       T1, T2, and request-boundary uniquene
 verus/harness_borrow/neutrality_lemmas.rs  T3 and the insertion shift
 verus/harness_borrow/witnesses.rs          concrete contract instantiations
 verus/harness_borrow/negative/             six seeded negative controls
-verus/source_admission/main.rs             second proof root for source admission
+verus/source_admission/main.rs             proof root for source admission
 verus/source_admission/spec.rs             checked-length model and contracts
 verus/source_admission/kernel_lemmas.rs    arithmetic and transitions
 verus/source_admission/model_lemmas.rs     count-and-EOF stream-fold theorem
 verus/source_admission/witnesses.rs        witnesses and boundaries
 verus/source_admission/negative/           four seeded negative controls
+verus/outline_substitution/main.rs         proof root; imports the outline kernel by #[path]
+verus/outline_substitution/spec.rs         ordered-splice model and accepted-length model
+verus/outline_substitution/lemmas.rs       boundary, step, tail, and length lemmas
+verus/outline_substitution/witnesses.rs    concrete non-vacuity witnesses
+verus/outline_substitution/negative/       missing-cell and double-substitution controls
 ```
 
-The first production kernel lives at
-`crates/rstest-bdd-macros/src/codegen/wrapper/args/harness_borrow/kernel.rs`.
-`scripts/check_verus_kernel_bridge.py` (run by `make lint`) checks that the
-proof root imports that file, that the function and contract are present, and
-that the `cfg(verus_keep_ghost)` and shipped type declarations agree.
-
-The second root verifies the checked byte-admission kernel shared by the macro
-feature loader and language-server indexing. Its production kernel lives at
-`crates/rstest-bdd-patterns/src/source/kernel.rs`.
-`scripts/check_source_admission_bridge.py` (run by `make lint`) checks that the
-proof root imports that file by `#[path]`, that every proved function carries
-its exact `verus_spec` contract unconditionally, and that the
-`cfg(verus_keep_ghost)` and shipped declarations of `ByteDomain`,
-`AdmissionExcess`, `ReadEvent`, and `ReaderState` agree.
+The production kernels live at
+`crates/rstest-bdd-macros/src/codegen/wrapper/args/harness_borrow/kernel.rs`,
+`crates/rstest-bdd-patterns/src/source/kernel.rs`, and
+`crates/rstest-bdd-macros/src/parsing/outline_substitution/kernel.rs` (with its
+child module `kernel/fill.rs`). Each proof root is registered in
+`VERUS_PROOF_FILES`; `make verus` passes each as a repeated `--proof-file`.
+`scripts/check_verus_kernel_bridge.py` and
+`scripts/check_source_admission_bridge.py` (run by `make lint`) check that each
+proof root imports its kernel, that the functions and contracts are present,
+and that the `cfg(verus_keep_ghost)` and shipped type declarations agree.
 
 The source-admission proof covers the pure kernel functions and a count-and-EOF
 fold model whose events carry byte counts rather than byte sequences. It does
@@ -86,6 +87,6 @@ and inspection as compensating evidence.
 
 `read_transition` separates the two transition shapes into the proved
 `zero_transition` and `positive_transition` helpers so the dispatch ladder
-stays within the repository's cyclomatic-complexity gate. The root proves 28
-functions across these contracts; `make verus` runs both roots, one
-`--proof-file` argument per root.
+stays within the repository's cyclomatic-complexity gate. The source-admission
+root proves 28 functions across these contracts; `make verus` runs every
+registered root, one `--proof-file` argument per root.
