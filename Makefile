@@ -634,8 +634,10 @@ VERUS_PROOF_FILE ?= verus/harness_borrow/main.rs
 VERUS_DOCSTRING_PROOF_FILE ?= verus/docstring_location/main.rs
 # Additional proof roots verified alongside `VERUS_PROOF_FILE`. The
 # source-admission root verifies the checked byte-admission kernel shared by
-# the macro loader and language-server indexing.
-VERUS_EXTRA_PROOF_FILES ?= verus/source_admission/main.rs
+# the macro loader and language-server indexing; the name-allocation root
+# verifies the shared deterministic allocator for generated scenario and
+# Examples case names.
+VERUS_EXTRA_PROOF_FILES ?= verus/source_admission/main.rs verus/name_allocation/main.rs
 # Every root `make verus` verifies, one `--proof-file` argument each.
 VERUS_PROOF_FILES ?= $(VERUS_PROOF_FILE) $(VERUS_DOCSTRING_PROOF_FILE) $(VERUS_EXTRA_PROOF_FILES)
 VERUS_FLAGS ?=
@@ -661,7 +663,13 @@ VERUS_NEGATIVE_CONTROLS ?= \
 	verus/source_admission/negative/main_n0.rs:verus/source_admission/negative/n0_probe.rs:16-16 \
 	verus/source_admission/negative/main_n1.rs:verus/source_admission/negative/n1_kernel.rs:193-199 \
 	verus/source_admission/negative/main_n2.rs:verus/source_admission/negative/n2_kernel.rs:316-316 \
-	verus/source_admission/negative/main_n3.rs:verus/source_admission/negative/n3_kernel.rs:316-316
+	verus/source_admission/negative/main_n3.rs:verus/source_admission/negative/n3_kernel.rs:316-316 \
+	verus/name_allocation/negative/main_a0.rs:verus/name_allocation/negative/a0_probe.rs:23-23 \
+	verus/name_allocation/negative/main_a1.rs:verus/name_allocation/negative/a1_kernel.rs:206-206 \
+	verus/name_allocation/negative/main_a2.rs:verus/name_allocation/negative/a2_kernel.rs:206-206 \
+	verus/name_allocation/negative/main_a3.rs:verus/name_allocation/negative/a3_kernel.rs:206-206 \
+	verus/name_allocation/negative/main_a4.rs:verus/name_allocation/negative/a4_kernel.rs:206-206 \
+	verus/name_allocation/negative/main_a5.rs:verus/name_allocation/negative/a5_kernel.rs:206-206
 VERUS_TRUST_ROOTS ?= $(VERUS_PROOF_FILES) $(foreach control,$(VERUS_NEGATIVE_CONTROLS),$(firstword $(subst :, ,$(control))))
 
 # The prover-tools runner accepts `VERUS_BIN`/`INPUT_VERUS_BIN` as an override

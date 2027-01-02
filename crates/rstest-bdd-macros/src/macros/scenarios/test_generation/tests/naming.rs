@@ -1,10 +1,9 @@
-//! Tests for generated scenario identifiers and deduplication.
-
-use std::collections::HashSet;
+//! Tests for generated scenario identifiers and name allocation.
 
 use rstest::rstest;
 
-use super::super::super::naming::{dedupe_name, scenario_test_base_name};
+use super::super::super::naming::{allocation_error_tokens, scenario_test_base_name};
+use crate::utils::name_allocation::{NameAllocationError, ScenarioNameAllocator};
 
 /// Case for the rule-aware generated-name table.
 struct NameCase {
@@ -47,9 +46,9 @@ fn scenario_names_include_rule_when_present(#[case] case: NameCase) {
 
 #[test]
 fn deduplicates_duplicate_titles() {
-    let mut used = HashSet::new();
-    let first = dedupe_name("dup_same_name", &mut used);
-    let second = dedupe_name("dup_same_name", &mut used);
+    let mut names = ScenarioNameAllocator::new();
+    let first = names.allocate("dup_same_name").expect("first base is free");
+    let second = names.allocate("dup_same_name").expect("suffix one is free");
     assert_eq!(
         first, "dup_same_name",
         "the first use must keep the base name",
@@ -57,5 +56,23 @@ fn deduplicates_duplicate_titles() {
     assert_eq!(
         second, "dup_same_name_1",
         "the second use must receive the `_1` suffix",
+    );
+}
+
+#[test]
+fn allocation_error_tokens_render_the_exhaustion_diagnostic() {
+    let error = NameAllocationError::Exhausted {
+        stem: "same".to_owned(),
+        last_suffix: usize::MAX,
+    };
+    let rendered = allocation_error_tokens(&error).to_string();
+    assert!(
+        rendered.contains("compile_error"),
+        "exhaustion must surface as a compile error: {rendered}",
+    );
+    assert!(
+        rendered.contains("name allocation exhausted for stem `same` at suffix")
+            && rendered.contains("no free name remains in the eligible suffix range"),
+        "the diagnostic must name the exhausted stem and suffix: {rendered}",
     );
 }

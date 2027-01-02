@@ -447,6 +447,23 @@ mechanically re-run rather than described. They complement rather than replace
 `cargo-mutants`: the production Rust suite still owes its negative controls to
 a mutation run.
 
+## Name-allocation oracle and proof controls
+
+The shared first-free name allocator has a test-only slow first-free oracle in
+`crates/rstest-bdd-macros/src/utils/name_allocation/oracle.rs`: a reference
+implementation that restarts at the initial suffix and formats every probe,
+kept under `cfg(test)`. The unit, adapter, and both entry-point property suites
+compare the production allocators against it under the scenario and outline-row
+policies, while the probe-count and isolated allocation tests compare the
+shared allocator with the two original allocators.
+
+The formal obligations sit in the second proof root, `verus/name_allocation/`,
+whose six seeded controls A0–A5 are run by the same `make verus-negative`
+target and trust-audited by `make verus-trust-audit`. A0 is a vacuity probe;
+A1–A5 each inject one allocator-kernel defect and must be rejected at the
+`allocate_contract` postcondition. The developers' guide records the proof
+limits and the `std`/`vstd` collection boundary.
+
 ## Negative controls come from `cargo-mutants`, not fault injection
 
 A test that asserts an invariant must be able to fail when the invariant is

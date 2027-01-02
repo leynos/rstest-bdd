@@ -62,6 +62,18 @@ def _is_target_variable(line: str) -> bool:
     return bool(_TARGET_VARIABLE.match(line))
 
 
+def make_variable_with_continuations(name: str) -> str:
+    """Return a Makefile variable value, joining continuation lines."""
+    text = MAKEFILE.read_text(encoding="utf-8")
+    match = re.search(
+        rf"^{re.escape(name)}\s*(?:\?=|:=|=)\s*(?P<value>(?:.*\\\n)*.*)$",
+        text,
+        flags=re.MULTILINE,
+    )
+    assert match is not None, f"{name} should be assigned in the Makefile"
+    return " ".join(match.group("value").replace("\\\n", " ").split())
+
+
 def recipe(target: str) -> list[str]:
     """Return the recipe lines of *target* in the repository Makefile.
 

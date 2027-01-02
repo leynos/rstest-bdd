@@ -17,9 +17,10 @@
 //! Names are allocated once, before tag filtering, so a surviving row keeps
 //! its descriptive suffix even when rstest renumbers the `case_<n>` prefix.
 
-use std::collections::{HashMap, HashSet};
-
-use crate::utils::ident::{is_rust_keyword, sanitize_ident};
+use crate::utils::{
+    ident::{is_rust_keyword, sanitize_ident},
+    name_allocation::{NameAllocationError, OutlineRowNameAllocator},
+};
 
 /// Fallback name for a row whose label sanitizes to nothing.
 const UNNAMED_ROW: &str = "row";
@@ -31,60 +32,52 @@ const UNNAMED_ROW: &str = "row";
 const EDITION_SPECIFIC_KEYWORDS: &[&str] = &["gen"];
 
 /// Allocates unique case names across every Examples block of one outline.
+///
+/// Layout state lives in the shared name allocator; this type only applies
+/// the outline naming rules (block prefix, sanitization, digit and keyword
+/// affixes) before delegating allocation to the row namespace.
 #[derive(Debug, Default)]
 pub(crate) struct CaseNamer {
-    /// Names handed out so far.
-    used: HashSet<String>,
-    /// Next numeric suffix to try for each base label.
-    ///
-    /// Restarting the search at `2` for every duplicate makes a table of `n`
-    /// identical cells quadratic; remembering where each base stopped keeps
-    /// allocation linear while still resolving collisions with a label such as
-    /// `same_2` that occurs naturally later.
-    next_suffix: HashMap<String, usize>,
+    /// Shared first-free allocator in the outline-row namespace.
+    names: OutlineRowNameAllocator,
 }
 
 impl CaseNamer {
     /// Return the unique case name for a row of the named Examples block.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NameAllocationError::Exhausted`] when every suffix for the
+    /// row's collision stem through `usize::MAX` is already used.
     ///
     /// # Examples
     ///
     /// ```rust,ignore
     /// let mut namer = CaseNamer::default();
     /// assert_eq!(
-    ///     namer.name(None, &["Alice".to_owned()]),
+    ///     namer.name(None, &["Alice".to_owned()]).expect("free"),
     ///     "alice",
     ///     "a label is lowercased",
     /// );
     /// assert_eq!(
-    ///     namer.name(None, &["alice".to_owned()]),
+    ///     namer.name(None, &["alice".to_owned()]).expect("free"),
     ///     "alice_2",
     ///     "a repeated label gains the first free numeric suffix",
     /// );
     /// assert_eq!(
-    ///     namer.name(Some("Edge cases"), &[String::new()]),
+    ///     namer
+    ///         .name(Some("Edge cases"), &[String::new()])
+    ///         .expect("free"),
     ///     "edge_cases",
     ///     "an empty cell falls back to the Examples block name",
     /// );
     /// ```
-    pub(crate) fn name(&mut self, examples_name: Option<&str>, row: &[String]) -> String {
-        let base = row_label(examples_name, row);
-        if self.used.insert(base.clone()) {
-            return base;
-        }
-        // The stem drops a keyword's trailing underscore so the suffix cannot
-        // form a doubled underscore (`type__2`), and it, not the full base, is
-        // what the stored cursor advances over.
-        let stem = base.trim_end_matches('_').to_owned();
-        let mut suffix = self.next_suffix.get(&stem).copied().unwrap_or(2);
-        loop {
-            let candidate = format!("{stem}_{suffix}");
-            suffix += 1;
-            if self.used.insert(candidate.clone()) {
-                self.next_suffix.insert(stem, suffix);
-                return candidate;
-            }
-        }
+    pub(crate) fn name(
+        &mut self,
+        examples_name: Option<&str>,
+        row: &[String],
+    ) -> Result<String, NameAllocationError> {
+        self.names.allocate(&row_label(examples_name, row))
     }
 }
 
@@ -152,72 +145,56 @@ mod tests {
     ) {
         assert_eq!(
             CaseNamer::default().name(examples_name, &row(cells)),
-            expected,
+            Ok(expected.to_owned()),
             "case label did not match the naming rule",
         );
     }
 
-    #[test]
-    fn dedupes_labels_and_skips_allocated_suffixes() {
+    /// Allocate one label for each row built from `cells`, in source order.
+    fn allocate_labels(examples_name: Option<&str>, cells: &[&[&str]]) -> Vec<String> {
         let mut namer = CaseNamer::default();
-        let allocated: Vec<_> = [&["same"][..], &["Same"], &[""], &[""], &["same_2"]]
+        cells
             .iter()
-            .copied()
-            .map(|cells| namer.name(None, &row(cells)))
-            .collect();
-        assert_eq!(
-            allocated,
-            ["same", "same_2", "row", "row_2", "same_2_2"],
-            "duplicate labels must gain the first unused numeric suffix",
-        );
+            .map(|row_cells| namer.name(examples_name, &row(row_cells)))
+            .collect::<Result<Vec<_>, _>>()
+            .expect("short label runs never exhaust")
     }
 
-    #[test]
-    fn dedupes_keywords_without_doubling_underscores() {
-        let mut namer = CaseNamer::default();
-        let allocated: Vec<_> = ["type", "Type", "gen", "gen"]
-            .iter()
-            .copied()
-            .map(|cell| namer.name(None, &row(&[cell])))
-            .collect();
-        assert_eq!(
-            allocated,
-            ["type_", "type_2", "gen_", "gen_2"],
-            "keyword labels must not gain a second underscore before the suffix",
-        );
-    }
-
-    #[test]
-    fn suffix_search_skips_a_naturally_allocated_label() {
-        // A row whose cell is literally `same_3` takes that label first, so the
-        // third `same` row must still find a free suffix even though the
-        // remembered cursor for `same` has only reached 2.
-        let mut namer = CaseNamer::default();
-        let allocated: Vec<_> = ["same_3", "same", "same", "same"]
-            .iter()
-            .copied()
-            .map(|cell| namer.name(None, &row(&[cell])))
-            .collect();
-        assert_eq!(
-            allocated,
-            ["same_3", "same", "same_2", "same_4"],
-            "the search must skip labels another row already took",
-        );
-    }
-
-    #[test]
-    fn dedupes_across_blocks_with_the_same_name() {
-        let mut namer = CaseNamer::default();
-        let allocated: Vec<_> = ["same", "same"]
-            .iter()
-            .copied()
-            .map(|cell| namer.name(Some("Repeated"), &row(&[cell])))
-            .collect();
-        assert_eq!(
-            allocated,
-            ["repeated_same", "repeated_same_2"],
-            "collisions must be resolved across every Examples block of the outline",
-        );
+    #[rstest]
+    #[case::skips_allocated_suffixes(
+        None,
+        &[&["same"][..], &["Same"], &[""], &[""], &["same_2"]],
+        &["same", "same_2", "row", "row_2", "same_2_2"],
+        "duplicate labels must gain the first unused numeric suffix",
+    )]
+    #[case::keywords_without_doubling_underscores(
+        None,
+        &[&["type"][..], &["Type"], &["gen"], &["gen"]],
+        &["type_", "type_2", "gen_", "gen_2"],
+        "keyword labels must not gain a second underscore before the suffix",
+    )]
+    // A row whose cell is literally `same_3` takes that label first, so the
+    // third `same` row must still find a free suffix even though the
+    // remembered cursor for `same` has only reached 2.
+    #[case::suffix_search_skips_a_natural_label(
+        None,
+        &[&["same_3"][..], &["same"], &["same"], &["same"]],
+        &["same_3", "same", "same_2", "same_4"],
+        "the search must skip labels another row already took",
+    )]
+    #[case::across_blocks_with_the_same_name(
+        Some("Repeated"),
+        &[&["same"][..], &["same"]],
+        &["repeated_same", "repeated_same_2"],
+        "collisions must be resolved across every Examples block of the outline",
+    )]
+    fn dedupes_labels(
+        #[case] examples_name: Option<&str>,
+        #[case] cells: &[&[&str]],
+        #[case] expected: &[&str],
+        #[case] message: &str,
+    ) {
+        assert_eq!(allocate_labels(examples_name, cells), expected, "{message}");
     }
 
     /// Whether a label is safe to append to rstest's `case_<n>_` prefix.
@@ -245,7 +222,9 @@ mod tests {
             block in proptest::option::of(any::<String>()),
             cell in any::<String>(),
         ) {
-            let label = CaseNamer::default().name(block.as_deref(), std::slice::from_ref(&cell));
+            let label = CaseNamer::default()
+                .name(block.as_deref(), std::slice::from_ref(&cell))
+                .expect("short label runs never exhaust");
             prop_assert!(
                 is_valid_label(&label),
                 "label {:?} from block {:?} cell {:?} is not rstest-safe",
@@ -261,7 +240,14 @@ mod tests {
         fn labels_are_unique_and_deterministic(cells in proptest::collection::vec(any::<String>(), 0..12)) {
             let allocate = || {
                 let mut namer = CaseNamer::default();
-                cells.iter().map(|cell| namer.name(None, std::slice::from_ref(cell))).collect::<Vec<_>>()
+                cells
+                    .iter()
+                    .map(|cell| {
+                        namer
+                            .name(None, std::slice::from_ref(cell))
+                            .expect("short label runs never exhaust")
+                    })
+                    .collect::<Vec<_>>()
             };
             let first = allocate();
             let mut seen = std::collections::HashSet::new();

@@ -241,7 +241,17 @@ fn collect_rows(
             validate_row_width(cells, row_number, expected_width)?;
             row_number += 1;
             let display_name = render_display_name(&scenario.name, headers, cells);
-            let case_name = row_has_values(cells).then(|| namer.name(block_name, cells));
+            let case_name = if row_has_values(cells) {
+                let label = namer.name(block_name, cells).map_err(|error| {
+                    error_to_tokens(&syn::Error::new(
+                        proc_macro2::Span::call_site(),
+                        error.to_string(),
+                    ))
+                })?;
+                Some(label)
+            } else {
+                None
+            };
             rows.push(OutlineRow::new(
                 cells.clone(),
                 tags.clone(),
@@ -281,3 +291,7 @@ mod example_pairs_properties;
 #[cfg(test)]
 #[path = "examples/row_alignment_properties.rs"]
 mod row_alignment_properties;
+
+#[cfg(test)]
+#[path = "examples/name_allocation_properties.rs"]
+mod name_allocation_properties;

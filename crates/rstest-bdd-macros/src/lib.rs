@@ -22,11 +22,20 @@ mod step_keyword;
 mod step_library;
 mod utils;
 mod validation;
+
 use std::panic::UnwindSafe;
 
 use proc_macro::TokenStream;
 use proc_macro_error3::{entry_point, proc_macro_error};
 pub(crate) use step_keyword::StepKeyword;
+
+/// Test-only counting global allocator for the isolated allocation
+/// measurements. Registered at the crate root so the test harness links it
+/// as the global allocator; inert unless a measurement scope is active.
+#[cfg(test)]
+#[global_allocator]
+static COUNTING_ALLOCATOR: crate::utils::name_allocation::alloc_counter::CountingAllocator =
+    crate::utils::name_allocation::alloc_counter::CountingAllocator;
 
 /// Run a procedural macro while mapping panics into `proc_macro_error`
 /// diagnostics.
