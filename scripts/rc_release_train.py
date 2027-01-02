@@ -4,9 +4,9 @@
 This is the operator entry point for the release gate described by the
 ExecPlan and ``docs/releasing-crates.md``. It keeps the steps separate:
 ``inspect`` checks retained archives against ``lading.toml``; ``qualify`` runs
-the fresh resolver-2 consumer matrix at the 1.88 and 1.89 floors and writes a
-digest-bound report; ``admit`` re-checks a report before upload; ``publish``
-uploads only an admitted candidate in release order; and
+the fresh resolver-2 consumer matrix at the declared 1.88, 1.89 and 1.100
+floors and writes a digest-bound report; ``admit`` re-checks a report before
+upload; ``publish`` uploads only an admitted candidate in release order; and
 ``verify-registry`` repeats representative checks against crates.io.
 
 Run ``uv run python scripts/rc_release_train.py <command> --help`` for the
@@ -36,7 +36,6 @@ from release_report import (
 from release_run_context import CaseContext
 from release_runner import (
     cargo_versions,
-    check_gpui_prerequisites,
     host_target,
     toolchain_versions,
 )
@@ -214,7 +213,6 @@ def _qualify(
     cases = select_cases(list(options.cases))
     build = not options.graph_only
     target = host_target()
-    check_gpui_prerequisites(cases, build=build)
     options.scratch.mkdir(parents=True, exist_ok=True)
     repository = commit_candidate_repository(
         candidate.by_name, options.scratch / "candidates"

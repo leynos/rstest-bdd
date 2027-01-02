@@ -3,12 +3,13 @@
 After publication the representative selections — an ordinary scenario, the
 diagnostics selection, a Tokio scenario, the GPUI adapter and the CLI binary —
 are repeated against the exact crates.io releases with no candidate patches or
-source replacements. Each selection resolves fresh with resolver 2 and its
-resolver-3 fallback control is recorded. Every published archive is downloaded
-from crates.io and its checksum compared with the qualified digest. The CLI's
-published archive is unpacked and its fresh binary build and smoke are repeated
-at 1.89 with registry siblings. Any discrepancy is reported as an incomplete
-release verification before tagging or moving baselines.
+source replacements. Each selection resolves fresh with resolver 2 at its
+declared floor and its resolver-3 fallback control is recorded. Every
+published archive is downloaded from crates.io and its checksum compared with
+the qualified digest. The CLI's published archive is unpacked and its fresh
+binary build and smoke are repeated at 1.89 with registry siblings, and the
+GPUI adapter repeats at 1.100 against GPUI 0.3.0. Any discrepancy is reported
+as an incomplete release verification before tagging or moving baselines.
 """
 
 import dataclasses as dc

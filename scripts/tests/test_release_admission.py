@@ -70,10 +70,12 @@ def _report_for(
         "toolchains": {
             "1.88": "rustc 1.88.0 (6b00bc388 2025-06-23)",
             "1.89": "rustc 1.89.0 (29483883e 2025-08-04)",
+            "1.100": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
         },
         "cargo_versions": {
             "1.88": "cargo 1.88.0 (729d660f5 2025-06-23)",
             "1.89": "cargo 1.89.0 (e275c1e22 2025-08-04)",
+            "1.100": "cargo 1.100.0 (3acc79c0c 2026-11-05)",
         },
         "archives": [archive.to_json() for archive in candidate.archives],
         "cases": cases,
@@ -84,10 +86,12 @@ def _report_for(
 TOOLCHAINS = {
     "1.88": "rustc 1.88.0 (6b00bc388 2025-06-23)",
     "1.89": "rustc 1.89.0 (29483883e 2025-08-04)",
+    "1.100": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
 }
 CARGO_VERSIONS = {
     "1.88": "cargo 1.88.0 (729d660f5 2025-06-23)",
     "1.89": "cargo 1.89.0 (e275c1e22 2025-08-04)",
+    "1.100": "cargo 1.100.0 (3acc79c0c 2026-11-05)",
 }
 TARGET = "x86_64-unknown-linux-gnu"
 REVISION = "abc123"

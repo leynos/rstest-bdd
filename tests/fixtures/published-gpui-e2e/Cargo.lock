@@ -615,6 +615,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "cargo-platform"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "87a0c0e6148f11f01f32650a2ea02d532b2ad4e81d8bd41e6e565b5adc5e6082"
+dependencies = [
+ "serde",
+ "serde_core",
+]
+
+[[package]]
 name = "cast"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4119,6 +4129,7 @@ version = "0.7.0"
 dependencies = [
  "cap-fs-ext",
  "cap-std",
+ "cargo-platform",
  "fluent",
  "i18n-embed",
  "rstest-bdd-patterns",

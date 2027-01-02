@@ -1,11 +1,13 @@
 """The v0.7.0 qualification matrix of fresh downstream consumers.
 
 Each case is a standalone Cargo workspace depending on the candidate crates at
-their exact versions. Library and adapter cases compile and run at the 1.88
-floor; the CLI case builds the packaged `cargo-bdd` binary at its own 1.89
-floor. The canary sources reuse the repository's public scenario patterns —
-the prelude fixture, the Tokio reminders example, and the GPUI harness
-attributes — so a consumer exercises the same public surface users do.
+their exact versions. The six non-GPUI library and adapter cases compile and
+run at their declared 1.88 floor, the GPUI adapter case runs at its declared
+1.100 floor against GPUI 0.3.0, and the CLI case builds the packaged
+`cargo-bdd` binary at its own 1.89 floor. The canary sources reuse the
+repository's public scenario patterns — the prelude fixture, the Tokio
+reminders example, and the GPUI harness attributes — so a consumer exercises
+the same public surface users do.
 
 Test-only features (`rstest-bdd-harness`'s `testing`,
 `nested-cargo-process-tree`, `localization`, `test-support`) are described here
@@ -32,20 +34,18 @@ from release_canaries import (
     TOKIO_SCENARIO,
 )
 from release_consumer import Case
+from release_inventory import CLI_FLOOR, GPUI_FLOOR, LIBRARY_FLOOR
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
-LIBRARY_FLOOR = "1.88"
-CLI_FLOOR = "1.89"
-
 #: Manifest requirements for non-first-party roots. ``gpui`` is pinned to the
-#: exact version the plan names so the adapter case compiles against `gpui
-#: 0.2.2` itself rather than a later semver-compatible release.
+#: exact version the v0.7.0 adapter targets so the case compiles against `gpui
+#: 0.3.0` itself rather than a later semver-compatible release.
 EXTERNAL_REQUIREMENTS = {
     "rstest": "0.26.1",
     "tokio": "1",
-    "gpui": "=0.2.2",
+    "gpui": "=0.3.0",
 }
 
 
@@ -174,7 +174,7 @@ def _adapter_cases() -> tuple[Case, ...]:
         ),
         Case(
             name="gpui-adapter",
-            floor=LIBRARY_FLOOR,
+            floor=GPUI_FLOOR,
             roots=_roots(
                 ("rstest-bdd", (), True),
                 ("rstest-bdd-harness-gpui", (), True),
@@ -190,13 +190,14 @@ def _adapter_cases() -> tuple[Case, ...]:
 
 
 def library_cases() -> tuple[Case, ...]:
-    """Return the nine library and adapter cases at the 1.88 floor.
+    """Return the nine library and adapter cases at their declared floors.
 
     Returns
     -------
     tuple[Case, ...]
         The library-scenario, nodefault, diagnostics, macros, Tokio, harness,
-        patterns/policy and GPUI adapter cases.
+        patterns/policy and GPUI adapter cases; the GPUI adapter runs at its
+        1.100 floor and the others at 1.88.
     """
     return (*_prelude_cases(), *_macros_cases(), *_adapter_cases())
 

@@ -38,6 +38,9 @@ def test_inspects_a_complete_candidate(tmp_path: Path) -> None:
     floors = {a.name: a.rust_version for a in candidate.archives}
     assert floors["cargo-bdd"] == "1.89", "the CLI archive declares 1.89"
     assert floors["rstest-bdd"] == "1.88", "library archives declare 1.88"
+    assert floors["rstest-bdd-harness-gpui"] == "1.100", (
+        "the GPUI adapter declares 1.100"
+    )
 
 
 def test_records_archive_digest_and_dependencies(tmp_path: Path) -> None:
@@ -167,6 +170,11 @@ def test_rejects_duplicate_archive(tmp_path: Path) -> None:
             "cli_floor_too_low",
             TrainOptions(cli_floor="1.88"),
             "cargo-bdd: declares rust-version '1.88', expected '1.89'",
+        ),
+        (
+            "gpui_floor_too_low",
+            TrainOptions(gpui_floor="1.88"),
+            "rstest-bdd-harness-gpui: declares rust-version '1.88', expected '1.100'",
         ),
         (
             "cli_version_mismatch",

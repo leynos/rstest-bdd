@@ -443,13 +443,14 @@ publish-check: build-python check-published-workspace-dependencies ## Package cr
 
 # The v0.7.0 release gate. `release-qualify` packages the eight crates once into
 # `$(RELEASE_INVENTORY_DIR)`, inspects their normalized manifests, and runs the
-# fresh resolver-2 consumer matrix at the 1.88 and 1.89 floors, writing a
-# digest-bound report. `release-admit` re-checks the report against the retained
-# archives and refuses a mismatch. `release-publish` uploads only an admitted
-# candidate, in `lading.toml` order, and `release-qualify-registry` repeats the
-# representative checks against the exact crates.io versions after publication.
-# Packaging, admission and upload stay separate: admit and publish never
-# repackage the candidate they check.
+# fresh resolver-2 consumer matrix at the declared floors (1.88 for the
+# non-GPUI libraries and adapters, 1.89 for `cargo-bdd`, and 1.100 for the GPUI
+# adapter), writing a digest-bound report. `release-admit` re-checks the report
+# against the retained archives and refuses a mismatch. `release-publish`
+# uploads only an admitted candidate, in `lading.toml` order, and
+# `release-qualify-registry` repeats the representative checks against the exact
+# crates.io versions after publication. Packaging, admission and upload stay
+# separate: admit and publish never repackage the candidate they check.
 RELEASE_TRAIN := scripts/rc_release_train.py
 RELEASE_INVENTORY_DIR := target/release-candidate
 RELEASE_REPORT := $(RELEASE_INVENTORY_DIR)/report.json

@@ -198,12 +198,15 @@ class TrainOptions:
         Declared library floor; defaults to the expected 1.88.
     cli_floor:
         Declared CLI floor; defaults to the expected 1.89.
+    gpui_floor:
+        Declared GPUI adapter floor; defaults to the expected 1.100.
     """
 
     version: str = "0.7.0"
     cli_version: str | None = None
     library_floor: str | None = "1.88"
     cli_floor: str | None = "1.89"
+    gpui_floor: str | None = "1.100"
 
 
 def release_candidate_dir(
@@ -248,12 +251,18 @@ def release_candidate_dir(
     )
     for name in order:
         is_cli = name == "cargo-bdd"
+        is_gpui = name == "rstest-bdd-harness-gpui"
         version = (
             resolved.cli_version
             if is_cli and resolved.cli_version is not None
             else resolved.version
         )
-        floor = resolved.cli_floor if is_cli else resolved.library_floor
+        if is_cli:
+            floor = resolved.cli_floor
+        elif is_gpui:
+            floor = resolved.gpui_floor
+        else:
+            floor = resolved.library_floor
         write_crate(package_dir, ManifestSpec(name, version, floor))
     return package_dir
 

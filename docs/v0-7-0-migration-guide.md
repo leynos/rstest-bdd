@@ -513,27 +513,24 @@ its `test-support` feature. A workspace that enables that feature reaches
 v0.3.2, which satisfies 1.88, while an independent consumer lockfile may
 instead resolve a newer release whose higher floor applies to that consumer.
 The published `rstest-bdd-harness` and `cargo-bdd` manifests carry a
-never-active target requirement of `cargo-platform >=0.3.0, <0.3.3`, and
-`rstest-bdd-harness-gpui` carries `uuid >=1.1.2, <1.27`, so a fresh resolver-2
-consumer selects a release that builds at the declared floor; this repository's
-lockfile pins v0.3.2, which satisfies 1.88. See
+never-active target requirement of `cargo-platform >=0.3.0, <0.3.3`, so a fresh
+resolver-2 consumer selects a release that builds at the declared floor; this
+repository's lockfile pins v0.3.2, which satisfies 1.88. See
 [ADR 0026](adrs/adr-0026-adopt-ortho-config-for-the-cargo-bdd-cli.md).
 
-Those never-active requirements constrain a *fresh* resolution; an existing
-lockfile naming `cargo-platform 0.3.3` or newer, or `uuid 1.27` or newer, is
-not revised by the bound. At Rust 1.88 that build then fails in the selected
-transitive crate. Downgrade the lockfile entry to a release that declares a
-compatible floor, for example:
+That never-active requirement constrains a *fresh* resolution; an existing
+lockfile naming `cargo-platform 0.3.3` or newer is not revised by the bound. At
+Rust 1.88 that build then fails in the selected transitive crate. Downgrade the
+lockfile entry to a release that declares a compatible floor, for example:
 
 ```sh
 cargo update -p cargo-platform --precise 0.3.2
-cargo update -p uuid --precise 1.26.1
 ```
 
 If the consuming manifest requires the newer release directly, that requirement
 cannot be satisfied at Rust 1.88: either raise the declared floor or relax the
-direct requirement. The bounds are attached to a target that is never active so
-they affect resolution without adding a dependency; they do not change what
+direct requirement. The bound is attached to a target that is never active so
+it affects resolution without adding a dependency; it does not change what
 Cargo compiles.
 
 ## A public prelude for integration tests

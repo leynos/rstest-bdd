@@ -38,7 +38,8 @@ def test_gpui_case_declares_the_canary_and_macro_dependencies() -> None:
     assert roots["rstest-bdd"] == "=0.7.0", roots
     assert roots["rstest-bdd-harness-gpui"] == "=0.7.0", roots
     assert roots["rstest-bdd-macros"] == "=0.7.0", roots
-    assert roots["gpui"] == "=0.2.2", roots
+    assert roots["gpui"] == "=0.3.0", roots
+    assert case.floor == "1.100", case.floor
     assert "use rstest::fixture;" in case.canary, case.canary
 
 

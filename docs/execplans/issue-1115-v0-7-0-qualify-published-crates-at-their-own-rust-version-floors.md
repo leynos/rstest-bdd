@@ -14,12 +14,13 @@ Issue: [#1115](https://github.com/leynos/rstest-bdd/issues/1115)
 
 ## Purpose / big picture
 
-The repository already declares two Rust floors: the workspace default is 1.88
-(`Cargo.toml`) and `cargo-bdd` declares 1.89. Pull-request CI runs a locked
-`cargo check` of each. Those checks use the repository's own lockfile and
-resolver configuration, so they do not say whether a fresh consumer of the
-packaged v0.7.0 release, resolving with Cargo resolver 2, can build at the
-crate's declared floor.
+The repository declares three Rust floors: the workspace default is 1.88
+(`Cargo.toml`), `cargo-bdd` declares 1.89, and main's GPUI 0.3 adoption (pull
+request #1179, issue #1094) raised `rstest-bdd-harness-gpui` to 1.100.
+Pull-request CI runs a locked `cargo check` of each. Those checks use the
+repository's own lockfile and resolver configuration, so they do not say
+whether a fresh consumer of the packaged v0.7.0 release, resolving with Cargo
+resolver 2, can build at the crate's declared floor.
 
 This plan adds a repository-local release gate that qualifies the eight v0.7.0
 `.crate` archives before upload, binds the evidence to the archive digests, and
@@ -43,8 +44,10 @@ Success is observable when:
 
 Hard invariants that must not be violated:
 
-- Do not raise either declared floor (1.88 for the library and adapter crates,
-  1.89 for `cargo-bdd`). Rust 1.100 is not a target.
+- Do not raise any declared floor (1.88 for the non-GPUI library and adapter
+  crates, 1.89 for `cargo-bdd`, 1.100 for `rstest-bdd-harness-gpui` as main's
+  GPUI 0.3 adoption declared). The gate qualifies each crate at its own
+  declared floor; it does not introduce a new floor.
 - Library and adapter lanes must not depend on `cargo-bdd` or `ortho_config`.
   Any dependency needed only by the CLI must not raise the library floor.
 - Keep the existing locked PR checks (`msrv` matrix in
@@ -89,6 +92,8 @@ Key files:
 
 - `Cargo.toml` — workspace manifest; `rust-version = "1.88"` at line 23.
 - `crates/cargo-bdd/Cargo.toml` — CLI; `rust-version = "1.89"`.
+- `crates/rstest-bdd-harness-gpui/Cargo.toml` — GPUI adapter;
+  `rust-version = "1.100"` after the GPUI 0.3 adoption.
 - `lading.toml` — publish order for the eight crates (patterns, policy,
   harness, macros, facade, gpui, tokio, cargo-bdd); `rstest-bdd-server` is
   excluded.
@@ -98,9 +103,11 @@ Key files:
   `publish-check` runs the lading dry run.
 - `scripts/check_published_workspace_dependencies.py` — existing normalized
   manifest reader.
-- `.github/workflows/ci.yml` — `msrv` job (lines 1385-1457) runs
-  `cargo +1.88.0 check --locked --workspace --exclude cargo-bdd --lib --bins`
-  and `cargo +1.89.0 check --locked -p cargo-bdd --bins`.
+- `.github/workflows/ci.yml` — `msrv` job (lines 1447-1473) runs three legs:
+  `cargo +1.88.0 check --locked --workspace --exclude cargo-bdd --exclude
+  rstest-bdd-harness-gpui --lib --bins`,
+  `cargo +1.89.0 check --locked -p cargo-bdd --bins`, and
+  `cargo +1.100.0 check --locked -p rstest-bdd-harness-gpui --lib`.
 - `docs/releasing-crates.md` — operator release guide; step 3 currently runs
   `uv run lading publish --workspace-root . --live` directly.
 - `docs/rstest-bdd-design.md` §3.15 — unified workspace release invariant.
@@ -121,11 +128,16 @@ External references:
   repository ships a local gate for v0.7.0 that also covers the CLI binary,
   library scenarios, and the GPUI adapter.
 
-## Facts established by prototyping (2026-12-30)
+## Facts established by prototyping (2026-12-30, updated 2027-01-02)
 
 Candidate archives were staged with `make stage-published-gpui-e2e` and
-inspected. Normalized manifests declare `rust-version = "1.88"` for the seven
-library/adapter crates and `1.89` for `cargo-bdd`.
+inspected. On the original base, normalized manifests declared
+`rust-version = "1.88"` for the seven library/adapter crates and `1.89` for
+`cargo-bdd`. Main's GPUI 0.3 adoption (PR #1179, issue #1094) then raised
+`rstest-bdd-harness-gpui` to `rust-version = "1.100"` with `gpui = "0.3.0"`;
+after the 2027-01-02 rebase onto `70d46eeae`, normalized manifests declare
+`1.88` for the six non-GPUI library/adapter crates, `1.89` for `cargo-bdd`, and
+`1.100` for `rstest-bdd-harness-gpui`.
 
 Fresh resolver-2 (`resolver = "2"`, `incompatible-rust-versions = "allow"`)
 resolution at Rust 1.88.0 found:
@@ -138,10 +150,13 @@ resolution at Rust 1.88.0 found:
    1.88 (0.3.3 needs 1.91).
 3. CLI workspace member at Rust 1.89.0: the active normal/build graph selects
    `cargo-platform 0.3.5` (1.97).
-4. GPUI adapter consumer at Rust 1.88.0 with crates.io `gpui 0.2.2`
-   (`test-support`): `uuid 1.30.0` (1.89) via `gpui`; and `flate2 1.2.0`
-   declares an optional `sirocco 0.4.3` (1.89) edge in the resolved graph.
-   `cargo +1.88.0 check --locked` rejects `uuid@1.30.0` outright.
+4. GPUI adapter consumer on the original base at Rust 1.88.0 with crates.io
+   `gpui 0.2.2` (`test-support`): `uuid 1.30.0` (1.89) via `gpui`; and
+   `flate2 1.2.0` declares an optional `sirocco 0.4.3` (1.89) edge in the
+   resolved graph. `cargo +1.88.0 check --locked` rejects `uuid@1.30.0`
+   outright. After main's GPUI 0.3.0 adoption, the adapter declares
+   `rust-version = "1.100"` and the gate runs its case at 1.100.0 against
+   `gpui 0.3.0`; the `uuid` bound is no longer needed and was removed.
 5. The resolver-3/`fallback` control narrows `uuid` to 1.26.1 but still
    selects `sirocco`/`adler32furious`.
 
@@ -159,11 +174,12 @@ even though `cargo check` succeeds. The local gate therefore judges **active**
 normal and build edges reachable from the consumer root (and for the CLI, from
 the package under build), while still recording the whole resolved graph.
 
-Local environment: Rocky Linux 10 (not Ubuntu 24.04). The GPUI native
-development headers (`libfontconfig1-dev`, `libwayland-dev`, `libx11-dev`) are
-not installed here, so the GPUI build must run on an Ubuntu runner
-(`ubuntu-24.04`) with those packages installed, not on this workstation. The
-resolver-level GPUI check runs here.
+Local environment: Rocky Linux 10. The original GPUI 0.2.2 build needed desktop
+development headers that are absent here; after the GPUI 0.3.0 rebase the
+consumer's `test-support` feature selection leaves `scap` (the X11-probing
+crate) disabled, so the GPUI case no longer requires those packages. The Rust
+1.100.0 toolchain is installed locally (`rustc 1.100.0 (0ef1bc386 2026-11-09)`,
+`cargo 1.100.0 (3acc79c0c 2026-11-05)`).
 
 ## Plan of work
 
@@ -171,24 +187,26 @@ resolver-level GPUI check runs here.
 
 1. Write this ExecPlan.
 2. Bound `cargo-platform` in `[workspace.dependencies]` as
-   `cargo-platform = "^0.3.0, <0.3.3"` and `uuid` as `uuid = "^1.1.2, <1.27"`.
-   The caret requirement keeps the repository's dependency policy, and the
-   upper bound is what stops Cargo selecting a release whose floor exceeds the
-   shipped `rust-version`. A probe showed that an optional requirement in a
-   non-root path dependency does not constrain a consumer's resolution unless
-   its feature is enabled, and that a normal requirement adds a compiled edge.
-   Each crate that pulls the offending transitive dependency therefore names a
-   never-active target dependency, `[target.'cfg(any())'.dependencies]`, which
-   adds a resolution requirement but no compiled edge and no unused-dependency
-   warning:
+   `cargo-platform = "^0.3.0, <0.3.3"`. The caret requirement keeps the
+   repository's dependency policy, and the upper bound is what stops Cargo
+   selecting a release whose floor exceeds the shipped `rust-version`. A probe
+   showed that an optional requirement in a non-root path dependency does not
+   constrain a consumer's resolution unless its feature is enabled, and that a
+   normal requirement adds a compiled edge. Each crate that pulls the offending
+   transitive dependency therefore names a never-active target dependency,
+   `[target.'cfg(any())'.dependencies]`, which adds a resolution requirement
+   but no compiled edge and no unused-dependency warning:
    - `rstest-bdd-harness`: `cargo-platform` (needed when `test-support` pulls
      `cargo_metadata`).
    - `cargo-bdd`: `cargo-platform` (needed for the CLI's 1.89 floor).
-   - `rstest-bdd-harness-gpui`: `uuid` (needed for the crates.io `gpui 0.2.2`
-     graph).
-   Confirmed the normalized package manifests retain the target requirement and
-   that the active trees select `cargo-platform 0.3.2` and `uuid 1.26.1`.
-3. Regenerate `Cargo.lock` (`cargo metadata --format-version 1` online) and
+   The original base also bounded `uuid` as `uuid = "^1.1.2, <1.27"` in
+   `rstest-bdd-harness-gpui` for the crates.io `gpui 0.2.2` graph. Main's GPUI
+   0.3 adoption raised that crate's declared floor to 1.100 and removed the
+   violation, so the `uuid` bound and its never-active target dependency were
+   retired on 2027-01-02. Confirmed the normalized package manifests retain the
+   target `cargo-platform` requirement and that the active trees select
+   `cargo-platform 0.3.2`.
+3. Regenerate `Cargo.lock` (`cargo metadata --offline --format-version 1`) and
    confirm the locked metadata still resolves. The locked MSRV checks run in CI
    and through the release gate.
 
@@ -226,9 +244,10 @@ Add `scripts/release/fc_*.py` modules:
 - Record compiler/Cargo versions, target, features, archive digests, active
   dependency graph, and failure stage/chain.
 
-Case matrix (library/adapter floor 1.88.0, CLI floor 1.89.0):
+Case matrix (non-GPUI library/adapter floor 1.88.0, CLI floor 1.89.0, GPUI
+adapter floor 1.100.0):
 
-- Library and adapter cases at 1.88.0:
+- Non-GPUI library and adapter cases at 1.88.0:
   - `library-scenario` — ordinary Gherkin scenario through
     `rstest_bdd::prelude` with default features.
   - `library-scenario-nodefault` — same with `default-features = false`.
@@ -241,7 +260,10 @@ Case matrix (library/adapter floor 1.88.0, CLI floor 1.89.0):
   - `harness-test-support` — harness `test-support` selection.
   - `patterns-policy-macros` — minimal direct compile canaries for packages
     not otherwise reached.
-  - `gpui-adapter` — GPUI adapter consumer against crates.io `gpui 0.2.2`.
+- GPUI adapter case at 1.100.0:
+  - `gpui-adapter` — GPUI adapter consumer against crates.io `gpui 0.3.0`,
+    with `default-features = false` and `test-support` (the adapter's own
+    selection), which leaves optional `scap`/X11 inactive.
 - CLI case at 1.89.0:
   - `cli-binary` — unpacked `cargo-bdd` package as a workspace member; build
     `-p cargo-bdd --bin cargo-bdd`; run `--version` and `--help`; inspect
@@ -260,7 +282,8 @@ Case matrix (library/adapter floor 1.88.0, CLI floor 1.89.0):
 - `release_verify_registry.py` — after publication, repeat the ordinary,
   Tokio and GPUI selections against exact crates.io versions with fresh
   resolver 2 and a recorded fallback control; repeat the CLI build and smoke at
-  1.89 from its published archive.
+  1.89 from its published archive. The GPUI registry case runs at its declared
+  1.100 floor against `gpui 0.3.0`.
 
 ### Milestone 4 — Contract tests and documentation
 
@@ -287,22 +310,30 @@ make stage-published-gpui-e2e
 uv run python3 scripts/rc_release_train.py inspect --candidate-dir target/release-candidate
 ```
 
-Expected: eight archives, seven at 1.88 and one (`cargo-bdd`) at 1.89.
+Expected: eight archives, six at 1.88, one (`cargo-bdd`) at 1.89 and one
+(`rstest-bdd-harness-gpui`) at 1.100.
 
 ## Verification plan
 
 Obligations:
 
-- V-1: Fresh resolver-2 graph for each required library/adapter case has no
-  active normal/build dependency whose `rust-version` exceeds 1.88.0, and no
-  path to `cargo-bdd` or `ortho_config`. Method: integration run of the runner
-  against the staged candidate, plus a unit test over synthetic
-  `cargo metadata` records. Non-vacuity: the pre-fix graph (before bounding
-  `cargo-platform` and `uuid`) is rejected by the same code and names the
+- V-1: Fresh resolver-2 graph for each required non-GPUI library/adapter case
+  has no active normal/build dependency whose `rust-version` exceeds 1.88.0,
+  and no path to `cargo-bdd` or `ortho_config`. The GPUI adapter case has no
+  active normal/build dependency whose `rust-version` exceeds 1.100.0. Method:
+  integration run of the runner against the staged candidate, plus a unit test
+  over synthetic `cargo metadata` records. Non-vacuity: the pre-fix graph
+  (before bounding `cargo-platform`) is rejected by the same code and names the
   offending package and path.
 - V-2: Fresh resolver-2 CLI graph at 1.89 builds `cargo-bdd` and includes
   `ortho_config` and the candidate harness. Method: integration run plus unit
   test. Non-vacuity: a graph missing `ortho_config` is rejected.
+- V-2b: The GPUI adapter consumer resolves crates.io `gpui 0.3.0` under
+  resolver 2 at 1.100.0, passes graph qualification, and compiles without
+  desktop development packages because `scap`/X11 stays inactive. Method:
+  integration run of the `gpui-adapter` case. Non-vacuity: the pinned root
+  requirement must be `=0.3.0` and the case floor `1.100`, asserted by
+  `scripts/tests/test_release_cases.py`.
 - V-3: A fresh downstream incompatibility cannot be hidden by the repository
   lockfile or resolver fallback. Method: offline fixture with two versions of a
   synthetic transitive crate; locked and resolver-3/`fallback` pass while
@@ -382,6 +413,16 @@ Obligations:
   - The report records `cargo --version` per floor and the complete resolved
     graph (packages, nodes, features, edges with kinds and active flags) for
     each verdict and control.
+- [x] (2027-01-02) GPUI 0.3 rebase adaptation: rebased onto `origin/main`
+      `70d46eeae` (GPUI 0.3 adoption, PR #1179, issue #1094). The release gate
+      now expects `rstest-bdd-harness-gpui` at its declared 1.100 floor and pins
+      the GPUI consumer to `gpui = "=0.3.0"`. The `uuid` never-active bound and
+      its golden lock entries were retired because the adapter's 1.100 floor
+      no longer admits a `uuid` floor violation; the GPUI 0.2.2 native-header
+      prerequisite check was removed because `gpui 0.3.0` with
+      `default-features = false` and `test-support` leaves `scap`/X11 inactive.
+      Refreshed `tests/fixtures/published-gpui-api/Cargo.lock` for the
+      `cargo-platform` bound and the published-GPUI E2E lock.
 
 ## Surprises & discoveries
 
@@ -416,6 +457,24 @@ Obligations:
   Both are recorded now; the pre-fix resolver-2 graph and the CLI graph missing
   `ortho_config` are the negative controls that show the verdict rejects them
   by name.
+- Superseded by main's GPUI 0.3 adoption (2027-01-02): the `gpui 0.2.2` and
+  missing-native-headers discoveries above applied to the pre-rebase base.
+  `rstest-bdd-harness-gpui` now declares `rust-version = "1.100"` and depends on
+  `gpui = "0.3.0"`. A `cargo tree` of the 0.3.0 consumer with
+  `default-features = false, features = ["test-support"]` at
+  `x86_64-unknown-linux-gnu` has no active `x11`, `xcb`, `zed-scap`, Wayland,
+  `pkg-config` or `font-kit` crate: `x11` is reachable only through the optional
+  `zed-scap` crate behind the weak `x11 = ["scap?/x11"]` feature, which stays
+  inactive without `screen-capture`. The only `x11` build script in the
+  lockfile that invokes `pkg-config` is therefore never compiled. The GPUI
+  qualification case no longer needs desktop development packages beyond Rust
+  1.100.0, and the prerequisite check was deleted.
+- `gpui 0.3.0` builds slowly from a clean cache on this host: measured
+  59m29s on the first clean consumer build, 37m14s on a later one, and 12m51s
+  on a warm-cache rebuild. The release gate's per-case build timeout is 2400
+  seconds (`BUILD_TIMEOUT_SECONDS` in `scripts/release_runner.py`); a cold GPUI
+  case on a contended host may exceed it, while the retained scratch target
+  directory keeps a warm-cache rerun well inside it.
 
 ## Decision log
 
@@ -424,13 +483,16 @@ Obligations:
   the shared gate is not ready, and this release needs a CLI binary lane and a
   GPUI adapter lane that the shared library-only action does not cover.
 - D-2: Fix floor violations with bounded shipped requirements
-  (`cargo-platform = "^0.3.0, <0.3.3"`, `uuid = "^1.1.2, <1.27"`) declared in
-  `[workspace.dependencies]` and applied by each affected crate as a
-  never-active `[target.'cfg(any())'.dependencies]` requirement, rather than a
-  lockfile pin or a floor raise. Rationale: Cargo intersects requirements, so a
-  bounded requirement constrains a fresh resolver-2 consumer; a probe showed
-  optional requirements in a non-root path dependency do not constrain unless
-  enabled, and a normal requirement would add an unused compiled edge.
+  (`cargo-platform = "^0.3.0, <0.3.3"`, and originally
+  `uuid = "^1.1.2, <1.27"`) declared in `[workspace.dependencies]` and applied
+  by each affected crate as a never-active `[target.'cfg(any())'.dependencies]`
+  requirement, rather than a lockfile pin or a floor raise. Rationale: Cargo
+  intersects requirements, so a bounded requirement constrains a fresh
+  resolver-2 consumer; a probe showed optional requirements in a non-root path
+  dependency do not constrain unless enabled, and a normal requirement would
+  add an unused compiled edge. The `uuid` bound was retired on 2027-01-02 after
+  main's GPUI 0.3 adoption raised the adapter's declared floor to 1.100; see
+  D-15.
 - D-3: Judge active normal/build edges for the floor, recording the full
   resolved graph for diagnostics.
 - D-4: Rejected downgrading `cargo_metadata` to 0.21 for the `cargo-platform`
@@ -478,12 +540,28 @@ Obligations:
 - D-14: The report records `cargo --version` per floor and the complete
   resolved graph for every verdict and control; admission checks the Cargo
   versions, and the graph is kept for diagnosis rather than re-judged.
+- D-15: Adopt main's three declared floors (1.88 non-GPUI library/adapter,
+  1.89 CLI, 1.100 GPUI adapter) after rebasing onto `70d46eeae`, pin the GPUI
+  consumer to `gpui = "=0.3.0"`, retire the `uuid` never-active bound, and
+  remove the GPUI 0.2.2 native prerequisite check. Rationale: main's issue
+  #1094 raised `rstest-bdd-harness-gpui` to 1.100 because GPUI 0.3.0 requires
+  it; the `uuid 1.30` violation no longer exists at that floor; and the 0.3.0
+  test-support consumer activates no native-probing crate, so a prerequisite
+  refusal would reject a build that needs no desktop packages. The gate still
+  qualifies every crate at its own declared floor without raising any floor
+  itself.
 
 ## Conformance basis
 
 - Issue: [#1115](https://github.com/leynos/rstest-bdd/issues/1115).
 - Design: `docs/rstest-bdd-design.md` §3.15.
 - ADR: `docs/adrs/adr-0026-adopt-ortho-config-for-the-cargo-bdd-cli.md`.
+- CI floor contract: `.github/workflows/ci.yml` `msrv` job (lines 1447-1473),
+  the three declared floors the gate mirrors.
+- Main's GPUI 0.3 adoption: issue
+  [#1094](https://github.com/leynos/rstest-bdd/issues/1094), PR
+  [#1179](https://github.com/leynos/rstest-bdd/pull/1179) (GPUI 0.3.0,
+  `rstest-bdd-harness-gpui` floor 1.100, `published-gpui-api` fixture rename).
 - Shared design: `leynos/shared-actions`
   `docs/crates-io-trusted-publishing-design.md` §5.7, §6 (candidate and receipt
   contracts adapted to the local gate).
@@ -492,10 +570,12 @@ Obligations:
 
 Delivered the repository-local v0.7.0 release floor gate (Milestones 0-4). The
 gate packages the eight-crate train once, inspects normalized archives, runs
-ten fresh resolver-2 consumer cases at 1.88 and 1.89 with a recorded resolver-3
-control, admits only a complete digest-bound report, uploads admitted bytes in
-`lading.toml` order with checksum-index waits and safe resume, and repeats
-representative checks against crates.io after publication.
+ten fresh resolver-2 consumer cases at their declared floors (1.88 for the six
+non-GPUI library/adapter crates, 1.89 for `cargo-bdd`, 1.100 for
+`rstest-bdd-harness-gpui`) with a recorded resolver-3 control, admits only a
+complete digest-bound report, uploads admitted bytes in `lading.toml` order
+with checksum-index waits and safe resume, and repeats representative checks
+against crates.io after publication.
 
 Verification evidence (2026-12-31, revision `00fc5ecdd`):
 
@@ -539,6 +619,13 @@ Verification evidence (2026-12-31, revision `00fc5ecdd`):
   CodeScene decomposition of the release and test helpers followed, with no
   behaviour change and all release tests, workflow contracts, `ty`, Ruff and
   DF12 Pylint passing locally.
+- On 2027-01-02 the branch was rebased onto `origin/main` `70d46eeae` (GPUI 0.3
+  adoption). The release gate now qualifies the GPUI adapter at its declared
+  1.100 floor against `gpui = "=0.3.0"`, retires the `uuid` bound, and no
+  longer refuses a GPUI host for missing desktop headers because the 0.3.0
+  `test-support` consumer activates no native-probing crate. The
+  `published-gpui-api` and `published-gpui-e2e` fixture lockfiles were
+  refreshed for the retained `cargo-platform` never-active bound.
 
 Tolerance note: the change exceeds the 40-file / 3,500-code-line tolerance; see
 D-10.
@@ -562,3 +649,11 @@ D-10.
   records, and the two negative controls. The compiling qualification still
   must run on an Ubuntu 24.04 host with GPUI prerequisites, and the tolerance
   exceedance in D-10 still needs a user decision.
+- 2027-01-02: Rebased onto `origin/main` `70d46eeae` (GPUI 0.3 adoption,
+  PR #1179, issue #1094). The plan now records the three declared floors
+  (1.88/1.89/1.100), the retired `uuid` never-active bound, the
+  `gpui = "=0.3.0"` consumer pin, and the removal of the GPUI 0.2.2 native
+  prerequisite check. The GPUI qualification case still needs a compiling run
+  before upload; on this host the 1.100 toolchain is installed and the graph
+  asserts no active native-probing crate. D-10 scope figures were re-measured
+  against `70d46eeae`.

@@ -7,9 +7,7 @@ test a different crate than the one the release ships.
 """
 
 import typing as typ
-from unittest import mock
 
-import pytest
 from release_archives import inspect_archive
 from release_candidate_support import ManifestSpec, write_crate
 from release_consumer import (
@@ -105,43 +103,6 @@ def test_write_cli_workspace_copies_member_and_patches_siblings(tmp_path: Path) 
     assert (directory / "cargo-bdd-0.7.0" / "Cargo.toml").is_file(), (
         "the member is copied beside the workspace manifest"
     )
-
-
-@pytest.mark.parametrize(
-    ("headers_present", "expected"),
-    [
-        pytest.param(False, ["X11 headers"], id="missing-x11-headers"),
-        pytest.param(True, [], id="probed-modules-with-headers"),
-    ],
-)
-def test_gpui_prerequisites_probe_modules_and_x11_headers(
-    *,
-    headers_present: bool,
-    expected: list[str],
-) -> None:
-    """The probed modules plus X11 headers decide the GPUI prerequisite check."""
-    import shutil
-
-    import release_runner
-
-    class _OkOutcome:
-        """A successful command outcome for prerequisite probes."""
-
-        is_success = True
-
-    with (
-        mock.patch.object(
-            release_runner, "_gpui_x11_headers_present", return_value=headers_present
-        ),
-        mock.patch.object(release_runner, "run_command", return_value=_OkOutcome()),
-        mock.patch.object(shutil, "which", return_value="/bin/pkg-config"),
-    ):
-        missing = release_runner.gpui_native_prerequisites()
-
-    if expected:
-        assert any(expected[0] in item for item in missing), missing
-    else:
-        assert missing == [], f"a complete host reports no missing: {missing}"
 
 
 def test_reset_directory_makes_repeated_runs_fresh(tmp_path: Path) -> None:

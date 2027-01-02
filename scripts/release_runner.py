@@ -9,7 +9,6 @@ for diagnosis and never changes it. The CLI case lives in :mod:`release_cli`.
 
 import re
 import typing as typ
-from pathlib import Path
 
 from release_cargo import BUILD_TIMEOUT_SECONDS, RUN_TIMEOUT_SECONDS
 from release_command import CommandOutcome, ReleaseGateError, run_command
@@ -34,62 +33,10 @@ if typ.TYPE_CHECKING:
     from release_cases import Case
     from release_graph import CargoGraph
 
-#: ``pkg-config`` modules the gpui 0.2.2 Linux build probes or links against.
-GPUI_PKG_CONFIG_MODULES = (
-    "xkbcommon-x11",
-    "xcb-render",
-    "xcb-shape",
-    "xcb-xfixes",
-)
 #: Canary marker for a generated ``#[scenario]`` test.
 _HAS_SCENARIO = re.compile(r"#\[scenario\s*\(")
 #: Cargo arguments that compile and run the generated scenario test offline.
 _TEST_ARGS = ("test", "--locked", "--offline")
-
-
-def gpui_native_prerequisites() -> list[str]:
-    """Return the missing Ubuntu native build prerequisites for GPUI.
-
-    The Linux branches of the gpui 0.2.2 graph probe ``pkg-config`` for
-    ``xkbcommon-x11``, ``xcb-render``, ``xcb-shape`` and ``xcb-xfixes`` (via
-    ``x11``'s ``xlib`` and ``xcb``'s extension features), link ``X11-xcb``
-    directly for ``xcb``'s ``xlib_xcb`` feature, and link ``xkbcommon`` and
-    ``xkbcommon-x11``. Fontconfig and Wayland are loaded with ``dlopen`` and
-    FreeType falls back to its vendored source. On Debian and Ubuntu, the
-    extension packages pull ``libx11-dev`` and ``libx11-xcb-dev`` in
-    transitively, so probing the four modules tests the whole chain.
-
-    Returns
-    -------
-    list[str]
-        Missing prerequisites; empty when the host can compile GPUI.
-    """
-    import shutil
-
-    if shutil.which("pkg-config") is None:
-        return ["pkg-config"]
-    modules = GPUI_PKG_CONFIG_MODULES
-    all_modules_present = run_command(
-        ["pkg-config", "--exists", *modules], timeout=60
-    ).is_success
-    if all_modules_present and _gpui_x11_headers_present():
-        return []
-    missing = [
-        module
-        for module in modules
-        if not run_command(["pkg-config", "--exists", module], timeout=60).is_success
-    ]
-    if not _gpui_x11_headers_present():
-        missing.append("X11 headers (libx11-dev, libx11-xcb-dev)")
-    return missing
-
-
-def _gpui_x11_headers_present() -> bool:
-    """Return whether the X11 C headers the xcb ``xlib_xcb`` feature links exist."""
-    return (
-        Path("/usr/include/X11/Xlib.h").is_file()
-        and Path("/usr/include/X11/Xlib-xcb.h").is_file()
-    )
 
 
 def _build_failure(
@@ -322,18 +269,3 @@ def cargo_versions(cases: cabc.Sequence[Case]) -> dict[str, str]:
         toolchain = installed_toolchain(exact_toolchain(case.floor))
         versions[case.floor] = cargo_version(toolchain)
     return versions
-
-
-def check_gpui_prerequisites(cases: cabc.Sequence[Case], *, build: bool) -> None:
-    """Refuse a compiling GPUI case on a host without its native libraries."""
-    if not build or not any(case.name == "gpui-adapter" for case in cases):
-        return
-    missing = gpui_native_prerequisites()
-    if missing:
-        message = (
-            "gpui-adapter cannot compile here: missing native build prerequisites "
-            f"({', '.join(missing)}). Run the GPUI case on Ubuntu 24.04 with the "
-            "published-gpui packages, or use --graph-only for a resolver-only "
-            "rehearsal."
-        )
-        raise ReleaseGateError(message)

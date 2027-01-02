@@ -22,12 +22,18 @@ from release_command import ReleaseGateError
 if typ.TYPE_CHECKING:
     from release_archives import ArchiveRecord
 
-#: The library and adapter floor expected for the seven reusable crates.
+#: The floor expected for the reusable library crates other than GPUI.
 LIBRARY_FLOOR = "1.88"
 #: The CLI floor expected for ``cargo-bdd``.
 CLI_FLOOR = "1.89"
-#: The crate whose declared floor is the higher, CLI-only floor.
+#: The GPUI adapter floor declared for GPUI 0.3.0.
+GPUI_FLOOR = "1.100"
+#: The crate whose declared floor is the CLI floor.
 CLI_CRATE = "cargo-bdd"
+#: The adapter whose declared floor is the GPUI floor.
+GPUI_CRATE = "rstest-bdd-harness-gpui"
+#: Crates whose declared floor differs from the library floor.
+_FLOOR_BY_CRATE = {CLI_CRATE: CLI_FLOOR, GPUI_CRATE: GPUI_FLOOR}
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -108,10 +114,10 @@ def expected_floor(name: str) -> str:
     Returns
     -------
     str
-        ``1.89`` for the CLI crate and ``1.88`` for every library/adapter
-        crate.
+        ``1.89`` for ``cargo-bdd``, ``1.100`` for the GPUI adapter, and
+        ``1.88`` for every other library crate.
     """
-    return CLI_FLOOR if name == CLI_CRATE else LIBRARY_FLOOR
+    return _FLOOR_BY_CRATE.get(name, LIBRARY_FLOOR)
 
 
 def _set_problems(order: tuple[str, ...], names: list[str]) -> list[str]:

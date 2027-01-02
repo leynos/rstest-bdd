@@ -56,8 +56,9 @@ crates.io `gpui` version.
    `make release-qualify` from the workspace root. It packages the eight crates
    once into `target/release-candidate`, inspects each archive's normalized
    `Cargo.toml`, and runs the fresh consumer matrix described in
-   [Rust floor qualification](#rust-floor-qualification) at the 1.88 library
-   and adapter floor and the 1.89 CLI floor. The run writes
+   [Rust floor qualification](#rust-floor-qualification) at the declared floors
+   — 1.88 for the non-GPUI libraries and adapters, 1.89 for `cargo-bdd`, and
+   1.100 for the GPUI adapter. The run writes
    `target/release-candidate/report.json` bound to the archive digests. It
    needs no publish credentials and performs no upload. Resolve any failing
    case through shipped dependency constraints; do not raise a declared floor,
@@ -113,14 +114,17 @@ crates.io `gpui` version.
 The release gate qualifies the retained archives where a fresh downstream
 consumer meets them, under the floors the crates declare:
 
-- Seven library and adapter crates — `rstest-bdd-patterns`,
-  `rstest-bdd-policy`, `rstest-bdd-harness`, `rstest-bdd-macros`, `rstest-bdd`,
-  `rstest-bdd-harness-gpui` and `rstest-bdd-harness-tokio` — declare
-  `rust-version = "1.88"`. Their cases run at Rust 1.88.0 and must not reach
-  `cargo-bdd` or `ortho_config`.
+- Six library and adapter crates — `rstest-bdd-patterns`,
+  `rstest-bdd-policy`, `rstest-bdd-harness`, `rstest-bdd-macros`, `rstest-bdd`
+  and `rstest-bdd-harness-tokio` — declare `rust-version = "1.88"`. Their cases
+  run at Rust 1.88.0 and must not reach `cargo-bdd` or `ortho_config`.
 - `cargo-bdd` declares `rust-version = "1.89"`. Its case builds and smokes the
   packaged `cargo-bdd` binary at Rust 1.89.0 in its own workspace and must
   include `ortho_config` and the candidate harness.
+- `rstest-bdd-harness-gpui` declares `rust-version = "1.100"`, the measured
+  stable floor of GPUI 0.3.0: its dependencies need Rust 1.89 and its macros
+  and utilities use unstable standard-library APIs until 1.100. Its case runs
+  at Rust 1.100.0 against crates.io `gpui 0.3.0`.
 
 Each case resolves with `[workspace] resolver = "2"` and
 `resolver.incompatible-rust-versions = "allow"` in a fresh workspace outside
@@ -148,27 +152,23 @@ The matrix of cases:
 - `harness-test-support` — the harness `test-support` selection.
 - `patterns-policy-macros` — minimal direct compile canaries for the patterns,
   policy and macros packages.
-- `gpui-adapter` — the GPUI adapter consumer pinned to crates.io `gpui 0.2.2`,
+- `gpui-adapter` — the GPUI adapter consumer pinned to crates.io `gpui 0.3.0`,
   declaring `rstest-bdd`, `rstest-bdd-macros`, `rstest-bdd-harness-gpui`,
-  `gpui` and `rstest` directly.
+  `gpui` (with `test-support`, defaults off) and `rstest` directly, at the
+  adapter's 1.100 floor.
 - `cli-binary` — the unpacked `cargo-bdd` package as its own workspace member.
 
 ### GPUI prerequisites
 
-`gpui-adapter` compiles against crates.io `gpui 0.2.2`, which needs the system
-fontconfig, X11, xkbcommon and Wayland development packages. On an Ubuntu 24.04
-runner install them first:
-
-```sh
-sudo apt-get install --yes libfontconfig1-dev libwayland-dev libx11-dev \
-  libx11-xcb-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
-  libxkbcommon-dev libxkbcommon-x11-dev libxrandr-dev pkg-config
-```
-
-The same packages are installed by the `published-gpui` CI job. On a host
-without them, `make release-qualify` refuses to start the GPUI case and names
-the missing prerequisites; run it on Ubuntu 24.04 (CI or a container) rather
-than accepting a graph-only result. `make check-published-gpui` and
+`gpui-adapter` compiles against crates.io `gpui 0.3.0` with `test-support` and
+default features off. That feature selection leaves the optional `scap`
+screen-capture dependency disabled, and the published `gpui 0.3.0` crate links
+no Wayland or X11 backend for it, so the case needs no desktop development
+packages beyond the Rust 1.100.0 toolchain. (The `published-gpui` CI job still
+installs the system packages for its own published-GPUI fixtures.) A host
+without the desktop libraries can therefore run the GPUI qualification; its
+`gpui-adapter` report entry still has to reach the compiled build and scenario
+test stages, not stop at the graph stage. `make check-published-gpui` and
 `make e2e-published-gpui` remain separate checks of the published GPUI surface.
 
 Consumer workspaces are created under

@@ -288,8 +288,16 @@ def test_publish_candidate_admits_before_upload(tmp_path: Path) -> None:
         "source_revision": "abc123",
         "target": "x86_64-unknown-linux-gnu",
         "release_version": "0.7.0",
-        "toolchains": {"1.88": "rustc 1.88.0", "1.89": "rustc 1.89.0"},
-        "cargo_versions": {"1.88": "cargo 1.88.0", "1.89": "cargo 1.89.0"},
+        "toolchains": {
+            "1.88": "rustc 1.88.0",
+            "1.89": "rustc 1.89.0",
+            "1.100": "rustc 1.100.0",
+        },
+        "cargo_versions": {
+            "1.88": "cargo 1.88.0",
+            "1.89": "cargo 1.89.0",
+            "1.100": "cargo 1.100.0",
+        },
         "archives": [a.to_json() for a in candidate.archives],
         "cases": [
             {
@@ -326,8 +334,16 @@ def test_publish_candidate_admits_before_upload(tmp_path: Path) -> None:
             report_path=report_path,
             revision="abc123",
             target="x86_64-unknown-linux-gnu",
-            toolchains={"1.88": "rustc 1.88.0", "1.89": "rustc 1.89.0"},
-            cargo_versions={"1.88": "cargo 1.88.0", "1.89": "cargo 1.89.0"},
+            toolchains={
+                "1.88": "rustc 1.88.0",
+                "1.89": "rustc 1.89.0",
+                "1.100": "rustc 1.100.0",
+            },
+            cargo_versions={
+                "1.88": "cargo 1.88.0",
+                "1.89": "cargo 1.89.0",
+                "1.100": "cargo 1.100.0",
+            },
         ),
     )
 

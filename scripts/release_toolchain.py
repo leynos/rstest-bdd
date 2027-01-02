@@ -1,10 +1,11 @@
 """Locate the exact Rust toolchain a floor names.
 
 The release gate builds each consumer with the precise release compiler its
-declared ``rust-version`` names (``1.88.0``, ``1.89.0``) rather than the
-workspace nightly. The gate never installs a toolchain itself: a missing
-toolchain fails the gate with a message naming the exact ``rustup toolchain
-install`` command, so qualification cannot silently download a compiler.
+declared ``rust-version`` names (``1.88.0``, ``1.89.0``, ``1.100.0``) rather
+than the workspace nightly. The gate never installs a toolchain itself: a
+missing toolchain fails the gate with a message naming the exact ``rustup
+toolchain install`` command, so qualification cannot silently download a
+compiler.
 """
 
 import dataclasses as dc

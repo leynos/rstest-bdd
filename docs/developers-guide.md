@@ -641,8 +641,10 @@ design lives in the issue 1115 ExecPlan.
 
 - `make release-qualify` packages the eight publishable crates once, inspects
   each archive's normalized manifest, and runs the fresh resolver-2 consumer
-  matrix at the declared floors: 1.88 for the seven library/adapter crates and
-  1.89 for `cargo-bdd`. It writes a report bound to the archive digests.
+  matrix at the declared floors: 1.88 for the six non-GPUI library/adapter
+  crates, 1.89 for `cargo-bdd`, and 1.100 for `rstest-bdd-harness-gpui` (GPUI
+  0.3.0's measured stable floor). It writes a report bound to the archive
+  digests.
 - `make release-admit` re-checks that report against the retained archives,
   the source revision, the target, the compiler versions and the required case
   matrix before any credential is read.
