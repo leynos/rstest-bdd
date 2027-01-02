@@ -38,6 +38,11 @@ if typ.TYPE_CHECKING:
 #: ``rust-toolchain.toml``. The CodeScene credential is not
 #: one of them; it is in no ``env`` at all (the shared CV-005 token clause holds this).
 PUBLISHER_ONLY_ENV: frozenset[str] = frozenset()
+#: Job-scope values a publisher may set for itself, because they change no
+#: compiler object: the Linux warm-up saves its archive under a smaller cap.
+OWN_VALUES: dict[str, frozenset[str]] = {
+    "coverage-warmup": frozenset({"SCCACHE_CACHE_SIZE"}),
+}
 #: Setup every publisher job must repeat. Named, so deleting a step is a
 #: failure rather than one fewer comparison.
 REQUIRED_SETUP = frozenset({
@@ -169,7 +174,7 @@ def test_each_publisher_job_declares_the_gates_pins(
     missing = sorted(set(gate) - set(publisher))
     differing = {
         k: (gate[k], publisher[k])
-        for k in set(gate) & set(publisher)
+        for k in set(gate) & set(publisher) - OWN_VALUES.get(job_name, frozenset())
         if gate[k] != publisher[k]
     }
     extra = sorted(set(publisher) - set(gate) - PUBLISHER_ONLY_ENV)

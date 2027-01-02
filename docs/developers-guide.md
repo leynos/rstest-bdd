@@ -491,17 +491,18 @@ the parallelism step, the three `ACTIONS_*` credentials from the re-export, and
 `SCCACHE_SERVER_UDS`, which the step exports in its own shell as well as to
 `GITHUB_ENV`. A variable set by a later step never reaches that server.
 
-That backend exists only on Ubicloud runners. A GitHub-hosted Linux runner (a
-Dependabot or fork pull request, or the `UBICLOUD_RUNNERS=off` fallback) holds
-GitHub's retired v1 cache address in the same variables, which answers 400 and
-stops the server from starting. On `runner.environment == 'github-hosted'` the
-configure step therefore sets `SCCACHE_GHA_ENABLED=false` and skips the
-credential re-export, so sccache uses the local `.sccache` directory like the
-Windows lanes, bounded by `SCCACHE_CACHE_SIZE`. Those runs are cold and the
-store counts against the runner's disk, because nothing archives it, unless
-`UBICLOUD_RUNNERS` is `off`: `coverage-warmup` then saves `.sccache` and later
-jobs restore it, which uses repository cache quota. The same step gives a
-GitHub-hosted Linux runner its 4 vCPUs instead of Ubicloud's 2.
+That backend exists only on Ubicloud runners. A GitHub-hosted Linux runner
+(every Linux lane while `UBICLOUD_RUNNERS` is `off`, and Dependabot and fork
+pull requests at any time) holds GitHub's retired v1 cache address in the same
+variables, which answers 400 and stops the server from starting. On
+`runner.environment == 'github-hosted'` the configure step therefore sets
+`SCCACHE_GHA_ENABLED=false` and skips the credential re-export, so sccache uses
+the local `.sccache` directory like the Windows lanes, bounded by
+`SCCACHE_CACHE_SIZE`. Those runs are cold and the store counts against the
+runner's disk, because nothing archives it, unless `UBICLOUD_RUNNERS` is `off`:
+`coverage-warmup` then saves `.sccache` and later jobs restore it, which uses
+repository cache quota. The same step gives a GitHub-hosted Linux runner its 4
+vCPUs instead of Ubicloud's 2.
 
 Exporting `ACTIONS_RESULTS_URL` instead does not work, and the workflow must
 not: that variable addresses GitHub's own results service rather than the
@@ -526,9 +527,10 @@ The Windows lane has no backend of that kind because nothing else wires one. It
 uses the workspace directory, restored by the cache action with a
 `restore-keys` prefix. Setting the `UBICLOUD_RUNNERS` repository variable to
 `off` moves the Linux lanes onto that same local directory, on GitHub-hosted
-runners. That is also the fallback if the backend ever stops reaching Ubicloud.
-The compiler-cache step is guarded so that exactly one mechanism owns the
-directory on any given lane.
+runners. The repository runs that way to save money, so it is the normal Linux
+path; unsetting the variable returns the lanes to Ubicloud. The compiler-cache
+step is guarded so that exactly one mechanism owns the directory on any given
+lane.
 
 Linux trunk coverage is split three ways, because Ubicloud keeps its own cache
 store and nothing a GitHub-hosted job saves reaches an Ubicloud lane. The
@@ -551,14 +553,16 @@ unchanged: it already runs on a GitHub-hosted runner, whose store its
 pull-request lanes read.
 
 The instrumented build alone leaves out what the suite compiles from inside its
-own tests: the trybuild, fixture and macro-expansion crates. On Ubicloud,
-`coverage-warmup` therefore also runs the `nested_fixture_preparation` tests as
-the pull-request coverage step runs them (`cargo llvm-cov nextest`, all
-features). Those tests build fixtures and assert no behaviour; a failed
-experiment is recorded, not raised. The no-default-features preparations are
-left out, because warming them costs more trunk minutes than it saves. The step
-is skipped when `UBICLOUD_RUNNERS` is `off`. Judge it by the compiler-cache hit
-rate of a new pull request's first run against that of its later runs.
+own tests: the trybuild, fixture and macro-expansion crates. `coverage-warmup`
+therefore also runs the `nested_fixture_preparation` tests as the pull-request
+coverage step runs them (`cargo llvm-cov nextest`, all features). Those tests
+build fixtures and assert no behaviour; a failed experiment is recorded, not
+raised. The no-default-features preparations are left out, because warming them
+costs more trunk minutes than it saves. The step runs on both kinds of runner.
+On GitHub's runners the archive it saves is capped at 2 GB
+(`SCCACHE_CACHE_SIZE` on that job), and the Linux key is at generation `v3`
+while Windows stays at `v2`. Judge it by the compiler-cache hit rate of a new
+pull request's first run against that of its later runs.
 
 The first run after the split measured the shape. On Ubicloud,
 `coverage-warmup` took 4 minutes and `coverage-baseline` 14 seconds, against
@@ -568,14 +572,14 @@ baseline cache key now carries the interpreter (`py3.14-`), so the first
 publication started from zero and seeded itself from the measured figures.
 
 That directory archive is written by `coverage-main.yml`, not by `ci.yml`:
-`coverage-baseline-windows` for Windows, and `coverage-warmup` for Linux in the
-fallback mode. Once the merge gate stopped running coverage on a push, its
-trunk run built only the publish dry run, and an archive written there would
-have left every pull-request coverage build to start cold. The publisher jobs
-run the instrumented all-targets build the pull-request lanes read. The key
-moved to a `v2` schema generation with the change, because a `v1` archive
-already saved for the current lockfile is immutable and the new writer would
-otherwise never replace it.
+`coverage-baseline-windows` for Windows, and `coverage-warmup` for Linux while
+`UBICLOUD_RUNNERS` is `off`. Once the merge gate stopped running coverage on a
+push, its trunk run built only the publish dry run, and an archive written
+there would have left every pull-request coverage build to start cold. The
+publisher jobs run the instrumented all-targets build the pull-request lanes
+read. The key moved to a `v2` schema generation with the change, because a `v1`
+archive already saved for the current lockfile is immutable and the new writer
+would otherwise never replace it.
 
 The instrumented archive holds nothing the publish dry run can reuse: the dry
 run's package-verification builds are not instrumented, so every object hashes
