@@ -624,7 +624,7 @@ are now rejected with a clear diagnostic.
   counter; `lookup_cached_feature`/`register_feature_aliases` remain separate
   read and write commands around main's `FEATURE_CACHE`. The scope figures in
   `D10` are re-measured on the branch-only diff against `c3295a4c2` (65 files,
-  +7,394/-507; 6,887 net, 7,901 gross; 38 code +3,957/-365, 13 proof +1,889, 6
+  +7,394/-507; 6,887 net, 7,901 gross; 38 code +3,959/-365, 13 proof +1,887, 6
   documentation +330/-127, 8 configuration/script/tooling +1,218/-15) because
   main's files are not branch changes. Date/Author: 2027-01-02, implementer.
 - D20. Interface-tolerance escalation and post-merge assessment repairs
