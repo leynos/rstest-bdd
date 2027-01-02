@@ -31,6 +31,7 @@ Exit codes
     A check failed; each failure is reported on standard error.
 """
 
+import dataclasses
 import re
 import sys
 import typing as typ
@@ -53,17 +54,11 @@ KERNEL_PATH = Path(
 )
 
 
-def _kernel_declaration_path(
-    proof_root: Path,
-    structural: str,
-    active: str,
-    declaration: re.Match[str],
-    depths: list[int],
-) -> str | None:
-    """
-    Return the `#[path]` of one kernel module declaration.
+@dataclasses.dataclass(frozen=True, slots=True)
+class _DeclarationSource:
+    """Proof-root source views used to inspect one kernel declaration.
 
-    Parameters
+    Attributes
     ----------
     proof_root : Path
         Repository-relative proof root naming this declaration, for errors.
@@ -71,10 +66,29 @@ def _kernel_declaration_path(
         Comment-free, literal-blanked source text used for attribute scanning.
     active : str
         Comment-free source text with literals kept, used for attribute text.
-    declaration : re.Match[str]
-        The `mod kernel;` declaration match.
     depths : list[int]
         Brace depth at each offset, so a nested declaration is refused.
+    """
+
+    proof_root: Path
+    structural: str
+    active: str
+    depths: list[int]
+
+
+def _kernel_declaration_path(
+    source: _DeclarationSource,
+    declaration: re.Match[str],
+) -> str | None:
+    """
+    Return the `#[path]` of one kernel module declaration.
+
+    Parameters
+    ----------
+    source : _DeclarationSource
+        Proof-root source views for the declaration.
+    declaration : re.Match[str]
+        The `mod kernel;` declaration match.
 
     Returns
     -------
@@ -87,18 +101,19 @@ def _kernel_declaration_path(
         Raised when the declaration is conditional or not top-level.
     """
     attributes = attached_attributes(
-        structural[: declaration.start()], active[: declaration.start()]
+        source.structural[: declaration.start()],
+        source.active[: declaration.start()],
     )
     if any(
         re.match(r"#\[\s*cfg(?:_attr)?\s*\(", attribute) for attribute in attributes
     ):
         msg = (
-            f"{proof_root} imports kernel conditionally; the proof build "
+            f"{source.proof_root} imports kernel conditionally; the proof build "
             "import must be unconditional"
         )
         raise BridgeError(msg)
-    if depths[declaration.start()] != 0:
-        msg = f"{proof_root} imports kernel inside a nested scope"
+    if source.depths[declaration.start()] != 0:
+        msg = f"{source.proof_root} imports kernel inside a nested scope"
         raise BridgeError(msg)
     for attribute in attributes:
         candidate = re.fullmatch(r'#\[\s*path\s*=\s*"([^"]+)"\s*\]', attribute)
@@ -135,11 +150,13 @@ def _single_kernel_declaration(proof_root: Path, text: str) -> str:
     if not matches:
         msg = f"{proof_root} does not import a module named kernel by #[path]"
         raise BridgeError(msg)
-    depths = brace_depths(structural)
-    declared_paths = [
-        _kernel_declaration_path(proof_root, structural, active, match, depths)
-        for match in matches
-    ]
+    source = _DeclarationSource(
+        proof_root=proof_root,
+        structural=structural,
+        active=active,
+        depths=brace_depths(structural),
+    )
+    declared_paths = [_kernel_declaration_path(source, match) for match in matches]
     if len(matches) > 1:
         msg = f"{proof_root} has multiple kernel module declarations"
         raise BridgeError(msg)
