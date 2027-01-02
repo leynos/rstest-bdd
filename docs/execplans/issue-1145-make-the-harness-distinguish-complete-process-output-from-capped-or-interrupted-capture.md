@@ -21,10 +21,13 @@ Session:
 
 Roadmap item: none. This is issue-driven work; no roadmap entry owns it.
 
-Evidence revision: `cc961edd740eccf6b0e3b45287630c28d752b2ac` (rebased branch
+Evidence revision: `11740d0a0f0986fc76f589eb883783f07d770024` (rebased branch
 head; the draft was written at source revision
-`5fb1b5fca39fd531ee93846848e4bc46953d009e`). Branch base: `c3295a4c2` (current
-`main` after the second rebase; the draft's original base was `1bf8d5eab`).
+`5fb1b5fca39fd531ee93846848e4bc46953d009e`). Branch base: `2165c66b0` (current
+`main` after the third rebase; the draft's original base was `1bf8d5eab`). The
+full-gate measurements in `Progress` and `Outcomes` were taken at `cc961edd7`
+before that rebase; the rebase itself only replayed the branch commits onto
+`main`'s `#1185`, `#1186`, and `#1173` changes.
 
 ## Purpose / big picture
 
@@ -1883,3 +1886,16 @@ does not alter it; Verus and Z3 are pinned by `tools/verus/VERSION`,
   `make verus-pipe-capture-trust-audit` (0 trusted items). Updated the
   Progress, Surprises, Decision log, Outcomes, and Artefacts sections to
   replace the earlier local-runner caveat with these results.
+
+- 2027-01-02: Third rebase onto `main` at `2165c66b0` (absorbing #1185's
+  GitHub-runner fixture cache warming, #1186's registry cache key, and
+  #1173/#1138's source-admission work). The rebase conflicted in
+  `.github/workflows/proofs.yml` and `Makefile` and was resolved by keeping
+  both sides' entries: `main`'s `source_admission` proof root, bridge checker,
+  negative controls, and path filters together with this branch's
+  `pipe_capture` targets, `check_verus_pipe_capture_bridge.py` invocation, and
+  path filters. The 28 focused Python Verus Makefile/bridge contract tests pass
+  at the rebased head (`/tmp/pytest-1145-rebase-verus.out`), including `main`'s
+  expected-argument-vector test. The rebased head was pushed with an explicit
+  lease; CI `build-test`, `lint`, `published-gpui`, MSRV, and the `Proofs`
+  workflow are now running on it.
