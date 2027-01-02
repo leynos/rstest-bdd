@@ -42,7 +42,7 @@ fn corpus_global(_item: Captured) { record("corpus_global"); }
 mod resolution_filesystem {
     //! Filesystem vocabulary for the shared corpus.
 
-    use super::{given, record};
+    use super::{given, record, Captured};
 
     #[given("corpus tie {value}")]
     fn filesystem_tie(_value: Captured) { record("filesystem_tie"); }
@@ -73,7 +73,7 @@ mod resolution_filesystem {
 mod resolution_accounts {
     //! Accounts vocabulary for the shared corpus.
 
-    use super::{given, record};
+    use super::{given, record, Captured};
 
     #[given("corpus tie {value}")]
     fn accounts_tie(_value: Captured) { record("accounts_tie"); }
