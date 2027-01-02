@@ -221,6 +221,43 @@ fn check_handler(row: &CorpusOutcome<'static>, name: &str) -> Result<(), String>
     Ok(())
 }
 
+/// Assert a handler outcome for a row whose runtime outcome names a handler.
+fn check_handler_outcome(
+    row: &CorpusOutcome<'static>,
+    name: &str,
+    outcome: Result<Option<Box<dyn std::any::Any>>, ExecutionError>,
+) -> Result<(), String> {
+    match outcome {
+        Ok(_) => check_handler(row, name),
+        Err(error) => Err(format!(
+            "handler {name:?} for {:?} failed: {error:?}",
+            row.phrase
+        )),
+    }
+}
+
+/// Assert a non-handler runtime outcome matches the row's expected status.
+fn check_failure_outcome(
+    row: &CorpusOutcome<'static>,
+    outcome: Result<Option<Box<dyn std::any::Any>>, ExecutionError>,
+) -> Result<(), String> {
+    match (row.runtime, outcome) {
+        ("ambiguous", Err(error)) => check_ambiguous(row, &error),
+        ("not-found", Err(ExecutionError::StepNotFound { .. })) => {
+            if last_invoked().is_some() {
+                return Err(format!("phrase {:?} must not run a handler", row.phrase));
+            }
+            Ok(())
+        }
+        ("pattern-mismatch", Err(error)) => check_pattern_mismatch(row, &error),
+        (expected, Ok(_)) => Err(format!("phrase {:?} must fail as {expected:?}", row.phrase)),
+        (expected, Err(error)) => Err(format!(
+            "phrase {:?} must fail as {expected:?}, got {error:?}",
+            row.phrase
+        )),
+    }
+}
+
 /// Execute one corpus row in one scope and compare with the runtime outcome.
 fn check_execution(
     row: &CorpusOutcome<'static>,
@@ -231,28 +268,8 @@ fn check_execution(
     let request = execution_request(row, scope, keyword);
     let outcome = execute_step(&request, &mut StepContext::default());
     match row.runtime.strip_prefix("handler:") {
-        Some(name) => match outcome {
-            Ok(_) => check_handler(row, name),
-            Err(error) => Err(format!(
-                "handler {name:?} for {:?} failed: {error:?}",
-                row.phrase
-            )),
-        },
-        None => match (row.runtime, outcome) {
-            ("ambiguous", Err(error)) => check_ambiguous(row, &error),
-            ("not-found", Err(ExecutionError::StepNotFound { .. })) => {
-                if last_invoked().is_some() {
-                    return Err(format!("phrase {:?} must not run a handler", row.phrase));
-                }
-                Ok(())
-            }
-            ("pattern-mismatch", Err(error)) => check_pattern_mismatch(row, &error),
-            (expected, Ok(_)) => Err(format!("phrase {:?} must fail as {expected:?}", row.phrase)),
-            (expected, Err(error)) => Err(format!(
-                "phrase {:?} must fail as {expected:?}, got {error:?}",
-                row.phrase
-            )),
-        },
+        Some(name) => check_handler_outcome(row, name, outcome),
+        None => check_failure_outcome(row, outcome),
     }
 }
 

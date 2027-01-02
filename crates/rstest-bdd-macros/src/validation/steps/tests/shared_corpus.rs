@@ -242,6 +242,45 @@ fn check_scoped_missing(row: &CorpusOutcome<'static>, error: &syn::Error) -> Res
     Ok(())
 }
 
+/// Assert a scoped validation outcome matches the row's expected status.
+fn check_scoped_row(row: &CorpusOutcome<'static>, steps: &[ParsedStep]) -> Result<(), String> {
+    let libraries: Vec<Box<str>> = SCOPED_LIBRARIES
+        .iter()
+        .map(|library| Box::<str>::from(*library))
+        .collect();
+    match (
+        row.status,
+        validate_steps_exist_in_scope(steps, &libraries, true),
+    ) {
+        ("unique", Ok(())) => Ok(()),
+        ("missing", Err(error)) => check_scoped_missing(row, &error),
+        ("tied", Err(error)) => check_ambiguity(row, &error),
+        (status, outcome) => Err(format!(
+            "row {:?} status {status} gave {outcome:?}",
+            row.phrase
+        )),
+    }
+}
+
+/// Assert a global validation outcome matches the row's expected status.
+fn check_global_row(row: &CorpusOutcome<'static>, steps: &[ParsedStep]) -> Result<(), String> {
+    match (row.status, validate_steps_exist(steps, true)) {
+        ("unique", Ok(())) => Ok(()),
+        ("missing", Err(error)) if row.phrase != "corpus global apple" => {
+            let message = error.to_string();
+            if message.contains("No matching step definition found") {
+                Ok(())
+            } else {
+                Err(format!("global miss must explain absence: {message}"))
+            }
+        }
+        (status, outcome) => Err(format!(
+            "global row {:?} status {status} gave {outcome:?}",
+            row.phrase
+        )),
+    }
+}
+
 /// Validate one corpus row through the production scoped or global entry point.
 fn check_macro_row(row: &CorpusOutcome<'static>) -> Result<(), String> {
     let features = HashMap::from([
@@ -251,42 +290,8 @@ fn check_macro_row(row: &CorpusOutcome<'static>) -> Result<(), String> {
     let (keyword, text, docstring) = row_step(row, &features)?;
     let steps = [parsed_step(keyword, &text, docstring)];
     match row.scope {
-        "scoped" => {
-            let libraries: Vec<Box<str>> = SCOPED_LIBRARIES
-                .iter()
-                .map(|library| Box::<str>::from(*library))
-                .collect();
-            match (
-                row.status,
-                validate_steps_exist_in_scope(&steps, &libraries, true),
-            ) {
-                ("unique", Ok(())) => Ok(()),
-                ("missing", Err(error)) => check_scoped_missing(row, &error),
-                ("tied", Err(error)) => check_ambiguity(row, &error),
-                (status, outcome) => Err(format!(
-                    "row {:?} status {status} gave {outcome:?}",
-                    row.phrase
-                )),
-            }
-        }
-        "global" => {
-            let outcome = validate_steps_exist(&steps, true);
-            match (row.status, outcome) {
-                ("unique", Ok(())) => Ok(()),
-                ("missing", Err(error)) if row.phrase != "corpus global apple" => {
-                    let message = error.to_string();
-                    if message.contains("No matching step definition found") {
-                        Ok(())
-                    } else {
-                        Err(format!("global miss must explain absence: {message}"))
-                    }
-                }
-                (status, outcome) => Err(format!(
-                    "global row {:?} status {status} gave {outcome:?}",
-                    row.phrase
-                )),
-            }
-        }
+        "scoped" => check_scoped_row(row, &steps),
+        "global" => check_global_row(row, &steps),
         other => Err(format!("unknown scope {other:?}")),
     }
 }
