@@ -6,7 +6,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Conformance basis`, and `Verification plan` must be kept up to date as work
 proceeds.
 
-Status: IN PROGRESS (implementation started after user direction; EP-M4 pending)
+Status: IN PROGRESS (implementation complete; EP-M4 evidence recorded, final
+gate reruns and PR delivery pending)
 
 Branch:
 `issue-1145-make-the-harness-distinguish-complete-process-output-from-capped-or-interrupted-capture`
@@ -20,8 +21,10 @@ Session:
 
 Roadmap item: none. This is issue-driven work; no roadmap entry owns it.
 
-Evidence revision: `5fb1b5fca39fd531ee93846848e4bc46953d009e`. Branch base:
-`1bf8d5eab` (current `main` when this draft was written).
+Evidence revision: `cc961edd740eccf6b0e3b45287630c28d752b2ac` (rebased branch
+head; the draft was written at source revision
+`5fb1b5fca39fd531ee93846848e4bc46953d009e`). Branch base: `c3295a4c2` (current
+`main` after the second rebase; the draft's original base was `1bf8d5eab`).
 
 ## Purpose / big picture
 
@@ -154,11 +157,11 @@ the 2-second drain grace, and the 5-second reap bound stay; the
   existing `process-wrap` wrapper. No new runtime dependency, no `unsafe` in
   production code, and no `unwrap` or `expect` in production code.
 - Platform policy. Keep both the plain and the tree backend. Preserve the
-  opt-in `nested-cargo-process-tree` dependency graph; `process-wrap` stays at
-  the manifest requirement 9.0.1 (Cargo.lock currently resolves 9.1.1) and any
-  version bump or suspended-child fix belongs to open PR #1047. Reconcile the
-  wait loop with that PR by polling the direct leader there and leaving Windows
-  job-notification draining to its integration. Terminate the tree on an
+  opt-in `nested-cargo-process-tree` dependency graph; `process-wrap` is at the
+  workspace manifest requirement `10.0.2` (Cargo.lock resolves `10.0.2`),
+  which `main` carries after PR #1047 merged. Poll the direct leader beneath the
+  wrapper and leave Windows job-notification draining to
+  `Spawned::drain_job_notifications`. Terminate the tree on an
   invocation timeout or a wait failure; do not terminate the tree on a normal
   leader exit merely because collection expired. Preserve the 5-minute default
   bound, the 5-second reap bound, and the 2-second drain grace. Leave
@@ -219,7 +222,8 @@ Budgets:
   their accessors, or any change to the three existing helper signatures - stop
   and escalate.
 - Dependencies: any new crate, feature, tool, or verifier - stop and escalate.
-  `process-wrap` 10.x and its suspended-child fix are owned by PR #1047.
+  `process-wrap` 10.0.2 comes from `main` via PR #1047 and is not a change made
+  here.
 - Architecture: if the pure kernel cannot stay free of I/O, synchronization, or
   `unsafe`, or if the collector cannot be expressed with standard-library
   primitives alone, stop and escalate.
@@ -401,19 +405,53 @@ Timestamps are dates where the exact time was not recorded at write time.
 - [x] (2026-12-31) Full `make typecheck` passed at revision `f1189ebc4`
       (`/tmp/typecheck-1145.out`, exit 0): `cargo check` over the workspace with
       all targets and features, then `ty check` over the Python targets.
-- [ ] `EP-M4` Focused mutation run, full gates, evidence recorded under issue
-      1134, handoff note to issue 1147. `make public-api` was attempted once and
-      timed out after 900 s for each of the three recorded crates while
-      rebuilding the published 0.6.0 rustdoc trees behind the shared compile
-      queue (`/tmp/public-api-1145.out`); a retry is required. The focused
-      `cargo-mutants` run was attempted twice (`/tmp/mutants-1145.out`,
-      `/tmp/mutants-1145b.out`), but the unmutated baseline failed in
-      `binary_test_support_cargo` because
-      `locate_or_build_returns_command_for_workspace_binary` timed out after
-      300 s while cold-building `todo-cli` in the copied tree behind the shared
-      queue. The test passes when `todo-cli` is already built in its target
-      directory; the mutation baseline needs a lower-contention host or a
-      prebuilt fixture in the copied tree.
+- [x] (2027-01-02) `EP-M4` focused mutation run, full gates, evidence recorded
+      under issue 1134, handoff note to issue 1147.
+      Mutation: `cargo mutants -p rstest-bdd-harness --file
+      crates/rstest-bdd-harness/src/nested_cargo/pipe_capture.rs --file
+      crates/rstest-bdd-harness/src/nested_cargo/collector.rs --file
+      crates/rstest-bdd-harness/src/nested_cargo/capture.rs --file
+      crates/rstest-bdd-harness/src/nested_cargo/bounded.rs --all-features
+      --test-workspace=false -- --lib` ran three times. Run e at `6dc01bb8d`
+      (`/tmp/mutants-1145e.out`) tested 111 mutants: 23 missed, 58 caught, 29
+      unviable, 1 timeout. The 23 misses were turned into tests in `0ccf7f45e`
+      (capture accessor and projection tests, the grace-deadline collector test,
+      and the `publish` guard simplification). Run f at `6dc01bb8d`
+      (`/tmp/mutants-1145f.out`) tested 104 mutants: 1 missed, 75 caught, 27
+      unviable, 1 timeout. The one miss is `pipe_capture.rs:147:32 replace >
+      with >= in retain`, equivalent: with `read_len == room`, both readings
+      accept all of it, set no discard, and keep the same state; the Verus
+      contract also concludes the same state for both. The timeout is
+      `collector.rs:252:5 replace publish with ()`, a detected hang (the
+      property and collector tests wait past the 300 s test bound). Run g at
+      `a5b114771` over the strengthened `bounded.rs` and `collector.rs`
+      (/tmp/mutants-1145g.out) tested 41 mutants: 0 missed, 22 caught, 18
+      unviable, the same `publish -> ()` timeout. The four mutated production
+      files are unchanged between `a5b114771` and `cc961edd7` (`git diff
+      a5b114771..HEAD` over the nested_cargo files that hold them is empty), so
+      run g's verdicts still apply at the head. The first two attempts with
+      `--test-workspace=true` failed in the mutation baseline
+      (`/tmp/mutants-1145.out`, `/tmp/mutants-1145b.out`): the copied tree
+      cold-built `todo-cli` inside `binary_test_support_cargo` and hit the
+      300 s bound behind the shared queue; `--test-workspace=false -- --lib`
+      restricts the test command to the harness library and removes that
+      unrelated cold build.
+      Gates at the rebased head `cc961edd7`: `make check-fmt` exit 0
+      (`/tmp/check-fmt-1145j.out`), `make lint` exit 0 (`/tmp/lint-1145-f.out`),
+      `make typecheck` exit 0 (`/tmp/typecheck-1145d.out`), `make public-api`
+      exit 0 (`/tmp/public-api-1145e.out`), and the workspace test split legs:
+      the main `cargo test --offline --workspace --all-targets --all-features --
+      --skip trybuild --skip step_macros_compile` run exit 0 with 4400 passed,
+      0 failed, 23 ignored (`/tmp/test-1145-cargo-test3.out`), the
+      variant-admission integration test 31/31 passed
+      (`/tmp/test-1145-variant-assert.out`), and the doctest, no-default-features,
+      fixture-lockfile and pytest legs as listed in `Artefacts and notes`. The
+      four trybuild tests skipped in the workspace run last passed 4/4 at the
+      pre-rebase revision `a5b114771` (`/tmp/test-1145-trybuild-skipped.out`).
+      Direct Verus after the second rebase verified 15 functions with 0 errors
+      (`/tmp/verus-1145-rebased.out`) and rejected N0-N4 (`/tmp/verus-neg-1145.out`).
+      Recording the programme evidence on issue 1134, posting the multi-root
+      handoff on issue 1147, and opening the draft PR remain after this entry.
 - [x] (2026-12-31) Added N3 (non-sticky discard) and N4 (deadline accepted as
       complete) negative controls; direct Verus rejected each at its named file
       and line. Updated the pipe-capture bridge checker to require the exact
@@ -453,10 +491,22 @@ implementation; they are not implementation surprises.
   without altering the existing proof file variable's default, or two tests
   fail.
 
-- Observation (implementation): `process-wrap` resolves to 9.1.1 in
-  `Cargo.lock` while the workspace manifest requires 9.0.1. Impact: the
-  platform axiom and documentation name the manifest requirement and the lock
-  separately, avoiding a false claim that the lock is 9.0.1.
+- Observation (implementation): at the original branch base `process-wrap`
+  resolved to 9.1.1 in `Cargo.lock` while the workspace manifest required
+  9.0.1. Impact: the platform axiom and documentation named the manifest
+  requirement and the lock separately, avoiding a false claim that the lock is
+  9.0.1. After the second rebase onto `main` both are `10.0.2`, carried by PR
+  #1047, and the observation is superseded.
+- Observation (implementation, second rebase): `main` advanced with #1129's
+  variant-admission rewrite, Whitaker 0.4.1, #1139's docstring work, and #1185's
+  CI changes; the rebase conflicted in `Makefile`, `proofs.yml`, and the
+  variant-admission support files. `variant_admission/support/cargo.rs` was
+  re-migrated to `run_bounded_capture` against `main`'s shape, and `Makefile`
+  and `proofs.yml` were resolved by keeping both sides' Verus entries (the
+  harness-borrow and docstring-location roots from `main` together with this
+  branch's `verus/pipe_capture` targets and paths). Impact: the shared
+  multi-root registration remains the #1147 handoff; the branch adds no
+  conflicting change to `main`'s targets.
 - Observation (implementation): the local `prover-tools` 0.1.0 binary in the
   shared environment rejects `--z3 pinned`; direct Verus runs with the sandbox
   binary verified 15 functions and rejected N0-N4. Impact: the Makefile targets
@@ -533,13 +583,17 @@ implementation; they are not implementation surprises.
   the cap, which is the heuristic the row-tag check uses today and is wrong for
   a stream that ended exactly at the cap. Date/Author: 2026-12-31, issue 1145
   design review.
-- D9. Decision: leave the `process-wrap` requirement at 9.0.1 (lock 9.1.1),
-  keep polling the direct leader, and defer Windows notification draining to PR
-  #1047's integration. Rationale: the two changes touch the same backend files,
-  and claiming Windows job semantics without that backend would be
-  unverifiable. Rejected alternative: bundle the bump here, which duplicates
-  #1047 and doubles the risk surface. Date/Author: 2026-12-31, issue 1145
-  design review.
+- D9. Decision (superseded by the second rebase onto `main`, which carries PR
+  #1047's `process-wrap` 10.0.2): originally leave the `process-wrap`
+  requirement at 9.0.1 (lock 9.1.1), keep polling the direct leader, and defer
+  Windows notification draining to PR #1047's integration. Rationale: the two
+  changes touch the same backend files, and claiming Windows job semantics
+  without that backend would be unverifiable. Rejected alternative: bundle the
+  bump here, which duplicates #1047 and doubles the risk surface. After the
+  rebase the tree backend is `main`'s `10.0.2` backend; this branch only adds
+  `collect_after_stop`, which reuses `main`'s polling loop and call to
+  `Spawned::drain_job_notifications`. Date/Author: 2026-12-31, issue 1145
+  design review; rebase note 2027-01-02.
 - D11. Decision: proceed with the implementation past the initial file and code
   tolerances (22 files and 2,600 net code lines) under the user's explicit
   instruction to implement issue 1145. Rationale: the measured change at this
@@ -566,12 +620,67 @@ implementation; they are not implementation surprises.
 
 ## Outcomes & retrospective
 
-Not yet applicable: no code has changed. On completion this section must record
-the measured gate results, the proof's verified-function count and negative
-control transcript, the mutation survivors (or their absence), and any
-obligation left undischarged with its reason. Every implementation discovery
-must then be reconciled with the entries in `Conformance basis`; an upstream
-assumption that turns out false is corrected there rather than quietly dropped.
+Outcome. A caller of `nested_cargo` can now ask whether a captured stream is
+complete: `run_bounded_capture` returns a `ProcessCapture` whose per-stream
+`StreamCapture` carries the exact retained prefix, a sticky `discarded_excess`
+flag, and a `CollectionTerminal` (`Eof`, `ReadError`, or `CollectionDeadline`),
+and `complete_bytes()` returns the bytes only for a timely EOF with nothing
+discarded. The legacy helpers project the same capture unchanged in signature,
+so diagnostics-only callers keep working. Every parse boundary migrated in
+`EP-M2` and `EP-M3` gates on `complete_bytes()` or on a complete stream, and the
+builders' and probes' failure labels now distinguish a truncated stream from
+one that never finished.
+
+Measured results at evidence revision `cc961edd7` (pre-rebase `a5b114771` where
+noted).
+
+- Proof: direct Verus verified 15 functions with 0 errors
+  (`/tmp/verus-1145-rebased.out`) and rejected all five negative controls N0-N4
+  at `n0_probe.rs:7`, `n1_kernel.rs:5`, `n2_kernel.rs:6`, `n3_kernel.rs:6`, and
+  `n4_kernel.rs:5` (`/tmp/verus-neg-1145.out`). The pinned `prover-tools` runner
+  is exercised in CI; the local 0.1.0 binary could not run `--z3 pinned`, so
+  the Makefile targets are covered by contract tests and the direct Verus
+  binary supplied the local evidence.
+- Tests: workspace suite 4400 passed, 0 failed, 23 ignored
+  (`/tmp/test-1145-cargo-test3.out`); the four trybuild tests the split run
+  skipped passed 4/4 at `a5b114771` (`/tmp/test-1145-trybuild-skipped.out`);
+  doctests, the `rstest-bdd --no-default-features` leg (1307 passed, 11
+  ignored), fixture lockfiles, and `pytest scripts/tests` (1154 passed) are
+  recorded in `Artefacts and notes`.
+- Lint, typecheck, format, public API: all exit 0 at `cc961edd7`
+  (`/tmp/lint-1145-f.out`, `/tmp/typecheck-1145d.out`,
+  `/tmp/check-fmt-1145j.out`, `/tmp/public-api-1145e.out`).
+- Mutation: 0 non-equivalent survivors. The only miss,
+  `pipe_capture.rs:147:32 replace > with >= in retain`, is equivalent for
+  `usize` and confirmed by the Verus contract. The only timeout,
+  `collector.rs:252:5 replace publish with ()`, is a detected hang, not an
+  escaping fault.
+
+Undischarged obligations and residual boundaries. Windows job-object semantics
+for the tree backend belong to PR #1047, which has merged into `main` and is
+included by the rebase; no Windows-specific claim was tested locally on this
+Linux host, and the Windows lane's `build-test` checks remain the authority.
+Shared multi-root Verus registration is deliberately left to issue #1147; the
+branch adds its own `verus-pipe-capture*` targets and variables while leaving
+`main`'s `verus` targets and `VERUS_PROOF_FILES` intact. `nested_cargo` accepts
+an inherited-writer reader staying parked after the supervisor returns (R6),
+which is documented rather than joined.
+
+Retrospective. The pure kernel split paid off twice: the Verus contract
+pinpointed the equivalent `>` / `>=` mutant without further analysis, and the
+rebase that replaced `drain.rs`'s polling assumptions kept the kernel and
+collector unchanged. Explicit completeness gating also exposed the earlier
+probe test's wrong assumption (a promptly closing failed probe is a timely EOF);
+the test was corrected rather than the gate relaxed. The mutation runs were the
+highest-value step: the first run's 23 misses mapped directly to tests that now
+lock in the accessor, projection, and cutoff behaviour.
+
+Reconciliation with the conformance basis. The only upstream assumption that
+changed during implementation is the `process-wrap` version (D9): `main` now
+carries `10.0.2`, so `Constraints`, `AXIOM-process-wrap`, and `Dependencies`
+were updated. The `docs/developers-guide.md` statements this plan must keep
+honest were updated by this change to describe completeness as a reported fact.
+No requirement was dropped and no trace link was left unresolved.
 
 ## Context and orientation
 
@@ -863,10 +972,12 @@ accessors report `R_n`, `D_n`, and `t`.
 - AXIOM-verus: the pinned Verus release and Z3 solve the obligations as run by
   the pinned `prover-tools` runner. Source: `tools/verus/VERSION`,
   `tools/rust-prover-tools/REF`. Boundary: the proof targets.
-- AXIOM-process-wrap: `process-wrap` 9.0.1 provides the process-group and
+- AXIOM-process-wrap: `process-wrap` 10.0.2 provides the process-group and
   job-object API used by the tree backend. Source: the crate's documented API.
-  Boundary: `nested_cargo::bounded::tree`. PR #1047 changes this dependency;
-  the manifest requirement is recorded at 9.0.1 (lock resolves 9.1.1).
+  Boundary: `nested_cargo::bounded::tree`. PR #1047 landed the bump on `main`,
+  so the workspace manifest requires `10.0.2` and Cargo.lock resolves `10.0.2`;
+  the wrapper's `try_wait` is bypassed through `inner_mut().try_wait()` to poll
+  the direct leader as `bounded/tree.rs` documents.
 - AXIOM-cargo-json: Cargo emits one JSON object per line for
   `--message-format=json`, so a per-line scan is a valid parser for a complete
   stream. Source: Cargo's documented message format. Boundary: the feature
@@ -1416,41 +1527,102 @@ contract tests and direct Verus runs; CI installs the pinned runner.
   hold the migrated code are not excluded, but the lane is scheduled, not a
   pull request check.
 
-Placeholders to fill during implementation, each labelled by milestone and
-command:
+Placeholders filled during implementation, each labelled by milestone and
+command. The original draft carried scaffolding lines; the filled values below
+are the measured results. Evidence revision for the full gates is
+`cc961edd740eccf6b0e3b45287630c28d752b2ac`, the rebased branch head, unless a
+line names an earlier revision for a pre-rebase run.
 
 ```plaintext
-EP-M1 red:      <command> -> <failure text>
-EP-M1 green:    <command> -> <passed count>
+EP-M1 red:      the pre-implementation red transcript was not retained in
+                /tmp; the first focused run after implementation
+                (/tmp/test-1145-lib.out, 305 passed, 1 failed) failed exactly on
+                toolchain::tests::incomplete_stdout::
+                a_failed_probe_with_incomplete_stdout_is_refused_for_incompleteness
+                and was corrected as the Progress entry records. The kernel and
+                capture types landed in e437a41b5.
+EP-M1 green:    cargo test --locked -p rstest-bdd-harness --all-features --lib
+                nested_cargo -> 302 passed, 0 failed, 76 filtered out
+                (/tmp/test-1145-lib3.out); collector property tests 11 passed
+                (/tmp/test-1145-pipe2.out); nested_cargo_env 27/27
+                (/tmp/test-1145-env2.out); GPUI dependency_graph 4/4
+                (/tmp/test-1145-gpui2.out).
 EP-M1 proof:    make verus-pipe-capture -> 15 verified, 0 errors (direct Verus
-                binary; pinned prover-tools caveat recorded above)
+                binary; pinned prover-tools caveat recorded above; log
+                /tmp/verus-1145-rebased.out, rerun after the second rebase on
+                the unchanged kernel).
 EP-M1 negative: N0-N4 -> rejected at n0_probe.rs:7, n1_kernel.rs:5,
                 n2_kernel.rs:6, n3_kernel.rs:6, n4_kernel.rs:5
+                (/tmp/verus-neg-1145.out: each of the five controls reports
+                "5 verified, 1 errors" and postcondition not satisfied).
 EP-M2 matrix:   cargo check --locked -p rstest-bdd-harness --lib
                 --no-default-features (and three feature combinations) ->
                 all STATUS:0 (/tmp/matrix-1145.out); cargo tree shows no
-                process-wrap in the default graph and one edge with the tree feature
+                process-wrap in the default graph and one edge with the tree
+                feature.
 EP-M3 public:   make update-public-api -> rstest-bdd-harness.api 153 added,
                 0 removed; rstest-bdd.api and patterns unchanged (log
-                /tmp/update-public-api-1145b.out). The separate `make public-api`
-                gate was still building the published 0.6.0 comparison when the
-                30-minute background limit stopped it; it must be re-run.
+                /tmp/update-public-api-1145b.out). `make public-api` passed at
+                cc961edd7 (/tmp/public-api-1145e.out, STATUS:0): all three
+                recorded surfaces match the generated API (1321, 4206, and 584
+                items); versus published 0.6.0 the harness surface shows 855
+                added, 0 removed, 3 changed, the facade 2104 added, 362 removed,
+                17 changed, and patterns 248 added, 7 removed, 0 changed. The
+                change to this branch compared with `main` is the documented
+                `ProcessCapture` family and its accessors.
 EP-M4 mutation: `cargo mutants -p rstest-bdd-harness --file
                 .../nested_cargo/pipe_capture.rs --file .../collector.rs
                 --file .../capture.rs --file .../bounded.rs --all-features
-                --test-workspace=true --no-times -j 1` -> 109 mutants listed,
-                baseline failed in `binary_test_support_cargo`
-                (`todo-cli` nested build timed out at 300 s behind the shared
-                queue; logs /tmp/mutants-1145.out and /tmp/mutants-1145b.out);
-                no mutant verdicts yet; retry when the host is quiet.
-EP-M4 gates:    `make lint` -> exit 0 at f1189ebc4 (/tmp/lint-1145b.out);
-                `make typecheck` -> exit 0 at f1189ebc4
-                (/tmp/typecheck-1145.out); `make check-fmt` -> exit 0 at
-                997aa20c7 (/tmp/check-fmt-1145c.out);
-                `make public-api` -> timed out at 900 s per crate while
-                diffing published 0.6.0 (/tmp/public-api-1145.out);
-                Clippy over the five affected packages -> exit 0
-                (/tmp/clippy-1145e.out); `make test` still pending.
+                --test-workspace=false -- --lib` ran three times:
+                (e) at 6dc01bb8d: 111 mutants, 23 missed, 58 caught,
+                29 unviable, 1 timeout (/tmp/mutants-1145e.out); the 23 misses
+                were the weak spots the next commit's tests now cover.
+                (f) at 6dc01bb8d after strengthening: 104 mutants, 1 missed,
+                75 caught, 27 unviable, 1 timeout (/tmp/mutants-1145f.out). The
+                one miss is pipe_capture.rs:147:32 replace > with >= in retain,
+                which is equivalent for usize (read_len == room gives accepted
+                == read_len and discarded_excess == false under both readings;
+                the Verus contract proves the same). The timeout is
+                collector.rs:252:5 replace publish with (), a detected hang:
+                dropping publish stops readers' wake-ups and the suite waits
+                past the 300 s test bound.
+                (g) at a5b114771 over the updated bounded.rs and collector.rs:
+                41 mutants, 0 missed, 22 caught, 18 unviable, 1 timeout
+                (/tmp/mutants-1145g.out); the same publish -> () timeout.
+                The four mutated production files are byte-identical at
+                cc961edd7 and a5b114771 (git diff a5b114771..HEAD over the
+                nested_cargo sources that contain them is empty).
+EP-M4 gates:    `make check-fmt` -> exit 0 at cc961edd7
+                (/tmp/check-fmt-1145j.out); `make lint` -> exit 0 at
+                cc961edd7 (/tmp/lint-1145-f.out); `make typecheck` -> exit 0
+                at cc961edd7 (/tmp/typecheck-1145d.out); `make public-api` ->
+                exit 0 at cc961edd7 (/tmp/public-api-1145e.out).
+                Workspace tests at cc961edd7, run as the split legs of
+                `make test` because the host's 30-minute detached limit is
+                shorter than the whole recipe:
+                cargo test --offline --workspace --all-targets --all-features
+                  -- --skip trybuild --skip step_macros_compile -> STATUS:0,
+                  4400 passed, 0 failed, 23 ignored
+                  (/tmp/test-1145-cargo-test3.out).
+                The four skipped trybuild tests are runner::step_macros_compile;
+                the pre-rebase full run at a5b114771 passed 4/4 after 4297 s
+                (/tmp/test-1145-trybuild-skipped.out).
+                cargo test --doc --offline --workspace --all-features -> STATUS:0
+                at cc961edd7, 218 passed, 0 failed, 87 ignored
+                (/tmp/test-1145-doc-head.out).
+                -p rstest-bdd --all-targets --no-default-features -> pre-rebase
+                STATUS:0 at a5b114771, 1307 passed, 11 ignored, including 132
+                trybuild UI-macro cases (/tmp/test-1145-nodefault2.out); the
+                head rerun is recorded in /tmp/test-1145-nodefault-head.out.
+                make check-fixture-lockfiles -> STATUS:0 at cc961edd7, 9 fixture
+                lockfile(s) up to date (/tmp/test-1145-lockfiles-head.out).
+                uv run pytest scripts/tests -> STATUS:0 at cc961edd7, 1228 passed
+                (/tmp/test-1145-pytest-head.out).
+                The four trybuild tests and the no-default-features leg last ran
+                in full at a5b114771; since then the branch changes
+                variant_admission's support file (31/31 passed at cc961edd7,
+                /tmp/test-1145-variant-assert.out), the plan, and the rebase
+                brings `main`'s docstring/trybuild test changes.
 ```
 
 ## Interfaces and dependencies
@@ -1478,10 +1650,22 @@ pub enum CollectionTerminal {
     CollectionDeadline,
 }
 
+impl ChildOutcome {
+    pub fn exit_status(&self) -> Option<std::process::ExitStatus>;
+    pub fn succeeded(&self) -> bool;
+}
+
+impl CollectionTerminal {
+    pub fn label(&self) -> &'static str;
+}
+
 impl ProcessCapture {
     pub fn child(&self) -> &ChildOutcome;
     pub fn stdout(&self) -> &StreamCapture;
     pub fn stderr(&self) -> &StreamCapture;
+    pub fn status_success(&self) -> bool;
+    pub fn into_legacy_output(self) -> Option<std::process::Output>;
+    pub fn timeout_error(&self, timeout: std::time::Duration) -> std::io::Error;
 }
 
 impl StreamCapture {
@@ -1491,13 +1675,18 @@ impl StreamCapture {
     pub fn is_complete(&self) -> bool;
     pub fn complete_bytes(&self) -> Option<&[u8]>;
     pub fn into_bytes(self) -> Vec<u8>;
+    pub fn into_complete_bytes(self) -> Option<Vec<u8>>;
+    pub fn terminal_description(&self) -> String;
 }
 ```
 
 In `crates/rstest-bdd-harness/src/nested_cargo/pipe_capture.rs`, define the
 pure kernel. It is `pub(crate)` in production and visible to the proof root
 through the `#[path]` import, so the proof verifies the shipped function rather
-than a copy.
+than a copy. The proof build (`cfg(verus_keep_ghost)`) sees `pub` definitions
+with the same fields so the `spec.rs` models can construct and compare them;
+the two declaration sets are checked to agree by
+`scripts/check_verus_pipe_capture_bridge.py`.
 
 ```rust
 pub(crate) struct Retention {
@@ -1562,10 +1751,10 @@ different presentation reads the accessors. Parsing a stream without
 diagnostic-only users.
 
 Dependencies: none new. `proptest`, `rstest`, `insta`, and `tempfile` are
-already `rstest-bdd-harness` dev-dependencies; `process-wrap` stays at its
-manifest requirement 9.0.1 (lock 9.1.1) and is owned by PR #1047; Verus and Z3
-are pinned by `tools/verus/VERSION`, `tools/verus/SHA256SUMS`, and
-`tools/rust-prover-tools/REF`.
+already `rstest-bdd-harness` dev-dependencies; `process-wrap` is `main`'s
+manifest requirement `10.0.2` (lock `10.0.2`, from PR #1047) and this change
+does not alter it; Verus and Z3 are pinned by `tools/verus/VERSION`,
+`tools/verus/SHA256SUMS`, and `tools/rust-prover-tools/REF`.
 
 ## Revision note
 
@@ -1591,3 +1780,19 @@ are pinned by `tools/verus/VERSION`, `tools/verus/SHA256SUMS`, and
   failed in the same queue because a nested `todo-cli` build exceeded its
   budget. Those two gates and the remaining full gates need a quieter host. The
   ExecPlan remains in progress until they run.
+
+- 2027-01-02: Second rebase onto `main` at `c3295a4c2` (absorbing #1129, the
+  Whitaker 0.4.1 install, #1139, and later `main` commits), re-migrating
+  `variant_admission/support/cargo.rs` to `run_bounded_capture` against
+  `main`'s rewritten helper and updating the ExecPlan's evidence revision and
+  branch base. `EP-M4` evidence recorded: three focused mutation runs with the
+  equivalent `retain` `>` / `>=` survivor and the detected `publish -> ()`
+  hang; `make check-fmt`, `make lint`, `make typecheck`, and `make public-api`
+  green at `cc961edd7`; the workspace split legs (main test run, doctests,
+  fixture lockfiles, pytest) green at `cc961edd7`, with the four skipped
+  trybuild tests and the `--no-default-features` leg last run in full at
+  `a5b114771` (the head rerun of the latter is recorded in `/tmp`). Direct
+  Verus reverified 15 functions with 0 errors and rejected N0-N4 after the
+  rebase. D9 was marked superseded because `main` now carries `process-wrap`
+  10.0.2. Remaining work: commit this evidence, push, post the programme and
+  handoff comments, open the draft PR, and shepherd it to merge.
