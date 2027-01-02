@@ -14,7 +14,7 @@ mod support;
 #[path = "wildcard_tests.rs"]
 mod wildcard_tests;
 
-use gherkin::{GherkinEnv, StepType};
+use gherkin::{Feature, GherkinEnv, StepType};
 use rstest::rstest;
 use support::{FeatureBuilder, StepBuilder};
 
