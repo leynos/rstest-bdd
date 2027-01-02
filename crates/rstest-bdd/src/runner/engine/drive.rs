@@ -189,12 +189,22 @@ pub(super) fn bypassed(index: usize, invocation: &StepInvocation) -> StepOutcome
 /// or forced, using the same resolved [`SkipPolicy`] a step skip uses. Every
 /// planned invocation is recorded as bypassed, because none of them ran; the
 /// precondition itself has no step index or invocation source.
+///
+/// A precondition rejection never enters a driver, so no `scenario` span is
+/// current when the terminal warning is emitted. The warning therefore carries
+/// the plan's own identity (`name`, `source`, `line`) in the same field names
+/// the driver span uses, plus whether the rejection carried a reason. The
+/// reason itself is caller-supplied text and is never logged, matching the
+/// terminal step warnings.
 pub(super) fn precondition_skip(
     plan: &ScenarioPlan,
     policy: SkipPolicy,
     rejection: Option<String>,
 ) -> ScenarioOutcome {
     tracing::warn!(
+        name = plan.name(),
+        source = plan.source(),
+        line = plan.source_line(),
         has_message = rejection.is_some(),
         "scenario stopped: its precondition rejected it",
     );

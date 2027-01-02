@@ -7774,11 +7774,16 @@ in `context/__macro_support.rs`. Generated code builds a plan once with
 `assemble`, and publishes once through `publish_outcome`. The `skip_unless`
 precondition path calls `finish_precondition`, which hands the rejection to
 `runner::precondition_skip` and records every planned step as bypassed through
-`context/precondition_bypassed.rs`. The generated skip handler and failure
-handler publish once and mark the guard recorded before panicking; the drop
-guard records a pass only when the body completed and
-`std::thread::panicking()` is false. For a non-harness awaited scenario the
-generated body passes the user block's outcome straight into
+`context/precondition_bypassed.rs`. A precondition rejection never enters a
+driver, so the `scenario` span the drivers open is not current for it;
+`drive::precondition_skip` therefore emits its terminal warning itself with the
+plan's `name`, `source` and `line` fields and whether a rejection message was
+supplied, never the message text. `tests/runner_instrumentation.rs` and its
+`precondition_warning` child capture the warning and assert those fields. The
+generated skip handler and failure handler publish once and mark the guard
+recorded before panicking; the drop guard records a pass only when the body
+completed and `std::thread::panicking()` is false. For a non-harness awaited
+scenario the generated body passes the user block's outcome straight into
 `__rstest_bdd_scenario_guard.complete(..)`, so a future dropped at a suspension
 point in a step or in the user body never reaches `complete` and its guard
 publishes nothing. Passing the block directly keeps a diverging user block from

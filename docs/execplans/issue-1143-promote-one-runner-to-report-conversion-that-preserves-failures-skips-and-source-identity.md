@@ -603,6 +603,18 @@ canonical fold used by the skip and failure handlers.
   change" and checklist, the users' guide sentence, and this log now state the
   order as feature `Background`, rule `Background`, then scenario steps.
 
+- 2027-01-02: addressed the refreshed `Observability` pre-merge warning that
+  the new precondition terminal warning (`drive::precondition_skip`) carried no
+  scenario identity. A precondition rejection never enters a driver, so no
+  `scenario` span is current when the warning is emitted; the warning now
+  carries the plan's `name`, `source` and `line` next to `has_message`, and
+  still never logs the rejection text.
+  `tests/runner_instrumentation/precondition_warning.rs` (registered from
+  `runner_instrumentation.rs`) captures the warning through the existing
+  subscriber and asserts the three identity fields, both message states, and
+  the absence of the rejection literal. The developers' guide records the
+  outside-the-span reason.
+
 ## Decision log
 
 - D1–D6 above were fixed before implementation; see the issue body for the
