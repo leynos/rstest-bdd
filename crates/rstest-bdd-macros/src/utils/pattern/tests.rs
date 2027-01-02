@@ -11,8 +11,23 @@ use super::*;
 #[case("__param", "_param")]
 #[case("_", "")]
 #[case("", "")]
-fn normalize_param_name_cases(#[case] input: &str, #[case] expected: &str) {
-    assert_eq!(normalize_param_name(input), expected);
+fn compare_key_cases(#[case] input: &str, #[case] expected: &str) {
+    assert_eq!(
+        compare_key(input),
+        expected,
+        "comparison key for {input:?} should strip at most one leading underscore"
+    );
+}
+
+#[rstest]
+#[case(parse_quote!(r#type_logs_in), "type logs in")]
+#[case(parse_quote!(user_logs_in), "user logs in")]
+fn infer_pattern_literal_uses_shared_spelling(#[case] ident: Ident, #[case] expected: &str) {
+    assert_eq!(
+        infer_pattern_literal(&ident).value(),
+        expected,
+        "inferred pattern for {ident} should follow the shared spelling policy"
+    );
 }
 
 #[rstest]

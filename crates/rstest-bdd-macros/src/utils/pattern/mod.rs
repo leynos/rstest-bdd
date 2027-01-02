@@ -63,44 +63,44 @@ pub(crate) fn placeholder_names(pattern: &str) -> Result<PlaceholderSummary> {
         .map_err(|err| syn::Error::new(proc_macro2::Span::call_site(), err.to_string()))
 }
 
-/// Infer a step pattern from a function identifier by replacing underscores with spaces.
+/// Build an inferred pattern literal carrying the identifier's source span.
+///
+/// Thin adapter over [`rstest_bdd_patterns::step_pattern::infer_step_pattern`]:
+/// the shared crate owns the spelling policy (strip one `r#`, then map every
+/// underscore to a space), while this adapter only attaches the identifier span
+/// so compile errors point at the function name.
 ///
 /// # Examples
 /// ```rust,ignore
 /// use syn::parse_quote;
 /// let ident: syn::Ident = parse_quote!(user_logs_in);
-/// let pattern = infer_pattern(&ident);
+/// let pattern = infer_pattern_literal(&ident);
 /// assert_eq!(pattern.value(), "user logs in");
 /// ```
-pub(crate) fn infer_pattern(ident: &Ident) -> LitStr {
-    // Strip raw identifier prefix if present to avoid `r#` in user-visible patterns.
-    let mut name = ident.to_string();
-    if let Some(stripped) = name.strip_prefix("r#") {
-        name = stripped.to_owned();
-    }
-    let inferred = name.replace('_', " ");
+pub(crate) fn infer_pattern_literal(ident: &Ident) -> LitStr {
+    let inferred = rstest_bdd_patterns::step_pattern::infer_step_pattern(&ident.to_string());
     LitStr::new(&inferred, ident.span())
 }
 
-/// Strip a single leading underscore from a parameter name for matching.
+/// Return the comparison key for a parameter or placeholder name.
 ///
-/// This enables idiomatic Rust unused parameter marking: `_param` matches
-/// placeholder `param`. Only one underscore is stripped (`__param` becomes
-/// `_param`) to preserve Rust's double-underscore convention.
+/// Thin re-export of [`rstest_bdd_patterns::step_pattern::compare_key`]: the
+/// shared crate owns the single-leading-underscore rule, and the macro crate
+/// borrows it so fixture, header, harness and placeholder comparisons agree.
 ///
 /// # Examples
 /// ```rust,ignore
-/// assert_eq!(normalize_param_name("_param"), "param");
-/// assert_eq!(normalize_param_name("param"), "param");
-/// assert_eq!(normalize_param_name("__param"), "_param");
+/// assert_eq!(compare_key("_param"), "param");
+/// assert_eq!(compare_key("param"), "param");
+/// assert_eq!(compare_key("__param"), "_param");
 /// ```
-pub(crate) fn normalize_param_name(name: &str) -> &str { name.strip_prefix('_').unwrap_or(name) }
+pub(crate) use rstest_bdd_patterns::step_pattern::compare_key;
 
 /// Check if an identifier matches a header after normalization.
 ///
-/// Compares the identifier to the header, applying the same underscore-stripping
-/// logic as [`normalize_param_name`]. If the ident starts with `_`, compares the
-/// suffix to the header; otherwise compares directly.
+/// Compares the identifier to the header using the shared comparison key. If
+/// the ident starts with `_`, compares the suffix to the header; otherwise
+/// compares directly.
 ///
 /// # Examples
 /// ```rust,ignore
@@ -109,10 +109,8 @@ pub(crate) fn normalize_param_name(name: &str) -> &str { name.strip_prefix('_').
 /// assert!(ident_matches_normalized(&ident, "param"));
 /// ```
 pub(crate) fn ident_matches_normalized(ident: &Ident, header: &str) -> bool {
-    // Check for leading underscore and compare normalized form to header.
-    // This still requires to_string(), but consolidates the logic for matching.
     let ident_str = ident.to_string();
-    normalize_param_name(&ident_str) == header
+    compare_key(&ident_str) == header
 }
 
 #[cfg(test)]

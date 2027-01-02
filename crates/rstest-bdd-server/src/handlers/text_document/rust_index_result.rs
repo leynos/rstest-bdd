@@ -12,7 +12,12 @@ use crate::{
         },
         save_pipeline::{IndexOutcomeMapping, SavePipeline, apply_index_result},
     },
-    indexing::{RustStepIndexDiagnostic, RustStepIndexError, RustStepIndexResult},
+    indexing::{
+        FileParameterEvidence,
+        RustStepIndexDiagnostic,
+        RustStepIndexError,
+        RustStepIndexResult,
+    },
     server::ServerState,
 };
 
@@ -20,11 +25,32 @@ use crate::{
 /// module, so target-specific subscribers keep matching them.
 const LOG_TARGET: &str = "rstest_bdd_server::handlers::text_document";
 
+/// One successfully indexed Rust file paired with its parameter evidence.
+pub(in crate::handlers) struct IndexedRustStepResult {
+    /// The indexed steps and diagnostics for the file.
+    result: RustStepIndexResult,
+    /// Parameter-role evidence parallel to the file's step definitions.
+    parameter_evidence: FileParameterEvidence,
+}
+
+impl IndexedRustStepResult {
+    /// Pair an indexed result with its parameter evidence.
+    pub(in crate::handlers) fn new(
+        result: RustStepIndexResult,
+        parameter_evidence: FileParameterEvidence,
+    ) -> Self {
+        Self {
+            result,
+            parameter_evidence,
+        }
+    }
+}
+
 /// Apply a Rust indexing result and publish its diagnostics.
 pub(in crate::handlers) fn apply_rust_index_result(
     state: &mut ServerState,
     path: &std::path::Path,
-    index_result: Result<RustStepIndexResult, RustStepIndexError>,
+    index_result: Result<IndexedRustStepResult, RustStepIndexError>,
     diagnostic_publication: FeatureDiagnosticPublication,
 ) {
     apply_index_result(
@@ -38,7 +64,9 @@ pub(in crate::handlers) fn apply_rust_index_result(
             },
         },
         index_result,
-        apply_rust_index_success,
+        |state, path, indexed, publication| {
+            apply_rust_index_success(state, path, indexed, publication);
+        },
         apply_rust_index_failure,
     );
 }
@@ -47,20 +75,20 @@ pub(in crate::handlers) fn apply_rust_index_result(
 fn apply_rust_index_success(
     state: &mut ServerState,
     path: &std::path::Path,
-    result: RustStepIndexResult,
+    indexed: IndexedRustStepResult,
     diagnostic_publication: FeatureDiagnosticPublication,
 ) {
-    record_rust_diagnostic_outcomes(result.diagnostics.len());
-    let index = result.index;
+    record_rust_diagnostic_outcomes(indexed.result.diagnostics.len());
+    let index = indexed.result.index;
     debug!(
         target: LOG_TARGET,
         path = %path.display(),
         steps = index.step_definitions.len(),
         "indexed rust step file"
     );
-    state.upsert_rust_step_index(index);
-    publish_rust_index_result_diagnostics(state, path, &result.diagnostics);
-    warn_rust_step_diagnostics(path, &result.diagnostics);
+    state.upsert_rust_step_index_with_evidence(index, indexed.parameter_evidence.as_slice());
+    publish_rust_index_result_diagnostics(state, path, &indexed.result.diagnostics);
+    warn_rust_step_diagnostics(path, &indexed.result.diagnostics);
     if matches!(
         diagnostic_publication,
         FeatureDiagnosticPublication::Immediate

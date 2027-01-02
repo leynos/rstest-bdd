@@ -90,11 +90,9 @@ fn compute_placeholder_diagnostics(
     0,
     None,
 )]
-#[case::repeated_placeholder_name(
-    // Pattern has {x} twice (2 occurrences), but only 1 distinct name.
-    // The macro counts occurrences, so the function needs 2 parameters named `x`.
-    // However, Rust syntax doesn't allow duplicate parameter names, so this tests
-    // the diagnostic correctly flags the mismatch (2 placeholders, 1 step arg).
+#[case::repeated_placeholder_name_stays_quiet(
+    // One parameter binds a repeated placeholder name once; the macro accepts
+    // a single `x: u32` for `{x} and {x}`, so the server must not warn.
     concat!(
         "Feature: test\n",
         "  Scenario: s\n",
@@ -105,8 +103,122 @@ fn compute_placeholder_diagnostics(
         "#[given(\"I compare {x} with {x}\")]\n",
         "fn compare(x: u32) {}\n",
     ),
+    0,
+    None,
+)]
+#[case::bundle_supplies_every_placeholder(
+    // A `#[step_args]` bundle supplies every placeholder at once, so a single
+    // parameter for two placeholders is not an arity mismatch.
+    concat!(
+        "Feature: test\n",
+        "  Scenario: s\n",
+        "    Given I have 5 red apples\n",
+    ),
+    concat!(
+        "use rstest_bdd_macros::given;\n\n",
+        "#[given(\"I have {count} {colour} apples\")]\n",
+        "fn have_apples(#[step_args] args: AppleArgs) {}\n",
+    ),
+    0,
+    None,
+)]
+#[case::explicit_from_binds_placeholder(
+    // An explicit `#[from]` binds the named placeholder even though the
+    // parameter is not named after it.
+    concat!(
+        "Feature: test\n",
+        "  Scenario: s\n",
+        "    Given I have 5 apples\n",
+    ),
+    concat!(
+        "use rstest_bdd_macros::given;\n\n",
+        "#[given(\"I have {count} apples\")]\n",
+        "fn have_apples(#[from(count)] amount: u32) {}\n",
+    ),
+    0,
+    None,
+)]
+#[case::reserved_placeholder_name_preempts_datatable(
+    // The parameter is literally named `datatable`, which matches the
+    // placeholder, so the macro treats it as a step argument rather than a
+    // data table and the signature is satisfied.
+    concat!(
+        "Feature: test\n",
+        "  Scenario: s\n",
+        "    Given rows {datatable}\n",
+    ),
+    concat!(
+        "use rstest_bdd_macros::given;\n\n",
+        "#[given(\"rows {datatable}\")]\n",
+        "fn rows(datatable: Vec<Vec<String>>) {}\n",
+    ),
+    0,
+    None,
+)]
+#[case::reserved_from_swaps_the_claimed_placeholders(
+    // The reserved identifiers appear on both parameters, but each explicit
+    // `#[from]` override supplies the other parameter's placeholder. Both
+    // placeholders are claimed, so the server must stay quiet.
+    concat!(
+        "Feature: test\n",
+        "  Scenario: s\n",
+        "    Given rows {docstring} {x}\n",
+    ),
+    concat!(
+        "use rstest_bdd_macros::given;\n\n",
+        "#[given(\"rows {docstring} {x}\")]\n",
+        "fn rows(#[from(x)] docstring: String, #[from(docstring)] other: String) {}\n",
+    ),
+    0,
+    None,
+)]
+#[case::underscore_placeholder_prefix_does_not_consume(
+    // `{_datatable}` is not literally `datatable`; the parameter stays a data
+    // table, so the placeholder is unclaimed and the mismatch is proven.
+    concat!(
+        "Feature: test\n",
+        "  Scenario: s\n",
+        "    Given rows x\n",
+    ),
+    concat!(
+        "use rstest_bdd_macros::given;\n\n",
+        "#[given(\"rows {_datatable}\")]\n",
+        "fn rows(datatable: Vec<Vec<String>>) {}\n",
+    ),
     1,
-    Some("2 placeholder"),
+    Some("1 placeholder"),
+)]
+#[case::underscore_prefixed_parameter_binds_placeholder(
+    // `_count` normalizes to `count`, which binds the `{count}` placeholder.
+    concat!(
+        "Feature: test\n",
+        "  Scenario: s\n",
+        "    Given I have 5 apples\n",
+    ),
+    concat!(
+        "use rstest_bdd_macros::given;\n\n",
+        "#[given(\"I have {count} apples\")]\n",
+        "fn have_apples(_count: u32) {}\n",
+    ),
+    0,
+    None,
+)]
+#[case::unprovable_signature_stays_quiet(
+    // A non-identifier pattern makes the macro's classification uninferable
+    // from the index, so the server must suppress the warning rather than
+    // risk a false arity mismatch.
+    concat!(
+        "Feature: test\n",
+        "  Scenario: s\n",
+        "    Given I have 5 apples\n",
+    ),
+    concat!(
+        "use rstest_bdd_macros::given;\n\n",
+        "#[given(\"I have {count} apples\")]\n",
+        "fn have_apples((a, b): (u32, u32)) {}\n",
+    ),
+    0,
+    None,
 )]
 fn placeholder_count_validation(
     scenario_builder: ScenarioBuilder,

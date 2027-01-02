@@ -9,7 +9,7 @@ pub(in crate::handlers) mod indexing_metrics;
 mod rust_index_result;
 
 use indexing_metrics::{feature_indexing_outcome, record_indexing_outcome};
-use rust_index_result::apply_rust_index_result;
+use rust_index_result::{IndexedRustStepResult, apply_rust_index_result};
 
 use super::{
     diagnostics::{
@@ -184,6 +184,7 @@ pub(super) fn apply_rust_source_index_result(
                 steps,
                 scenario_bindings,
                 scenario_binding_diagnostics,
+                parameter_evidence,
             } = result;
             state.upsert_rust_scenario_bindings(path, scenario_bindings);
             // Bindings decide which closed scope a feature selects, so a Rust
@@ -194,7 +195,7 @@ pub(super) fn apply_rust_source_index_result(
                 record_indexing_outcome("scenario-binding", diagnostic.failure_category());
                 diagnostic.emit_warning();
             }
-            Ok(steps)
+            Ok(IndexedRustStepResult::new(steps, parameter_evidence))
         }
         Err(error) => {
             state.upsert_rust_scenario_bindings(path, Vec::new());

@@ -27,6 +27,7 @@ use super::{
     RustAttributeSpan,
     RustFunctionId,
     RustStepFileIndex,
+    rust::StepParameterEvidence,
 };
 
 /// A Rust step definition with a compiled regular expression.
@@ -159,6 +160,8 @@ pub struct StepDefinitionRegistry {
     reverse_index: HashMap<PathBuf, Vec<ReverseIndexEntry>>,
     /// Positions of compiled steps within each keyword bucket.
     keyword_positions: HashMap<StepType, HashMap<StepId, usize>>,
+    /// Private parameter-role evidence, parallel to `steps_by_file`.
+    evidence_by_file: HashMap<PathBuf, Vec<StepParameterEvidence>>,
     /// Next step identity to allocate.
     next_id: u64,
 }
@@ -178,28 +181,57 @@ impl StepDefinitionRegistry {
     /// This method invalidates previously compiled entries for the same path
     /// and then repopulates the registry from the provided file index.
     pub fn replace_rust_file(&mut self, index: &RustStepFileIndex) -> Vec<StepPatternCompileError> {
+        self.replace_rust_file_with_evidence(index, &[])
+    }
+
+    /// Replace compiled steps for a file together with its parameter evidence.
+    ///
+    /// `evidence` must be parallel to `index.step_definitions`; a short slice
+    /// leaves the trailing steps without evidence, which suppresses the
+    /// signature diagnostic for them rather than guessing.
+    pub(crate) fn replace_rust_file_with_evidence(
+        &mut self,
+        index: &RustStepFileIndex,
+        evidence: &[StepParameterEvidence],
+    ) -> Vec<StepPatternCompileError> {
         self.invalidate_file(&index.path);
 
-        let (compiled, errors) = Self::compile_steps(index);
-        self.insert_compiled_steps(&index.path, compiled);
+        let (compiled, kept_evidence, errors) = Self::compile_steps(index, evidence);
+        self.insert_compiled_steps(&index.path, compiled, kept_evidence);
+        // No compiled steps is a no-op in `insert_compiled_steps`, so record
+        // the file's evidence explicitly when every pattern failed to
+        // compile; it keeps the per-step parallel slice complete for lookups.
+        if !evidence.is_empty() && self.evidence_for_file(&index.path).is_empty() {
+            self.evidence_by_file
+                .insert(index.path.clone(), evidence.to_vec());
+        }
         errors
     }
 
     /// Compile each indexed step definition for one Rust source file.
     fn compile_steps(
         index: &RustStepFileIndex,
-    ) -> (Vec<CompiledStepDefinition>, Vec<StepPatternCompileError>) {
+        evidence: &[StepParameterEvidence],
+    ) -> (
+        Vec<CompiledStepDefinition>,
+        Vec<StepParameterEvidence>,
+        Vec<StepPatternCompileError>,
+    ) {
         let mut compiled = Vec::new();
+        let mut kept_evidence = Vec::new();
         let mut errors = Vec::new();
 
-        for step in &index.step_definitions {
+        for (position, step) in index.step_definitions.iter().enumerate() {
             match compile_step_definition(&index.path, step) {
-                Ok(step) => compiled.push(step),
+                Ok(step) => {
+                    compiled.push(step);
+                    kept_evidence.push(evidence.get(position).cloned().unwrap_or_default());
+                }
                 Err(err) => errors.push(err),
             }
         }
 
-        (compiled, errors)
+        (compiled, kept_evidence, errors)
     }
 
     /// Allocate the registry's next step identity.
@@ -218,7 +250,12 @@ impl StepDefinitionRegistry {
     }
 
     /// Insert compiled steps into the per-file and per-keyword indexes.
-    fn insert_compiled_steps(&mut self, path: &Path, compiled: Vec<CompiledStepDefinition>) {
+    fn insert_compiled_steps(
+        &mut self,
+        path: &Path,
+        compiled: Vec<CompiledStepDefinition>,
+        evidence: Vec<StepParameterEvidence>,
+    ) {
         if compiled.is_empty() {
             return;
         }
@@ -245,11 +282,13 @@ impl StepDefinitionRegistry {
         self.reverse_index
             .insert(path.to_path_buf(), reverse_entries);
         self.steps_by_file.insert(path.to_path_buf(), shared);
+        self.evidence_by_file.insert(path.to_path_buf(), evidence);
     }
 
     /// Remove all compiled step definitions for a given Rust source path.
     pub fn invalidate_file(&mut self, path: &Path) {
         self.steps_by_file.remove(path);
+        self.evidence_by_file.remove(path);
         let Some(entries) = self.reverse_index.remove(path) else {
             return;
         };
@@ -306,6 +345,16 @@ impl StepDefinitionRegistry {
     #[must_use]
     pub fn steps_for_file(&self, path: &Path) -> &[Arc<CompiledStepDefinition>] {
         self.steps_by_file.get(path).map_or(&[], Vec::as_slice)
+    }
+
+    /// Return the private parameter evidence parallel to [`Self::steps_for_file`].
+    ///
+    /// The slice is one entry per compiled step in the same order. A missing
+    /// slice or a short one means the evidence was not captured for those
+    /// steps, which callers treat as incomplete.
+    #[must_use]
+    pub(crate) fn evidence_for_file(&self, path: &Path) -> &[StepParameterEvidence] {
+        self.evidence_by_file.get(path).map_or(&[], Vec::as_slice)
     }
 }
 

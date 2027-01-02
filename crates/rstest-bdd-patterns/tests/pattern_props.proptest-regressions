@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 26748aa1e51e41daa52caea3f126d19eba91aa27ddd0f88f8c48cdfee93a6ed5 # shrinks to tree = [StrayRegion { open: false, text: "" }]
+cc 53f9cfdc2cb79bcd365e3c92a3a0254f3b82d887d654944e00b7f6ae77df4ac3 # shrinks to tree = [UnmatchedBrace('{'), Literal(""), UnmatchedBrace('{')]

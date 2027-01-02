@@ -6,6 +6,7 @@
 //! and the compiled regex. The lower-level helpers stay public for callers
 //! that only need a regex, a type pattern or Gherkin outline references.
 
+pub mod binding;
 mod capture;
 mod errors;
 mod hint;
@@ -13,6 +14,7 @@ mod keyword;
 mod outline;
 pub mod pattern;
 mod specificity;
+pub mod step_pattern;
 mod sync;
 
 pub use capture::extract_captured_values;
@@ -22,6 +24,7 @@ pub use keyword::{StepKeyword, StepKeywordParseError, UnsupportedStepType, resol
 pub use outline::{OutlinePlaceholder, find_outline_placeholders};
 pub use pattern::{CompiledPattern, PlaceholderOccurrence, build_regex_from_pattern};
 pub use specificity::SpecificityScore;
+pub use step_pattern::{Spelling, compare_key, infer_step_pattern, keys_match, spell_step_pattern};
 pub use sync::{MutexExt, RwLockExt, recover_poison};
 
 /// Build and compile a `Regex` from a step pattern.

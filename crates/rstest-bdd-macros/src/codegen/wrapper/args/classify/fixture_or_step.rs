@@ -5,11 +5,18 @@
 //! name, claims a matching step-pattern placeholder where possible, and
 //! otherwise records the parameter as a fixture injection.
 
+use rstest_bdd_patterns::binding::{
+    ParameterFacts,
+    ParameterRole,
+    parameter,
+    requested_placeholder,
+};
+
 use super::{
     Arg,
     ClassificationContext,
+    compare_key,
     harness_extractor::{ParamLabel, harness_request_for_type},
-    normalize_param_name,
 };
 
 /// Extract the fixture name from a `#[from(...)]` attribute, if present.
@@ -190,6 +197,21 @@ fn resolve_fixture_name(
 /// rejected by a `#[step_args]` block on `foo` it does not collide with.
 ///
 /// Mutates `ctx` in place: it removes the matched placeholder from
+/// Build the shared request facts for a parameter in the terminal stage.
+///
+/// An explicit `#[from(name)]` is kept verbatim; an implicit parameter is
+/// normalized through the shared comparison rule when queried.
+fn placeholder_request_facts(
+    pat_name: &syn::Ident,
+    from_name: Option<syn::Ident>,
+) -> ParameterFacts {
+    let facts = parameter(pat_name.to_string(), ParameterRole::NamedCapture);
+    match from_name {
+        Some(from_ident) => facts.with_explicit_name(from_ident.to_string()),
+        None => facts,
+    }
+}
+
 /// `ctx.placeholders` and appends the classified [`Arg`] to `ctx.extracted`.
 ///
 /// # Errors
@@ -205,26 +227,32 @@ fn classify_by_placeholder_match(
     ty: syn::Type,
 ) -> syn::Result<()> {
     let pat_name = pat.to_string();
-    // Implicit name (the fallback) is normalized; an explicit `#[from(...)]`
-    // identifier is taken verbatim.
-    let lookup = from_name.as_ref().map_or_else(
-        || normalize_param_name(&pat_name).to_owned(),
-        ToString::to_string,
-    );
+    // The shared binding rule answers which placeholder the parameter
+    // requests: an explicit `#[from(...)]` name is taken verbatim, while an
+    // implicit identifier is normalized through the comparison key.
+    let facts = placeholder_request_facts(&pat, from_name.clone());
+    let lookup = facts
+        .binding_key()
+        .unwrap_or_else(|| compare_key(&pat_name))
+        .to_owned();
     // The `#[step_args]` conflict guard reads only `ctx.extracted`, so run it
     // once before the branch. Keeping it out of both arms stops the two paths
     // from diverging — the shape that previously let `_foo` skip the guard.
     validate_no_step_struct_conflict(ctx, &lookup, &pat)?;
-    if ctx.placeholders.remove(&lookup) {
-        // Record the claimed name: code generation must select this
-        // placeholder's capture and hint, not the parameter's position.
+    if let Some(placeholder) =
+        requested_placeholder(&facts, &|candidate| ctx.placeholders.contains(candidate))
+    {
+        // The requested key came from `ctx.placeholders`, so removal succeeds.
+        let removed = ctx.placeholders.remove(&placeholder);
+        debug_assert!(removed, "requested placeholder must come from the set");
+        // Record the claimed name so code generation selects its capture.
         ctx.extracted.push(Arg::Step {
             pat,
-            placeholder: lookup,
+            placeholder,
             ty,
         });
     } else {
-        let name = resolve_fixture_name(from_name, &pat, &lookup)?;
+        let name = resolve_fixture_name(from_name, &pat, compare_key(&pat_name))?;
         let harness = (name == rstest_bdd_policy::HARNESS_CONTEXT_FIXTURE)
             .then(|| harness_request_for_type(&ty));
         ctx.extracted.push(Arg::Fixture {
@@ -300,6 +328,8 @@ mod tests {
     use syn::parse_quote;
 
     use super::{super::ExtractedArgs, *};
+
+    mod naming_tests;
 
     fn ident(name: &str) -> syn::Ident { syn::Ident::new(name, Span::call_site()) }
 

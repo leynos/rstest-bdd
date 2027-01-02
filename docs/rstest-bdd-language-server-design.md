@@ -167,11 +167,18 @@ warnings) in the editor. The following diagnostic checks will be performed:
   `rstest-bdd` macros themselves enforce many of these conditions at
   compile-time. The language server will replicate these checks:
 
-- **Placeholder count vs parameters:** The number of placeholders in the
-  pattern should match the number of function parameters (excluding special
-  parameters like fixtures, `datatable`, `docstring`). If they differ, the LSP
-  will mark it. For example, `#[when("I do X and Y")] fn step(foo: String) {…}`
-  has zero placeholders vs one parameter – a clear mismatch.
+- **Placeholder count vs parameters:** Every distinct placeholder in the
+  pattern should be claimed by a step argument (excluding harness context,
+  extractor, `datatable`, `docstring`, and fixture parameters; a parameter
+  whose identifier literally names a placeholder pre-empts reserved-argument
+  recognition). A `#[step_args]` bundle claims every placeholder at once, a
+  repeated occurrence name such as `{x} and {x}` needs one parameter, and an
+  explicit `#[from(name)]` is matched verbatim. The warning is published only
+  when the index proves an unclaimed placeholder and every parameter role was
+  classified; signatures with receivers, wildcards, malformed attributes,
+  rejected extractor shapes, or unrecognized reserved-argument types stay quiet
+  rather than guessing. The derivation is the shared
+  `rstest_bdd_patterns::binding` module used by the macros.
 
 - **Type convertibility:** While the LSP cannot fully type-check Rust, it can
   warn if a placeholder has an explicit type (like `{n:i32}` in the pattern),
@@ -1062,10 +1069,13 @@ consistency issues between feature files and Rust step definitions.
    `Step definition is not used by any feature file: #[given("pattern")]`
 
 3. **Placeholder count mismatch** (`placeholder-count-mismatch`): Warning
-   diagnostic on Rust step definitions where the number of placeholder
-   occurrences in the pattern differs from the number of step arguments in the
-   function signature. Each placeholder occurrence is counted separately, and
-   `datatable`, `docstring`, and fixture parameters are excluded.
+   diagnostic on Rust step definitions where the shared binding derivation
+   proves at least one placeholder is unclaimed by the function signature.
+   Repeated occurrence names need one parameter, a `#[step_args]` bundle
+   supplies every placeholder, explicit `#[from(name)]` bindings are matched
+   verbatim, and `datatable`, `docstring`, harness-context, extractor, and
+   fixture parameters are excluded. Signatures whose parameter roles cannot be
+   proven from the index produce no warning.
 
 4. **Data table expected/not expected** (`table-expected`,
    `table-not-expected`): Warning diagnostics when a step expects a data table,

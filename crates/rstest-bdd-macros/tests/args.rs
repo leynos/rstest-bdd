@@ -265,6 +265,31 @@ fn placeholders_named_like_reserved_args_are_step_args() {
 }
 
 #[rstest]
+fn reserved_names_swap_placeholders_through_explicit_from() {
+    // Both reserved identifiers appear, but each `#[from]` override supplies
+    // the other parameter's placeholder; the macro binds the explicit names.
+    let mut func: syn::ItemFn = parse_quote! {
+        fn step(#[from(x)] docstring: String, #[from(docstring)] other: String) {}
+    };
+    let mut placeholders: HashSet<String> = ["docstring".into(), "x".into()].into_iter().collect();
+    let args = extract_args(&mut func, &mut placeholders).expect("failed to extract args");
+    assert_eq!(
+        step_arg_count(&args),
+        2,
+        "both parameters must become step arguments"
+    );
+    assert!(
+        !has_docstring(&args),
+        "neither parameter must become a doc string when both use #[from]"
+    );
+    assert_eq!(
+        ordered_parameter_names(&args),
+        ["docstring", "other"],
+        "both parameters bind as step arguments"
+    );
+}
+
+#[rstest]
 fn from_attribute_targets_placeholder() {
     let func = parse_quote! { fn step(#[from(count)] renamed: u32) {} };
     let args = test_extract_args_scenario(func, vec!["count"]).expect("failed to extract args");

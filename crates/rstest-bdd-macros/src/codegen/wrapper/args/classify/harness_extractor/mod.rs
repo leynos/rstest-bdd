@@ -22,7 +22,7 @@ use std::collections::HashSet;
 
 use proc_macro2::Span;
 
-use super::{super::ungroup_type, Arg, ExtractedArgs, normalize_param_name};
+use super::{super::ungroup_type, Arg, ExtractedArgs, compare_key};
 
 pub(crate) mod lifetimes;
 
@@ -350,7 +350,7 @@ fn validate_label(label: &ParamLabel, placeholders: &HashSet<String>) -> syn::Re
     let ParamLabel::Named(pat) = label else {
         return Ok(());
     };
-    if placeholders.contains(normalize_param_name(&pat.to_string())) {
+    if placeholders.contains(compare_key(&pat.to_string())) {
         return Err(syn::Error::new(
             pat.span(),
             format!("{PLACEHOLDER_ERROR}: `{pat}`"),

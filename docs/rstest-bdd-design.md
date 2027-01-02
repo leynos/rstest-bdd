@@ -4313,6 +4313,19 @@ Public APIs are re‑exported from `lib.rs`, so consumers continue to import fro
   - `PlaceholderSpec`
   - `parse_placeholder`
 
+- `step_pattern` — Shared spelling and name-comparison policy used by both the
+  macros and the language server:
+  - `Spelling`, `spell_step_pattern`, `infer_step_pattern`
+  - `compare_key`, `keys_match`
+
+- `binding` — Shared placeholder-to-parameter binding facts consumed by the
+  macro classifier and the language server's signature diagnostic:
+  - `ParameterRole`, `ParameterFacts`, `parameter`,
+    `parameter_requests_placeholder`, `role_can_consume`
+  - `PatternBinding`, `BoundPlaceholder`, `pattern_binding`
+  - `derive_bindings`, `arity_check`, `BindingFacts`, `Allocation`,
+    `ArityCheck`, `requested_placeholder`
+
 - `context.rs` — Fixture context:
   - `StepContext`
 

@@ -23,6 +23,15 @@ use super::*;
     quote!(String),
     "expects an identifier or no arguments"
 )]
+// A duplicate is reported even when the second attribute is malformed: the
+// scanner stops parsing payloads once any error (malformed or duplicate) is
+// seen, so the duplicate takes precedence.
+#[case::duplicate_before_malformed(
+    quote!(#[from(a)] #[from = "db"] u: String),
+    "u",
+    quote!(String),
+    "duplicate `#[from]` attribute"
+)]
 // `_1` normalizes to `1`, which is not a valid identifier; the classifier must
 // reject it rather than emit a broken fixture name.
 #[case::invalid_normalized_name(

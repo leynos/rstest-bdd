@@ -4068,10 +4068,59 @@ fixture registration and step-side fixture lookup on the same key scheme, so an
 implicit parameter such as `_world` registers and resolves as `world`, while
 `__world` resolves as `_world`.
 
-The helper `normalize_param_name()` owns that rule. Use it whenever macro code
-derives a fixture key from a Rust parameter name without an explicit override.
-Keeping the rule centralized avoids one side of macro expansion stripping a
-leading underscore while another side keeps it.
+The function `rstest_bdd_patterns::step_pattern::compare_key()` owns that rule.
+The macro crate re-exports it as `compare_key()`, and the server's signature
+diagnostic uses the same function, so fixture, header, harness and placeholder
+comparisons cannot drift. Use it whenever macro code derives a fixture key from
+a Rust parameter name without an explicit override. Keeping the rule
+centralized avoids one side of macro expansion stripping a leading underscore
+while another side keeps it. The rule is deliberately distinct from
+raw-identifier handling for inferred patterns (`infer_step_pattern`) and from
+generated scenario-name sanitization (`utils::ident`).
+
+Step-pattern spelling is owned by `rstest_bdd_patterns::step_pattern` as well.
+`spell_step_pattern(ident, literal)` returns `Spelling::Explicit` or
+`Spelling::Inferred`: a missing literal and a non-empty whitespace-only literal
+infer (strip one leading `r#`, then replace underscores with spaces), while an
+explicit empty literal `""` and any other explicit text are kept unchanged. The
+macro keeps the original `LitStr` for an explicit pattern and builds an
+inferred literal at the identifier span; the language server stores the
+resolved text and derives `pattern_inferred` from the variant. Do not
+reimplement either policy in a frontend adapter.
+
+Binding facts are owned by `rstest_bdd_patterns::binding`. The module defines
+`ParameterRole` (named capture, excluded harness/Gherkin argument, Gherkin
+argument, or `#[step_args]` bundle), `ParameterFacts`, `PatternBinding` (a view
+over the shared `CompiledPattern` projection), `derive_bindings`, `arity_check`,
+`requested_placeholder`, and the pure `parameter_requests_placeholder` and
+`role_can_consume` predicates. Placeholder names are matched literally; an
+implicit parameter identifier removes at most one leading underscore through
+`compare_key`; an explicit `#[from(name)]` is matched verbatim; a
+`#[step_args]` bundle claims every placeholder at once; an excluded role never
+claims one. The macro's terminal classifier calls `requested_placeholder` while
+the language server's `placeholder-count-mismatch` diagnostic calls
+`derive_bindings` and `arity_check` with the private parameter evidence
+captured while indexing (`indexing/rust/evidence.rs`). The evidence travels
+through crate-private indexing results and the registry's private
+`evidence_by_file` side map, not through the public `IndexedStepParameter` or
+`CompiledStepDefinition` shapes; a signature whose role cannot be proven is
+marked incomplete and suppresses the warning instead of guessing. Do not add a
+frontend-local copy of the placeholder-to-parameter rule.
+
+A bounded Kani harness at `crates/rstest-bdd-patterns/tests/kani/binding.rs`
+checks the pure spelling and binding predicates: explicit empty literals stay
+explicit, `compare_key` removes at most one leading underscore, an excluded
+role never consumes a placeholder, and a named capture claims a placeholder
+through the shared comparison key. The excluded-role harness also calls the
+production per-parameter allocation rule (`binding/derive.rs::allocate`) with a
+matching excluded parameter and a matching named-capture control. Parameter
+names come from a fixed table of eight identifiers and explicit literals from
+seven entries, with `#[kani::unwind]` bounds of 20 (40 for the excluded-role
+harness). Run it manually with
+`kani crates/rstest-bdd-patterns/tests/kani/binding.rs`; it is not a required
+gate, and the unbounded spelling and binding properties are covered by the
+`proptest` suites in `step_pattern.rs`, `binding/tests.rs`, and
+`binding/props.rs`.
 
 Step wrapper argument classification enters through
 `classify_fixture_or_step()`, the terminal classifier in the pipeline. It
@@ -6110,8 +6159,10 @@ The two rules do not conflict: the scoped query is the pure read, and
 owns the language server's compiled step index. The registry assigns every
 compiled step a monotonic `StepId(u64)` and uses that identity as the cross-map
 key for the reverse index (`reverse_index`) and the per-keyword position map
-(`keyword_positions`). The four maps remain: `steps_by_file`,
-`steps_by_keyword`, `reverse_index`, and `keyword_positions`.
+(`keyword_positions`). The five maps remain: `steps_by_file`,
+`steps_by_keyword`, `reverse_index`, `keyword_positions`, and the private
+`evidence_by_file` map holding each file's parameter-role evidence in step
+order for the signature diagnostic.
 
 - **Ownership:** the `indexing` module owns the registry, the `StepId` type,
   and its allocation counter. `reverse_index`, `keyword_positions`, and

@@ -300,8 +300,24 @@ impl ServerState {
     /// navigation and diagnostics have keyword-keyed access to compiled
     /// patterns without a full reindex.
     pub fn upsert_rust_step_index(&mut self, index: RustStepFileIndex) {
+        self.upsert_rust_step_index_with_evidence(index, &[]);
+    }
+
+    /// Insert or update a cached index together with private parameter evidence.
+    ///
+    /// `evidence` is parallel to `index.step_definitions`. The public
+    /// [`Self::upsert_rust_step_index`] delegates here with an empty slice, so
+    /// the public surface keeps its shape while the save pipeline supplies the
+    /// evidence the signature diagnostic needs.
+    pub(crate) fn upsert_rust_step_index_with_evidence(
+        &mut self,
+        index: RustStepFileIndex,
+        evidence: &[crate::indexing::StepParameterEvidence],
+    ) {
         let path = index.path.clone();
-        let compile_errors = self.step_registry.replace_rust_file(&index);
+        let compile_errors = self
+            .step_registry
+            .replace_rust_file_with_evidence(&index, evidence);
         self.rust_step_indices.insert(path.clone(), index);
 
         if !compile_errors.is_empty() {

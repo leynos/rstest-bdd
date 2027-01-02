@@ -37,6 +37,7 @@ mod then;
 mod when;
 
 pub(crate) use given::given;
+use rstest_bdd_patterns::step_pattern::{Spelling, spell_step_pattern};
 pub(crate) use scenario::scenario;
 pub(crate) use scenarios::scenarios;
 use skip_scope::inject_skip_scope;
@@ -49,29 +50,23 @@ use crate::{
     return_classifier::{StepReturnStrategy, classify_step_return_type},
     utils::{
         errors::error_to_tokens,
-        pattern::{infer_pattern, placeholder_names},
+        pattern::{infer_pattern_literal, placeholder_names},
     },
 };
 
 /// Determine the step pattern literal for a step function.
 ///
-/// When no pattern is provided (or only whitespace is provided), the pattern is
-/// inferred from the step function name. An explicit empty string literal is
-/// preserved and registers an empty pattern.
+/// The shared spelling policy decides whether the attribute literal is explicit
+/// or whether a pattern is inferred from the function identifier. An explicit
+/// literal is returned verbatim (preserving its span and any surrounding
+/// whitespace); an inferred pattern is built as a new literal at the
+/// identifier's span so diagnostics still point at the function name.
 fn determine_step_pattern(pattern: Option<syn::LitStr>, ident: &syn::Ident) -> syn::LitStr {
-    pattern.map_or_else(
-        || infer_pattern(ident),
-        |lit| {
-            let value = lit.value();
-            if value.is_empty() {
-                lit
-            } else if value.trim().is_empty() {
-                infer_pattern(ident)
-            } else {
-                lit
-            }
-        },
-    )
+    let literal = pattern.as_ref().map(syn::LitStr::value);
+    match spell_step_pattern(&ident.to_string(), literal.as_deref()) {
+        Spelling::Explicit(_) => pattern.unwrap_or_else(|| infer_pattern_literal(ident)),
+        Spelling::Inferred(_) => infer_pattern_literal(ident),
+    }
 }
 
 /// Extract step arguments from the function signature or abort macro expansion.

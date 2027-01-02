@@ -33,7 +33,9 @@ pub(crate) use feature::index_feature_source_owned;
 pub(crate) use feature_index::FeatureIndexParts;
 pub use registry::{CompiledStepDefinition, StepDefinitionRegistry, StepPatternCompileError};
 pub(crate) use rust::{
+    FileParameterEvidence,
     RustSourceIndexResult,
+    StepParameterEvidence,
     index_rust_file_with_bindings,
     index_rust_source_with_bindings,
 };
