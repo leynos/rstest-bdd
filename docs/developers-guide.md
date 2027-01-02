@@ -6851,21 +6851,24 @@ together.
   compensating evidence are recorded in the ExecPlan. Entry points check
   in-memory text before copying or reserving; stream reads require an observed
   zero-byte read while the source is stable and reject raw excess before UTF-8
-  validation, with the normalized ceiling checked after decode. Excess maps to
-  `FeatureIndexError::SourceTooLarge { len, max }` (`len` is the observed raw
-  or normalized length, except that a disk stream exceeding its raw cap reports
-  the first rejected length, the cap plus one; `max` is the inclusive raw cap
-  or exclusive ceiling), malformed UTF-8 to
+  validation, with the normalized ceiling checked after decode. For feature
+  indexing, excess maps to `FeatureIndexError::SourceTooLarge { len, max }`
+  (`len` is the observed raw or normalized length, except that a disk stream
+  exceeding its raw cap reports the first rejected length, the cap plus one;
+  `max` is the inclusive raw cap or exclusive ceiling), malformed UTF-8 to
   `FeatureIndexError::Read(InvalidData)`, and other read failures keep their
-  `ErrorKind`. Owned save text moves into the index and a missing terminal LF
-  is appended in place; the parser, span scanners, and `FeatureFileIndex`
-  constructor borrow or move the same buffer, and `FeatureFileIndex::new`
-  builds the line index once from it. On `SourceTooLarge` the save pipeline
-  calls `ServerState::remove_feature_index` and
-  `clear_feature_index_diagnostics` from `handlers/text_document.rs`, dropping
-  the stale index and its diagnostics so navigation cannot resolve stale steps;
-  a `Read` failure only logs, so the previously indexed revision stays
-  available until a later save succeeds or is rejected as too large.
+  `ErrorKind`. Rust indexing reports excess and malformed UTF-8 through
+  `RustStepIndexError::Read(InvalidData)` with typed `RustSourceAdmissionError`
+  payloads and keeps other I/O error kinds, as documented on `index_rust_file`
+  and `index_rust_source` in `indexing/rust/entry.rs`. Owned save text moves
+  into the index and a missing terminal LF is appended in place; the parser,
+  span scanners, and `FeatureFileIndex` constructor borrow or move the same
+  buffer, and `FeatureFileIndex::new` builds the line index once from it. On
+  `SourceTooLarge` the save pipeline calls `ServerState::remove_feature_index`
+  and `clear_feature_index_diagnostics` from `handlers/text_document.rs`,
+  dropping the stale index and its diagnostics so navigation cannot resolve
+  stale steps; a `Read` failure only logs, so the previously indexed revision
+  stays available until a later save succeeds or is rejected as too large.
 - **Fallbacks:** the source-taking adapters (`gherkin_span_to_lsp_range`,
   `lsp_position_to_byte_offset`) build a temporary index for conforming
   sources, and use a linear scan for larger sources. Both paths count UTF-16

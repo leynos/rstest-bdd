@@ -1047,12 +1047,16 @@ No destructive actions beyond scratch build artefacts.
   allocations were not measured separately; the structural retained-copy and
   pointer tests cover that behaviour.
 - Proof scope (`D11`): `make verus` verifies the pure kernel contracts and the
-  count-and-EOF stream-fold theorem (43 + 28 verified), `make verus-negative`
-  matches all 10 controls (N0 vacuity probe over the real proof tree, N1
-  accepts one byte over the inclusive raw limit in `admit_feature_len`, N2
-  completes a positive read without an observed EOF, N3 saturating addition at
-  a maximal raw limit), and `make verus-trust-audit` reports 0 trusted items.
-  Byte preservation and reader refinement remain outstanding claims (`D11`).
+  count-and-EOF stream-fold theorem in the source-admission root (43 + 28
+  verified for the harness and source-admission roots; the merged tree also
+  runs the shared DocString root at 19 verified, total 43 + 19 + 28),
+  `make verus-negative` matches all 14 controls on the merged tree (6 harness,
+  4 DocString and 4 source-admission controls, the latter N0 vacuity probe over
+  the real proof tree, N1 accepts one byte over the inclusive raw limit in
+  `admit_feature_len`, N2 completes a positive read without an observed EOF,
+  and N3 saturating addition at a maximal raw limit), and
+  `make verus-trust-audit` reports 0 trusted items. Byte preservation and
+  reader refinement remain outstanding claims (`D11`).
 - Mutation evidence: `cargo-mutants 27.1.0` in-place over
   `crates/rstest-bdd-patterns/src/source/*.rs`, tested with the patterns crate
   lib tests (`-- --lib source::`). The run enumerated 70 mutants but was
@@ -1400,3 +1404,10 @@ on push.
   docs, the reconciled 70-mutant record with the 7-mutant focused recheck (7
   caught, 0 missed), and the shifted `Makefile` negative-control regions
   (`193-199`, `316`).
+- 2027-01-02: Recorded the `D22` follow-up repairs from CodeRabbit review
+  `6590162659` on `bb97a80e0` (both minor): the developer guide now
+  distinguishes Rust indexing (`RustStepIndexError::Read(InvalidData)` with
+  typed `RustSourceAdmissionError` payloads and other I/O error kinds) from
+  feature indexing, and the proof inventory in this section reports all three
+  merged roots and 14 negative controls (6 harness, 4 DocString, 4 source
+  admission) consistent with the merge record and `D22`.
