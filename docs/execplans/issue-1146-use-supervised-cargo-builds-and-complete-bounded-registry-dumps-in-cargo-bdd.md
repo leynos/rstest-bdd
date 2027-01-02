@@ -427,6 +427,13 @@ inventory below and include contingency.
       merges or closes, or when the #1145 branch moves past `3b89a8822`; a
       coordination message also asks the #1145 session to ping the landing
       SHA.
+- [x] (2027-01-02) The wait fired when #1187 added `a28f8904b` (clearing
+      three CodeScene advisory findings in the #1145 diff). The 37 commits
+      were replayed onto `a28f8904b` with `git rebase --onto a28f8904b
+      3b89a8822` (clean), pushed with `--force-with-lease` bound to `88c438a37`
+      (head `337b4e330`), and PR #1156 is `MERGEABLE` against the new base.
+      `main` also moved to `660fd3002` (#1186), which #1187 will pick up on
+      its next rebase.
 - [ ] M4 remaining: the pull request is still a draft stacked on #1187; it
       must be retargeted onto `main`, rebased, marked ready once #1187 merges,
       then merged under `$pr-babysitting`. The #1115 qualification re-run also
