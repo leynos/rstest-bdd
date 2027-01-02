@@ -72,7 +72,10 @@ non-ExecPlan entries at the replay commit. Against the live merge base
 (10 added, 1 deleted, 40 modified, 2 renamed): the replayed 51 plus
 `docs/roadmap.md` from the review-repair follow-up and
 `scripts/tests/test_published_gpui_staging_mtime.py` from the staging-test
-repair. File counts use Git's default rename detection
+repair. The fourth rebase onto `349632d84` keeps the same 53 non-ExecPlan
+entries against that merge base (10 added, 1 deleted, 40 modified, 2 renamed),
+because the new target changes only files this branch already edits or does not
+touch. File counts use Git's default rename detection
 (`git diff --name-status -M`), so a detected rename is one changed file.
 
 The initial survey covers the root and shim manifests, the two published
@@ -272,6 +275,14 @@ plan and the current release tooling are the closest precedents.
       rejects. The stand-in manifest now mirrors the workspace's registry
       `gpui` dependency instead of a literal version, so the mtime contract no
       longer breaks when the GPUI requirement moves.
+- [x] Fourth rebase after `main` advanced to `349632d84` ("Pin lint job cache
+      key pairing and paid job lint exclusion (#1101) (#1153)"): the 20 branch
+      commits replayed cleanly through the text merge driver, `main`'s
+      `docs/developers-guide.md` paragraph and lint workflow contract modules
+      are present, and the rebased candidate passed `make test-workflow-contracts`
+      (678 passed), `make check-fmt`, `make markdownlint` (0 errors),
+      `make lint-python`, `make check-fixture-lockfiles`, and
+      `make yamllint actionlint`.
 
 ## Surprises & discoveries
 
@@ -517,7 +528,11 @@ All results below were produced on the rebased head
   the count is 53 non-ExecPlan entries: the replayed 51 plus `docs/roadmap.md`
   from the review-repair follow-up and
   `scripts/tests/test_published_gpui_staging_mtime.py` from the staging-test
-  repair, both within the accepted scope, so the exception still stands.
+  repair, both within the accepted scope, so the exception still stands. The
+  fourth rebase onto `349632d84` adds no changed files to that count: `main`
+  touched `docs/developers-guide.md`, which this branch already modifies, and
+  added new files that are not in the branch diff, so the count remains 53
+  non-ExecPlan entries against the new merge base.
 - Raise only `rstest-bdd-harness-gpui` to `rust-version = "1.100"`; keep the
   non-GPUI library baseline at 1.88 and `cargo-bdd` at 1.89, since those own
   checks still pass. The 1.88 MSRV leg excludes the GPUI adapter, and a 1.100.0
@@ -834,3 +849,19 @@ staged-manifest check rejects; the stand-in now derives the
 delta was clean. The non-ExecPlan file count against merge base `2165c66b0` is
 now 53 (10 added, 1 deleted, 40 modified, 2 renamed), recorded in Tolerances
 and the Decision log.
+
+2027-01-02: recorded the fourth rebase onto `origin/main` at `349632d84` ("Pin
+lint job cache key pairing and paid job lint exclusion (#1101) (#1153)"), which
+advanced the target at 16:41Z after the CI on `31bedcbd9` passed. The 20 branch
+commits replayed through the text merge driver with no conflicts; `range-diff`
+shows 19 commits identical and the first differing only in the
+`docs/developers-guide.md` hunk context because `main` inserted a paragraph at
+that anchor, while the branch's `published-gpui-api` changes are unchanged.
+`main`'s new paragraph is preserved in the rebased tree. The rebased candidate
+passed `make test-workflow-contracts` (678 passed, including `main`'s new lint
+contract tests), `make check-fmt` (285 files formatted, 216 Markdown files
+unchanged), `make markdownlint` (0 errors), `make lint-python`,
+`make check-fixture-lockfiles` (9 lockfiles up to date), and
+`make yamllint actionlint`. The non-ExecPlan file count against merge base
+`349632d84` is 53 (10 added, 1 deleted, 40 modified, 2 renamed), unchanged from
+the third rebase.
