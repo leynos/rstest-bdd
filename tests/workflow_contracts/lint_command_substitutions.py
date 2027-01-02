@@ -1,0 +1,192 @@
+"""Command-substitution parsing for shell command linting.
+
+The shell matcher treats text inside quotes and unquoted heredoc bodies as data,
+but command substitutions inside those regions still execute. These helpers
+extract their bodies so the scanner can search them for forbidden commands.
+"""
+
+import typing as typ
+
+from lint_command_parens import (
+    backtick_end,
+    substitution_end,
+)
+
+
+def matching_paren(text: str, start: int) -> tuple[str, int] | None:
+    """Match a command-substitution parenthesis starting at *start*.
+
+    Parameters
+    ----------
+    text : str
+        Shell text containing the substitution.
+    start : int
+        Index of the first body character, immediately after the opening
+        ``$(``; it is not the index of the ``$`` or ``(``.
+
+    Returns
+    -------
+    tuple[str, int] | None
+        The body between ``$(`` and its matching ``)``, and the index of the
+        character after the closing ``)``. Returns ``None`` when the closing
+        parenthesis is missing.
+
+    Notes
+    -----
+    Parentheses inside quotes, escapes, backtick substitutions, arithmetic
+    expansions and commands, comments, and heredoc bodies do not change the
+    nesting depth. A heredoc opener queues its body, which is skipped line by
+    line at the next newline so a ``)`` in heredoc data cannot close the
+    substitution.
+    """
+    end = substitution_end(text, start)
+    if end is None:
+        return None
+    return text[start : end - 1], end
+
+
+def substitution_bodies(text: str) -> list[str]:
+    """Return command-substitution bodies executed in *text*.
+
+    Parameters
+    ----------
+    text : str
+        Shell text to scan. Quotes are not treated as data here because an
+        unquoted heredoc body and an arithmetic expansion can both contain
+        executable substitutions; only backslash escapes are skipped.
+
+    Returns
+    -------
+    list[str]
+        Each substitution body in source order, with the ``$(`` and matching
+        ``)`` or the backticks removed. Nested substitutions remain inside
+        their parent body and are returned when that body is scanned again.
+    """
+    bodies: list[str] = []
+    index = 0
+    while index < len(text):
+        if text[index] == "\\":
+            index += 2
+            continue
+        captured = _capture_substitution(text, index)
+        if captured is None:
+            index += 1
+            continue
+        body, index = captured
+        if body is not None:
+            bodies.append(body)
+    return bodies
+
+
+def _capture_substitution(text: str, index: int) -> tuple[str | None, int] | None:
+    """Capture a substitution at *index*, or return None for ordinary text."""
+    if text.startswith("$(", index):
+        captured = matching_paren(text, index + 2)
+        return captured if captured is not None else (None, index + 1)
+    if text[index] == "`":
+        end = backtick_end(text, index + 1)
+        if end != -1:
+            return text[index + 1 : end], end + 1
+    return None
+
+
+def _dquote_step(text: str, index: int) -> int:
+    """Advance one double-quoted token and return the next index."""
+    char = text[index]
+    if char == "\\":
+        return index + 2
+    if char == "$" and text.startswith("$(", index):
+        captured = matching_paren(text, index + 2)
+        if captured is not None:
+            return captured[1]
+    if char == "`":
+        end = backtick_end(text, index + 1)
+        return len(text) if end == -1 else end + 1
+    return index + 1
+
+
+def _dquote_end(text: str, start: int) -> int:
+    """Return the closing double quote index, skipping substitutions."""
+    index = start
+    while index < len(text) and text[index] != '"':
+        index = _dquote_step(text, index)
+    return index
+
+
+def neutralize_text(text: str, targets: frozenset[str]) -> str:
+    """Neutralize quoted spans in an already-scanned fragment.
+
+    Parameters
+    ----------
+    text : str
+        Scanned shell fragment whose comments, heredoc bodies, and command
+        substitutions have already been blanked or replaced with inert
+        placeholders by the scanner.
+    targets : frozenset[str]
+        Exact quoted words that remain executable command words, such as
+        ``make``, ``lint``, and ``typecheck``.
+
+    Returns
+    -------
+    str
+        *text* with each quoted span replaced by ``_``, or kept when its value
+        is in *targets*. A quoted span adjacent to another word keeps its
+        characters while its shell separators become ``_``, so ``make li'nt'``
+        still reads as ``make lint`` while ``printf note"; make lint;"`` stays
+        inside the argument word.
+    """
+    out: list[str] = []
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char not in "'\"":
+            out.append(char)
+            index += 1
+            continue
+        end = _quote_end(text, index)
+        adjacent = _is_adjacent(text, index, end)
+        span = _QuoteSpan(
+            value=text[index + 1 : end],
+            targets=targets,
+            adjacent=adjacent,
+        )
+        out.append(_neutralize_span(span))
+        index = min(end + 1, len(text))
+    return "".join(out)
+
+
+def _is_adjacent(text: str, start: int, end: int) -> bool:
+    """Report whether the quote at *start* forms part of a shell word."""
+    before = text[start - 1] if start > 0 else ""
+    after = text[end + 1] if end + 1 < len(text) else ""
+    return _word_char(before) or _word_char(after)
+
+
+def _word_char(char: str) -> bool:
+    """Report whether *char* can continue a shell word next to a quote."""
+    return bool(char) and char not in " \t\n;&|()<>="
+
+
+def _quote_end(text: str, index: int) -> int:
+    """Return the closing quote index for the quote at *index*."""
+    if text[index] == '"':
+        return _dquote_end(text, index + 1)
+    end = text.find("'", index + 1)
+    return len(text) if end == -1 else end
+
+
+class _QuoteSpan(typ.NamedTuple):
+    """Parameters describing one quoted shell span."""
+
+    value: str
+    targets: frozenset[str]
+    adjacent: bool
+
+
+def _neutralize_span(span: _QuoteSpan) -> str:
+    """Keep executable command words while blanking quoted data."""
+    if span.value in span.targets:
+        return span.value
+    if span.adjacent:
+        return "".join("_" if char in " \t\n;&|()<>" else char for char in span.value)
+    return "_"

@@ -18,6 +18,8 @@ import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - runs the job's own trusted key script under a stub environment.
 import typing as typ
 
+import pytest
+from lint_command_support import direct_make_commands as _direct_make_commands
 from workflow_support import job as _job
 from workflow_support import steps as _steps
 
@@ -31,18 +33,7 @@ _SHIM = "lint-config-only"
 
 
 def _commands(job_name: str) -> list[str]:
-    """Return the whole ``run`` command of every command step of a job.
-
-    Parameters
-    ----------
-    job_name : str
-        The job in ``ci.yml`` to read.
-
-    Returns
-    -------
-    list[str]
-        Each ``run`` script, stripped, in step order.
-    """
+    """Return each command step's stripped ``run`` script in step order."""
     return [
         str(step["run"]).strip()
         for step in _steps(_job("ci.yml", job_name))
@@ -63,9 +54,11 @@ def _step_running(job_name: str, command: str) -> dict[str, typ.Any]:
 
 def test_both_checks_leave_the_paid_job() -> None:
     """Keep the paid lane free of the lint, the type check and Whitaker."""
-    for script in _commands("build-test"):
-        assert script not in {_LINT, _TYPECHECK}, (
-            f"build-test must not run {script!r}; the lint job owns it"
+    for step in _steps(_job("ci.yml", "build-test")):
+        found = _direct_make_commands(str(step.get("run", "")))
+        assert not found, (
+            f"build-test step {step.get('name')!r} must not invoke "
+            f"{', '.join(found)}; the lint job owns it"
         )
     assert not any(
         "whitaker" in str(step.get("uses", "")).lower()
@@ -152,11 +145,10 @@ def test_the_job_and_its_shim_split_on_the_classifier() -> None:
     assert shim["needs"] == "changes", "the shim must wait for the classifier"
 
 
-#: The cache families the job owns: the restore step's id, the step names, and
-#: the environment variable holding the key both steps must share.
+#: The cache families: restore step id, label, and key environment variable.
 _CACHES = (
-    ("cargo-registry", "Restore Cargo registry", "Save Cargo registry"),
-    ("whitaker-suite", "Restore Whitaker suite", "Save Whitaker suite"),
+    ("cargo-registry", "Cargo registry", "LINT_CARGO_CACHE_KEY"),
+    ("whitaker-suite", "Whitaker suite", "LINT_WHITAKER_CACHE_KEY"),
 )
 
 
@@ -175,8 +167,12 @@ def _key(step: dict[str, typ.Any]) -> str:
 def test_each_cache_is_restored_on_every_run_and_before_its_consumer() -> None:
     """Restore both caches unconditionally, ahead of the steps that use them."""
     names = [str(s.get("name")) for s in _steps(_job("ci.yml", _REAL))]
-    for cache_id, restore_name, _save_name in _CACHES:
+    for cache_id, label, key_name in _CACHES:
+        restore_name = f"Restore {label}"
         restore = _named(_REAL, restore_name)
+        assert _key(restore) == f"${{{{ env.{key_name} }}}}", (
+            f"{restore_name} must read its own {key_name}: {_key(restore)}"
+        )
         assert restore.get("id") == cache_id, f"{restore_name} must expose its hit"
         assert "if" not in restore, f"{restore_name} must run on every run"
         assert str(restore["uses"]).startswith("actions/cache/restore@"), (
@@ -229,8 +225,17 @@ def test_a_disjunctive_save_guard_is_refused() -> None:
 
 def test_each_cache_is_saved_only_by_trunk_and_only_after_a_miss() -> None:
     """Let a push to main write each key once, and a pull request write nothing."""
-    for cache_id, restore_name, save_name in _CACHES:
+    for cache_id, label, key_name in _CACHES:
+        restore_name, save_name = f"Restore {label}", f"Save {label}"
+        restore = _named(_REAL, restore_name)
         save = _named(_REAL, save_name)
+        expected = f"${{{{ env.{key_name} }}}}"
+        assert _key(restore) == expected, (
+            f"{restore_name} must read its own {key_name}: {_key(restore)}"
+        )
+        assert _key(save) == expected, (
+            f"{save_name} must write its own {key_name}: {_key(save)}"
+        )
         assert str(save["uses"]).startswith("actions/cache/save@"), save_name
         guard = " ".join(str(save.get("if", "")).split())
         assert _conjuncts(guard) == [
@@ -238,9 +243,6 @@ def test_each_cache_is_saved_only_by_trunk_and_only_after_a_miss() -> None:
             "github.ref == 'refs/heads/main'",
             f"steps.{cache_id}.outputs.cache-hit != 'true'",
         ], f"{save_name} must be exactly a push to main after a miss: {guard}"
-        assert _key(save) == _key(_named(_REAL, restore_name)), (
-            f"{save_name} must write the key {restore_name} reads"
-        )
 
 
 def _computed_keys(tmp_path: Path, hashes: dict[str, str]) -> dict[str, str]:
@@ -332,3 +334,44 @@ def test_a_changed_hash_changes_only_its_own_key(tmp_path: Path) -> None:
     assert first["LINT_WHITAKER_CACHE_KEY"] == second["LINT_WHITAKER_CACHE_KEY"], (
         "a lock hash change must leave the whitaker key alone"
     )
+
+
+@pytest.mark.parametrize(
+    ("script", "expected"),
+    [
+        ("cat <<'EOF'\nfirst\nEOF\nmake lint\ncat <<'EOF'\nsecond\nEOF", [_LINT]),
+        ("# cat <<EOF\nmake typecheck\ncat <<EOF\ndiagnostic\nEOF", [_TYPECHECK]),
+        ("cat <<\\EOF\ndiagnostic\nEOF\nmake lint\n", [_LINT]),
+        ("cat << -EOF\ndiagnostic\n-EOF\nmake lint\n", [_LINT]),
+        ("cat <<EOF\ndiagnostic \\\nEOF\nmake lint\nEOF\n", []),
+        ("printf '%s\\n' '\ncat <<EOF\n'\nmake lint\n", [_LINT]),
+        ("cat <<''\nmake lint\n\n", []),
+        ("n=$((1 << 2))\nmake lint\n", [_LINT]),
+        ("n=$((1 + 2))\nmake lint\n", [_LINT]),
+        ("cat <<EOF\nfoo \\\\\nEOF\nmake lint\n", [_LINT]),
+        ("printf '%s\\n' \\; make lint", []),
+        ("true; \\make lint", [_LINT]),
+        ('"make" "lint"', [_LINT]),
+        ('echo "make lint"', []),
+        ("n=$(( $(printf 1 # don't scan this\n) + 1 ))\nmake lint\n", [_LINT]),
+        ("n=$(( $(printf ' # ' >/dev/null; make lint >&2; printf 1) + 1 ))\n", [_LINT]),
+        ("n=$(( $(printf \"a\\\"b\") # don't\n))\nmake lint\necho 'done'\n", [_LINT]),
+        (
+            "n=$(( $(printf 'x'#tag >/dev/null; make lint >&2; printf 1) + 1 ))\n",
+            [_LINT],
+        ),
+    ],
+)
+def test_paid_job_command_matcher_handles_shell_heredocs(
+    script: str, expected: list[str]
+) -> None:
+    """Heredoc bodies and comments never hide or invent forbidden targets.
+
+    Parameters
+    ----------
+    script : str
+        Shell script text to scan.
+    expected : list[str]
+        Forbidden ``make`` commands the script should yield.
+    """
+    assert _direct_make_commands(script) == expected, script
