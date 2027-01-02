@@ -38,8 +38,14 @@ def _result(case_name: str, mode: str, policy: str, floor: str) -> dict[str, obj
         policy=policy,
         floor=floor,
         status="pass",
-        stage="graph",
     ).to_json()
+
+
+def _control_result(case_name: str, floor: str) -> dict[str, object]:
+    """Return the graph-only resolver-3 control document."""
+    result = _result(case_name, "3", "fallback", floor)
+    result["stage"] = "graph-only"
+    return result
 
 
 def _report_for(
@@ -52,7 +58,7 @@ def _report_for(
             "floor": case.floor,
             "features": list(case_features(case)),
             "verdict": _result(case.name, "2", "allow", case.floor),
-            "control": _result(case.name, "3", "fallback", case.floor),
+            "control": _control_result(case.name, case.floor),
         }
         for case in required_cases()
     ]
@@ -65,6 +71,10 @@ def _report_for(
             "1.88": "rustc 1.88.0 (6b00bc388 2025-06-23)",
             "1.89": "rustc 1.89.0 (29483883e 2025-08-04)",
         },
+        "cargo_versions": {
+            "1.88": "cargo 1.88.0 (729d660f5 2025-06-23)",
+            "1.89": "cargo 1.89.0 (e275c1e22 2025-08-04)",
+        },
         "archives": [archive.to_json() for archive in candidate.archives],
         "cases": cases,
         "verdict": "pass",
@@ -74,6 +84,10 @@ def _report_for(
 TOOLCHAINS = {
     "1.88": "rustc 1.88.0 (6b00bc388 2025-06-23)",
     "1.89": "rustc 1.89.0 (29483883e 2025-08-04)",
+}
+CARGO_VERSIONS = {
+    "1.88": "cargo 1.88.0 (729d660f5 2025-06-23)",
+    "1.89": "cargo 1.89.0 (e275c1e22 2025-08-04)",
 }
 TARGET = "x86_64-unknown-linux-gnu"
 REVISION = "abc123"
@@ -95,6 +109,7 @@ def _admit(report: dict[str, object], candidate: CandidateSet) -> Admission:
             expected_revision=REVISION,
             expected_target=TARGET,
             toolchains=TOOLCHAINS,
+            cargo_versions=CARGO_VERSIONS,
         ),
     )
 
@@ -321,6 +336,7 @@ def test_admission_accepts_dict_report_api(tmp_path: Path) -> None:
             expected_revision=REVISION,
             expected_target=TARGET,
             toolchains=TOOLCHAINS,
+            cargo_versions=CARGO_VERSIONS,
         ),
     )
     assert not admission.problems, "a valid report has no problems"
@@ -334,7 +350,6 @@ def _execution(case_name: str, floor: str) -> CaseExecution:
         policy="allow",
         floor=floor,
         status="pass",
-        stage="graph",
     )
     return CaseExecution(verdict=verdict)
 

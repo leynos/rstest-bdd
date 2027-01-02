@@ -41,7 +41,7 @@ def test_inspects_a_complete_candidate(tmp_path: Path) -> None:
 
 
 def test_records_archive_digest_and_dependencies(tmp_path: Path) -> None:
-    """An archive record exposes its SHA-256 and non-dev dependencies."""
+    """An archive record exposes its SHA-256 and every dependency kind."""
     path = write_crate(
         tmp_path,
         ManifestSpec("rstest-bdd"),
@@ -55,6 +55,24 @@ def test_records_archive_digest_and_dependencies(tmp_path: Path) -> None:
     assert len(record.sha256) == 64, "a SHA-256 hex digest is recorded"
     deps = {spec["name"] for spec in record.dependencies.values()}
     assert "rstest-bdd-patterns" in deps, "the dependency is recorded"
+
+
+def test_retains_dev_dependencies_for_publish_metadata(tmp_path: Path) -> None:
+    """Dev dependencies stay in the record so the envelope mirrors the archive."""
+    path = write_crate(
+        tmp_path,
+        ManifestSpec("rstest-bdd-patterns"),
+        options=CrateOptions(
+            extra='[dev-dependencies]\nrstest = "0.26.1"\n',
+        ),
+    )
+
+    record = inspect_archive(path)
+
+    assert "dev-dependencies.rstest" in record.dependencies, record.dependencies
+    spec = record.dependencies["dev-dependencies.rstest"]
+    assert spec["kind"] == "dev", spec
+    assert spec["version"] == "0.26.1", spec
 
 
 def test_records_every_dependency_distinctly(tmp_path: Path) -> None:

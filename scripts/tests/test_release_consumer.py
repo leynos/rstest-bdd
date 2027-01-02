@@ -17,6 +17,7 @@ from release_consumer import (
     Case,
     CliArchive,
     Substitution,
+    reset_directory,
     write_cli_workspace,
     write_consumer,
 )
@@ -141,3 +142,29 @@ def test_gpui_prerequisites_probe_modules_and_x11_headers(
         assert any(expected[0] in item for item in missing), missing
     else:
         assert missing == [], f"a complete host reports no missing: {missing}"
+
+
+def test_reset_directory_makes_repeated_runs_fresh(tmp_path: Path) -> None:
+    """Clearing a case directory lets the writer start a second run."""
+    directory = tmp_path / "case"
+    directory.mkdir()
+    (directory / "stale.txt").write_text("old\n", encoding="utf-8")
+    archive = inspect_archive(
+        write_crate(tmp_path / "archives", ManifestSpec("rstest-bdd"))
+    )
+    case = Case(
+        name="demo-case",
+        floor="1.88",
+        roots=(("rstest-bdd", "=0.7.0", (), True),),
+        source="candidate",
+        canary="fn main() {}\n",
+    )
+    substitution = Substitution({"rstest-bdd": archive}, "file:///candidates")
+
+    reset_directory(directory)
+    write_consumer(directory, case, AS_CONSUMER, substitution)
+    reset_directory(directory)
+    write_consumer(directory, case, AS_CONSUMER, substitution)
+
+    assert not (directory / "stale.txt").exists(), "stale files are removed"
+    assert (directory / "Cargo.toml").is_file(), "the second write succeeds"

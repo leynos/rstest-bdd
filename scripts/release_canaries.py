@@ -8,7 +8,7 @@ reminders scenario, and the GPUI harness attributes.
 """
 
 #: The scenario run through `rstest_bdd::prelude` with default features.
-PRELUDE_SCENARIO = """\
+_PRELUDE_SCENARIO_BODY = """\
 use rstest::fixture;
 use rstest_bdd::prelude::*;
 
@@ -48,12 +48,17 @@ fn counter_reads(counter: &Counter, expected: u32) {
     name = "Counting up from zero"
 )]
 fn counting_up_from_zero(#[from(counter)] _counter: Counter) {}
+"""
 
+PRELUDE_SCENARIO = (
+    _PRELUDE_SCENARIO_BODY
+    + """\
 fn main() {
     let _ = counter_reads;
     let _ = add_to_counter;
 }
 """
+)
 
 #: The feature file the prelude scenario reads.
 PRELUDE_FEATURE = """\
@@ -75,15 +80,21 @@ fn main() {
 }
 """
 
-#: `default-features = false` canary: diagnostics is compiled out.
-NODEFAULT_CANARY = """\
+#: `default-features = false` scenario canary: the prelude scenario still runs
+#: while the default `diagnostics` feature is compiled out.
+NODEFAULT_CANARY = (
+    _PRELUDE_SCENARIO_BODY
+    + """\
 fn main() {
+    let _ = counter_reads;
+    let _ = add_to_counter;
     assert!(
         !rstest_bdd::diagnostics_enabled(),
         "default features = false should disable diagnostics"
     );
 }
 """
+)
 
 #: Macro compile-time validation selection with valid steps.
 MACROS_CTV_CANARY = """\
@@ -204,6 +215,7 @@ Feature: Tokio reminders
   Scenario: Scheduling a reminder queues it for later delivery
     Given a reminder service
     When I schedule a reminder
+    When I reach the harness context through the marker
     Then the pending reminder count is 1
 """
 

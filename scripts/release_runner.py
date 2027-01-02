@@ -15,7 +15,6 @@ from release_cargo import BUILD_TIMEOUT_SECONDS, RUN_TIMEOUT_SECONDS
 from release_command import CommandOutcome, ReleaseGateError, run_command
 from release_consumer import AS_CONSUMER, CONTROL, Substitution, write_consumer
 from release_metadata import exact_toolchain, too_new_active
-from release_repository import active_packages, source_problems
 from release_result import (
     CaseExecution,
     Evidence,
@@ -25,14 +24,9 @@ from release_result import (
     passed,
 )
 from release_run_context import CanaryRun, CaseContext
-from release_support import (
-    case_cargo,
-    chain_failure,
-    offender_chains,
-    resolve,
-    supports_resolver3,
-)
-from release_toolchain import installed_toolchain, rustc_version
+from release_support import case_cargo, resolve, supports_resolver3
+from release_toolchain import cargo_version, installed_toolchain, rustc_version
+from release_verdict import GraphInputs, judge_graph
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -40,8 +34,6 @@ if typ.TYPE_CHECKING:
     from release_cases import Case
     from release_graph import CargoGraph
 
-#: Packages every library/adapter active graph must not reach.
-LIBRARY_FORBIDDEN = ("cargo-bdd", "ortho_config")
 #: ``pkg-config`` modules the gpui 0.2.2 Linux build probes or links against.
 GPUI_PKG_CONFIG_MODULES = (
     "xkbcommon-x11",
@@ -113,6 +105,7 @@ def _build_failure(
             packages=evidence.packages,
             offenders=tuple(too_new_active(graph, case.floor)),
             digest=evidence.digest,
+            graph=evidence.graph,
         ),
     )
 
@@ -184,65 +177,15 @@ def _build(run: CanaryRun, graph: CargoGraph, evidence: Evidence) -> RunResult:
     return failure if failure is not None else passed(spec, evidence)
 
 
-def _graph_problems(graph: CargoGraph, run: CanaryRun) -> list[str]:
-    """Return source, root and forbidden-package problems for *graph*.
-
-    Parameters
-    ----------
-    graph:
-        The resolved graph.
-    run:
-        The case run inputs and candidate archives.
+def _write_run_consumer(run: CanaryRun) -> str | None:
+    """Write the consumer workspace; return the error text on failure.
 
     Returns
     -------
-    list[str]
-        Problems found; empty when the graph is valid.
+    str | None
+        The error message when the workspace could not be written, otherwise
+        ``None``.
     """
-    case = run.context.case
-    candidate_mode = case.source == "candidate"
-    problems = source_problems(
-        graph, run.archives, run.context.repository, expect_candidate=candidate_mode
-    )
-    if candidate_mode:
-        missing = [name for name, *_ in case.roots if not graph.active_paths(name)]
-        if missing:
-            problems.append(f"roots missing from active graph: {', '.join(missing)}")
-    return problems
-
-
-def _verdict_failure(
-    graph: CargoGraph, spec: RunSpec, evidence: Evidence
-) -> RunResult | None:
-    """Return the floor or forbidden-package failure, or ``None`` when clean."""
-    case = spec.case
-    offenders = too_new_active(graph, case.floor)
-    if offenders:
-        return failed(
-            spec,
-            "graph",
-            f"active packages declare a floor above {case.floor}: "
-            f"{offender_chains(offenders)}",
-            Evidence(
-                packages=evidence.packages,
-                offenders=tuple(offenders),
-                digest=evidence.digest,
-            ),
-        )
-    forbidden = [name for name in LIBRARY_FORBIDDEN if graph.active_paths(name)]
-    if forbidden:
-        return failed(
-            spec,
-            "graph",
-            "library graph reaches forbidden packages: "
-            f"{chain_failure(graph, forbidden, None)}",
-            evidence,
-        )
-    return None
-
-
-def _write_run_consumer(run: CanaryRun) -> str | None:
-    """Write the consumer workspace; return the error text on failure."""
     case = run.context.case
     try:
         write_consumer(
@@ -257,18 +200,6 @@ def _write_run_consumer(run: CanaryRun) -> str | None:
     except ReleaseGateError as error:
         return str(error)
     return None
-
-
-def _graph_failure(
-    run: CanaryRun, spec: RunSpec, graph: CargoGraph, evidence: Evidence
-) -> RunResult | None:
-    """Return the graph or floor failure, or ``None`` when the graph is clean."""
-    problems = _graph_problems(graph, run)
-    if problems:
-        return failed(spec, "graph", "; ".join(problems), evidence)
-    if run.control:
-        return None
-    return _verdict_failure(graph, spec, evidence)
 
 
 def run_canary_mode(run: CanaryRun) -> RunResult:
@@ -301,12 +232,22 @@ def run_canary_mode(run: CanaryRun) -> RunResult:
     )
     if graph is None:
         return failed(spec, "resolve", error, Evidence(digest=digest))
-    evidence = Evidence(packages=active_packages(graph), digest=digest)
-    failure = _graph_failure(run, spec, graph, evidence)
-    if failure is not None:
-        return failure
+    result, evidence = judge_graph(
+        graph,
+        case,
+        run.mode,
+        GraphInputs(
+            archives=run.archives,
+            repository=run.context.repository,
+            expect_candidate=case.source == "candidate",
+            digest=digest,
+            control=run.control,
+        ),
+    )
+    if result.status != "pass":
+        return result
     if run.control or not run.context.build:
-        return passed(spec, evidence, stage="graph-only")
+        return result
     return _build(run, graph, evidence)
 
 
@@ -369,6 +310,17 @@ def toolchain_versions(cases: cabc.Sequence[Case]) -> dict[str, str]:
             continue
         toolchain = installed_toolchain(exact_toolchain(case.floor))
         versions[case.floor] = rustc_version(toolchain)
+    return versions
+
+
+def cargo_versions(cases: cabc.Sequence[Case]) -> dict[str, str]:
+    """Return ``cargo --version`` text for each floor the cases use."""
+    versions: dict[str, str] = {}
+    for case in cases:
+        if case.floor in versions:
+            continue
+        toolchain = installed_toolchain(exact_toolchain(case.floor))
+        versions[case.floor] = cargo_version(toolchain)
     return versions
 
 

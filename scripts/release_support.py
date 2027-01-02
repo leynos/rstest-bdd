@@ -12,6 +12,7 @@ import typing as typ
 
 from release_cargo import Cargo, prepare_environment
 from release_command import ReleaseGateError
+from release_consumer import reset_directory
 from release_metadata import exact_toolchain, parse_metadata
 from release_toolchain import installed_toolchain
 
@@ -107,7 +108,9 @@ def case_cargo(
     cargo_home.mkdir(parents=True, exist_ok=True)
     target_dir = scratch / "target" / case.name
     environment = prepare_environment(inherited, toolchain, cargo_home, target_dir)
-    return Cargo(toolchain, environment), scratch / "cases" / case.name
+    case_dir = scratch / "cases" / case.name
+    reset_directory(case_dir)
+    return Cargo(toolchain, environment), case_dir
 
 
 def supports_resolver3(floor: str) -> bool:

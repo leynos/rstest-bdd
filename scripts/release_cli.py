@@ -21,11 +21,10 @@ from release_consumer import (
     CliArchive,
     Mode,
     Substitution,
+    reset_directory,
     write_cli_workspace,
 )
-from release_graph import CargoGraph
 from release_metadata import too_new_active
-from release_repository import active_packages, source_problems
 from release_result import (
     CaseExecution,
     Evidence,
@@ -34,16 +33,15 @@ from release_result import (
     failed,
     passed,
 )
-from release_support import case_cargo, offender_chains, resolve, supports_resolver3
+from release_support import case_cargo, resolve, supports_resolver3
+from release_verdict import GraphInputs, judge_cli_graph
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
     from release_archives import ArchiveRecord
+    from release_graph import CargoGraph
     from release_run_context import CaseContext
-
-#: Packages the CLI active graph must reach.
-CLI_REQUIRED = ("ortho_config", "rstest-bdd-harness")
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -138,12 +136,22 @@ def _run_cli_mode(run: CliRun) -> RunResult:
     )
     if graph is None:
         return failed(spec, "resolve", error, Evidence(digest=digest))
-    evidence = Evidence(packages=active_packages(graph, graph.root), digest=digest)
-    failure = _cli_graph_failure(run, graph, evidence, spec)
-    if failure is not None:
-        return failure
+    result, evidence = judge_cli_graph(
+        graph,
+        case,
+        mode,
+        GraphInputs(
+            archives=run.archives,
+            repository=context.repository,
+            expect_candidate=case.source == "candidate",
+            digest=digest,
+            control=run.control,
+        ),
+    )
+    if result.status != "pass":
+        return result
     if run.control or not context.build:
-        return passed(spec, evidence, stage="graph-only")
+        return result
     return _build_cli(
         CliBuild(
             cargo=run.cargo,
@@ -154,85 +162,6 @@ def _run_cli_mode(run: CliRun) -> RunResult:
             evidence=evidence,
         )
     )
-
-
-def _cli_graph_failure(
-    run: CliRun, graph: CargoGraph, evidence: Evidence, spec: RunSpec
-) -> RunResult | None:
-    """Return the CLI graph failure, or ``None`` when the graph is valid."""
-    problems = _member_source_problems(
-        graph,
-        run.archives,
-        run.context.repository,
-        expect_candidate=run.context.case.source == "candidate",
-    )
-    missing = [
-        name for name in CLI_REQUIRED if not graph.active_paths(name, graph.root)
-    ]
-    if missing:
-        problems.append(f"CLI graph misses required packages: {', '.join(missing)}")
-    if problems:
-        return failed(spec, "graph", "; ".join(problems), evidence)
-    offenders = too_new_active(graph, run.context.case.floor, graph.root)
-    if not offenders:
-        return None
-    return failed(
-        spec,
-        "graph",
-        f"active CLI packages declare a floor above {run.context.case.floor}: "
-        f"{offender_chains(offenders)}",
-        Evidence(
-            packages=evidence.packages,
-            offenders=tuple(offenders),
-            digest=evidence.digest,
-        ),
-    )
-
-
-def _member_source_problems(
-    graph: CargoGraph,
-    archives: cabc.Mapping[str, ArchiveRecord],
-    repository: str,
-    *,
-    expect_candidate: bool = True,
-) -> list[str]:
-    """Check first-party sources, allowing the member CLI package itself.
-
-    The unpacked ``cargo-bdd`` package is the workspace member rather than a
-    patched dependency, so its source is a local path; every other
-    first-party package must come from the candidate repository (or from
-    crates.io when *expect_candidate* is false).
-
-    Returns
-    -------
-    list[str]
-        Source mismatches; empty when every package matches.
-    """
-    problems: list[str] = []
-    for package in graph.packages.values():
-        if package.name == "cargo-bdd":
-            if package.source is not None:
-                problems.append(
-                    f"cargo-bdd {package.version} resolved from {package.source}, "
-                    "not as the unpacked workspace member"
-                )
-            continue
-        subset = (
-            {package.name: archives[package.name]} if package.name in archives else {}
-        )
-        problems.extend(
-            source_problems(
-                CargoGraph(
-                    root=package.identity,
-                    packages={package.identity: package},
-                    nodes={},
-                ),
-                subset,
-                repository,
-                expect_candidate=expect_candidate,
-            )
-        )
-    return problems
 
 
 def _cli_smoke_failure(
@@ -276,6 +205,7 @@ def _build_cli(build: CliBuild) -> RunResult:
                     too_new_active(build.graph, case.floor, build.graph.root)
                 ),
                 digest=build.evidence.digest,
+                graph=build.evidence.graph,
             ),
         )
     target = Path(build.cargo.environment["CARGO_TARGET_DIR"]) / "debug" / "cargo-bdd"
@@ -287,6 +217,7 @@ def _unpack_cli_archive(context: CaseContext) -> CliArchive:
     """Unpack the packaged CLI archive into the case scratch directory."""
     archives = context.candidate.by_name
     archive_root = context.scratch / "cli-archive"
+    reset_directory(archive_root)
     archive_root.mkdir(parents=True, exist_ok=True)
     cli_archive = archives["cargo-bdd"].path
     with tarfile.open(cli_archive, "r:gz") as tar:

@@ -289,6 +289,7 @@ def test_publish_candidate_admits_before_upload(tmp_path: Path) -> None:
         "target": "x86_64-unknown-linux-gnu",
         "release_version": "0.7.0",
         "toolchains": {"1.88": "rustc 1.88.0", "1.89": "rustc 1.89.0"},
+        "cargo_versions": {"1.88": "cargo 1.88.0", "1.89": "cargo 1.89.0"},
         "archives": [a.to_json() for a in candidate.archives],
         "cases": [
             {
@@ -301,9 +302,15 @@ def test_publish_candidate_admits_before_upload(tmp_path: Path) -> None:
                     policy="allow",
                     floor=case.floor,
                     status="pass",
-                    stage="graph",
                 ).to_json(),
-                "control": None,
+                "control": RunResult(
+                    case=case.name,
+                    mode="3",
+                    policy="fallback",
+                    floor=case.floor,
+                    status="pass",
+                    stage="graph-only",
+                ).to_json(),
             }
             for case in required_cases()
         ],
@@ -320,6 +327,7 @@ def test_publish_candidate_admits_before_upload(tmp_path: Path) -> None:
             revision="abc123",
             target="x86_64-unknown-linux-gnu",
             toolchains={"1.88": "rustc 1.88.0", "1.89": "rustc 1.89.0"},
+            cargo_versions={"1.88": "cargo 1.88.0", "1.89": "cargo 1.89.0"},
         ),
     )
 

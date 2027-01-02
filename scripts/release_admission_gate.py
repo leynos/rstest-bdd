@@ -33,12 +33,15 @@ class AdmissionContext:
         Target triple the qualification ran on.
     toolchains:
         ``rustc --version`` text keyed by floor.
+    cargo_versions:
+        ``cargo --version`` text keyed by floor.
     """
 
     report_path: Path
     revision: str
     target: str | None = None
     toolchains: cabc.Mapping[str, str] | None = None
+    cargo_versions: cabc.Mapping[str, str] | None = None
 
 
 def admit_candidate(candidate: CandidateSet, context: AdmissionContext) -> Admission:
@@ -63,6 +66,7 @@ def admit_candidate(candidate: CandidateSet, context: AdmissionContext) -> Admis
             expected_revision=context.revision,
             expected_target=context.target,
             toolchains=context.toolchains,
+            cargo_versions=context.cargo_versions,
         ),
     )
 

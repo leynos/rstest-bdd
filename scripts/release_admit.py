@@ -3,9 +3,12 @@
 Admission binds release authority to the evidence actually produced. Before any
 credential is read or any byte uploaded, this module compares the candidate
 archives on disk with the report's recorded digests and the report's source
-revision, target, toolchains and required case matrix. A missing result, a
-failed resolver-2 verdict, a report that only recorded the resolver-3 control,
-or an archive whose bytes changed since qualification all block admission.
+revision, target, rustc and Cargo toolchains and required case matrix. A
+missing result, a failed resolver-2 verdict, a passing verdict that stopped at
+the graph stage without compiling, a missing resolver-3 control record for a
+floor that supports resolver 3, or an archive whose bytes changed since
+qualification all block admission. The control's own verdict is diagnostic and
+does not govern admission.
 """
 
 import dataclasses as dc
@@ -15,6 +18,7 @@ from release_archives import archive_digest
 from release_cases import case_features, required_cases
 from release_command import ReleaseGateError
 from release_report import load_report
+from release_support import supports_resolver3
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -34,12 +38,15 @@ class AdmissionExpectations:
     expected_target:
         Target triple the report must record.
     toolchains:
-        Toolchain versions the report must record, keyed by toolchain.
+        Rust compiler versions the report must record, keyed by floor.
+    cargo_versions:
+        Cargo versions the report must record, keyed by floor.
     """
 
     expected_revision: str | None = None
     expected_target: str | None = None
     toolchains: cabc.Mapping[str, str] | None = None
+    cargo_versions: cabc.Mapping[str, str] | None = None
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -139,20 +146,42 @@ def _check_verdict(name: str, case: cabc.Mapping[str, object], floor: str) -> li
             f"{name}: resolver-2 verdict is {status!r}"
             + (f" at stage {stage!r}" if isinstance(stage, str) else "")
         )
+    elif stage == "graph-only":
+        problems.append(
+            f"{name}: graph-only evidence cannot certify a compiling release"
+        )
+    elif stage is not None:
+        problems.append(
+            f"{name}: passing verdict stopped at stage {stage!r}; "
+            "compiled build evidence is required"
+        )
     if not _is_resolver(verdict, "2", "allow"):
         problems.append(
             f"{name}: verdict was not produced by resolver 2 with allow "
             f"(mode={verdict.get('mode')!r}, policy={verdict.get('policy')!r})"
         )
-    if stage == "graph-only":
-        problems.append(
-            f"{name}: graph-only evidence cannot certify a compiling release"
-        )
+    problems.extend(_control_problems(name, case, floor))
+    return problems
+
+
+def _control_problems(
+    name: str, case: cabc.Mapping[str, object], floor: str
+) -> list[str]:
+    """Return problems with the resolver-3 control record."""
     control = case.get("control")
-    if isinstance(control, dict) and not _is_resolver(control, "3", "fallback"):
+    if not isinstance(control, dict):
+        if supports_resolver3(floor):
+            return [f"{name}: resolver-3 control record is missing"]
+        return []
+    problems: list[str] = []
+    if not _is_resolver(control, "3", "fallback"):
         problems.append(
             f"{name}: control is not resolver 3 fallback "
             f"(mode={control.get('mode')!r}, policy={control.get('policy')!r})"
+        )
+    elif control.get("floor") != floor:
+        problems.append(
+            f"{name}: control ran at floor {control.get('floor')!r}, not {floor!r}"
         )
     return problems
 
@@ -192,14 +221,33 @@ def _check_toolchains(
     recorded = report.get("toolchains")
     if not isinstance(recorded, dict):
         return ["report records no toolchain versions"]
+    return _version_problems(recorded, expected, "toolchain")
+
+
+def _version_problems(
+    recorded: cabc.Mapping[str, object],
+    expected: cabc.Mapping[str, str],
+    label: str,
+) -> list[str]:
+    """Return mismatches between *recorded* and *expected* version text."""
     problems: list[str] = []
     for version, wanted in expected.items():
         got = recorded.get(version)
         if got != wanted:
             problems.append(
-                f"toolchain {version}: report records {got!r}, expected {wanted!r}"
+                f"{label} {version}: report records {got!r}, expected {wanted!r}"
             )
     return problems
+
+
+def _check_cargo_versions(
+    report: cabc.Mapping[str, object], expected: cabc.Mapping[str, str]
+) -> list[str]:
+    """Return problems with the report's recorded Cargo versions."""
+    recorded = report.get("cargo_versions")
+    if not isinstance(recorded, dict):
+        return ["report records no Cargo versions"]
+    return _version_problems(recorded, expected, "cargo")
 
 
 def _stamp_problems(
@@ -299,6 +347,8 @@ def check_admission(
     problems.extend(_check_matrix(report))
     if expected.toolchains:
         problems.extend(_check_toolchains(report, expected.toolchains))
+    if expected.cargo_versions:
+        problems.extend(_check_cargo_versions(report, expected.cargo_versions))
     return Admission(admitted=not problems, problems=tuple(problems))
 
 

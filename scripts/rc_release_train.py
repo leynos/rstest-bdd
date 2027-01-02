@@ -35,6 +35,7 @@ from release_report import (
 )
 from release_run_context import CaseContext
 from release_runner import (
+    cargo_versions,
     check_gpui_prerequisites,
     host_target,
     toolchain_versions,
@@ -136,13 +137,7 @@ class _CliOptions:
 
 
 def _retain(options: Options) -> CandidateSet:
-    """Package the release train and retain it in the candidate directory.
-
-    Returns
-    -------
-    CandidateSet
-        The inspected candidate archives in release order.
-    """
+    """Package the release train and retain it in the candidate directory."""
     from release_inventory import lading_order
     from release_stage import (
         ensure_clean_tree,
@@ -244,6 +239,7 @@ def _qualify(
             revision=source_revision(options.root),
             target=target,
             rustc_versions=toolchain_versions(cases),
+            cargo_versions=cargo_versions(cases),
         ),
     )
     return report, cases
@@ -290,6 +286,7 @@ def _admit(options: Options) -> int:
                 expected_revision=source_revision(options.root),
                 expected_target=host_target(),
                 toolchains=toolchain_versions(required_cases()),
+                cargo_versions=cargo_versions(required_cases()),
             ),
         )
         admission.require()
@@ -320,6 +317,7 @@ def _publish(options: Options) -> int:
                 revision=source_revision(options.root),
                 target=host_target(),
                 toolchains=toolchain_versions(required_cases()),
+                cargo_versions=cargo_versions(required_cases()),
             ),
         )
         admission.require()

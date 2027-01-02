@@ -2,8 +2,10 @@
 
 Cargo allows one dependency key to name several declarations and spells
 renamed dependency edges with underscores. These tests pin that a required
-declaration is never hidden by an optional one and that hyphenated renamed
-aliases resolve to their declaration so their floor is judged.
+normal or build declaration is never hidden by an optional one, that a
+required dev declaration cannot make an inactive optional normal dependency
+look active, and that hyphenated renamed aliases resolve to their declaration
+so their floor is judged.
 """
 
 import typing as typ
@@ -215,4 +217,60 @@ def test_never_active_required_declaration_does_not_hide_optional_edge() -> None
     enabled = _never_active_required_graph(["probe"])
     assert [o["name"] for o in too_new_active(enabled, "1.88")] == ["probe"], (
         "enabling the feature makes the probe edge active"
+    )
+
+
+def _serde_graph(enabled: list[str]) -> CargoGraph:
+    """Build a graph with optional normal and required dev ``serde`` edges."""
+    return parse_metadata(
+        _meta(
+            [
+                _pkg("root", "0.0.0", "1.88"),
+                _pkg(
+                    "candidate",
+                    "0.7.0",
+                    "1.88",
+                    {
+                        "deps": [
+                            {"name": "serde", "optional": True, "kind": None},
+                            {"name": "serde", "optional": False, "kind": "dev"},
+                        ],
+                        "features": {"diagnostics": ["dep:serde"]},
+                    },
+                ),
+                _pkg("serde", "1.0.0", "1.90"),
+            ],
+            [
+                _node(
+                    "root",
+                    "0.0.0",
+                    [("candidate", [(None, None)])],
+                    {"versions": {"candidate": "0.7.0"}},
+                ),
+                _node(
+                    "candidate",
+                    "0.7.0",
+                    [("serde", [(None, None), ("dev", None)])],
+                    {"features": enabled, "versions": {"serde": "1.0.0"}},
+                ),
+                _node("serde", "1.0.0", []),
+            ],
+        )
+    )
+
+
+def test_required_dev_declaration_does_not_activate_optional_normal_edge() -> None:
+    """A required dev ``serde`` must not make the inactive normal edge active."""
+    disabled = _serde_graph([])
+
+    assert not disabled.active_paths("serde"), (
+        "the optional normal serde edge is disabled without diagnostics"
+    )
+    assert not too_new_active(disabled, "1.88"), (
+        "a dev-only declaration must not report the serde offender"
+    )
+
+    enabled = _serde_graph(["diagnostics"])
+    assert [o["name"] for o in too_new_active(enabled, "1.88")] == ["serde"], (
+        "enabling diagnostics activates the normal optional edge"
     )

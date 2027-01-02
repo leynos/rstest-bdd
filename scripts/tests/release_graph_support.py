@@ -46,6 +46,7 @@ def _pkg(
         "name": name,
         "version": version,
         "rust_version": rust_version,
+        "source": options.get("source"),
         "dependencies": dependencies,
         "features": table,
     }

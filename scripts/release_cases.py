@@ -39,12 +39,13 @@ if typ.TYPE_CHECKING:
 LIBRARY_FLOOR = "1.88"
 CLI_FLOOR = "1.89"
 
-#: Manifest requirements for non-first-party roots, matching the workspace
-#: declarations these canaries imitate.
+#: Manifest requirements for non-first-party roots. ``gpui`` is pinned to the
+#: exact version the plan names so the adapter case compiles against `gpui
+#: 0.2.2` itself rather than a later semver-compatible release.
 EXTERNAL_REQUIREMENTS = {
     "rstest": "0.26.1",
     "tokio": "1",
-    "gpui": "0.2.2",
+    "gpui": "=0.2.2",
 }
 
 
@@ -175,9 +176,11 @@ def _adapter_cases() -> tuple[Case, ...]:
             name="gpui-adapter",
             floor=LIBRARY_FLOOR,
             roots=_roots(
+                ("rstest-bdd", (), True),
                 ("rstest-bdd-harness-gpui", (), True),
                 ("rstest-bdd-macros", (), True),
                 ("gpui", ("test-support",), False),
+                ("rstest", (), True),
             ),
             source="candidate",
             canary=GPUI_CANARY,

@@ -68,7 +68,8 @@ class ArchiveRecord:
     publish:
         Normalized ``publish`` value; ``None`` when unset.
     dependencies:
-        Normalized dependency entries keyed by their manifest identity.
+        Every normalized dependency entry keyed by its manifest identity,
+        dev dependencies included, so the publish envelope mirrors the archive.
     features:
         Feature definitions from the normalized manifest.
     metadata:
@@ -227,11 +228,7 @@ def inspect_archive(archive: Path) -> ArchiveRecord:
     if not isinstance(package, dict):
         message = f"{archive.name} has no [package] table"
         raise ReleaseGateError(message)
-    dependencies = {
-        identity: spec
-        for identity, spec in dependency_entries(manifest)
-        if spec.get("kind") != "dev"
-    }
+    dependencies = dict(dependency_entries(manifest))
     declared_readme = package.get("readme")
     readme_file = declared_readme if isinstance(declared_readme, str) else None
     readme = (

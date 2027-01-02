@@ -164,6 +164,11 @@ def _source_problem(
             f"{package.name} {package.version} came from {package.source}, "
             "not crates.io"
         )
+    if package.version != archive.version:
+        return (
+            f"{package.name} resolved to {package.version} from crates.io; "
+            f"the qualified version is {archive.version}"
+        )
     return None
 
 

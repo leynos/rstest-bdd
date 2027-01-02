@@ -16,6 +16,7 @@ report for diagnostics.
 
 import dataclasses as dc
 import typing as typ
+from itertools import starmap
 
 from release_features import DependencySpec, optional_dependency_active
 
@@ -34,6 +35,17 @@ NEVER_ACTIVE_CFG = "cfg(any())"
 
 #: Resolution kinds that contribute edges to a normal build.
 _BUILD_KINDS = (None, "build")
+
+
+def _is_active_kind(kind: str | None, cfg: str | None) -> bool:
+    """Return whether *kind* builds under *cfg* for a normal build.
+
+    Returns
+    -------
+    bool
+        ``True`` for a normal or build edge whose cfg is not never-active.
+    """
+    return kind in _BUILD_KINDS and cfg != NEVER_ACTIVE_CFG
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -115,15 +127,15 @@ class ResolvedEdge:
         bool
             Whether the edge is compiled for the enabled features: a normal or
             build edge that is not a never-active cfg and whose optional
-            declaration is enabled by a feature definition.
+            declaration is enabled by a feature definition. Only declarations
+            of an active dependency kind and target participate, so a required
+            dev declaration cannot make an inactive optional normal edge
+            appear active.
         """
-        if not self.is_active:
+        active_kinds = _active_kinds(self.kinds)
+        if not active_kinds:
             return False
-        declarations = [
-            d
-            for d in _declarations_for(self, package, packages)
-            if d.target != NEVER_ACTIVE_CFG
-        ]
+        declarations = _active_declarations(self, package, packages, active_kinds)
         if not declarations or any(not d.optional for d in declarations):
             return True
         return any(
@@ -138,9 +150,40 @@ class ResolvedEdge:
         Development edges are excluded; optional declarations without an
         enabled feature are filtered by :meth:`active_for`.
         """
-        return any(
-            kind in _BUILD_KINDS and cfg != NEVER_ACTIVE_CFG for kind, cfg in self.kinds
-        )
+        return any(starmap(_is_active_kind, self.kinds))
+
+
+def _active_kinds(
+    kinds: tuple[tuple[str | None, str | None], ...],
+) -> list[tuple[str | None, str | None]]:
+    """Return the edge's active normal/build kinds and their cfgs.
+
+    Returns
+    -------
+    list[tuple[str | None, str | None]]
+        The kinds that build on this target, excluding never-active cfgs.
+    """
+    return [(kind, cfg) for kind, cfg in kinds if _is_active_kind(kind, cfg)]
+
+
+def _active_declarations(
+    edge: ResolvedEdge,
+    package: ResolvedPackage,
+    packages: cabc.Mapping[str, ResolvedPackage] | None,
+    active_kinds: cabc.Sequence[tuple[str | None, str | None]],
+) -> tuple[DependencySpec, ...]:
+    """Return the declarations matching *edge*'s active kinds and targets.
+
+    Returns
+    -------
+    tuple[DependencySpec, ...]
+        The matching declarations.
+    """
+    return tuple(
+        declaration
+        for declaration in _declarations_for(edge, package, packages)
+        if (declaration.kind, declaration.target) in active_kinds
+    )
 
 
 def _declarations_for(

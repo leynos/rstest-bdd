@@ -77,3 +77,21 @@ def rustc_version(toolchain: Toolchain) -> str:
     outcome = run_command([str(rustc), "--version"], timeout=60)
     outcome.require(f"rustc --version for {toolchain.version}")
     return outcome.stdout.strip()
+
+
+def cargo_version(toolchain: Toolchain) -> str:
+    """Return the ``cargo --version`` output for *toolchain*.
+
+    Parameters
+    ----------
+    toolchain:
+        The toolchain whose Cargo is queried.
+
+    Returns
+    -------
+    str
+        The version line, recorded beside the compiler version.
+    """
+    outcome = run_command([str(toolchain.cargo), "--version"], timeout=60)
+    outcome.require(f"cargo --version for {toolchain.version}")
+    return outcome.stdout.strip()

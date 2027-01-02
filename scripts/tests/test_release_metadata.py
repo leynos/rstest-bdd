@@ -136,6 +136,44 @@ def test_license_file_is_read_from_the_hyphenated_manifest_key(
     assert metadata["license_file"] == "LICENSE", metadata
 
 
+def test_metadata_forwards_the_complete_dependency_list(tmp_path: Path) -> None:
+    """The envelope carries normal, build, dev, renamed and target deps."""
+    package_dir = tmp_path / "package"
+    write_crate(
+        package_dir,
+        ManifestSpec("rstest-bdd-patterns"),
+        options=CrateOptions(
+            extra=(
+                "[dependencies]\n"
+                'serde = { version = "1", optional = true, features = ["derive"] }\n'
+                'alpha = { version = "0.7.0", package = "real-alpha" }\n'
+                "[build-dependencies]\n"
+                'cc = "1"\n'
+                "[dev-dependencies]\n"
+                'rstest = "0.26.1"\n'
+                "[target.'cfg(unix)'.dependencies]\n"
+                'libc = "0.2"\n'
+            ),
+        ),
+    )
+
+    metadata = metadata_for(
+        inspect_archive(package_dir / "rstest-bdd-patterns-0.7.0.crate")
+    )
+
+    deps = typ.cast("list[dict[str, object]]", metadata["deps"])
+    by_name = {dep["name"]: dep for dep in deps}
+    assert set(by_name) == {"serde", "real-alpha", "cc", "rstest", "libc"}, by_name
+    assert by_name["serde"]["kind"] == "normal", by_name["serde"]
+    assert by_name["serde"]["optional"] is True, by_name["serde"]
+    assert by_name["serde"]["features"] == ["derive"], by_name["serde"]
+    assert by_name["real-alpha"]["explicit_name_in_toml"] == "alpha", by_name
+    assert by_name["cc"]["kind"] == "build", by_name["cc"]
+    assert by_name["rstest"]["kind"] == "dev", by_name["rstest"]
+    assert by_name["rstest"]["version_req"] == "0.26.1", by_name["rstest"]
+    assert by_name["libc"]["target"] == "cfg(unix)", by_name["libc"]
+
+
 def test_upload_refuses_archive_changed_after_admission(tmp_path: Path) -> None:
     """Bytes differing from the admitted digest never reach the transport."""
     candidate = _candidate(tmp_path)

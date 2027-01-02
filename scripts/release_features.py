@@ -30,12 +30,16 @@ class DependencySpec:
         Whether the declaration is optional.
     target:
         Target cfg expression the declaration is gated on, when any.
+    kind:
+        ``cargo metadata`` dependency kind: ``None`` for a normal dependency,
+        ``"build"`` or ``"dev"`` otherwise.
     """
 
     name: str
     rename: str | None
     optional: bool
     target: str | None = None
+    kind: str | None = None
 
     @property
     def key(self) -> str:

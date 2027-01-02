@@ -131,21 +131,26 @@ holding the unpacked archives, and every resolved first-party package is
 checked against the inventory. A separate workspace with `resolver = "3"` and
 `incompatible-rust-versions = "fallback"` is resolved as a recorded control; it
 never decides the verdict, because resolver 2 is what existing lockfiles and
-fresh consumers use.
+fresh consumers use. A control record is still required for every floor that
+supports resolver 3, and admission refuses a passing verdict that stopped at
+the graph stage rather than compiling the canary.
 
 The matrix of cases:
 
 - `library-scenario` — ordinary Gherkin scenario through `rstest_bdd::prelude`.
-- `library-scenario-nodefault` — the same with `default-features = false`.
+- `library-scenario-nodefault` — the same scenario with
+  `default-features = false`, asserting the `diagnostics` feature is off.
 - `library-diagnostics` — a diagnostics canary for the `diagnostics` feature.
 - `macros-ctv` — compile-time validation selection with valid steps.
 - `macros-strict` — the `strict-compile-time-validation` selection.
-- `tokio-scenario` — a Tokio scenario with an awaited step and
-  `TokioHarness`.
+- `tokio-scenario` — a Tokio scenario with an awaited step, the
+  `#[harness_context]` marker step and `TokioHarness`.
 - `harness-test-support` — the harness `test-support` selection.
 - `patterns-policy-macros` — minimal direct compile canaries for the patterns,
   policy and macros packages.
-- `gpui-adapter` — the GPUI adapter consumer against crates.io `gpui 0.2.2`.
+- `gpui-adapter` — the GPUI adapter consumer pinned to crates.io `gpui 0.2.2`,
+  declaring `rstest-bdd`, `rstest-bdd-macros`, `rstest-bdd-harness-gpui`,
+  `gpui` and `rstest` directly.
 - `cli-binary` — the unpacked `cargo-bdd` package as its own workspace member.
 
 ### GPUI prerequisites
@@ -170,7 +175,10 @@ Consumer workspaces are created under
 `${XDG_CACHE_HOME:-$HOME/.cache}/rstest-bdd-release-qualification`, outside the
 checkout. Building them inside the repository would let Cargo read the
 repository's `.cargo/config.toml`, whose nightly-only flags fail on the stable
-floor compilers. Candidate archives and the report remain in
+floor compilers. Each run recreates the per-case consumer directories, CLI
+archive staging directory and candidate repository before writing them, so a
+repeated qualification or registry verification against the same scratch
+directory starts fresh. Candidate archives and the report remain in
 `target/release-candidate`; the candidate directory carries a
 `.source-revision` stamp binding the retained archives to the commit that
 packaged them, and qualification repackages when the stamp is absent or names
@@ -182,11 +190,17 @@ recorded revision.
 ### Report, failure and resume
 
 `make release-qualify` writes `target/release-candidate/report.json`. It
-records the source revision, target triple, `rustc --version` for each floor,
-every archive's SHA-256, each case's feature selection, active package list and
-verdict, the failure stage and dependency chain when a case fails, and the
-generated lockfile digest. Keep the report and generated lockfiles for
-diagnosis; they are never reused as resolution inputs.
+records the source revision, target triple, `rustc --version` and
+`cargo --version` for each floor, every archive's SHA-256, each case's feature
+selection, active package list and verdict, the failure stage and dependency
+chain when a case fails, the generated lockfile digest, and the complete
+resolved graph for each verdict and control: every package, every resolve node
+with its enabled features, and every edge with its dependency kinds, target cfg
+and whether it was active. Keep the report and generated lockfiles for
+diagnosis; they are never reused as resolution inputs. Admission re-checks the
+recorded Cargo versions against the expected floor toolchains, and registry
+verification requires each first-party package to resolve to the exact
+qualified version from crates.io.
 
 If a case fails, its report entry names the stage (`write`, `resolve`, `graph`,
 `build`, `test` or `run`) and, for a floor violation, the active dependency

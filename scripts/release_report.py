@@ -1,12 +1,12 @@
 """Build, write and read the qualification report.
 
 The report is the evidence admission binds to. It records the source
-revision, the target and the exact compiler versions used, every candidate
-archive with its SHA-256, each case's feature set and active dependency graph,
-and the verdict of the resolver-2 run beside its resolver-3 control. It is
-written next to the retained candidate and never reused as a future
-resolution input: consumers are fresh and keep their generated lockfiles only
-for diagnostics.
+revision, the target and the exact rustc and Cargo versions used, every
+candidate archive with its SHA-256, each case's feature set, active dependency
+list and complete resolved graph, and the verdict of the resolver-2 run beside
+its resolver-3 control. It is written next to the retained candidate and never
+reused as a future resolution input: consumers are fresh and keep their
+generated lockfiles only for diagnostics.
 """
 
 import dataclasses as dc
@@ -78,7 +78,9 @@ class QualificationReport:
     target:
         Target triple the consumers were built for.
     rustc_versions:
-        Mapping of toolchain to ``rustc --version`` text.
+        Mapping of floor to ``rustc --version`` text.
+    cargo_versions:
+        Mapping of floor to ``cargo --version`` text.
     candidate:
         Inspected candidate archives.
     cases:
@@ -90,6 +92,7 @@ class QualificationReport:
     rustc_versions: tuple[tuple[str, str], ...]
     candidate: CandidateSet
     cases: tuple[CaseRecord, ...]
+    cargo_versions: tuple[tuple[str, str], ...] = ()
 
     @property
     def passed(self) -> bool:
@@ -108,6 +111,7 @@ class QualificationReport:
             "target": self.target,
             "release_version": self.candidate.release_version,
             "toolchains": dict(self.rustc_versions),
+            "cargo_versions": dict(self.cargo_versions),
             "archives": [archive.to_json() for archive in self.candidate.archives],
             "cases": [case.to_json() for case in self.cases],
             "verdict": "pass" if self.passed else "fail",
@@ -143,12 +147,15 @@ class ReportHeader:
     target:
         Target triple.
     rustc_versions:
-        Compiler version text keyed by toolchain.
+        Compiler version text keyed by floor.
+    cargo_versions:
+        Cargo version text keyed by floor, when recorded.
     """
 
     revision: str
     target: str
     rustc_versions: cabc.Mapping[str, str]
+    cargo_versions: cabc.Mapping[str, str] = dc.field(default_factory=dict)
 
 
 def build_report(
@@ -189,6 +196,7 @@ def build_report(
         rustc_versions=tuple(sorted(header.rustc_versions.items())),
         candidate=candidate,
         cases=cases,
+        cargo_versions=tuple(sorted(header.cargo_versions.items())),
     )
 
 

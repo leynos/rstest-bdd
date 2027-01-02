@@ -86,6 +86,23 @@ def _fixture_files(case: Case) -> dict[str, str]:
     return dict(case.fixtures)
 
 
+def reset_directory(directory: Path) -> None:
+    """Remove *directory* and its contents when present.
+
+    The gate owns its per-case scratch nodes, so removing them before a run
+    makes repeated qualification and registry verification start fresh instead
+    of failing the consumer writer's existing-directory guard.
+
+    Parameters
+    ----------
+    directory:
+        Scratch directory to clear, such as a case workspace or unpacked CLI
+        archive.
+    """
+    if directory.exists():
+        shutil.rmtree(directory)
+
+
 @dc.dataclass(frozen=True, slots=True)
 class Mode:
     """How a consumer workspace resolves.

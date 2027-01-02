@@ -34,6 +34,37 @@ DEFAULT_API_BASE = "https://crates.io"
 _HTTP_OK = 200
 _HTTP_MULTIPLE_CHOICES = 300
 _U32 = 4
+#: ``cargo metadata`` dependency kinds and their Cargo publish API spelling.
+_API_DEPENDENCY_KINDS = {"build": "build", "dev": "dev"}
+
+
+def _envelope_dependency(spec: cabc.Mapping[str, object]) -> dict[str, object]:
+    """Return one normalized dependency in Cargo's publish envelope shape.
+
+    The registry stores normal, build and dev dependencies, so every
+    declaration the archive carries is forwarded with its kind: ``None`` in
+    ``cargo metadata`` is ``"normal"`` in the API. A renamed dependency names
+    its manifest key in ``explicit_name_in_toml``.
+
+    Returns
+    -------
+    dict[str, object]
+        The dependency entry for the ``/api/v1/crates/new`` envelope.
+    """
+    key = str(spec["key"])
+    name = str(spec["name"])
+    kind = spec.get("kind")
+    return {
+        "name": name,
+        "version_req": spec.get("version", "*"),
+        "features": list(typ.cast("list[str]", spec.get("features", []))),
+        "optional": bool(spec.get("optional", False)),
+        "default_features": bool(spec.get("default-features", True)),
+        "target": spec.get("target"),
+        "kind": _API_DEPENDENCY_KINDS.get(str(kind), "normal"),
+        "registry": spec.get("registry"),
+        "explicit_name_in_toml": key if key != name else None,
+    }
 
 
 def metadata_for(archive: ArchiveRecord) -> dict[str, object]:
@@ -51,21 +82,9 @@ def metadata_for(archive: ArchiveRecord) -> dict[str, object]:
         dependencies, feature definitions, package metadata, Rust floor and
         the remaining fields Cargo forwards.
     """
-    deps: list[dict[str, object]] = []
-    for spec in archive.dependencies.values():
-        key = str(spec["key"])
-        name = str(spec["name"])
-        deps.append({
-            "name": name,
-            "version_req": spec.get("version", "*"),
-            "features": list(typ.cast("list[str]", spec.get("features", []))),
-            "optional": bool(spec.get("optional", False)),
-            "default_features": bool(spec.get("default-features", True)),
-            "target": spec.get("target"),
-            "kind": spec.get("kind", "normal"),
-            "registry": spec.get("registry"),
-            "explicit_name_in_toml": key if key != name else None,
-        })
+    deps: list[dict[str, object]] = [
+        _envelope_dependency(spec) for spec in archive.dependencies.values()
+    ]
     metadata = archive.metadata
     return {
         "name": archive.name,

@@ -39,6 +39,8 @@ class RunResult:
         Operator-facing failure detail when failed.
     lockfile_sha256:
         Digest of the generated ``Cargo.lock`` retained for diagnostics.
+    graph:
+        Complete resolved graph and its edges, when a graph was read.
     """
 
     case: str
@@ -51,6 +53,7 @@ class RunResult:
     offenders: tuple[dict[str, object], ...] = ()
     message: str = ""
     lockfile_sha256: str = ""
+    graph: dict[str, object] | None = None
 
     def to_json(self) -> dict[str, object]:
         """Return a JSON-compatible record."""
@@ -65,6 +68,7 @@ class RunResult:
             "offenders": list(self.offenders),
             "message": self.message,
             "lockfile_sha256": self.lockfile_sha256,
+            "graph": self.graph,
         }
 
 
@@ -113,11 +117,14 @@ class Evidence:
         Packages whose declared floor exceeds the consumer's, with paths.
     digest:
         Digest of the generated ``Cargo.lock``.
+    graph:
+        Complete resolved graph and its edges, when a graph was read.
     """
 
     packages: tuple[dict[str, object], ...] = ()
     offenders: tuple[dict[str, object], ...] = ()
     digest: str = ""
+    graph: dict[str, object] | None = None
 
 
 def failed(
@@ -157,6 +164,7 @@ def failed(
         offenders=recorded.offenders,
         message=message,
         lockfile_sha256=recorded.digest,
+        graph=recorded.graph,
     )
 
 
@@ -193,4 +201,5 @@ def passed(
         stage=stage,
         packages=recorded.packages,
         lockfile_sha256=recorded.digest,
+        graph=recorded.graph,
     )
