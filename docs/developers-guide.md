@@ -3234,10 +3234,10 @@ staged GPUI harness manifest keeps `gpui = "0.3.0"` without the `vendor/gpui`
 path. The fixture's `[patch.crates-io]` table points only the rstest-bdd crates
 at those extracted artefacts; its own `gpui` dependency remains the crates.io
 package. After extraction, `stage-published-gpui-e2e` runs
-`scripts/check_staged_gpui_dependency.py` over the normalized harness
-manifest, which rejects a missing caret `0.3.0` requirement, enabled defaults,
-a feature list other than `["test-support"]`, a path or Git override, or an
-enabled `stacker` feature.
+`scripts/check_staged_gpui_dependency.py` over the normalized harness manifest,
+which rejects a missing caret `0.3.0` requirement, enabled defaults, a feature
+list other than `["test-support"]`, a path or Git override, or an enabled
+`stacker` feature.
 
 The fixture has an empty `[workspace]` table and a local `rust-toolchain.toml`
 pinned to `nightly-2026-12-03`, the workspace pin. GPUI 0.3.0 uses unstable
