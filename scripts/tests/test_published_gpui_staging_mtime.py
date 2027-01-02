@@ -8,6 +8,12 @@ Cargo can treat a previous revision's rlib as fresh and link a stale
 real `stage-published-gpui-e2e` target against a Cargo stand-in that supplies
 an old-mtime archive and asserts the staged files carry a fresh mtime, with a
 plain `tar -xzf` control showing the assertion fails without `-m`.
+
+The stand-in's harness manifest is taken from the workspace's `gpui`
+dependency, because the staging recipe's trailing check only accepts the
+registry requirement the workspace actually declares. Pinning a literal
+requirement here would make this unrelated mtime test fail whenever that
+contract moves.
 """
 
 import io
@@ -16,6 +22,8 @@ import shutil
 import stat
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - the test runs the trusted local Makefile and its own stand-in.
 import tarfile
+import tomllib
+from itertools import starmap
 from pathlib import Path
 
 import pytest
@@ -26,8 +34,7 @@ VERSION = "0.7.0"
 #: The 2006-07-24 modification time `cargo package` writes into every member.
 OLD_MTIME = 1_155_370_000
 
-#: The two packages the behavioural run stages; the recipe's sed check needs
-#: the GPUI harness manifest to name gpui 0.2.2 without a path.
+#: The two packages the behavioural run stages.
 PACKAGES = ("rstest-bdd-patterns", "rstest-bdd-harness-gpui")
 
 #: A Cargo stand-in that copies the prepared archive into the package target.
@@ -48,21 +55,54 @@ cp "$FAKE_STAGING_ARCHIVE" "$target/package/$package-$FAKE_STAGING_VERSION.crate
 """
 
 
+def _workspace_gpui_requirement() -> dict[str, object]:
+    """Return the workspace's registry `gpui` dependency fields.
+
+    Returns
+    -------
+    dict[str, object]
+        The workspace manifest's `[workspace.dependencies.gpui]` table without
+        the workspace-only `path` key, which `cargo package` strips.
+    """
+    manifest = tomllib.loads((REPO_ROOT / "Cargo.toml").read_text(encoding="utf-8"))
+    workspace = manifest["workspace"]
+    gpui = workspace["dependencies"]["gpui"]
+    return {key: value for key, value in gpui.items() if key != "path"}
+
+
 def _harness_manifest() -> str:
     """Return a GPUI harness manifest the staging recipe's check accepts.
 
     Returns
     -------
     str
-        A manifest whose `gpui` dependency names version 0.2.2 and no path.
+        A manifest whose `gpui` dependency mirrors the workspace registry
+        requirement and names no path.
     """
-    return (
-        "[package]\n"
-        'name = "rstest-bdd-harness-gpui"\n'
-        "\n"
-        "[dependencies.gpui]\n"
-        'version = "0.2.2"\n'
-    )
+    requirement = _workspace_gpui_requirement()
+    lines = [
+        "[package]\n",
+        'name = "rstest-bdd-harness-gpui"\n',
+        "\n",
+        "[dependencies.gpui]\n",
+    ]
+    lines.extend(starmap(_toml_key_value, requirement.items()))
+    return "".join(lines)
+
+
+def _toml_key_value(key: str, value: object) -> str:
+    """Format one TOML key/value assignment line."""
+    match value:
+        case bool():
+            rendered = "true" if value else "false"
+        case str():
+            rendered = f'"{value}"'
+        case [*items] if all(isinstance(item, str) for item in items):
+            rendered = "[" + ", ".join(f'"{item}"' for item in items) + "]"
+        case _:
+            message = f"unsupported workspace gpui field {key!r}: {value!r}"
+            raise TypeError(message)
+    return f"{key} = {rendered}\n"
 
 
 def _write_archive(archive: Path) -> None:

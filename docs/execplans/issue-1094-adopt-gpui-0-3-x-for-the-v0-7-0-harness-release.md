@@ -256,6 +256,15 @@ plan and the current release tooling are the closest precedents.
   "Gates and evidence". The issue assessment withdrew its claim that the
   `stacker` control was a required omission; the baseline-preservation change
   responds to the ExecPlan assessment's stronger recommendation.
+- [x] Milestone CI repair after head `c8bfb23fe`: hosted
+      `build-test (linux, default features)` failed two pytest cases in
+      `scripts/tests/test_published_gpui_staging_mtime.py` because the test's
+      Cargo stand-in returned a harness manifest naming `gpui 0.2.2` without
+      `default-features` or features, which the new
+      `scripts/check_staged_gpui_dependency.py` step in the staging recipe
+      rejects. The stand-in manifest now mirrors the workspace's registry
+      `gpui` dependency instead of a literal version, so the mtime contract no
+      longer breaks when the GPUI requirement moves.
 
 ## Surprises & discoveries
 
