@@ -75,7 +75,8 @@ non-ExecPlan entries at the replay commit. Against the live merge base
 repair. The fourth rebase onto `349632d84` keeps the same 53 non-ExecPlan
 entries against that merge base (10 added, 1 deleted, 40 modified, 2 renamed),
 because the new target changes only files this branch already edits or does not
-touch. File counts use Git's default rename detection
+touch, and the fifth rebase onto `72be47912` keeps the same 53 entries for the
+same reason. File counts use Git's default rename detection
 (`git diff --name-status -M`), so a detected rename is one changed file.
 
 The initial survey covers the root and shim manifests, the two published
@@ -283,6 +284,15 @@ plan and the current release tooling are the closest precedents.
       (678 passed), `make check-fmt`, `make markdownlint` (0 errors),
       `make lint-python`, `make check-fixture-lockfiles`, and
       `make yamllint actionlint`.
+- [x] Fifth rebase after `main` advanced to `72be47912` ("Run the lockfile
+      refresh only for this repository's Dependabot branches (#1189)"): the 22
+      branch commits replayed identically through the text merge driver
+      (`range-diff` shows every commit `=`), `main`'s Dependabot branch guard
+      and developers-guide wording are preserved beside the
+      `published-gpui-api` rename, and the rebased candidate passed
+      `make test-workflow-contracts` (677 passed), `make check-fmt`,
+      `make markdownlint` (0 errors), `make lint-python`,
+      `make check-fixture-lockfiles`, and `make yamllint actionlint`.
 
 ## Surprises & discoveries
 
@@ -358,9 +368,10 @@ plan and the current release tooling are the closest precedents.
   passed with `Finished dev profile` in 37m 14s, compiling `gpui v0.3.0` and
   checking the staged `rstest-bdd-harness-gpui v0.7.0`
   (`/tmp/msrv-probe-1094-1100-31bedcbd9.out`,
-  `/tmp/msrv-probe-1094-199-31bedcbd9.out`). The fourth rebase moved only
-  `docs/execplans`, `docs/developers-guide.md` and main's own test modules:
-  `git diff 31bedcbd9 5b2d56c28 -- crates vendor Cargo.toml Cargo.lock
+  `/tmp/msrv-probe-1094-199-31bedcbd9.out`). The fourth and fifth rebases moved
+  only `docs/execplans`, `docs/developers-guide.md`, main's own test modules,
+  and the lockfile-refresh workflow guard:
+  `git diff 31bedcbd9 HEAD -- crates vendor Cargo.toml Cargo.lock
   Makefile scripts tests/fixtures`
   is empty, so the staged crate sources measured here are byte-identical to
   the rebased candidate's.
@@ -547,7 +558,12 @@ All results below were produced on the rebased head
   fourth rebase onto `349632d84` adds no changed files to that count: `main`
   touched `docs/developers-guide.md`, which this branch already modifies, and
   added new files that are not in the branch diff, so the count remains 53
-  non-ExecPlan entries against the new merge base.
+  non-ExecPlan entries against the new merge base. The fifth rebase onto
+  `72be47912` touches only files this branch already changes
+  (`docs/developers-guide.md`,
+  `.github/workflows/refresh-derived-fixture-lockfiles.yml`,
+  `tests/workflow_contracts/derived_fixture_lockfiles_test.py`), so the count
+  stays 53.
 - Raise only `rstest-bdd-harness-gpui` to `rust-version = "1.100"`; keep the
   non-GPUI library baseline at 1.88 and `cargo-bdd` at 1.89, since those own
   checks still pass. The 1.88 MSRV leg excludes the GPUI adapter, and a 1.100.0
@@ -891,3 +907,18 @@ changed no file under `crates`, `vendor`, `Cargo.toml`, `Cargo.lock`,
 `Makefile`, `scripts`, or `tests/fixtures`, so the measured crate sources are
 identical to the rebased candidate's. The result is recorded under "Surprises &
 discoveries"; the release hand-off remains the maintainer's step.
+
+2027-01-02: recorded the fifth rebase onto `origin/main` at `72be47912` ("Run
+the lockfile refresh only for this repository's Dependabot branches (#1189)"),
+which advanced the target at 17:55Z after hosted CI on `ae4fb8fba` passed every
+required and expected check. The 22 branch commits replayed through the text
+merge driver with no conflicts and `range-diff` shows every commit identical;
+`main`'s Dependabot branch guard in
+`.github/workflows/refresh-derived-fixture-lockfiles.yml`, its developers-guide
+wording, and its removal of the obsolete write-permission test are preserved
+beside the branch's `published-gpui-api` rename. The rebased candidate passed
+`make test-workflow-contracts` (677 passed), `make check-fmt` (285 files
+formatted, 216 Markdown files unchanged), `make markdownlint` (0 errors),
+`make lint-python`, `make check-fixture-lockfiles` (9 lockfiles up to date), and
+`make yamllint actionlint`. The non-ExecPlan file count against merge base
+`72be47912` is 53 (10 added, 1 deleted, 40 modified, 2 renamed), unchanged.
