@@ -582,7 +582,7 @@ case's own steps. Its effective tags are the feature tags, then the rule tags,
 then the scenario tags, deduplicated in first-seen order. Feature-level cases
 never inherit rule background steps or rule tags. `scenarios!` qualifies a
 rule-owned test identifier with the rule name, producing
-`{feature_stem}_{scenario}`; feature-level identifiers stay
+`{feature_stem}_{rule}_{scenario}`; feature-level identifiers stay
 `{feature_stem}_{scenario}`. Collision suffixes come from the shared first-free
 allocator described in §2.9: the scenario adapter starts at `_1`, and all
 feature-level names across the discovered feature files are reserved before any
