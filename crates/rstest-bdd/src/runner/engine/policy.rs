@@ -203,10 +203,12 @@ impl SkipPolicy {
 
     /// Resolve the policy for `plan` from the run's resolved `fail_on_skipped`.
     ///
-    /// The `fail_on_skipped` value must come from the run's
-    /// [`ScenarioScope`](crate::runner::ScenarioScope), which reads
-    /// [`config::fail_on_skipped`](crate::config::fail_on_skipped) once at
-    /// construction; no command path reads the process-global setting itself.
+    /// The `fail_on_skipped` value must have been resolved once at run start:
+    /// by [`ScenarioScope`](crate::runner::ScenarioScope) for the drivers, or
+    /// by `scenario_fail_on_skipped` for a generated scenario body (both call
+    /// the runner's `resolve_fail_on_skipped`, the only reader of
+    /// [`config::fail_on_skipped`](crate::config::fail_on_skipped)); no
+    /// assembly path reads the process-global setting itself.
     #[must_use]
     pub(crate) const fn for_plan(
         plan: &crate::runner::ScenarioPlan,
