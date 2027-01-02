@@ -1069,11 +1069,31 @@ admission); `make verus-trust-audit` reports 0 trusted items. `make check-fmt`
 documentation resolves; `cargo +nightly-2026-08-07 fmt --all -- --check`
 passes; the eleven `make lint` script checks and all three Verus bridge checks
 pass; bridge pytest reports 54 passed; clippy `-D warnings` over
-`--all-targets --all-features` for the macros and server crates passes; macros
-`parsing::feature` 100 passed (1 ignored), server `indexing::feature` 39 and
-`indexing::` 94 passed, `handlers::text_document` 3 passed, patterns lib 261
-passed, and trybuild `helper_tests::gherkin_tokens` 11 passed. The Scope
-figures are re-measured in `D10`/`D19` against `c3295a4c2`.
+`--all-targets --all-features` for the patterns, macros and server crates
+passes;
+`RUSTDOCFLAGS="--cfg docsrs -D warnings" cargo doc --workspace --no-deps`
+passes (16m47s); `make lint-whitaker` passes (23m37s); `make typecheck` passes;
+`make spelling` passes; `make lint-python` initially reported
+`C0302: Too many lines in module (402/400)` for
+`scripts/tests/test_verus_makefile_contract.py` after the third proof root was
+registered, so the two-line `write_executable` call was collapsed in
+`6593f9faa` (399 lines) and `make lint-python` then passed with pylint
+10.00/10, interrogate 100% and ruff clean; `uv run pytest scripts/tests`
+reports 1229 passed (the bare system `pytest` 9.1.1 cannot import the
+`scripts/tests/conftest.py` `cabc` annotation, while the Makefile's
+`uv run pytest` uses 9.2.0); macros `parsing::feature` 100 passed (1 ignored),
+server `indexing::feature` 39 and `indexing::` 94 passed,
+`handlers::text_document` 3 passed, patterns lib 261 passed, and trybuild
+`helper_tests::gherkin_tokens` 11 passed. Local `cs review` scores every
+branch-introduced Rust file 10.0/10;
+`crates/rstest-bdd-server/src/handlers/text_document.rs` scores 9.38 on a
+test-helper duplication between `RecordedCounter::increment` and `absolute`
+that comes from `origin/main` (`56d09ed3f`), and the hosted CodeScene check
+passes on `6593f9faa`. Hosted CI run `53230601054` on the earlier merge head
+`3b9160da7` failed only the `lint` job on that `C0302`, repaired in
+`6593f9faa`; the empty dispatch commit `5746b0d3d` starts CI run `53234630192`
+and Proofs run `53234630222` on the repaired tree. The scope figures are
+re-measured in `D10`/`D19` against `c3295a4c2`.
 
 ## Revision note
 
