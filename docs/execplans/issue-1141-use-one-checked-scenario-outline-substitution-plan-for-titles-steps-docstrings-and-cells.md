@@ -1168,11 +1168,11 @@ The full-run non-zero outcomes were only the two nextest 7200 s compile-test
 timeouts under host compile-queue contention. Reporting these to the two
 verification-incomplete assessments is the remaining step before readiness.
 
-2027-01-02: recorded the second rebase onto `origin/main` `2165c66b0` (#1173,
-#1186, #1185), which added the `source_admission` proof root and the
-`VERUS_EXTRA_PROOF_FILES` variable, and the conflict resolutions in the feature
-loader, proof wiring, and proof documentation. The outline proof remains the
-fourth root; `make verus` verifies 43 + 19 + 28 + 32 across the four roots with
-16 controls, and the bridge/Makefile-contract pytest set is 70 passed.
-Remaining: run the full gates on this tree, force-push, renew the three
+2027-01-02: recorded the second rebase onto `origin/main` `2165c66b0`, which
+carried #1173, #1186, and #1185 and added the `source_admission` proof root and
+the `VERUS_EXTRA_PROOF_FILES` variable, and the conflict resolutions in the
+feature loader, proof wiring, and proof documentation. The outline proof
+remains the fourth root; `make verus` verifies 43 + 19 + 28 + 32 across the
+four roots with 16 controls, and the bridge/Makefile-contract pytest set is 70
+passed. Remaining: run the full gates on this tree, force-push, renew the three
 assessments, verify hosted CI, and merge.
