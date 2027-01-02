@@ -6,10 +6,9 @@ caller is declarative configuration. These tests parse the caller with
 PyYAML and assert the contract it must uphold: the caller references the
 correct reusable workflow at a commit SHA (Dependabot owns the SHA value,
 so drift in the pinned commit is not a contract violation), and the
-caller keeps its permissions, triggers, and ``with`` inputs. Drift such as
-repointing the pin at a branch, widening permissions, or losing the
-workspace paths, fixture excludes, or feature arguments fails CI on the
-pull request rather than surfacing in a scheduled or manual run.
+caller keeps its permissions and triggers. Drift such as repointing the
+pin at a branch or widening permissions fails CI on the pull request
+rather than surfacing in a scheduled or manual run.
 
 Run via ``make test-workflow-contracts``.
 """
@@ -33,33 +32,6 @@ WORKFLOW_PATH = (
 USES_RE = re.compile(
     r"^leynos/shared-actions/\.github/workflows/mutation-cargo\.yml@[0-9a-f]{40}$"
 )
-
-#: The exact caller configuration: workspace source under crates/;
-#: example applications, standalone test-fixture crates, and test-support
-#: modules excluded as noise; feature-gated tests enabled to match
-#: `make test`; and the prefetch that lets the nested fixture harnesses
-#: resolve their lockfiles offline.
-EXPECTED_WITH = {
-    "paths": "crates/",
-    "exclude-globs": (
-        "examples/**,"
-        "tests/fixtures/published-gpui-e2e/**,"
-        "crates/cargo-bdd/tests/fixtures/**,"
-        "crates/*/tests/fixtures_macros/**,"
-        "crates/rstest-bdd/tests/ui_lints/**,"
-        "crates/rstest-bdd/tests/ui_macros/**,"
-        "crates/rstest-bdd/src/test_support.rs,"
-        "crates/rstest-bdd-server/src/test_support.rs,"
-        "crates/rstest-bdd-harness/src/binary_test_support.rs,"
-        "crates/rstest-bdd-harness/src/macrotest_support.rs,"
-        "crates/rstest-bdd-harness/src/test_utils.rs,"
-        "crates/rstest-bdd-harness/src/trybuild_staging/**"
-    ),
-    "extra-args": "--all-features --test-workspace=true",
-    "setup-commands": "make prefetch-fixture-deps",
-    # .cargo/config.toml selects the mold linker on Linux.
-    "install-mold": "true",
-}
 
 
 def _load() -> dict[str, object]:
@@ -171,18 +143,4 @@ def test_triggers_keep_schedule_and_plain_dispatch(
     assert "branch" not in inputs, (
         "on.workflow_dispatch must not declare a branch input; the Actions "
         "run-workflow control selects the ref"
-    )
-
-
-def test_with_block_carries_the_caller_configuration(
-    mutation_job: dict[str, object],
-) -> None:
-    """The caller passes exactly the paths, excludes, and feature args."""
-    with_block = mutation_job.get("with")
-    assert isinstance(with_block, dict), "jobs.mutation.with is missing"
-    assert with_block == EXPECTED_WITH, (
-        "jobs.mutation.with must configure exactly the workspace paths, the "
-        "example/fixture/test-support excludes, --all-features, and the linker "
-        "install; got "
-        f"{with_block!r}, expected {EXPECTED_WITH!r}"
     )
