@@ -326,8 +326,27 @@ and normalization" section.
       branch's `binding`, `step_pattern` modules and re-exports. Focused tests
       passed again after the rebase (patterns, macros lib, `args_oracle`,
       server lib, server pairing, runtime pairing).
-- [ ] Milestone M4 remaining: nixie gate, #1134 evidence note, draft PR
-      readiness and merge after the #1135 base lands.
+- [x] 2027-01-02: post-rebase full `make test` on `1b875e783` (log
+      `/tmp/rebase-fulltest.out`) passed 7/7 nested-fixture preparation
+      (7347 s), the workspace nextest leg (4605 passed, 22 skipped, 10377 s)
+      and workspace doctests. The `--no-default-features` preparation passed
+      (3/3) and its timed leg passed 1276 tests, but
+      `rstest-bdd::trybuild_macros::runner::step_macros_compile` hit the
+      configured 120-minute `profile.local` hang detector while the shared
+      compile queue held 80-150 waiting requests; 34 tests of the same
+      binary were cancelled and the remaining legs did not run. The
+      remaining legs were run separately and passed:
+      `make check-fixture-lockfiles` (9 lockfiles up to date) and
+      `pytest scripts/tests` (1175 passed). The trybuild binary was rerun
+      under `profile.local` with only its period raised to 240 minutes
+      (`/tmp/nextest-local-240.toml`, log
+      `/tmp/rebase-nodefault-trybuild.out`) and passed all 132 tests
+      (`step_macros_compile` at 9530 s), so the leg is fully covered; this is
+      host compile-queue contention, not a test failure, and the same test
+      passed in the workspace leg at 6535 s.
+- [x] 2027-01-02: `make nixie` passed on the rebased branch.
+- [ ] Milestone M4 remaining: #1134 evidence note, draft PR readiness and
+      merge after the #1135 base lands.
 
 ### Milestone M1 detail
 
@@ -519,3 +538,7 @@ M3.
 
 - 2027-01-01: recorded the review-fix commit, the Kani re-run, the rebase
   onto #1135 `c2c28243a`, and the remaining M4 evidence/merge items.
+- 2027-01-02: recorded the post-rebase full `make test` result, the separate
+  lockfile and pytest legs, the trybuild rerun under an extended local period,
+  and the passing `make nixie` gate; M4 now only waits on the #1134 evidence
+  note and the merge behind #1135.
