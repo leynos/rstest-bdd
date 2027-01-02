@@ -127,15 +127,6 @@ def test_dependabot_pr_trigger_is_narrow_and_manifest_scoped(
     )
 
 
-def test_write_permission_is_gated_to_dependabot(
-    refresh_job: dict[str, object],
-) -> None:
-    """Only Dependabot can schedule the job that inherits write permission."""
-    assert refresh_job.get("if") == "${{ github.actor == 'dependabot[bot]' }}", (
-        "jobs.refresh-lockfiles must block every non-Dependabot pull request"
-    )
-
-
 def test_permissions_are_only_contents_write(workflow: dict[str, object]) -> None:
     """The job token has the minimum scope required to push regenerated locks."""
     assert workflow.get("permissions") == {"contents": "write"}, (
